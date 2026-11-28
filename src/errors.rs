@@ -522,7 +522,8 @@ pub mod auth_codes {
     /// `set_assistant_keys`, and nothing was created. Final for the request;
     /// act with a main-account key instead. While a bot still holds the
     /// sub-account the answer is [`STRATEGY_BOT_MANAGED`].
-    pub const STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: &str = "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED";
+    pub const STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: &str =
+        "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED";
     /// The sub-account cannot hold a strategy bot (HTTP 412); only the
     /// deploy flow meets it.
     pub const STRATEGY_BOT_SUBACCOUNT_INELIGIBLE: &str = "AUTH_STRATEGY_BOT_SUBACCOUNT_INELIGIBLE";

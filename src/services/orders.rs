@@ -11,8 +11,8 @@ use crate::codecs::decode::{
     attach_order_scale, attach_trade_scale, batch_cancel_from_proto, batch_create_from_proto,
     batch_replace_from_proto, batch_replace_status_from_proto, cancel_all_after_from_proto,
     cancel_all_from_proto, get_order_from_proto, modify_order_from_proto,
-    order_mutation_from_cancel, order_mutation_from_create, orders_list_from_history,
-    orders_list_from_open, preview_order_from_proto, require_echoed_id,
+    modify_order_result_status_from_proto, order_mutation_from_cancel, order_mutation_from_create,
+    orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_echoed_id,
     user_trades_list_from_proto,
 };
 use crate::codecs::scalars::{format_id, id_to_u64};
@@ -25,17 +25,18 @@ use crate::models::{
     CancelAllAfterResult, CancelAllOpts, CancelAllOrdersResult, CancelOrderParams,
     CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
     GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
-    ModifyOrderParams, ModifyOrderResult, Order, OrderKey, OrderMutationResult,
-    OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult,
-    RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
+    ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
+    OrderMutationResult, OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams,
+    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
+    UserTradesList,
 };
 use crate::proto::orders::v1::{
     BatchCancelItem as ProtoBatchCancelItem, BatchCancelOrdersRequest, BatchCreateOrdersRequest,
     BatchReplaceOrderItem as ProtoBatchReplaceOrderItem, BatchReplaceOrdersRequest,
     CancelAllAfterRequest, CancelAllOrdersRequest, CancelOrderRequest, CreateOrderRequest,
-    FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetOpenOrdersRequest,
-    GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok, LimitGtc, LimitGtd,
-    LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
+    FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetModifyOrderResultRequest,
+    GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
+    LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
     PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
     RiskPolicy, SelfTradePreventionMode, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy,
     TrailingStopPolicy, TriggerPriceSource, batch_replace_order_item, cancel_order_request,
@@ -1674,6 +1675,60 @@ impl OrdersService {
         .await?
         .into_owned();
         batch_replace_status_of(&resp, batch_request_id)
+    }
+
+    /// Read a modification's outcome back by the `request_id` its
+    /// [`Self::modify`] used: in flight, or answered with the final answer.
+    /// Use it to resolve a modify whose answer was lost, such as after a
+    /// timeout. It is available as soon as `modify` returns and costs one
+    /// unit of the account's trading read limit.
+    ///
+    /// `request_id` follows `modify`'s rule (1 to 64 characters from
+    /// letters, digits, `.`, `_`, `:`, `/` and `-`); another is refused with
+    /// [`Error::Validation`] before anything is sent. An answer for another
+    /// request ID, or an answered phase without its result, is refused with
+    /// [`Error::ResponseContract`].
+    ///
+    /// - In flight: read again shortly; the result is `None`.
+    /// - `unavailable` returns the retryable [`Error::AdmissionUnavailable`]
+    ///   (`ERROR_CODE_UNAVAILABLE`): send the same request again.
+    /// - `not_found` ([`Error::Api`] with code `NotFound`) means no
+    ///   modification is in flight and no result is kept under this ID: none
+    ///   was accepted with it, `modify` itself returned the rejection, or the
+    ///   5 minutes the result is kept ended. It never proves a rejection:
+    ///   reconcile the order with [`Self::get`], and never send the
+    ///   modification again because its result is not found.
+    ///
+    /// Use a fresh `request_id` for each distinct modification. One used again
+    /// after its 60-second replay names the newest modification accepted
+    /// under it; compare the result's `ts_ns` with when you sent it.
+    pub async fn get_modify_result(
+        &self,
+        request_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<ModifyOrderResultStatus> {
+        let req = GetModifyOrderResultRequest {
+            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            request_id: exact_request_id(request_id)?,
+            ..Default::default()
+        };
+        let client = self.read_client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/orders.v1.OrdersReadService/GetModifyOrderResult",
+            req,
+            |req, opts| client.get_modify_order_result_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let status = modify_order_result_status_from_proto(&resp)?;
+        require_echoed_id(
+            "GetModifyOrderResult",
+            "request_id",
+            &status.request_id,
+            request_id,
+        )?;
+        Ok(status)
     }
 
     /// Poll [`Self::get_batch_replace_status`] until no item is `admitted`:

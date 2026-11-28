@@ -185,6 +185,7 @@ procedure	access
 /notifications.v1.NotificationService/MarkNotificationsUnread	signed
 /orderbook.v1.OrderbookService/GetOrderBook	public
 /orders.v1.OrdersReadService/GetBatchReplaceStatus	signed
+/orders.v1.OrdersReadService/GetModifyOrderResult	signed
 /orders.v1.OrdersReadService/GetOpenOrders	signed
 /orders.v1.OrdersReadService/GetOrderHistory	signed
 /orders.v1.OrdersReadService/GetOrder	signed

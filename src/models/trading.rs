@@ -472,6 +472,44 @@ pub struct ModifyOrderResult {
     pub ts_ns: u64,
 }
 
+/// Where a modification read back by its request ID stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ModifyOrderResultPhase {
+    /// Accepted with no final answer yet; read again shortly.
+    InFlight,
+    /// The final answer is in [`ModifyOrderResultStatus::result`].
+    Answered,
+    /// A phase this SDK does not know, kept as its number.
+    Unknown(i32),
+}
+
+impl ModifyOrderResultPhase {
+    /// `in_flight`, `answered`, or `unknown`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::InFlight => "in_flight",
+            Self::Answered => "answered",
+            Self::Unknown(_) => "unknown",
+        }
+    }
+}
+
+/// A modification read back by its request ID
+/// ([`crate::services::OrdersService::get_modify_result`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModifyOrderResultStatus {
+    /// The request ID read, as the server echoes it.
+    pub request_id: String,
+    pub phase: ModifyOrderResultPhase,
+    /// The final answer once the phase is [`ModifyOrderResultPhase::Answered`];
+    /// `None` while it is in flight. An applied modification has
+    /// `action_taken`, `old_order_id`, `final_order_id` and any attached
+    /// trigger IDs; a rejected one has an empty `action_taken`, empty order
+    /// IDs and its `code`, such as `MIN_QTY`.
+    pub result: Option<ModifyOrderResult>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CancelAllOrdersResult {
     pub status: String,

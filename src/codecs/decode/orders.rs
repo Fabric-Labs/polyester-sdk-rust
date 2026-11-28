@@ -17,10 +17,10 @@ use crate::models::{
     BatchCreateOrdersResult, BatchCreateResultItem, BatchReplaceAdmissionItem,
     BatchReplaceOrdersResult, BatchReplaceStatusItem, BatchReplaceStatusResult,
     CancelAllAfterResult, CancelAllOrdersResult, CancelledOrder, CreateOrderType,
-    DeadManSwitchScope, GetOrderResult, MaxSlippage, ModifyOrderResult, Order, OrderErrorDetail,
-    OrderFeeTotal, OrderFieldViolation, OrderLineage, OrderMutationResult, OrderOrigin,
-    OrderTransfer, OrdersList, PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop,
-    TriggerPriceSourceKind, UserTrade, UserTradesList,
+    DeadManSwitchScope, GetOrderResult, MaxSlippage, ModifyOrderResult, ModifyOrderResultPhase,
+    ModifyOrderResultStatus, Order, OrderErrorDetail, OrderFeeTotal, OrderFieldViolation,
+    OrderLineage, OrderMutationResult, OrderOrigin, OrderTransfer, OrdersList, PreviewOrderResult,
+    RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
 use crate::proto::orders::v1::{
     AttachedRisk as ProtoAttachedRisk, AttachedRiskLegState as ProtoAttachedRiskLegState,
@@ -715,6 +715,57 @@ pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderR
         trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
     })
+}
+
+/// A `GetModifyOrderResult` answer: in flight with no result, or answered
+/// with the final answer, applied or rejected. An answered phase without its
+/// result is refused with [`Error::ResponseContract`].
+pub fn modify_order_result_status_from_proto(
+    msg: &crate::proto::orders::v1::GetModifyOrderResultResponse,
+) -> Result<ModifyOrderResultStatus> {
+    use crate::proto::orders::v1::ModifyOrderResultPhase as P;
+    let phase = match msg.phase.as_known() {
+        Some(P::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT) => ModifyOrderResultPhase::InFlight,
+        Some(P::MODIFY_ORDER_RESULT_PHASE_ANSWERED) => ModifyOrderResultPhase::Answered,
+        Some(P::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED) | None => {
+            ModifyOrderResultPhase::Unknown(msg.phase.to_i32())
+        }
+    };
+    let result = msg.result.as_option().map(modify_order_answer_from_proto);
+    if phase == ModifyOrderResultPhase::Answered && result.is_none() {
+        return Err(Error::response_contract(
+            "GetModifyOrderResult",
+            "an answered modification without its result",
+        ));
+    }
+    Ok(ModifyOrderResultStatus {
+        request_id: msg.request_id.clone(),
+        phase,
+        result,
+    })
+}
+
+/// A modification's final answer as `GetModifyOrderResult` returns it: an
+/// applied one names its action and orders, a rejected one has an empty
+/// action and its code.
+fn modify_order_answer_from_proto(msg: &ModifyOrderResponse) -> ModifyOrderResult {
+    let id = |id: u64| {
+        if id == 0 {
+            String::new()
+        } else {
+            format_uint64_id(id)
+        }
+    };
+    ModifyOrderResult {
+        action_taken: modify_action_name(msg.action_taken),
+        old_order_id: id(msg.old_order_id),
+        final_order_id: id(msg.final_order_id),
+        code: msg.code.clone(),
+        take_profit_trigger_id: leg_trigger_id(msg.take_profit_trigger_id),
+        stop_loss_trigger_id: leg_trigger_id(msg.stop_loss_trigger_id),
+        trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),
+        ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
+    }
 }
 
 fn modify_action_name(
