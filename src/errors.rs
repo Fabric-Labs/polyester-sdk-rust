@@ -517,6 +517,12 @@ pub mod auth_codes {
     /// A strategy bot manages the key, policy or sub-account the call would
     /// change (HTTP 412). Stop the bot, or disable its sub-account, instead.
     pub const STRATEGY_BOT_MANAGED: &str = "AUTH_STRATEGY_BOT_MANAGED";
+    /// The sub-account was a strategy bot's and the bot's access has ended
+    /// (HTTP 412): it takes no API key scoped to it, from `create_api_key` or
+    /// `set_assistant_keys`, and nothing was created. Final for the request;
+    /// act with a main-account key instead. While a bot still holds the
+    /// sub-account the answer is [`STRATEGY_BOT_MANAGED`].
+    pub const STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED: &str = "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED";
     /// The sub-account cannot hold a strategy bot (HTTP 412); only the
     /// deploy flow meets it.
     pub const STRATEGY_BOT_SUBACCOUNT_INELIGIBLE: &str = "AUTH_STRATEGY_BOT_SUBACCOUNT_INELIGIBLE";
@@ -3094,6 +3100,28 @@ mod tests {
             }
             other => panic!("unexpected error: {other:?}"),
         }
+    }
+
+    #[test]
+    fn map_connect_error_names_the_stopped_bot_subaccount_key_refusal() {
+        let detail = AuthErrorDetail {
+            code: EnumValue::Known(AuthErrorCode::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED),
+            ..Default::default()
+        };
+        let err = map_connect_error(
+            ConnectError::new(ErrorCode::FailedPrecondition, "bot sub-account key").with_detail(
+                ErrorDetail::from_message("auth.v1.AuthErrorDetail", &detail),
+            ),
+        );
+        assert_eq!(
+            err.auth_error_code(),
+            Some(auth_codes::STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED),
+            "{err:?}"
+        );
+        // Final for the request: nothing was created, and sending it again
+        // is refused the same way.
+        assert!(!err.is_retryable());
+        assert!(!err.mutation_outcome_unknown());
     }
 
     #[test]
