@@ -279,6 +279,7 @@ orders.v1.DeadManSwitchScope.symbol_id	not_required	reference to a market
 orders.v1.ErrorDetail.existing_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.FieldViolation.rule_id	not_required	catalog or message key, not an object ID
 orders.v1.GetBatchReplaceStatusResponse.batch_request_id	required	
+orders.v1.GetModifyOrderResultResponse.request_id	required	
 orders.v1.ModifyOrderResponse.final_order_id	required	
 orders.v1.ModifyOrderResponse.old_order_id	required	
 orders.v1.ModifyOrderResponse.stop_loss_trigger_id	not_required	reference to another order, trigger or batch; 0 when none
