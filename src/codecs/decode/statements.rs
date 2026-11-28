@@ -13,7 +13,8 @@ use crate::proto::ledger::read::v1::{
     CancelStatementExportResponse, CreateStatementExportResponse,
     GetStatementExportDownloadUrlResponse, GetStatementExportResponse,
     ListStatementExportsResponse, StatementExport as ProtoStatementExport,
-    StatementExportFailureReason, StatementExportStatus, StatementExportType,
+    StatementExportFailureReason, StatementExportFormat, StatementExportStatus,
+    StatementExportType,
 };
 use buffa_types::google::protobuf::Timestamp;
 use serde::Deserialize;
@@ -156,6 +157,8 @@ fn statement_export(operation: &str, msg: &ProtoStatementExport) -> Result<State
         asset_id: msg.asset_id,
         idempotency_key: msg.idempotency_key.clone(),
         export_type: prefixed_label::<StatementExportType>(&msg.r#type, ""),
+        reporting_currency: msg.reporting_currency.clone(),
+        format: prefixed_label::<StatementExportFormat>(&msg.format, ""),
         status: prefixed_label::<StatementExportStatus>(&msg.status, "STATEMENT_EXPORT_STATUS_"),
         complete_through: msg.complete_through.as_option().cloned(),
         movements: msg.movements,
@@ -275,6 +278,7 @@ pub fn parse_statement_csv(csv: &str) -> Result<Vec<StatementRow>> {
         link_id,
     ] = table.columns;
     let flow_id = table.column("flow_id");
+    let valued = Valued::of(&table);
     table
         .rows
         .iter()
@@ -290,6 +294,11 @@ pub fn parse_statement_csv(csv: &str) -> Result<Vec<StatementRow>> {
                 balance: record[balance].clone(),
                 link_id: record[link_id].clone(),
                 flow_id: flow_id.map(|i| record[i].clone()).unwrap_or_default(),
+                reporting_currency: valued.text(record, "reporting_currency"),
+                price: valued.amount(record, "price"),
+                value: valued.amount(record, "value"),
+                fee_value: valued.amount(record, "fee_value"),
+                price_time: valued.time(STATEMENT, record, "price_time", *line)?,
             })
         })
         .collect()
@@ -320,6 +329,7 @@ pub fn parse_ledger_csv(csv: &str) -> Result<Vec<LedgerRow>> {
         link_id,
         flow_id,
     ] = table.columns;
+    let valued = Valued::of(&table);
     table
         .rows
         .iter()
@@ -336,6 +346,10 @@ pub fn parse_ledger_csv(csv: &str) -> Result<Vec<LedgerRow>> {
                 balance: record[balance].clone(),
                 link_id: record[link_id].clone(),
                 flow_id: record[flow_id].clone(),
+                reporting_currency: valued.text(record, "reporting_currency"),
+                price: valued.amount(record, "price"),
+                value: valued.amount(record, "value"),
+                price_time: valued.time(LEDGER, record, "price_time", *line)?,
             })
         })
         .collect()
@@ -363,6 +377,7 @@ pub fn parse_balances_csv(csv: &str) -> Result<Vec<BalancesRow>> {
         closing_balance,
         movements,
     ] = table.columns;
+    let valued = Valued::of(&table);
     table
         .rows
         .iter()
@@ -387,9 +402,67 @@ pub fn parse_balances_csv(csv: &str) -> Result<Vec<BalancesRow>> {
                         format!("row {line}: movements {count:?} is not a count"),
                     )
                 })?,
+                reporting_currency: valued.text(record, "reporting_currency"),
+                opening_price: valued.amount(record, "opening_price"),
+                opening_value: valued.amount(record, "opening_value"),
+                credits_value: valued.amount(record, "credits_value"),
+                debits_value: valued.amount(record, "debits_value"),
+                closing_price: valued.amount(record, "closing_price"),
+                closing_value: valued.amount(record, "closing_value"),
+                revaluation: valued.amount(record, "revaluation"),
+                opening_price_time: valued.time(BALANCES, record, "opening_price_time", *line)?,
+                closing_price_time: valued.time(BALANCES, record, "closing_price_time", *line)?,
             })
         })
         .collect()
+}
+
+/// The valued columns a file created with a reporting currency appends after
+/// its type's own, found by name: an unvalued file has none of them.
+struct Valued<'a> {
+    header: &'a [String],
+}
+
+impl<'a> Valued<'a> {
+    fn of<const N: usize>(table: &'a CsvTable<N>) -> Self {
+        Self {
+            header: &table.header,
+        }
+    }
+
+    fn index(&self, name: &str) -> Option<usize> {
+        self.header.iter().position(|column| column == name)
+    }
+
+    /// The column's text; empty when the file has no such column.
+    fn text(&self, record: &[String], name: &str) -> String {
+        self.index(name)
+            .map(|i| record[i].clone())
+            .unwrap_or_default()
+    }
+
+    /// An exact decimal amount; `None` when the column is absent or empty,
+    /// which means no price, never zero.
+    fn amount(&self, record: &[String], name: &str) -> Option<String> {
+        self.index(name)
+            .map(|i| &record[i])
+            .filter(|value| !value.is_empty())
+            .cloned()
+    }
+
+    /// An RFC 3339 time; `None` when absent or empty.
+    fn time(
+        &self,
+        file: &str,
+        record: &[String],
+        name: &str,
+        line: usize,
+    ) -> Result<Option<Timestamp>> {
+        match self.index(name).map(|i| &record[i]) {
+            Some(value) if !value.is_empty() => parse_time(file, value, line).map(Some),
+            _ => Ok(None),
+        }
+    }
 }
 
 /// A CSV file's header, the positions of its required columns, and its rows
@@ -925,6 +998,7 @@ mod tests {
                     debits: "0.25".into(),
                     closing_balance: "0.75".into(),
                     movements: 3,
+                    ..Default::default()
                 },
                 BalancesRow {
                     account: "trading".into(),
@@ -934,6 +1008,7 @@ mod tests {
                     debits: "100.6".into(),
                     closing_balance: "899.4".into(),
                     movements: 12,
+                    ..Default::default()
                 },
             ]
         );

@@ -1,5 +1,5 @@
 # Every field of the messages the 0.93.3 contract (1945423), the 0.93.4
-# contract (5c2119f), the 0.93.5, 0.93.6 and 0.93.11 contracts added or changed that this SDK
+# contract (5c2119f), the 0.93.5, 0.93.6, 0.93.11 and 0.94.0 contracts added or changed that this SDK
 # wraps, and of the lifecycle flow views every flow read and flow update
 # decodes: the request fields its calls set, and the reply fields its models
 # expose. A guard test walks the generated messages and fails when a field
@@ -114,7 +114,9 @@ ledger.read.v1.CancelStatementExportRequest.export_id	covered	cancel_export(expo
 ledger.read.v1.CancelStatementExportResponse.export	covered	StatementExport (cancel_export result)
 ledger.read.v1.CreateStatementExportRequest.asset_id	covered	CreateStatementExportOptions.asset_id
 ledger.read.v1.CreateStatementExportRequest.end_time	covered	CreateStatementExportOptions.end_time
+ledger.read.v1.CreateStatementExportRequest.format	covered	CreateStatementExportOptions.format
 ledger.read.v1.CreateStatementExportRequest.idempotency_key	covered	CreateStatementExportOptions.idempotency_key
+ledger.read.v1.CreateStatementExportRequest.reporting_currency	covered	CreateStatementExportOptions.reporting_currency
 ledger.read.v1.CreateStatementExportRequest.start_time	covered	CreateStatementExportOptions.start_time
 ledger.read.v1.CreateStatementExportRequest.subaccount_id	covered	CreateStatementExportOptions.subaccount_id
 ledger.read.v1.CreateStatementExportRequest.type	covered	CreateStatementExportOptions.export_type
@@ -146,6 +148,7 @@ ledger.read.v1.StatementExport.end_time	covered	StatementExport.end_time
 ledger.read.v1.StatementExport.expires_at	covered	StatementExport.expires_at
 ledger.read.v1.StatementExport.export_id	covered	StatementExport.export_id
 ledger.read.v1.StatementExport.failure_reason	covered	StatementExport.failure_reason
+ledger.read.v1.StatementExport.format	covered	StatementExport.format
 ledger.read.v1.StatementExport.idempotency_key	covered	StatementExport.idempotency_key
 ledger.read.v1.StatementExport.movements	covered	StatementExport.movements
 ledger.read.v1.StatementExport.ready_at	covered	StatementExport.ready_at
@@ -154,6 +157,7 @@ ledger.read.v1.StatementExport.status	covered	StatementExport.status
 ledger.read.v1.StatementExport.subaccount_id	covered	StatementExport.subaccount_id
 ledger.read.v1.StatementExport.type	covered	StatementExport.export_type
 ledger.read.v1.StatementExport.history_available_from	covered	StatementExport.history_available_from
+ledger.read.v1.StatementExport.reporting_currency	covered	StatementExport.reporting_currency
 ledger.read.v1.ErrorDetail.code	covered	Error::Api.code
 ledger.read.v1.ErrorDetail.history_available_from	covered	Error::statement_history_available_from
 orderbook.v1.GetOrderBookRequest.depth	covered	OrderbookService::get depth (sent as its DepthTier; None sends DEPTH_UNSPECIFIED, the default 50)

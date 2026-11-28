@@ -2098,6 +2098,19 @@ export. The statement covers movements from `start_time` up to
 `complete_through`, exclusive; when that is before `end_time`, request the rest
 later.
 
+With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
+and the file appends `reporting_currency` and price, value and price time
+columns after its type's own; the parsers read them into the rows' `price`,
+`value` and `price_time` fields (`fee_value` on an account statement; opening
+and closing prices and values, credit and debit values and `revaluation` on
+balances). A price is the asset's USD index price for the minute holding the
+instant, at most 24 hours old; a value is the amount times the price, rounded
+once to 18 fractional digits. Without a price, the price, value and time are
+`None`, never zero. A valued export stays `queued` until the prices of its
+whole period are final. `format: Some(StatementExportFormat::Pdf)` produces an
+account statement as a PDF (another type with `Pdf` is refused before
+sending); save the download under its `filename`, which ends `.csv` or `.pdf`.
+
 ## Errors, retries, and withdrawal identity
 
 The SDK never follows an HTTP redirect. ConnectRPC calls, realtime token requests and WebSocket

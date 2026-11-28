@@ -1959,3 +1959,200 @@ async fn social_cooldown_carries_retry_at() {
         assert!(!err.is_retryable());
     }
 }
+
+/// A statement export can value its rows in a reporting currency and an
+/// account statement can be a PDF: both are sent as the contract names them
+/// and echoed on the export. A PDF of another type is refused before sending.
+#[tokio::test]
+async fn statement_export_reporting_currency_and_format_are_sent_and_echoed() {
+    use polyester::models::{StatementExportFormat, StatementExportType};
+    use polyester::proto::ledger::read::v1::StatementExportFormat as ProtoFormat;
+
+    let (client, seen) = server(|_path| {
+        let mut echoed = export(7);
+        echoed.reporting_currency = "USD".into();
+        echoed.format = ProtoFormat::PDF.into();
+        echoed.r#type = ProtoStatementExportType::ACCOUNT_STATEMENT.into();
+        connect_proto_ok(&CreateStatementExportResponse {
+            export: echoed.into(),
+            ..Default::default()
+        })
+    })
+    .await;
+    let start = UNIX_EPOCH + Duration::from_secs(1_767_225_600);
+    let opts = |export_type, format, currency: Option<&str>| CreateStatementExportOptions {
+        export_type: Some(export_type),
+        start_time: Some(start),
+        end_time: Some(start + Duration::from_secs(86_400)),
+        idempotency_key: "valued".into(),
+        reporting_currency: currency.map(str::to_owned),
+        format,
+        ..Default::default()
+    };
+    let created = client
+        .statements
+        .create_export(opts(
+            StatementExportType::AccountStatement,
+            Some(StatementExportFormat::Pdf),
+            Some("USD"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        (created.reporting_currency.as_str(), created.format.as_str()),
+        ("USD", "pdf")
+    );
+    let sent = requests(&seen);
+    let c = CreateStatementExportRequest::decode_from_slice(&sent[0].2).unwrap();
+    assert_eq!(c.reporting_currency, "USD");
+    assert_eq!(c.format.as_known(), Some(ProtoFormat::PDF));
+
+    // Unset sends neither: an unvalued CSV file, as before.
+    client
+        .statements
+        .create_export(opts(StatementExportType::Balances, None, None))
+        .await
+        .unwrap();
+    let sent = requests(&seen);
+    let c = CreateStatementExportRequest::decode_from_slice(&sent[0].2).unwrap();
+    assert_eq!(c.reporting_currency, "");
+    assert_eq!(c.format.to_i32(), 0);
+    client
+        .statements
+        .create_export(opts(
+            StatementExportType::Ledger,
+            Some(StatementExportFormat::Csv),
+            Some("USD"),
+        ))
+        .await
+        .unwrap();
+    let c = CreateStatementExportRequest::decode_from_slice(&requests(&seen)[0].2).unwrap();
+    assert_eq!(c.format.as_known(), Some(ProtoFormat::CSV));
+
+    for export_type in [StatementExportType::Ledger, StatementExportType::Balances] {
+        let err = client
+            .statements
+            .create_export(opts(export_type, Some(StatementExportFormat::Pdf), None))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Validation(_)),
+            "{export_type:?}: {err:?}"
+        );
+    }
+    assert!(requests(&seen).is_empty(), "a refused PDF was sent");
+    assert_eq!(StatementExportFormat::Pdf.as_str(), "pdf");
+    assert_eq!(StatementExportFormat::Csv.as_str(), "csv");
+}
+
+/// A valued file's rows carry their reporting currency, prices, values and
+/// price times; an empty price or value is no price, never zero. An unvalued
+/// file reads as before, with no reporting currency and no prices.
+#[test]
+fn statement_files_read_their_valued_columns() {
+    use polyester::codecs::decode::{parse_balances_csv, parse_ledger_csv, parse_statement_csv};
+
+    let statement = parse_statement_csv(concat!(
+        "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id,",
+        "reporting_currency,price,value,fee_value,price_time\r\n",
+        "2026-11-01T00:00:01Z,e1,deposit,funding,BTC,0.5,0.001,0.499,,,USD,",
+        "90000.5,45000.25,90.0005,2026-11-01T00:01:00Z\r\n",
+        "2026-11-01T00:00:02Z,e2,deposit,funding,XYZ,3,0,3,,,USD,,,,\r\n",
+    ))
+    .unwrap();
+    assert_eq!(statement[0].reporting_currency, "USD");
+    assert_eq!(statement[0].price.as_deref(), Some("90000.5"));
+    assert_eq!(statement[0].value.as_deref(), Some("45000.25"));
+    assert_eq!(statement[0].fee_value.as_deref(), Some("90.0005"));
+    assert_eq!(
+        statement[0].price_time.as_ref().map(|t| t.seconds),
+        Some(1_793_491_260)
+    );
+    assert_eq!(
+        (
+            &statement[1].price,
+            &statement[1].value,
+            &statement[1].fee_value,
+            &statement[1].price_time
+        ),
+        (&None, &None, &None, &None)
+    );
+
+    let ledger = parse_ledger_csv(concat!(
+        "time,transfer_id,account,asset,type,side,amount,counterparty,balance,link_id,flow_id,",
+        "reporting_currency,price,value,price_time\r\n",
+        "2026-11-01T00:00:01Z,t1,funding,BTC,deposit,credit,0.5,,0.5,,,USD,90000.5,",
+        "45000.25,2026-11-01T00:01:00Z\r\n",
+        "2026-11-01T00:00:02Z,t2,funding,XYZ,deposit,credit,0,,0,,,USD,,0,\r\n",
+    ))
+    .unwrap();
+    assert_eq!(ledger[0].reporting_currency, "USD");
+    assert_eq!(ledger[0].value.as_deref(), Some("45000.25"));
+    // A zero amount values at 0 even without a price.
+    assert_eq!(
+        (ledger[1].price.as_deref(), ledger[1].value.as_deref()),
+        (None, Some("0"))
+    );
+    assert!(ledger[1].price_time.is_none());
+
+    let balances = parse_balances_csv(concat!(
+        "account,asset,opening_balance,credits,debits,closing_balance,movements,",
+        "reporting_currency,opening_price,opening_value,credits_value,debits_value,",
+        "closing_price,closing_value,revaluation,opening_price_time,closing_price_time\r\n",
+        "funding,BTC,1,0.5,0,1.5,1,USD,80000,80000,45000.25,0,90000.5,135000.75,10000.5,",
+        "2026-11-01T00:00:00Z,2026-12-01T00:00:00Z\r\n",
+        "funding,XYZ,0,3,0,3,1,USD,,,,0,,,,,\r\n",
+    ))
+    .unwrap();
+    let b = &balances[0];
+    assert_eq!(b.reporting_currency, "USD");
+    assert_eq!(
+        (
+            b.opening_price.as_deref(),
+            b.opening_value.as_deref(),
+            b.credits_value.as_deref(),
+            b.debits_value.as_deref(),
+            b.closing_price.as_deref(),
+            b.closing_value.as_deref(),
+            b.revaluation.as_deref(),
+        ),
+        (
+            Some("80000"),
+            Some("80000"),
+            Some("45000.25"),
+            Some("0"),
+            Some("90000.5"),
+            Some("135000.75"),
+            Some("10000.5")
+        )
+    );
+    assert!(b.opening_price_time.is_some() && b.closing_price_time.is_some());
+    let x = &balances[1];
+    assert_eq!(
+        (
+            x.opening_price.as_deref(),
+            x.debits_value.as_deref(),
+            x.closing_value.as_deref(),
+            x.revaluation.as_deref()
+        ),
+        (None, Some("0"), None, None)
+    );
+
+    let unvalued = parse_ledger_csv(concat!(
+        "time,transfer_id,account,asset,type,side,amount,counterparty,balance,link_id,flow_id\r\n",
+        "2026-11-01T00:00:01Z,t1,funding,BTC,deposit,credit,0.5,,0.5,,\r\n",
+    ))
+    .unwrap();
+    assert_eq!(unvalued[0].reporting_currency, "");
+    assert!(unvalued[0].price.is_none() && unvalued[0].value.is_none());
+
+    // A price time that is not RFC 3339 is refused, as a row time is.
+    assert!(
+        parse_ledger_csv(concat!(
+            "time,transfer_id,account,asset,type,side,amount,counterparty,balance,link_id,flow_id,",
+            "reporting_currency,price,value,price_time\r\n",
+            "2026-11-01T00:00:01Z,t1,funding,BTC,deposit,credit,0.5,,0.5,,,USD,1,0.5,yesterday\r\n",
+        ))
+        .is_err()
+    );
+}

@@ -19,11 +19,13 @@ use crate::connect::ledger::read::v1::StatementExportServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
 use crate::models::{
-    StatementExport, StatementExportDownloadUrl, StatementExportType, StatementExportsList,
+    StatementExport, StatementExportDownloadUrl, StatementExportFormat, StatementExportType,
+    StatementExportsList,
 };
 use crate::proto::ledger::read::v1::{
     CancelStatementExportRequest, CreateStatementExportRequest,
     GetStatementExportDownloadUrlRequest, GetStatementExportRequest, ListStatementExportsRequest,
+    StatementExportFormat as ProtoStatementExportFormat,
     StatementExportType as ProtoStatementExportType,
 };
 use crate::transport::SharedTransport;
@@ -70,6 +72,17 @@ pub struct CreateStatementExportOptions {
     /// export; the same key with other fields is refused
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`).
     pub idempotency_key: String,
+    /// Value every row in this reporting currency: `USD`. `None` or empty
+    /// sends none, and the file is unvalued, as before. The server refuses
+    /// another currency; it is part of the request, so the same
+    /// idempotency key with another currency is refused
+    /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`). A valued export stays queued
+    /// until the prices of its whole period are final.
+    pub reporting_currency: Option<String>,
+    /// The file's format: CSV, or PDF for an account statement only; another
+    /// type with PDF is refused with [`Error::Validation`] before sending.
+    /// `None` is CSV.
+    pub format: Option<StatementExportFormat>,
 }
 
 #[derive(Clone)]
@@ -160,6 +173,18 @@ impl StatementsService {
                 "{OP} idempotency_key may hold only letters, digits, '.', '_', ':' and '-'"
             )));
         }
+        let format = match opts.format {
+            None => None,
+            Some(StatementExportFormat::Csv) => Some(ProtoStatementExportFormat::CSV),
+            Some(StatementExportFormat::Pdf) => {
+                if opts.export_type != Some(StatementExportType::AccountStatement) {
+                    return Err(Error::validation(format!(
+                        "{OP} format Pdf is for export_type AccountStatement only"
+                    )));
+                }
+                Some(ProtoStatementExportFormat::PDF)
+            }
+        };
         let req = CreateStatementExportRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             start_time: timestamp_field(Some(start)),
@@ -167,6 +192,8 @@ impl StatementsService {
             asset_id: opts.asset_id.unwrap_or(0),
             idempotency_key: opts.idempotency_key,
             r#type: export_type.into(),
+            reporting_currency: opts.reporting_currency.unwrap_or_default(),
+            format: format.map(Into::into).unwrap_or_default(),
             ..Default::default()
         };
         let client = self.export_client();
