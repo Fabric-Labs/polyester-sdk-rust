@@ -361,7 +361,7 @@ fn inventory_lists_every_reply_id_field() {
 /// The messages of the 0.93.3 to 0.93.6 contract changes, and the lifecycle
 /// flow views, whose every field the SDK sets from a parameter or exposes on
 /// a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 57] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 59] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -417,6 +417,8 @@ const FIELD_INVENTORY_MESSAGES: [&str; 57] = [
     "orders.v1.CancelAllOrdersRequest",
     "orders.v1.CancelAllOrdersResponse",
     "orders.v1.CancelAllAfterRequest",
+    "orders.v1.GetModifyOrderResultRequest",
+    "orders.v1.GetModifyOrderResultResponse",
     "auth.v1.MeResponse",
     "polyester.api.v1.RequestErrorDetail",
 ];

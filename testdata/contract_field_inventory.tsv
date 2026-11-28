@@ -200,6 +200,11 @@ orders.v1.ErrorDetail.level_index	covered	Error::level_index
 orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail::price_band_limit (preview rejection)
 orders.v1.ErrorDetail.rate_limit	covered	Error::RateLimit.detail
 orders.v1.ErrorDetail.violations	covered	Error::violations
+orders.v1.GetModifyOrderResultRequest.request_id	covered	OrdersService::get_modify_result request_id
+orders.v1.GetModifyOrderResultRequest.subaccount_id	covered	OrdersService::get_modify_result subaccount_id
+orders.v1.GetModifyOrderResultResponse.phase	covered	ModifyOrderResultStatus.phase
+orders.v1.GetModifyOrderResultResponse.request_id	covered	ModifyOrderResultStatus.request_id
+orders.v1.GetModifyOrderResultResponse.result	covered	ModifyOrderResultStatus.result
 polyester.api.v1.RequestErrorDetail.code	covered	Error::is_request_too_large
 polyester.api.v1.RequestErrorDetail.limit_bytes	covered	Error::request_limit_bytes
 system.v1.GetTimeResponse.server_time_ms	covered	ServerTime.server_time_ms (Client::get_time)
