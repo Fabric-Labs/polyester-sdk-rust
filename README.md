@@ -629,6 +629,13 @@ returns, `preview`'s `rejection.code`, and the `code` of a rejected
 from its error detail's code, or from the name it carries when the detail has
 none. A status item carries only the refusal's name, so a name this SDK does
 not know is kept as sent.
+Known rejection codes use stable labels such as `BAD_QTY`.
+A post-only limit order is checked against a recent best opposite price, as
+create checks it: one that would cross previews not `admissible` with the
+`post_only_cross` rejection. A pegged order is checked at the price its peg
+sets, never at its cap. The check is skipped when no recent price is available
+or a pegged order's price cannot be set from it, and the book can move, so
+create may still refuse the order with `POST_ONLY_CROSS`.
 Preview no longer returns fee/quote estimates. Preview is not deployed on every
 API host, so handle an unimplemented/not-found response and do not make Preview
 a prerequisite for order submission. Fee selection is `FeeAsset::Quote` or, for
@@ -2128,7 +2135,11 @@ in time fails with an `Error::Api` code from `errors::order_codes::OUTCOME_UNKNO
 `ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN` or `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`). It may
 still apply, so `mutation_outcome_unknown()` is true and `is_retryable()` is false: a blind retry
 can place a second order. Read the order or trigger back, and reuse the same idempotency key if you
-send it again. `AUTH_TEMPORARILY_UNAVAILABLE` and `ERROR_CODE_ACCOUNT_REPAIRING` are retryable and
+send it again. For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send again, and
+a repeat may answer `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS` while the first is still being applied
+(wait and send it again, or read the trigger); before retrying a pause, resume or modify, read the
+trigger with `TriggersService::get_by_id`, or list an OCO's legs by its order list ID or client list
+ID. `AUTH_TEMPORARILY_UNAVAILABLE` and `ERROR_CODE_ACCOUNT_REPAIRING` are retryable and
 changed nothing, so `mutation_outcome_unknown()` is false for them. So is
 `order_codes::REQUEST_DEADLINE_EXCEEDED` (`ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`, REST 400
 `REQUEST_DEADLINE_EXCEEDED`, ConnectRPC `failed_precondition`), which refuses an order or trigger

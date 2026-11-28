@@ -1355,6 +1355,14 @@ impl OrdersService {
     /// sizing / protected price-bound values resolved during evaluation. A
     /// preview is advisory; account, market, and policy inputs may change, and
     /// create always evaluates the intent again.
+    ///
+    /// A post-only limit order is checked against a recent best opposite
+    /// price, as create checks it: one that would cross previews not
+    /// admissible with `post_only_cross`. A pegged order is checked at the
+    /// price its peg sets, never at its cap. The check is skipped when no
+    /// recent price is available or a pegged order's price cannot be set from
+    /// it, and the book can move, so create may still refuse the order with
+    /// `POST_ONLY_CROSS`.
     pub async fn preview(&self, params: PreviewOrderParams) -> Result<PreviewOrderResult> {
         self.ctx.wait_for_catalogs().await?;
         let market = self
@@ -1648,6 +1656,11 @@ impl OrdersService {
     /// - `not_found` ([`Error::Api`] with code `NotFound`) means the account
     ///   has no retained batch with this ID: none was accepted for it, or the
     ///   window ended. It never proves that a replacement was rejected.
+    ///
+    /// Only a batch that admitted at least one item keeps its result, with
+    /// its original `accepted_ts_ns`: one whose every item was rejected keeps
+    /// none, so a repeat under its request ID is evaluated as a new request
+    /// and this read answers `not_found` for it.
     ///
     /// After the window, reconcile the individual orders with [`Self::get`],
     /// by each item's old and replacement order IDs, and never send an

@@ -471,6 +471,7 @@ impl TriggersService {
     /// Once a create, modify, pause or resume has answered, this returns the
     /// trigger as changed: it retries `unavailable` (HTTP 503) with the same
     /// request, as [`Self::list`] does, and never falls back to a cached copy.
+    /// A trigger that has ended stays readable with no expiry.
     pub async fn get(&self, mut req: GetTriggerRequest) -> Result<Option<Trigger>> {
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         self.get_scoped(req).await
@@ -1661,6 +1662,13 @@ impl TriggersService {
     /// ended, nothing to do" for a trigger you know you created; read it with
     /// [`Self::get_by_id`] for how it ended. `TRIGGER_NOT_FOUND` also names an
     /// ID that is none of the account's triggers.
+    ///
+    /// Read the status a resume leaves from the result rather than assume
+    /// `armed`: a standalone stop-loss or take-profit resumes `armed`; a
+    /// trailing stop `armed`, or `created` while its activation price has not
+    /// activated it; an attached leg `running` once its parent order has a
+    /// settled fill, else `created`; an OCO leg `running`. A TWAP or ladder
+    /// cannot be paused or resumed.
     ///
     /// The trigger's own market is used: an API key limited to some markets
     /// is judged on that pair, and is refused `ERROR_CODE_API_KEY_MARKET_DENY`

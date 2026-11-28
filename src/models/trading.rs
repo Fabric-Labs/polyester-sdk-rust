@@ -861,6 +861,11 @@ impl TrailingStop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedRiskLegState {
     /// Lowercase lifecycle label, or `UNKNOWN(<number>)` for a future enum.
+    /// `created` while the parent order has no executable settled exposure,
+    /// and `running` once settled fills move it there, even if no full
+    /// quantity step remains; the leg can fire only while a full quantity
+    /// step is available, and stays `running` when it fires, with its child
+    /// order. An attached leg never shows `armed`.
     pub status: String,
     /// Nanoseconds since epoch as a decimal string; empty when not armed.
     pub armed_ts_ns: String,
@@ -1043,6 +1048,9 @@ pub struct BatchReplaceOrdersResult {
     pub results: Vec<BatchReplaceAdmissionItem>,
     pub accepted_count: u32,
     pub rejected_count: u32,
+    /// When the account's trading engine admitted the batch, in nanoseconds
+    /// since the Unix epoch. A replay of the batch under the same request ID
+    /// returns the same value.
     pub accepted_ts_ns: u64,
 }
 
