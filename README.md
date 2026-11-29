@@ -2569,8 +2569,10 @@ back with the same ones.
 Each row also carries the rolling stats: `open_24h` (the open `change_24h_bps`
 is measured from), `trade_count_24h`, `vwap_24h`, `open_utc_day` (the price at
 00:00 UTC) and `stats_1h`, `stats_4h` and `stats_7d` (`RollingWindowStats`:
-`open`, `high`, `low` and `change_bps`). One the server has no value for yet,
-such as a window whose open is unavailable, is `None`, never zero.
+`open`, `high`, `low` and `change_bps`). Only an unavailable value reads as
+absent: an open sent as 0, a window left out or a VWAP left out is `None`,
+never zero. A VWAP the server sends is kept even at 0, and so is a trade count
+of 0.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
