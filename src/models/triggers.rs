@@ -535,12 +535,15 @@ pub struct BatchCancelTriggersResultItem {
     pub status: String,
     /// The requested trigger's public ID.
     pub trigger_id: String,
-    /// Rejection code, empty when accepted. `TRIGGER_NOT_FOUND`: no trigger
-    /// of the account has this ID. `TRIGGER_STATUS_INVALID`: the trigger has
-    /// already ended; treat it as done. `RATE_LIMIT_EXCEEDED`,
-    /// `PAIR_BACKLOGGED` and `TRIGGER_CONTROL_IN_PROGRESS`: retry the trigger
-    /// in a new request with a new `request_id`. Other codes are those
-    /// `triggers.cancel` returns.
+    /// Rejection code, empty when accepted, named as [`crate::Error::Api`]'s
+    /// `code` from `triggers.cancel` and every order path name it:
+    /// `ERROR_CODE_TRIGGER_NOT_FOUND`: no trigger of the account has this ID.
+    /// `ERROR_CODE_TRIGGER_STATUS_INVALID`: the trigger has already ended;
+    /// treat it as done. `ERROR_CODE_RATE_LIMIT_EXCEEDED`,
+    /// `ERROR_CODE_PAIR_BACKLOGGED` and `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS`:
+    /// retry the trigger in a new request with a new `request_id`. Other codes
+    /// are those `triggers.cancel` returns, and `UNKNOWN_ERROR_CODE(<n>)` for a
+    /// number this SDK does not know.
     pub code: String,
     /// Rate-limit guidance, when the item was rate limited.
     pub rate_limit: Option<super::RateLimitDetail>,

@@ -11,7 +11,7 @@ use super::money::{
     decode_qty_scaled_allow_zero,
 };
 use crate::codecs::scalars::{TsNs, format_optional_uint64_id, format_uint64_id, u128_to_str};
-use crate::errors::{Error, Result};
+use crate::errors::{Error, Result, order_codes, order_error_code, order_refusal_code};
 use crate::models::{
     AttachedRisk, AttachedRiskLegState, BatchCancelOrdersResult, BatchCancelResultItem,
     BatchCreateOrdersResult, BatchCreateResultItem, BatchReplaceAdmissionItem,
@@ -642,14 +642,7 @@ pub(super) fn field_violations_from_proto(msg: Option<&ErrorDetail>) -> Vec<Orde
 
 fn order_error_detail_from_proto(msg: &ErrorDetail, symbol: Option<String>) -> OrderErrorDetail {
     OrderErrorDetail {
-        code: match msg.code.as_known() {
-            Some(code) => code
-                .proto_name()
-                .strip_prefix("ERROR_CODE_")
-                .unwrap_or(code.proto_name())
-                .to_owned(),
-            None => format!("UNKNOWN_ERROR_CODE({})", msg.code.to_i32()),
-        },
+        code: order_error_code(msg.code),
         violations: field_violations_from_proto(Some(msg)),
         rate_limit: msg
             .rate_limit
@@ -866,14 +859,14 @@ pub fn batch_create_from_proto(msg: &BatchCreateOrdersResponse) -> Result<BatchC
                 Some(batch_create_result_item::Outcome::Rejected(value)) => {
                     rejected += 1;
                     out.status = "rejected".to_owned();
-                    out.code = value
-                        .error
-                        .as_option()
-                        .map(|err| match err.code.as_known() {
-                            Some(code) => code.proto_name().to_owned(),
-                            None => format!("UNKNOWN_ERROR_CODE({})", err.code.to_i32()),
-                        })
-                        .unwrap_or_else(|| "ERROR_CODE_UNSPECIFIED".to_owned());
+                    out.code = value.error.as_option().map_or_else(
+                        || {
+                            order_error_code(buffa::EnumValue::Known(
+                                crate::proto::orders::v1::ErrorCode::ERROR_CODE_UNSPECIFIED,
+                            ))
+                        },
+                        |err| order_error_code(err.code),
+                    );
                     out.rate_limit = value.error.as_option().and_then(|err| {
                         err.rate_limit
                             .as_option()
@@ -944,7 +937,7 @@ pub fn batch_cancel_from_proto(msg: &BatchCancelOrdersResponse) -> Result<BatchC
             // Zero is no order: an unresolved item stays empty instead of "0".
             order_id: optional_order_id(item.order_id).unwrap_or_default(),
             client_order_id: item.client_order_id.clone(),
-            code: item.code.clone(),
+            code: order_refusal_code(item.error.as_option(), &item.code),
             rate_limit: item.error.as_option().and_then(|err| {
                 err.rate_limit
                     .as_option()
@@ -1014,7 +1007,7 @@ pub fn batch_replace_from_proto(
             replacement_order_id: optional_order_id(item.replacement_order_id).unwrap_or_default(),
             client_order_id: item.client_order_id.clone(),
             action_taken: modify_action_name(item.action_taken),
-            code: item.code.clone(),
+            code: order_refusal_code(item.error.as_option(), &item.code),
             rate_limit: item.error.as_option().and_then(|err| {
                 err.rate_limit
                     .as_option()
@@ -1107,7 +1100,7 @@ pub fn batch_replace_status_from_proto(
             replacement_order_id,
             action_taken: modify_action_name(item.action_taken),
             order_status: enum_value_order_status(item.order_status).to_owned(),
-            code: item.code.clone(),
+            code: order_codes::from_status_code(&item.code).unwrap_or_default(),
             updated_ts_ns,
         });
     }
@@ -3047,7 +3040,7 @@ mod tests {
         .unwrap();
         assert_eq!(preview.admissible, Some(false));
         let rejection = preview.rejection.expect("rejection");
-        assert_eq!(rejection.code, "BAD_QTY");
+        assert_eq!(rejection.code, "ERROR_CODE_BAD_QTY");
         assert!(rejection.rate_limit.is_none());
         assert_eq!(rejection.violations.len(), 1);
         assert_eq!(rejection.violations[0].field_path, "order.base_qty_scaled");
@@ -3096,7 +3089,7 @@ mod tests {
         )
         .unwrap();
         let rejection = preview.rejection.expect("rejection");
-        assert_eq!(rejection.code, "PRICE_BAND_VIOLATION");
+        assert_eq!(rejection.code, "ERROR_CODE_PRICE_BAND_VIOLATION");
         let limit = rejection.price_band_limit.expect("band limit");
         assert_eq!(limit.as_ticks(), 1_837_500_000_000);
         assert_eq!(limit.symbol(), Some("ETH-USDT"));
@@ -3520,7 +3513,7 @@ mod tests {
                 rejected.status.as_str(),
                 rejected.code.as_str()
             ),
-            (1, "rejected", "PRICE_TICK_SIZE")
+            (1, "rejected", "ERROR_CODE_PRICE_TICK_SIZE")
         );
         assert_eq!(
             rejected.violations[0].field_path,
@@ -3898,11 +3891,8 @@ mod tests {
         .expect("a refusal after admission is a valid status");
         let item = &status.items[0];
         assert_eq!(item.phase, "rejected");
-        assert_eq!(item.code, "POST_ONLY_CROSS");
-        assert_eq!(
-            item.error_code().as_deref(),
-            Some("ERROR_CODE_POST_ONLY_CROSS")
-        );
+        // One field, named as a single modify's error names it.
+        assert_eq!(item.code, "ERROR_CODE_POST_ONLY_CROSS");
         // The planned successor never became an order.
         assert_eq!(item.replacement_order_id, "");
         assert_eq!(item.old_order_id, format_uint64_id(1));

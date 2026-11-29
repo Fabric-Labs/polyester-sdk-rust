@@ -465,7 +465,7 @@ async fn batch_cancel_returns_each_triggers_result() {
         assert!(accepted.rate_limit.is_none() && accepted.violations.is_empty());
         assert_eq!(rejected.status, "rejected", "{wire:?}");
         assert_eq!(rejected.trigger_id, id(40), "{wire:?}");
-        assert_eq!(rejected.code, "RATE_LIMIT_EXCEEDED", "{wire:?}");
+        assert_eq!(rejected.code, "ERROR_CODE_RATE_LIMIT_EXCEEDED", "{wire:?}");
         assert_eq!(
             rejected.rate_limit.as_ref().and_then(|r| r.retry_after_ms),
             Some(250),

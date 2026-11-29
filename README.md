@@ -616,7 +616,19 @@ attached risk). The host runs an admissibility check only: no hold is placed,
 and `client_order_id` is accepted but not claimed. The result reports
 `admissible`, optional typed `rejection` (`OrderErrorDetail`), optional
 `resolved_base_qty`, optional `protected_price_bound`, and `evaluated_at_ms`.
-Known rejection codes use stable labels such as `BAD_QTY`.
+The rejection's `code` names the refusal as `create` would refuse it
+(`ERROR_CODE_BAD_QTY`).
+
+Every order path names a refusal in one field, `code`, in one form: the one
+`Error::Api`'s `code` uses, the full `orders.v1.ErrorCode` name such as
+`ERROR_CODE_MIN_QTY`, or `UNKNOWN_ERROR_CODE(n)` for a number this SDK does
+not know. That is the code of the error `create` (and `triggers.cancel`)
+returns, `preview`'s `rejection.code`, and the `code` of a rejected
+`batch_create` item, `batch_replace` item, batch replace status item,
+`batch_cancel` item and `triggers.batch_cancel` item. A batch item is named
+from its error detail's code, or from the name it carries when the detail has
+none. A status item carries only the refusal's name, so a name this SDK does
+not know is kept as sent.
 Preview no longer returns fee/quote estimates. Preview is not deployed on every
 API host, so handle an unimplemented/not-found response and do not make Preview
 a prerequisite for order submission. Fee selection is `FeeAsset::Quote` or, for
@@ -969,7 +981,7 @@ far from the market an order may be priced or trade: `lower_bps`, `upper_bps`
 and `reference_window_ms`. With the band's reference price R and tick size T,
 the limits are `ceil(R * (1 - lower_bps / 10000) / T) * T` and
 `floor(R * (1 + upper_bps / 10000) / T) * T`. A limit buy above the upper
-limit or a limit sell below the lower one is refused `PRICE_BAND_VIOLATION`; a
+limit or a limit sell below the lower one is refused `ERROR_CODE_PRICE_BAND_VIOLATION`; a
 market order trades only to the limit and the rest is canceled with
 `cancel_reason` `price_band`. R is not published; the last trade price is a
 close estimate.
@@ -2180,18 +2192,19 @@ A REST HTTP 403 problem that refuses the operation rather than the key, such as
 `Error::PermissionDenied { code, message, endpoint, .. }`: the key works, but its
 account, sub-account role or policy does not allow this call. It is not retryable.
 A ConnectRPC `permission_denied` with an `orders.v1.ErrorDetail` is the same
-`Error::PermissionDenied`, with `code` spelled as REST spells it, without the
-`ERROR_CODE_` prefix (`POLICY_SPOT_TRADE_DENY`, not
-`ERROR_CODE_POLICY_SPOT_TRADE_DENY`), and `endpoint` the called procedure.
-Order permission refusals name which policy to change: `API_KEY_SPOT_TRADE_DENY`
+`Error::PermissionDenied`, and `endpoint` the called procedure. Over either
+transport, an order permission refusal's `code` is the full `orders.v1.ErrorCode`
+name, as every order path names a refusal (`ERROR_CODE_POLICY_SPOT_TRADE_DENY`,
+not `POLICY_SPOT_TRADE_DENY`).
+Order permission refusals name which policy to change: `ERROR_CODE_API_KEY_SPOT_TRADE_DENY`
 (enable Spot Trading Write, `TRADE_SPOT`, on the API key's policy; also when
-neither policy grants it), `API_KEY_POLICY_REQUIRED` (the key has no policy, so
-no permissions: attach one), `POLICY_SPOT_TRADE_DENY` (enable it on the
-sub-account's policy), `API_KEY_MARKET_DENY` (a main-account key whose own
-market list excludes the pair) and `POLICY_MARKET_DENY`. A trigger resume or
+neither policy grants it), `ERROR_CODE_API_KEY_POLICY_REQUIRED` (the key has no policy, so
+no permissions: attach one), `ERROR_CODE_POLICY_SPOT_TRADE_DENY` (enable it on the
+sub-account's policy), `ERROR_CODE_API_KEY_MARKET_DENY` (a main-account key whose own
+market list excludes the pair) and `ERROR_CODE_POLICY_MARKET_DENY`. A trigger resume or
 modify by a key limited to some markets is judged on the trigger's own pair,
 whether or not the request names it: it needs no `symbol`, and
-`API_KEY_MARKET_DENY` there can mean the trigger's own pair is outside the
+`ERROR_CODE_API_KEY_MARKET_DENY` there can mean the trigger's own pair is outside the
 key's markets.
 
 Services answer the same reasons with a ConnectRPC `unauthenticated` error and an
@@ -2382,10 +2395,9 @@ it only with other values of the same account. An ID received before the
 exchange made it opaque reads `not_found`; reconcile those batches by their
 orders. An item's `updated_ts_ns` is an
 observation time, not the refusal's identity. A
-refused item reads `rejected` with `code`, the refusal without its
-`ERROR_CODE_` prefix (`POST_ONLY_CROSS`); `item.error_code()` gives the full
-code an `Error::Api` from a single modify carries (`ERROR_CODE_POST_ONLY_CROSS`),
-and keeps a code this SDK does not know unchanged. The order keeps its previous
+refused item reads `rejected` with `code`, the refusal as an `Error::Api`
+from a single modify names it (`ERROR_CODE_POST_ONLY_CROSS`); a name this SDK
+does not know is kept unchanged. The order keeps its previous
 price and quantity under `old_order_id`, and the item has no
 `replacement_order_id`. The server keeps a batch's status for 60 seconds: the
 helper stops at the end of that window (or an earlier `timeout`) with

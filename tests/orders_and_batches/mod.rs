@@ -404,7 +404,7 @@ async fn batch_cancel_keeps_an_unresolved_order_id_empty() {
             result.results[1].client_order_id.as_str(),
             result.results[1].code.as_str()
         ),
-        ("missing", "ORDER_UNKNOWN")
+        ("missing", "ERROR_CODE_ORDER_UNKNOWN")
     );
 }
 
