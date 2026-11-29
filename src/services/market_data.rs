@@ -215,11 +215,8 @@ impl MarketDataService {
     pub async fn get_trades_with(&self, opts: GetTradesOpts) -> Result<MarketTradesResult> {
         let limit = opts.limit.unwrap_or(0);
         check_limit("get_trades", limit, MARKET_TRADES_LIMIT_MAX)?;
-        // Decoded with the pair's catalog scales.
-        self.ctx.wait_for_catalogs().await?;
-        let symbol_id =
-            self.resolve_symbol_id(opts.symbol.as_deref(), opts.symbol_id, "get_trades")?;
-        let quantity_scale = self.require_quantity_scale(symbol_id, "get_trades")?;
+        // The input alone decides these, so they are refused before the
+        // catalog wait: an unavailable catalog never hides them.
         let page_token = opts.page_token.unwrap_or_default();
         let start = Self::trades_bound(opts.start, opts.start_ts_ns, "start")?;
         let end = Self::trades_bound(opts.end, opts.end_ts_ns, "end")?;
@@ -245,6 +242,11 @@ impl MarketDataService {
                 )));
             }
         }
+        // Decoded with the pair's catalog scales.
+        self.ctx.wait_for_catalogs().await?;
+        let symbol_id =
+            self.resolve_symbol_id(opts.symbol.as_deref(), opts.symbol_id, "get_trades")?;
+        let quantity_scale = self.require_quantity_scale(symbol_id, "get_trades")?;
         let req = GetTradesRequest {
             symbol_id,
             limit,

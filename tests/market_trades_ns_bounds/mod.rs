@@ -197,3 +197,59 @@ async fn invalid_bounds_are_refused_before_sending() {
         assert!(sent.lock().unwrap().is_empty(), "{case}: sent");
     }
 }
+
+/// The bounds' own checks need only the input: with the catalog unavailable
+/// they still refuse with `Error::Validation`, never `Error::CatalogHydration`,
+/// and nothing is sent.
+#[tokio::test]
+async fn invalid_bounds_are_refused_before_the_catalog_is_awaited() {
+    use super::hardening_support::HttpScript;
+    for (case, opts) in [
+        (
+            "end both ways",
+            GetTradesOpts {
+                end: Some(1_796_045_993),
+                end_ts_ns: Some(TRADE_TS_NS),
+                ..opts()
+            },
+        ),
+        (
+            "seconds start after a nanosecond end",
+            GetTradesOpts {
+                start: Some(1_796_045_994),
+                end_ts_ns: Some(TRADE_TS_NS),
+                ..opts()
+            },
+        ),
+        (
+            "a nanosecond bound with after_trade_id",
+            GetTradesOpts {
+                after_trade_id: Some(0),
+                start_ts_ns: Some(TRADE_TS_NS),
+                ..opts()
+            },
+        ),
+    ] {
+        let trades = Arc::new(Mutex::new(0usize));
+        let seen = trades.clone();
+        // Every catalog read fails, so the catalog never loads.
+        let http = MockHttpServer::spawn(move |req| {
+            if req.path.ends_with("/GetTrades") {
+                *seen.lock().unwrap() += 1;
+            }
+            HttpScript::NotFound
+        })
+        .await;
+        let client = Client::new(Config {
+            api_url: http.base_url(),
+            hydrate_catalogs: true,
+            timeout: std::time::Duration::from_millis(500),
+            catalog_timeout: Some(std::time::Duration::from_millis(500)),
+            ..Default::default()
+        })
+        .expect("client");
+        let err = client.market_data.get_trades_with(opts).await.unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{case}: {err:?}");
+        assert_eq!(*trades.lock().unwrap(), 0, "{case}: GetTrades sent");
+    }
+}
