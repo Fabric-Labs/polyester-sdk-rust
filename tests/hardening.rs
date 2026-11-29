@@ -55,6 +55,8 @@ mod market_overview_sort;
 mod market_overview_stats;
 #[path = "market_tif/mod.rs"]
 mod market_tif;
+#[path = "market_trades_ns_bounds/mod.rs"]
+mod market_trades_ns_bounds;
 #[path = "modify_zero_values/mod.rs"]
 mod modify_zero_values;
 #[path = "optional_market_filters/mod.rs"]
