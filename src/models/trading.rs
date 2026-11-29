@@ -513,6 +513,9 @@ pub struct BatchCreateResultItem {
     pub status: String,
     pub order_id: String,
     pub client_order_id: String,
+    /// A rejected item's refusal as [`crate::Error::Api`]'s `code` and every
+    /// other order path name it (`ERROR_CODE_MIN_QTY`), or
+    /// `UNKNOWN_ERROR_CODE(<n>)` for a number this SDK does not know.
     pub code: String,
     pub rate_limit: Option<super::RateLimitDetail>,
     /// Public ID of the order that already holds this client order ID, when
@@ -576,9 +579,13 @@ pub struct BatchCancelItem {
 pub struct BatchCancelResultItem {
     pub status: String,
     /// The order the item resolved to, empty when the server resolved none
-    /// (an `ORDER_UNKNOWN` rejection by client order ID).
+    /// (an `ERROR_CODE_ORDER_UNKNOWN` rejection by client order ID).
     pub order_id: String,
     pub client_order_id: String,
+    /// A rejected item's refusal as [`crate::Error::Api`]'s `code` and every
+    /// other order path name it (`ERROR_CODE_ORDER_UNKNOWN`), or
+    /// `UNKNOWN_ERROR_CODE(<n>)` for a number this SDK does not know. Empty
+    /// for an accepted item.
     pub code: String,
     pub rate_limit: Option<super::RateLimitDetail>,
     /// Field violations a rejection names, in the order the server sent them;
@@ -968,6 +975,10 @@ pub struct BatchReplaceAdmissionItem {
     /// quantity is at or below it. Keep tracking `old_order_id`. Empty for a
     /// rejected item.
     pub action_taken: String,
+    /// A rejected item's refusal as [`crate::Error::Api`]'s `code` and every
+    /// other order path name it (`ERROR_CODE_MIN_QTY`), or
+    /// `UNKNOWN_ERROR_CODE(<n>)` for a number this SDK does not know. Empty for
+    /// an admitted item.
     pub code: String,
     pub rate_limit: Option<super::RateLimitDetail>,
     /// Public ID of the order that already holds the item's new client order
@@ -1009,8 +1020,10 @@ pub struct BatchReplaceStatusItem {
     /// until known and for a rejected item.
     pub action_taken: String,
     pub order_status: String,
-    /// The refusal's error code without its `ERROR_CODE_` prefix, such as
-    /// `POST_ONLY_CROSS`; see [`Self::error_code`].
+    /// The refusal as [`crate::Error::Api`]'s `code` from a single modify and
+    /// every other order path name it, such as `ERROR_CODE_POST_ONLY_CROSS`.
+    /// The server sends only the name, so a name this SDK does not know is
+    /// kept as sent.
     pub code: String,
     pub updated_ts_ns: u64,
 }
@@ -1024,17 +1037,6 @@ pub struct BatchReplaceStatusResult {
     pub rejected_count: u32,
     pub accepted_ts_ns: u64,
     pub updated_ts_ns: u64,
-}
-
-impl BatchReplaceStatusItem {
-    /// The refusal's code as an orders error code, the same string an
-    /// [`crate::Error::Api`] from a single modify carries: `code` with the
-    /// `ERROR_CODE_` prefix, such as `ERROR_CODE_POST_ONLY_CROSS`. A code this
-    /// SDK version does not know is returned unchanged. `None` when the item
-    /// has no code.
-    pub fn error_code(&self) -> Option<String> {
-        crate::errors::order_codes::from_status_code(&self.code)
-    }
 }
 
 impl BatchReplaceStatusResult {
@@ -1568,13 +1570,15 @@ pub struct OrderFieldViolation {
 /// Typed rejection detail when a preview (or related) admission check fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderErrorDetail {
-    /// Public error code label (for example `BAD_QTY`), or
-    /// `UNKNOWN_ERROR_CODE(<n>)` for open-enum forward compatibility.
+    /// The refusal as [`crate::Error::Api`]'s `code` and every other order
+    /// path name it: the full `orders.v1.ErrorCode` name (for example
+    /// `ERROR_CODE_BAD_QTY`), or `UNKNOWN_ERROR_CODE(<n>)` for a number this
+    /// SDK does not know.
     pub code: String,
     pub violations: Vec<OrderFieldViolation>,
     /// Structured quota rejection when `ErrorDetail.rate_limit` is present.
     pub rate_limit: Option<super::RateLimitDetail>,
-    /// With `PRICE_BAND_VIOLATION` on a preview, the band limit the order's
+    /// With `ERROR_CODE_PRICE_BAND_VIOLATION` on a preview, the band limit the order's
     /// limit price is past, as the market last published its band: the
     /// highest admitted price for a buy, the lowest for a sell, both edges
     /// admitted. `None` for every other rejection. A preview with no current

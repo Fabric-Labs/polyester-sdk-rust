@@ -709,7 +709,7 @@ pub fn batch_cancel_triggers_from_proto(
         results.push(BatchCancelTriggersResultItem {
             status: status.to_owned(),
             trigger_id: format_uint64_id(item.trigger_id),
-            code: item.code.clone(),
+            code: crate::errors::order_refusal_code(item.error.as_option(), &item.code),
             rate_limit: item.error.as_option().and_then(|err| {
                 err.rate_limit
                     .as_option()
@@ -1741,7 +1741,7 @@ mod tests {
         assert_eq!(ok.results[0].code, "");
         assert_eq!(ok.results[1].status, "rejected");
         assert_eq!(ok.results[1].trigger_id, format_uint64_id(43));
-        assert_eq!(ok.results[1].code, "TRIGGER_NOT_FOUND");
+        assert_eq!(ok.results[1].code, "ERROR_CODE_TRIGGER_NOT_FOUND");
         assert_eq!((ok.accepted_count, ok.rejected_count), (1, 1));
 
         let mismatch = BatchCancelTriggersResponse {

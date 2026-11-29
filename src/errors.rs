@@ -276,9 +276,10 @@ pub enum Error {
     /// A server-side failure, or an HTTP error that can't prove a refusal: a
     /// 5xx, or a 4xx other than 401 and 403 with no code the contract
     /// defines (a gateway or an edge can send those too). Its outcome is
-    /// unknown. `code` keeps the answer's code (a 503 problem's
-    /// `UPSTREAM_ERROR`, a service detail's code, or an unrecognised code kept
-    /// for diagnosis), `status` the HTTP status when known, and `retry_after`
+    /// unknown. `code` keeps the answer's code (a service detail's code, a
+    /// REST problem's order code named as every order path names it, such as
+    /// a 503's `ERROR_CODE_UPSTREAM_ERROR`, or an unrecognised code kept for
+    /// diagnosis), `status` the HTTP status when known, and `retry_after`
     /// the delay in seconds a temporary failure's `Retry-After` (or
     /// `Retry-After-Ms`) asked for, on an HTTP 503 or 502 answer or a
     /// ConnectRPC `unavailable` one. The SDK's own retries of safe reads wait
@@ -806,27 +807,22 @@ pub mod order_codes {
             .collect()
     });
 
-    /// An orders error code given without its `ERROR_CODE_` prefix, as
-    /// `GetBatchReplaceStatus` items carry it, as the full code an
-    /// [`super::Error::Api`] carries. A code this SDK version does not know
-    /// is kept unchanged. `None` for an empty code.
+    /// An orders error code given as its name, with or without the
+    /// `ERROR_CODE_` prefix, as batch replace items carry it, named as every
+    /// order path and an [`super::Error::Api`] name it
+    /// (`ERROR_CODE_POST_ONLY_CROSS`). A name this SDK version does not know
+    /// carries no number, so it is kept unchanged. `None` for an empty code.
     pub fn from_status_code(code: &str) -> Option<String> {
         if code.is_empty() {
             return None;
         }
         let prefixed = format!("ERROR_CODE_{code}");
-        let known = |name: &str| {
-            ErrorCode::values()
-                .iter()
-                .any(|value| value.proto_name() == name)
-        };
-        Some(if known(code) {
-            code.to_owned()
-        } else if known(&prefixed) {
-            prefixed
-        } else {
-            code.to_owned()
-        })
+        let known =
+            ErrorCode::from_proto_name(code).or_else(|| ErrorCode::from_proto_name(&prefixed));
+        Some(known.map_or_else(
+            || code.to_owned(),
+            |known| super::order_error_code(buffa::EnumValue::Known(known)),
+        ))
     }
 }
 
@@ -1095,10 +1091,7 @@ fn future_code_label(detail: &ErrorDetail) -> Option<String> {
 /// write that may have applied, or `None`.
 pub(crate) fn outcome_unknown_code(detail: &ErrorDetail) -> Option<String> {
     let order = decode_order_error_detail(detail)?;
-    let code = known_or_unknown_code(
-        order.code.as_known().map(|c| c.proto_name()),
-        order.code.to_i32(),
-    );
+    let code = order_error_code(order.code);
     is_outcome_unknown_code(&code).then_some(code)
 }
 
@@ -1179,8 +1172,9 @@ impl Error {
     pub(crate) fn with_http_problem(mut self, value: crate::problem::HttpProblem) -> Self {
         match &mut self {
             Self::GatewayTimeout { code, problem, .. } => {
+                // An order code reads as every order path names it.
                 if code.is_none() && !value.code.is_empty() {
-                    *code = Some(value.code.clone());
+                    *code = order_codes::from_status_code(&value.code);
                 }
                 *problem = Some(Box::new(value));
             }
@@ -1190,9 +1184,11 @@ impl Error {
             | Self::TimestampSkew { problem, .. }
             | Self::SessionRequired { problem, .. } => *problem = Some(Box::new(value)),
             Self::Server { code, .. } => {
-                // A REST problem's code, such as a 503's UPSTREAM_ERROR.
+                // A REST problem's code: an order code reads as every order
+                // path names it (ERROR_CODE_UPSTREAM_ERROR), and any other
+                // code (SERVICE_UNAVAILABLE) as sent.
                 if code.is_none() && !value.code.is_empty() {
-                    *code = Some(value.code);
+                    *code = order_codes::from_status_code(&value.code);
                 }
             }
             Self::Api { metadata, .. } => {
@@ -2111,7 +2107,10 @@ pub(crate) fn typed_detail_code(detail: &ErrorDetail) -> Option<String> {
     }
     decode_auth_error_detail(detail)
         .and_then(|d| label(&d.code))
-        .or_else(|| decode_order_error_detail(detail).and_then(|d| label(&d.code)))
+        .or_else(|| {
+            decode_order_error_detail(detail)
+                .and_then(|d| (d.code.to_i32() != 0).then(|| order_error_code(d.code)))
+        })
         .or_else(|| decode_transfer_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_withdraw_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_ledger_error_detail(detail).and_then(|d| label(&d.code)))
@@ -2277,12 +2276,7 @@ pub(crate) fn retryable_resource_code(code: &str) -> bool {
 /// An `orders.v1.ErrorDetail.cause_code`, spelled like the error's own
 /// code; `None` when unspecified.
 fn ladder_cause_code(detail: &OrderErrorDetail) -> Option<String> {
-    (detail.cause_code.to_i32() != 0).then(|| {
-        known_or_unknown_code(
-            detail.cause_code.as_known().map(|c| c.proto_name()),
-            detail.cause_code.to_i32(),
-        )
-    })
+    (detail.cause_code.to_i32() != 0).then(|| order_error_code(detail.cause_code))
 }
 
 fn rate_limit_error(
@@ -3045,6 +3039,24 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
 /// this SDK version does not know yet, so the server's code is never lost.
 pub(crate) fn known_or_unknown_code(known: Option<&str>, raw: i32) -> String {
     known.map_or_else(|| format!("UNKNOWN_ERROR_CODE({raw})"), str::to_owned)
+}
+
+/// An Orders API refusal as every order path names it, and as
+/// [`Error::Api`]'s `code` does: the full `orders.v1.ErrorCode` name
+/// (`ERROR_CODE_MIN_QTY`), or `UNKNOWN_ERROR_CODE(<number>)` for a number
+/// this SDK does not know.
+pub(crate) fn order_error_code(code: buffa::EnumValue<OrderErrorCode>) -> String {
+    known_or_unknown_code(code.as_known().map(|c| c.proto_name()), code.to_i32())
+}
+
+/// A batch item's refusal as [`order_error_code`] names it: from the code of
+/// its `orders.v1.ErrorDetail`, or from the name the item carries when the
+/// detail has no code. Empty for an item with neither.
+pub(crate) fn order_refusal_code(detail: Option<&OrderErrorDetail>, name: &str) -> String {
+    match detail {
+        Some(detail) if detail.code.to_i32() != 0 => order_error_code(detail.code),
+        _ => order_codes::from_status_code(name).unwrap_or_default(),
+    }
 }
 
 #[cfg(test)]

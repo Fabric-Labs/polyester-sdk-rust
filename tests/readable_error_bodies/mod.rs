@@ -1336,7 +1336,7 @@ async fn service_unavailable_keeps_its_code_and_retry_after() {
         matches!(
             &err,
             Error::Server { code: Some(code), answer: Some(answer), .. }
-                if code == "UPSTREAM_ERROR" && answer.status == 503 && answer.retry_after == Some(30.0)
+                if code == "ERROR_CODE_UPSTREAM_ERROR" && answer.status == 503 && answer.retry_after == Some(30.0)
         ),
         "{err:?}"
     );

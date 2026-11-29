@@ -63,6 +63,8 @@ mod optional_market_filters;
 mod order_by_symbol_id;
 #[path = "order_read_scales/mod.rs"]
 mod order_read_scales;
+#[path = "order_refusal_code_form/mod.rs"]
+mod order_refusal_code_form;
 #[path = "order_trades_wait/mod.rs"]
 mod order_trades_wait;
 #[path = "order_write_results/mod.rs"]
@@ -5228,10 +5230,7 @@ async fn l2_wait_batch_replace_polls_until_no_item_is_admitted() {
         assert_eq!(calls.load(Ordering::SeqCst), 4);
         let item = &status.items[0];
         assert_eq!(item.phase, "rejected");
-        assert_eq!(
-            item.error_code().as_deref(),
-            Some("ERROR_CODE_POST_ONLY_CROSS")
-        );
+        assert_eq!(item.code, "ERROR_CODE_POST_ONLY_CROSS");
         assert_eq!(item.replacement_order_id, "");
     }
 }
