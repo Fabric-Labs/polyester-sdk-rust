@@ -54,12 +54,20 @@ pub struct GetTradesOpts {
     pub start: Option<i64>,
     /// Inclusive upper bound (unix seconds UTC).
     pub end: Option<i64>,
+    /// Inclusive lower bound in Unix nanoseconds, as `trades.list` takes it:
+    /// sent as the request's Timestamp exactly, so a trade's `ts_ns` bounds
+    /// the range at that trade. Give `start` or `start_ts_ns`, not both.
+    pub start_ts_ns: Option<u64>,
+    /// Inclusive upper bound in Unix nanoseconds, as for `start_ts_ns`. Give
+    /// `end` or `end_ts_ns`, not both. A start after the end is refused when
+    /// either bound is in nanoseconds.
+    pub end_ts_ns: Option<u64>,
     pub page_token: Option<String>,
     /// Gap-free backfill cursor: return the symbol's trades with `match_id`
     /// greater than this, ascending by `match_id`, up to `limit`. Pass 0 to
     /// start from the first trade, then the response's
     /// [`MarketTradesResult::next_after_trade_id`]. Cannot be combined with
-    /// `start`, `end` or `page_token`.
+    /// a time bound or `page_token`.
     pub after_trade_id: Option<u64>,
 }
 

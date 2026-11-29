@@ -103,14 +103,40 @@ impl MarketDataService {
     }
 
     fn timestamp_field(secs: Option<i64>) -> buffa::MessageField<Timestamp> {
-        match secs {
-            Some(seconds) => Timestamp {
+        Self::timestamp_at(secs.map(|seconds| (seconds, 0)))
+    }
+
+    fn timestamp_at(bound: Option<(i64, i32)>) -> buffa::MessageField<Timestamp> {
+        match bound {
+            Some((seconds, nanos)) => Timestamp {
                 seconds,
-                nanos: 0,
+                nanos,
                 ..Default::default()
             }
             .into(),
             None => buffa::MessageField::none(),
+        }
+    }
+
+    /// One inclusive `get_trades_with` bound, given in Unix seconds or Unix
+    /// nanoseconds, as `(seconds, nanos)`: nanoseconds map exactly. `None`
+    /// when neither is given; both is refused.
+    fn trades_bound(
+        secs: Option<i64>,
+        ts_ns: Option<u64>,
+        name: &str,
+    ) -> Result<Option<(i64, i32)>> {
+        match (secs, ts_ns) {
+            (Some(_), Some(_)) => Err(Error::validation(format!(
+                "get_trades {name} and {name}_ts_ns cannot both be set; give one"
+            ))),
+            (Some(seconds), None) => Ok(Some((seconds, 0))),
+            // Both parts fit: u64 nanoseconds are below 2**35 seconds.
+            (None, Some(ns)) => Ok(Some((
+                (ns / 1_000_000_000) as i64,
+                (ns % 1_000_000_000) as i32,
+            ))),
+            (None, None) => Ok(None),
         }
     }
 
@@ -195,18 +221,35 @@ impl MarketDataService {
             self.resolve_symbol_id(opts.symbol.as_deref(), opts.symbol_id, "get_trades")?;
         let quantity_scale = self.require_quantity_scale(symbol_id, "get_trades")?;
         let page_token = opts.page_token.unwrap_or_default();
+        let start = Self::trades_bound(opts.start, opts.start_ts_ns, "start")?;
+        let end = Self::trades_bound(opts.end, opts.end_ts_ns, "end")?;
         if opts.after_trade_id.is_some()
-            && (opts.start.is_some() || opts.end.is_some() || !page_token.is_empty())
+            && (start.is_some() || end.is_some() || !page_token.is_empty())
         {
             return Err(Error::validation(
-                "get_trades after_trade_id cannot be combined with start, end or page_token",
+                "get_trades after_trade_id cannot be combined with start, end, start_ts_ns, \
+                 end_ts_ns or page_token",
             ));
+        }
+        if let (Some(from), Some(to)) = (start, end)
+            && (opts.start_ts_ns.is_some() || opts.end_ts_ns.is_some())
+        {
+            let ns = |(seconds, nanos): (i64, i32)| {
+                i128::from(seconds) * 1_000_000_000 + i128::from(nanos)
+            };
+            if ns(from) > ns(to) {
+                return Err(Error::validation(format!(
+                    "get_trades start ({} ns) must be <= end ({} ns) when both are set",
+                    ns(from),
+                    ns(to)
+                )));
+            }
         }
         let req = GetTradesRequest {
             symbol_id,
             limit,
-            start_time: Self::timestamp_field(opts.start),
-            end_time: Self::timestamp_field(opts.end),
+            start_time: Self::timestamp_at(start),
+            end_time: Self::timestamp_at(end),
             page_token,
             after_trade_id: opts.after_trade_id,
             ..Default::default()

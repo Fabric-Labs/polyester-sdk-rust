@@ -2497,6 +2497,13 @@ if let Some(trade) = sub.recv_result().await? {
 # }
 ```
 
+`get_trades_with` bounds the trades' times, inclusive, with `start` / `end`
+(Unix seconds) or `start_ts_ns` / `end_ts_ns` (Unix nanoseconds, as
+`trades.list` takes them). The nanosecond fields are sent to the nanosecond, so
+a trade's `ts_ns` bounds the range at that trade. Give each bound in one form;
+both forms of one bound, or a start after the end when either is in
+nanoseconds, is an `Error::Validation` before anything is sent.
+
 `orderbook.get` returns `OrderbookData`. Its `available` is true when the
 book is current, so an empty side means no liquidity. When it is false the
 book is being built or was invalidated: its levels are unknown, not empty, so
