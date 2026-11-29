@@ -2192,18 +2192,19 @@ A REST HTTP 403 problem that refuses the operation rather than the key, such as
 `Error::PermissionDenied { code, message, endpoint, .. }`: the key works, but its
 account, sub-account role or policy does not allow this call. It is not retryable.
 A ConnectRPC `permission_denied` with an `orders.v1.ErrorDetail` is the same
-`Error::PermissionDenied`, with `code` spelled as REST spells it, without the
-`ERROR_CODE_` prefix (`POLICY_SPOT_TRADE_DENY`, not
-`ERROR_CODE_POLICY_SPOT_TRADE_DENY`), and `endpoint` the called procedure.
-Order permission refusals name which policy to change: `API_KEY_SPOT_TRADE_DENY`
+`Error::PermissionDenied`, and `endpoint` the called procedure. Over either
+transport, an order permission refusal's `code` is the full `orders.v1.ErrorCode`
+name, as every order path names a refusal (`ERROR_CODE_POLICY_SPOT_TRADE_DENY`,
+not `POLICY_SPOT_TRADE_DENY`).
+Order permission refusals name which policy to change: `ERROR_CODE_API_KEY_SPOT_TRADE_DENY`
 (enable Spot Trading Write, `TRADE_SPOT`, on the API key's policy; also when
-neither policy grants it), `API_KEY_POLICY_REQUIRED` (the key has no policy, so
-no permissions: attach one), `POLICY_SPOT_TRADE_DENY` (enable it on the
-sub-account's policy), `API_KEY_MARKET_DENY` (a main-account key whose own
-market list excludes the pair) and `POLICY_MARKET_DENY`. A trigger resume or
+neither policy grants it), `ERROR_CODE_API_KEY_POLICY_REQUIRED` (the key has no policy, so
+no permissions: attach one), `ERROR_CODE_POLICY_SPOT_TRADE_DENY` (enable it on the
+sub-account's policy), `ERROR_CODE_API_KEY_MARKET_DENY` (a main-account key whose own
+market list excludes the pair) and `ERROR_CODE_POLICY_MARKET_DENY`. A trigger resume or
 modify by a key limited to some markets is judged on the trigger's own pair,
 whether or not the request names it: it needs no `symbol`, and
-`API_KEY_MARKET_DENY` there can mean the trigger's own pair is outside the
+`ERROR_CODE_API_KEY_MARKET_DENY` there can mean the trigger's own pair is outside the
 key's markets.
 
 Services answer the same reasons with a ConnectRPC `unauthenticated` error and an

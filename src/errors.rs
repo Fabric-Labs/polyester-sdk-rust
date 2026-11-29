@@ -2497,10 +2497,19 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 .to_owned()
         };
         let endpoint = field("endpoint");
+        // An order code reads as every order path and the ConnectRPC detail
+        // name it (ERROR_CODE_POLICY_SPOT_TRADE_DENY); an auth code, and a
+        // code no order ErrorCode names, as the problem sent it.
+        let code = field("code");
+        let code = if auth_codes::from_rest_code(&code).is_some() {
+            code
+        } else {
+            order_codes::from_status_code(&code).unwrap_or(code)
+        };
         return Error::PermissionDenied {
             message: raw_message.to_owned(),
             status,
-            code: field("code"),
+            code,
             context: endpoint.trim_start_matches('/').to_owned(),
             endpoint,
             problem: None,
@@ -2756,10 +2765,10 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 };
             }
             // An order permission refusal (`permission_denied`, such as
-            // POLICY_SPOT_TRADE_DENY, API_KEY_SPOT_TRADE_DENY or
-            // SUBACCOUNT_READ_FORBIDDEN) keeps its code, spelled as the REST
-            // problem of the same refusal spells it: the credentials were
-            // accepted, the operation is not allowed.
+            // ERROR_CODE_POLICY_SPOT_TRADE_DENY, ERROR_CODE_API_KEY_SPOT_TRADE_DENY
+            // or ERROR_CODE_SUBACCOUNT_READ_FORBIDDEN) keeps its code, named as
+            // every order path and the REST problem of the same refusal name it:
+            // the credentials were accepted, the operation is not allowed.
             if err.code == ErrorCode::PermissionDenied && order_detail.code.as_known().is_some() {
                 return Error::PermissionDenied {
                     message: if raw_message.is_empty() {
@@ -2768,7 +2777,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                         raw_message.to_owned()
                     },
                     status,
-                    code: code.trim_start_matches("ERROR_CODE_").to_owned(),
+                    code: order_error_code(order_detail.code),
                     context: String::new(),
                     endpoint: String::new(),
                     problem: None,
@@ -3446,10 +3455,11 @@ mod tests {
     }
 
     /// An order permission refusal is a final `Error::PermissionDenied` that
-    /// keeps its code, as the REST problem of the same refusal does: the
-    /// API key's own refusals (`API_KEY_SPOT_TRADE_DENY`,
-    /// `API_KEY_POLICY_REQUIRED`, `API_KEY_MARKET_DENY`) exactly as the
-    /// sub-account policy's (`POLICY_SPOT_TRADE_DENY`, `POLICY_MARKET_DENY`).
+    /// keeps its full code, as every order path names it: the API key's own
+    /// refusals (`ERROR_CODE_API_KEY_SPOT_TRADE_DENY`,
+    /// `ERROR_CODE_API_KEY_POLICY_REQUIRED`, `ERROR_CODE_API_KEY_MARKET_DENY`)
+    /// exactly as the sub-account policy's (`ERROR_CODE_POLICY_SPOT_TRADE_DENY`,
+    /// `ERROR_CODE_POLICY_MARKET_DENY`).
     #[test]
     fn order_policy_denial_classification() {
         for name in [
@@ -3468,11 +3478,10 @@ mod tests {
         ] {
             let code = OrderErrorCode::from_proto_name(name).unwrap();
             let mapped = map_order(code, ErrorCode::PermissionDenied);
-            let rest_code = name.trim_start_matches("ERROR_CODE_");
             assert!(
                 matches!(
                     &mapped,
-                    Error::PermissionDenied { code, status: 403, .. } if code == rest_code
+                    Error::PermissionDenied { code, status: 403, .. } if code == name
                 ),
                 "{name}: {mapped:?}"
             );

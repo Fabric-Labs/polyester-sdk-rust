@@ -863,9 +863,10 @@ async fn rest_service_refusal_is_a_permission_refusal() {
                     endpoint,
                     ..
                 } => {
+                    // An order code reads as every order path names it.
                     assert_eq!(
                         (*status, denied.as_str(), message.as_str()),
-                        (403, code, "not allowed"),
+                        (403, format!("ERROR_CODE_{code}").as_str(), "not allowed"),
                         "{case}"
                     );
                     assert_eq!(endpoint, path, "{case}");
@@ -1005,7 +1006,8 @@ async fn order_permission_refusals_match_across_transports() {
             assert_eq!(
                 seen[0],
                 (
-                    name.to_owned(),
+                    // Named as every order path names it.
+                    format!("ERROR_CODE_{name}"),
                     403,
                     message.to_owned(),
                     path.trim_start_matches('/').to_owned(),
