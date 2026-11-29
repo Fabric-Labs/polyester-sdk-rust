@@ -1359,7 +1359,11 @@ status. `trigger_type: Some(CreateTriggerType::Ladder)` lists only one trigger
 type, and `parent_order_id: Some(order_id)` only the triggers attached to that
 order (base58, as order reads spell it; an ID that is not bare base58, with
 whitespace or a decimal-looking `0`, or that names order 0, fails locally with
-`Error::Validation`). Leave the other fields with `..Default::default()`:
+`Error::Validation`). `client_trigger_id: Some(id)` lists the triggers created
+with that client trigger ID, newest first, to find the trigger of a create whose
+outcome is unknown (1 to 36 bytes of UTF-8, sent as given; add `symbol` and
+`trigger_type` to keep one ID's scope). Leave the other fields with
+`..Default::default()`:
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -2561,6 +2565,12 @@ time), `sort` (`MarketOverviewSort::Asc` or `Desc`) and `sparkline_intervals`
 and the server sorts by descending 24h USD volume and returns the 24h sparkline.
 A `next_page_token` is bound to the symbols and sort it was returned for: send it
 back with the same ones.
+
+Each row also carries the rolling stats: `open_24h` (the open `change_24h_bps`
+is measured from), `trade_count_24h`, `vwap_24h`, `open_utc_day` (the price at
+00:00 UTC) and `stats_1h`, `stats_4h` and `stats_7d` (`RollingWindowStats`:
+`open`, `high`, `low` and `change_bps`). One the server has no value for yet,
+such as a window whose open is unavailable, is `None`, never zero.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

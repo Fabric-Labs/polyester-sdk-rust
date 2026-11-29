@@ -63,6 +63,19 @@ const LADDER_LEVELS_MAX: i32 = 100;
 /// generated field docs.
 const CLIENT_TRIGGER_ID_MAX_BYTES: usize = 36;
 
+/// A client trigger ID filter, as the create takes it: 1 to
+/// [`CLIENT_TRIGGER_ID_MAX_BYTES`] bytes of UTF-8 with no character set, sent
+/// exactly as given. Another is refused with the code the server answers.
+fn require_client_trigger_id(key: &str) -> Result<String> {
+    if key.is_empty() || key.len() > CLIENT_TRIGGER_ID_MAX_BYTES {
+        return Err(field_refusal(
+            codes::CLIENT_TRIGGER_ID_INVALID,
+            format!("client_trigger_id must be 1 to {CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8"),
+        ));
+    }
+    Ok(key.to_owned())
+}
+
 /// Codes of the Triggers API's field refusals: a trigger or OCO field the SDK
 /// refuses before sending carries the code the server answers for the same
 /// mistake, so a pre-checked request and a server refusal read alike.
@@ -446,6 +459,9 @@ impl TriggersService {
         }
         if let Some(key) = opts.client_list_id.as_deref() {
             req.client_list_id = Some(require_client_list_id(key, "client_list_id")?);
+        }
+        if let Some(key) = opts.client_trigger_id.as_deref() {
+            req.client_trigger_id = Some(require_client_trigger_id(key)?);
         }
         self.list_scoped(req).await
     }

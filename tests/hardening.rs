@@ -51,6 +51,8 @@ mod live_write_gates;
 mod market_data;
 #[path = "market_overview_sort/mod.rs"]
 mod market_overview_sort;
+#[path = "market_overview_stats/mod.rs"]
+mod market_overview_stats;
 #[path = "market_tif/mod.rs"]
 mod market_tif;
 #[path = "modify_zero_values/mod.rs"]

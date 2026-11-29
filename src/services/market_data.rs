@@ -1642,6 +1642,69 @@ mod tests {
         )
     }
 
+    fn overview_row_with_stats(trade: u64, open_1h: i64, count: u64) -> MarketOverviewEntry {
+        use crate::proto::marketoverview::v1::{MarketOverview, RollingWindowStats};
+        crate::codecs::decode::market_overview_entry_from_proto(&MarketOverview {
+            symbol_id: 1,
+            last_trade_ts_ns: trade,
+            open_24h_ticks: 5,
+            trade_count_24h: count,
+            stats_1h: RollingWindowStats {
+                open_ticks: open_1h,
+                high_ticks: open_1h + 2,
+                low_ticks: open_1h - 1,
+                change_bps: 7,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+        .expect("row")
+    }
+
+    // The rolling and 24h stats travel with their row through the merge: a
+    // buffered row's stats replace the snapshot's with the row, a drained
+    // row's too, and a live row's as it applies.
+    #[test]
+    fn overview_merge_keeps_each_rows_stats() {
+        let open = |view: &OverviewView| {
+            let row = view.lock().expect("view")[&1].clone();
+            (
+                row.stats_1h.and_then(|s| s.open).map(|p| p.as_ticks()),
+                row.trade_count_24h,
+            )
+        };
+        let (callbacks, view) = overview_test_callbacks();
+        (callbacks.apply_snapshot)(
+            overview_batch(vec![overview_row(1, SNAPSHOT_TRADE, 0)]),
+            vec![overview_batch(vec![overview_row_with_stats(
+                NEWER_TRADE,
+                100,
+                3,
+            )])],
+        );
+        assert_eq!(open(&view), (Some(100), 3));
+        (callbacks.apply_drained)(vec![overview_batch(vec![overview_row_with_stats(
+            NEWER_TRADE,
+            110,
+            4,
+        )])]);
+        assert_eq!(open(&view), (Some(110), 4));
+        (callbacks.apply_live)(vec![overview_batch(vec![overview_row_with_stats(
+            NEWER_TRADE + 1,
+            120,
+            5,
+        )])]);
+        assert_eq!(open(&view), (Some(120), 5));
+        // A row without stats clears them: they are the server's current ones.
+        (callbacks.apply_live)(vec![overview_batch(vec![overview_row(
+            1,
+            NEWER_TRADE + 2,
+            0,
+        )])]);
+        assert_eq!(open(&view), (None, 0));
+    }
+
     // Rows buffered while the snapshot loaded are merged by freshness: an older
     // one does not replace the snapshot's newer row; a newer one does, and so
     // does one with the same last-trade time, with its changes; a market the

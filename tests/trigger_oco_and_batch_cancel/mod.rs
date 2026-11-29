@@ -897,3 +897,68 @@ async fn create_and_list_send_the_same_client_oco_id_bytes() {
         );
     }
 }
+
+/// The client trigger ID filter (`ListTriggersRequest.client_trigger_id`)
+/// finds the triggers a create made with that ID: it is sent exactly as
+/// given, as the create sends it. It follows the create's rule, 1 to 36 bytes
+/// of UTF-8 with no character set; any other ID is refused with the code the
+/// server answers, before anything is sent. Unset, nothing is sent.
+#[tokio::test]
+async fn list_sends_the_client_trigger_id_filter_as_given() {
+    for wire in WIRES {
+        let s = server(wire).await;
+        s.client
+            .triggers
+            .list_with(ListTriggersOpts::default())
+            .await
+            .unwrap();
+        let unfiltered = s.lists.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(unfiltered.client_trigger_id, None, "{wire:?}");
+
+        for key in [
+            "tp-btc-1".to_owned(),
+            " padded ".to_owned(),
+            "x".repeat(36),
+            "\u{6b62}".repeat(12),
+        ] {
+            s.client
+                .triggers
+                .list_with(ListTriggersOpts {
+                    client_trigger_id: Some(key.clone()),
+                    ..Default::default()
+                })
+                .await
+                .expect("list");
+            let sent = s.lists.lock().unwrap().last().cloned().unwrap();
+            assert_eq!(
+                sent.client_trigger_id.as_deref(),
+                Some(key.as_str()),
+                "{wire:?}"
+            );
+            assert_eq!(sent.client_list_id, None, "{wire:?}");
+        }
+
+        let sent_before = s.sent();
+        for bad in [String::new(), "x".repeat(37), "\u{6b62}".repeat(13)] {
+            let err = s
+                .client
+                .triggers
+                .list_with(ListTriggersOpts {
+                    client_trigger_id: Some(bad.clone()),
+                    ..Default::default()
+                })
+                .await
+                .expect_err("invalid client trigger ID");
+            assert!(
+                matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID"),
+                "{wire:?} {bad:?}: {err}"
+            );
+            assert!(err.to_string().contains("client_trigger_id"), "{err}");
+        }
+        assert_eq!(
+            s.sent(),
+            sent_before,
+            "{wire:?}: a refused filter must send nothing"
+        );
+    }
+}
