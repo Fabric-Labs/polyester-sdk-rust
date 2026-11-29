@@ -7,8 +7,8 @@ use crate::errors::Result;
 use crate::models::{
     CurrencyConversionConfig, CurrencyConversionRates, CurrencyMetadata, FiatConversionRate,
     FiatConversionSnapshot, LivePriceBand, MarketOverviewEntry, MarketOverviewList,
-    MarketOverviewSparkline, PriceBand, SpotPairVolumeSeries, SpotVolumeHistory,
-    StablecoinConversionRate,
+    MarketOverviewSparkline, PriceBand, RollingWindowStats, SpotPairVolumeSeries,
+    SpotVolumeHistory, StablecoinConversionRate,
 };
 use crate::proto::marketoverview::v1::{
     CurrencyMetadata as ProtoCurrencyMetadata,
@@ -59,7 +59,38 @@ pub fn market_overview_entry_from_proto(msg: &ProtoMarketOverview) -> Result<Mar
         last_trade_ts_ns: ts_ns_or_empty(msg.last_trade_ts_ns),
         listed_ts_ns: ts_ns_or_empty(msg.listed_ts_ns),
         price_band: msg.price_band.as_option().map(live_price_band_from_proto),
+        open_24h: decode_price_ticks(msg.open_24h_ticks, None),
+        trade_count_24h: msg.trade_count_24h,
+        vwap_24h: msg
+            .vwap_24h_ticks
+            .and_then(|ticks| decode_price_ticks_allow_zero(ticks, None)),
+        open_utc_day: decode_price_ticks(msg.open_utc_day_ticks, None),
+        stats_1h: msg
+            .stats_1h
+            .as_option()
+            .map(rolling_window_stats_from_proto),
+        stats_4h: msg
+            .stats_4h
+            .as_option()
+            .map(rolling_window_stats_from_proto),
+        stats_7d: msg
+            .stats_7d
+            .as_option()
+            .map(rolling_window_stats_from_proto),
     })
+}
+
+/// Decode one rolling window's stats; a price the server leaves at 0 is
+/// `None`.
+pub fn rolling_window_stats_from_proto(
+    stats: &crate::proto::marketoverview::v1::RollingWindowStats,
+) -> RollingWindowStats {
+    RollingWindowStats {
+        open: decode_price_ticks(stats.open_ticks, None),
+        high: decode_price_ticks(stats.high_ticks, None),
+        low: decode_price_ticks(stats.low_ticks, None),
+        change_bps: stats.change_bps,
+    }
 }
 
 /// Decode a live price band, as the market overview row carries it.

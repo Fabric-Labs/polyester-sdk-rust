@@ -295,6 +295,23 @@ pub struct TradeEpochEnd {
     pub last_trade_id: u64,
 }
 
+/// One rolling window's stats on a market overview row
+/// ([`MarketOverviewEntry::stats_1h`], `stats_4h`, `stats_7d`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollingWindowStats {
+    /// The price at the start of the window: the last trade price before the
+    /// window's first minute or, for a market that first traded later, its
+    /// first trade.
+    pub open: Option<Price>,
+    /// Highest price in the window, counting the open and every trade.
+    pub high: Option<Price>,
+    /// Lowest price in the window, counting the open and every trade.
+    pub low: Option<Price>,
+    /// Change from the open to the last price in basis points, truncated
+    /// toward zero: +123 is +1.23%.
+    pub change_bps: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketOverviewEntry {
     pub symbol_id: u32,
@@ -335,6 +352,26 @@ pub struct MarketOverviewEntry {
     /// when its band changes, appears or lapses, not on each confirmation.
     /// To check an order price, read the price band itself.
     pub price_band: Option<LivePriceBand>,
+    /// The 24h open that `change_24h_bps` is measured from; `None` while it
+    /// is unavailable (the server sends 0 then): the market has no trade
+    /// yet, its first trade is a few seconds old, or its trade history cannot
+    /// be read for a while.
+    pub open_24h: Option<Price>,
+    /// Number of trades executed in the 24h window.
+    pub trade_count_24h: u64,
+    /// Volume-weighted average trade price over the 24h window; `None` when
+    /// the window has no base volume or the server omits it.
+    pub vwap_24h: Option<Price>,
+    /// The price at the start of the current UTC day; `None` while it is
+    /// unavailable (the server sends 0 then), such as a few seconds after
+    /// 00:00 UTC while the new day's first price is still being recorded.
+    pub open_utc_day: Option<Price>,
+    /// Rolling 1-hour stats; `None` while the window's open is unavailable.
+    pub stats_1h: Option<RollingWindowStats>,
+    /// Rolling 4-hour stats; `None` under the same conditions as `stats_1h`.
+    pub stats_4h: Option<RollingWindowStats>,
+    /// Rolling 7-day stats; `None` under the same conditions as `stats_1h`.
+    pub stats_7d: Option<RollingWindowStats>,
 }
 
 /// A pair's live price band. Prices are exact price ticks (quote units

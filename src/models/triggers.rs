@@ -328,6 +328,20 @@ pub struct ListTriggersOpts {
     /// refused with [`crate::Error::Validation`] before sending. `None` lists
     /// every trigger.
     pub client_list_id: Option<String>,
+    /// Only the triggers created with this `client_trigger_id` (the
+    /// contract's `client_trigger_id` filter), running or ended, newest
+    /// first, sent exactly as given, never trimmed: pass the ID the create
+    /// used. Use it to find the trigger of a create that failed with
+    /// `ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN`. An ID is unique per
+    /// sub-account, pair and trigger type only while its trigger is active
+    /// and for 60 seconds after it ends, so it can match several triggers:
+    /// add `symbol` and `trigger_type` to keep one ID's scope. An empty
+    /// result does not prove a create in flight failed. It follows the
+    /// create's rule, 1 to 36 bytes of UTF-8; another ID is refused with
+    /// `ERROR_CODE_CLIENT_TRIGGER_ID_INVALID` before sending. An OCO's legs
+    /// have no client trigger ID: find them by `client_list_id`. `None`
+    /// lists every trigger.
+    pub client_trigger_id: Option<String>,
 }
 
 /// Typed options for [`crate::services::TriggersService::list_events_by_id`].
