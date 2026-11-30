@@ -223,11 +223,14 @@ impl HeatmapService {
     /// on the channel the server publishes `interval` on (`1s`, `1m`, `5m` or `1h`,
     /// or `INTERVAL_1S`). Any other interval is a validation error before connecting.
     ///
-    /// Key buckets by `ts_sec` and replace a stored bucket only with one of a
-    /// higher `book_seq_end`, final or not: a final bucket can be published
-    /// again with later updates and a higher `book_seq_end`, and the same
-    /// final payload can arrive more than once. Updates of a bucket still
-    /// open are best effort.
+    /// Key buckets by `ts_sec`. Replace a stored bucket with one of a higher
+    /// `book_seq_end`, final or not, and at an equal `book_seq_end` with a
+    /// final one (`is_final`) over a provisional one; never replace a bucket
+    /// with a lower `book_seq_end`. A bucket's final can arrive after an
+    /// update for a newer bucket, so keep every `ts_sec`, not only the latest.
+    /// A final bucket can be published again with later updates and a higher
+    /// `book_seq_end`, and the same final payload can arrive more than once.
+    /// Updates of a bucket still open are best effort.
     pub async fn subscribe_live(
         &self,
         symbol: &str,
