@@ -151,6 +151,18 @@ mod tests {
             to_address("0xabcdef0123456789abcdef0123456789abcdef01")
         );
         assert_ne!(to_address("Name.eth"), to_address("name.eth"));
+        // U+001C to U+001F are not Unicode whitespace: kept, never trimmed.
+        for kept in ['\u{1c}', '\u{1d}', '\u{1e}', '\u{1f}'] {
+            assert_ne!(
+                to_address(&format!("{kept}0xabcdef0123456789abcdef0123456789abcdef01")),
+                to_address("0xabcdef0123456789abcdef0123456789abcdef01"),
+                "{kept:?} was trimmed"
+            );
+        }
+        assert_eq!(
+            to_address("\u{2028}\u{3000}\u{85} 0xabcdef0123456789abcdef0123456789abcdef01\u{202f}"),
+            to_address("0xabcdef0123456789abcdef0123456789abcdef01")
+        );
         let unset = hash(&[InternalTransferBatchLeg {
             asset_id: 7,
             ..Default::default()
