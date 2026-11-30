@@ -554,6 +554,47 @@ impl InternalTransfersService {
         internal_transfer_batch_from_abandon_response(&resp)
     }
 
+    /// [`Self::abandon_batch`] that acts only on the batch `params` created:
+    /// pass the [`crate::models::BatchCreateInternalTransfersParams`] given to
+    /// [`Self::batch_create`], its idempotency key and its legs in order.
+    ///
+    /// It sends the key and the request's fingerprint,
+    /// [`crate::codecs::internal_transfer_batch_request_hash`] of the legs
+    /// [`Self::batch_create`] sends for `params`, as `expected_request_hash`.
+    /// If a batch from another request is stored under the key, it is refused
+    /// with an [`crate::errors::Error::Api`] for which
+    /// [`crate::errors::Error::is_batch_request_hash_mismatch`] is true
+    /// (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`): the key and the funds are
+    /// unchanged, and it is not retryable. Otherwise it answers as
+    /// [`Self::abandon_batch`] does; a key that is free or already abandoned
+    /// answers `abandoned`. `params` is refused before sending as
+    /// [`Self::batch_create`] refuses it, so convert it with the same
+    /// catalogs and default sub-account the create used.
+    pub async fn abandon_batch_matching(
+        &self,
+        params: crate::models::BatchCreateInternalTransfersParams,
+    ) -> crate::errors::Result<crate::models::InternalTransferBatchResult> {
+        use crate::codecs::decode::internal_transfer_batch_from_abandon_response;
+        use crate::proto::transfer::v1::AbandonInternalTransferBatchRequest;
+        let create = self.encode_batch_create(params)?;
+        let hash = crate::codecs::internal_transfer_batch_request_hash(&create.legs);
+        let req = AbandonInternalTransferBatchRequest {
+            idempotency_key: create.idempotency_key,
+            expected_request_hash: Some(hash.to_vec()),
+            ..Default::default()
+        };
+        let client = self.connect_client();
+        let resp = super::unary::await_auth(
+            &self.ctx.factory,
+            "/transfer.v1.InternalTransferService/AbandonInternalTransferBatch",
+            req,
+            |req, opts| client.abandon_internal_transfer_batch_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        internal_transfer_batch_from_abandon_response(&resp)
+    }
+
     /// The `BatchCreateInternalTransfersRequest` [`Self::batch_create`]
     /// sends for `params`.
     pub(crate) fn encode_batch_create(

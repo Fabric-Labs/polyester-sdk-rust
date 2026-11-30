@@ -1752,6 +1752,13 @@ SDK notes:
   is final, not retryable and not an unknown outcome, so submit under a new
   key. Abandoning needs `INTERNAL_TRANSFER` on the API key's policy but no
   MFA, and calling it again with the same key is always safe.
+  `abandon_batch_matching(params)` does the same only for the batch those
+  `params` created: pass what you gave `batch_create`, and it sends the
+  request's fingerprint (`codecs::internal_transfer_batch_request_hash`). A
+  batch from another request under the key is refused with an `Error::Api`
+  for which `is_batch_request_hash_mismatch()` is true
+  (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are
+  unchanged.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

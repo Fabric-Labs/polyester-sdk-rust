@@ -731,6 +731,11 @@ pub mod transfer_codes {
     /// (`failed_precondition`, HTTP 400); see
     /// [`super::Error::is_idempotency_key_abandoned`].
     pub const IDEMPOTENCY_KEY_ABANDONED: &str = "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED";
+    /// The batch stored under an idempotency key came from another create
+    /// request than the one whose fingerprint was given
+    /// (`failed_precondition`); see
+    /// [`super::Error::is_batch_request_hash_mismatch`].
+    pub const BATCH_REQUEST_HASH_MISMATCH: &str = "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH";
 }
 
 /// `ledger.read.v1.ErrorCode` names of statement export refusals.
@@ -1925,6 +1930,16 @@ impl Error {
     /// outcome: submit the batch under a new idempotency key.
     pub fn is_idempotency_key_abandoned(&self) -> bool {
         matches!(self, Self::Api { code, .. } if code == transfer_codes::IDEMPOTENCY_KEY_ABANDONED)
+    }
+
+    /// True for `ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`:
+    /// [`crate::services::InternalTransfersService::abandon_batch_matching`]
+    /// was refused because the batch stored under the idempotency key came
+    /// from another create request than the legs given. The key and the funds
+    /// are unchanged. Final and not [`Self::is_retryable`]: check which legs
+    /// the key was created with.
+    pub fn is_batch_request_hash_mismatch(&self) -> bool {
+        matches!(self, Self::Api { code, .. } if code == transfer_codes::BATCH_REQUEST_HASH_MISMATCH)
     }
 
     /// With `AUTH_SOCIAL_ACCOUNT_COOLDOWN` or

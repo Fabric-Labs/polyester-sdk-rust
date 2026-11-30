@@ -391,3 +391,89 @@ async fn get_batch_refuses_a_reply_for_another_batch() {
         ("123", "processing")
     );
 }
+
+/// `abandon_batch_matching` sends the key and the fingerprint of the legs
+/// `batch_create` sends for the same params; `abandon_batch` sends none.
+#[tokio::test]
+async fn abandon_batch_matching_sends_the_creates_fingerprint() {
+    let (client, seen) = server(vec![
+        HttpScript::NotFound,
+        connect_proto_ok(&abandoned()),
+        connect_proto_ok(&abandoned()),
+    ])
+    .await;
+    let mut params = batch_params("rebalance-1");
+    params.legs[0].destination_smart_account_address =
+        Some(" 0x2222222222222222222222222222222222222222 ".into());
+    let _ = client.internal_transfers.batch_create(params.clone()).await;
+    let result = client
+        .internal_transfers
+        .abandon_batch_matching(params)
+        .await
+        .unwrap();
+    assert_eq!(result.status, "abandoned");
+    client
+        .internal_transfers
+        .abandon_batch("rebalance-1")
+        .await
+        .unwrap();
+
+    let sent = seen.lock().unwrap().clone();
+    assert_eq!(sent.len(), 3);
+    let created =
+        polyester::proto::transfer::v1::BatchCreateInternalTransfersRequest::decode_from_slice(
+            &sent[0].2,
+        )
+        .unwrap();
+    let want = polyester::codecs::internal_transfer_batch_request_hash(&created.legs);
+    let (path, signed, body) = &sent[1];
+    assert_eq!(path, ABANDON);
+    assert!(signed);
+    let matching = AbandonInternalTransferBatchRequest::decode_from_slice(body).unwrap();
+    assert_eq!(matching.idempotency_key, "rebalance-1");
+    assert_eq!(matching.expected_request_hash.as_deref(), Some(&want[..]));
+    let plain = AbandonInternalTransferBatchRequest::decode_from_slice(&sent[2].2).unwrap();
+    assert_eq!(plain.expected_request_hash, None);
+}
+
+/// A stored batch from another request is refused with
+/// `ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`, final and not retryable; legs
+/// `batch_create` would refuse are refused before sending.
+#[tokio::test]
+async fn abandon_batch_matching_refusals() {
+    let (client, seen) = server(vec![transfer_error(
+        "failed_precondition",
+        400,
+        ErrorCode::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
+    )])
+    .await;
+    let err = client
+        .internal_transfers
+        .abandon_batch_matching(batch_params("k"))
+        .await
+        .unwrap_err();
+    assert!(err.is_batch_request_hash_mismatch(), "{err:?}");
+    assert!(
+        !err.is_retryable() && !err.mutation_outcome_unknown(),
+        "{err:?}"
+    );
+    assert!(!err.is_idempotency_key_abandoned());
+    assert_eq!(
+        polyester::errors::transfer_codes::BATCH_REQUEST_HASH_MISMATCH,
+        "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH"
+    );
+
+    let mut no_asset = batch_params("k");
+    no_asset.legs[0].asset_id = 0;
+    let mut no_legs = batch_params("k");
+    no_legs.legs.clear();
+    for params in [no_asset, no_legs, batch_params("")] {
+        let err = client
+            .internal_transfers
+            .abandon_batch_matching(params)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation { .. }), "{err:?}");
+    }
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
