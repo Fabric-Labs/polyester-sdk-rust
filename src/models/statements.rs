@@ -43,6 +43,27 @@ impl StatementExportType {
     }
 }
 
+/// The file format of a statement export,
+/// [`crate::services::CreateStatementExportOptions::format`]: CSV, the
+/// default, or PDF, for an account statement only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatementExportFormat {
+    /// RFC 4180 CSV text; read it with the `parse_*_csv` functions.
+    Csv,
+    /// A PDF document, for [`StatementExportType::AccountStatement`] only.
+    Pdf,
+}
+
+impl StatementExportFormat {
+    /// `"csv"` or `"pdf"`, as [`StatementExport::format`] reads it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Pdf => "pdf",
+        }
+    }
+}
+
 /// One account statement row ([`StatementExportType::AccountStatement`]): the
 /// effect of one ledger entry on one account bucket in one asset. Amounts are exact decimal strings in whole units of the
 /// asset, with up to 18 fractional digits; never parse them as floats. For
@@ -84,6 +105,23 @@ pub struct StatementRow {
     /// later, which the transfer history then shows, is not in the file: a
     /// new export shows it.
     pub flow_id: String,
+    /// The export's reporting currency, such as `USD`, when it was created
+    /// valued ([`crate::services::CreateStatementExportOptions::reporting_currency`]);
+    /// empty for an unvalued file, which has none of the columns below.
+    pub reporting_currency: String,
+    /// The asset's price in the reporting currency at the row's time, an
+    /// exact decimal: the close of the latest index price minute ending at
+    /// or before it, at most 24 hours old. `None` without such a price, or
+    /// in an unvalued file; never read as zero.
+    pub price: Option<String>,
+    /// `amount` times `price`, rounded once to 18 fractional digits (down,
+    /// or away from zero for a negative amount). `Some("0")` for a zero
+    /// amount even without a price; otherwise `None` without a price.
+    pub value: Option<String>,
+    /// `fee` times `price`, as `value` is.
+    pub fee_value: Option<String>,
+    /// The end of the price's index minute; `None` without a price.
+    pub price_time: Option<Timestamp>,
 }
 
 /// One ledger row ([`StatementExportType::Ledger`]): one ledger movement, one
@@ -127,6 +165,21 @@ pub struct LedgerRow {
     /// flow before the export was created; empty otherwise, as for
     /// [`StatementRow::flow_id`].
     pub flow_id: String,
+    /// The export's reporting currency, such as `USD`, when it was created
+    /// valued ([`crate::services::CreateStatementExportOptions::reporting_currency`]);
+    /// empty for an unvalued file, which has none of the columns below.
+    pub reporting_currency: String,
+    /// The asset's price in the reporting currency at the row's time, an
+    /// exact decimal: the close of the latest index price minute ending at
+    /// or before it, at most 24 hours old. `None` without such a price, or
+    /// in an unvalued file; never read as zero.
+    pub price: Option<String>,
+    /// `amount` times `price`, rounded once to 18 fractional digits (down,
+    /// or away from zero for a negative amount). `Some("0")` for a zero
+    /// amount even without a price; otherwise `None` without a price.
+    pub value: Option<String>,
+    /// The end of the price's index minute; `None` without a price.
+    pub price_time: Option<Timestamp>,
 }
 
 /// One balances row ([`StatementExportType::Balances`]): one account bucket
@@ -134,7 +187,7 @@ pub struct LedgerRow {
 /// in whole units of the asset, with up to 18 fractional digits; never parse
 /// them as floats. Every row reconciles: `closing_balance` equals
 /// `opening_balance` plus `credits` minus `debits`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct BalancesRow {
     /// Account bucket: `funding` or `trading`.
     pub account: String,
@@ -153,6 +206,32 @@ pub struct BalancesRow {
     pub closing_balance: String,
     /// Number of the period's ledger movements on the bucket in the asset.
     pub movements: u64,
+    /// The export's reporting currency, such as `USD`, when it was created
+    /// valued ([`crate::services::CreateStatementExportOptions::reporting_currency`]);
+    /// empty for an unvalued file, which has none of the columns below.
+    pub reporting_currency: String,
+    /// The asset's price at the period's start, an exact decimal; `None`
+    /// without a price or in an unvalued file, never zero.
+    pub opening_price: Option<String>,
+    /// `opening_balance` valued at `opening_price`.
+    pub opening_value: Option<String>,
+    /// The sum of the valued ledger file's `value` of this bucket and
+    /// asset's credit rows; `None` when one of them has no value.
+    pub credits_value: Option<String>,
+    /// The same sum for its debit rows, as a positive amount.
+    pub debits_value: Option<String>,
+    /// The asset's price at the period's `complete_through`.
+    pub closing_price: Option<String>,
+    /// `closing_balance` valued at `closing_price`.
+    pub closing_value: Option<String>,
+    /// The change in value from price moves over the period:
+    /// `closing_value = opening_value + credits_value - debits_value +
+    /// revaluation`. `None` when any of those has no value.
+    pub revaluation: Option<String>,
+    /// The end of `opening_price`'s index minute.
+    pub opening_price_time: Option<Timestamp>,
+    /// The end of `closing_price`'s index minute.
+    pub closing_price_time: Option<Timestamp>,
 }
 
 /// A whole-period account statement, ledger or balances file produced in
@@ -195,6 +274,13 @@ pub struct StatementExport {
     /// the read. Exports created before types existed are account
     /// statements.
     pub export_type: String,
+    /// The reporting currency the file's rows are valued in, such as `USD`;
+    /// empty for an unvalued file.
+    pub reporting_currency: String,
+    /// The file's format, as [`StatementExportFormat::as_str`] reads it:
+    /// `csv` or `pdf`; empty from a server that does not say, and
+    /// `UNKNOWN(n)` for a format this SDK does not know.
+    pub format: String,
     /// Where the export is: `queued`, `processing`, `ready`, `failed`,
     /// `expired` (create a new export) or `canceled` (stopped with
     /// [`crate::services::StatementsService::cancel_export`]; it has no

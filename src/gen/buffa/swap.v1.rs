@@ -828,6 +828,8 @@ pub enum ErrorCode {
     /// The Swap converts an auto-withdraw payout and ends only with its
     /// auto-withdraw run.
     SWAP_NOT_CANCELABLE = 15i32,
+    /// The funding account has reached its open Swap limit.
+    OPEN_SWAP_LIMIT = 16i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -878,6 +880,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::SWAP_NOT_CANCELABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SwapNotCancelable: Self = Self::SWAP_NOT_CANCELABLE;
+    ///Idiomatic alias for [`Self::OPEN_SWAP_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OpenSwapLimit: Self = Self::OPEN_SWAP_LIMIT;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -989,6 +994,7 @@ impl ::buffa::Enumeration for ErrorCode {
             13i32 => ::core::option::Option::Some(Self::DIRECTION_UNSUPPORTED),
             14i32 => ::core::option::Option::Some(Self::SWAP_ALREADY_FINAL),
             15i32 => ::core::option::Option::Some(Self::SWAP_NOT_CANCELABLE),
+            16i32 => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
             _ => ::core::option::Option::None,
         }
     }
@@ -1013,6 +1019,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::DIRECTION_UNSUPPORTED => "DIRECTION_UNSUPPORTED",
             Self::SWAP_ALREADY_FINAL => "SWAP_ALREADY_FINAL",
             Self::SWAP_NOT_CANCELABLE => "SWAP_NOT_CANCELABLE",
+            Self::OPEN_SWAP_LIMIT => "OPEN_SWAP_LIMIT",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1055,6 +1062,7 @@ impl ::buffa::Enumeration for ErrorCode {
             "SWAP_NOT_CANCELABLE" => {
                 ::core::option::Option::Some(Self::SWAP_NOT_CANCELABLE)
             }
+            "OPEN_SWAP_LIMIT" => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
             _ => ::core::option::Option::None,
         }
     }
@@ -1076,6 +1084,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::DIRECTION_UNSUPPORTED,
             Self::SWAP_ALREADY_FINAL,
             Self::SWAP_NOT_CANCELABLE,
+            Self::OPEN_SWAP_LIMIT,
         ]
     }
 }
@@ -4436,7 +4445,11 @@ pub struct SwapProgress {
     )]
     pub deadline: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// A TWAP's slices in index order, at most 50, including future slices.
-    /// Empty at market.
+    /// A TWAP of 50 slices or fewer lists them all. Longer TWAPs list slices
+    /// 0 through 49 until a later slice has executed_at set, then the 50
+    /// consecutive slices ending at the highest index with executed_at set.
+    /// Skipped slots without executed_at never move the window, including
+    /// when the Swap ends. Empty at market.
     ///
     /// Field 5: `slices`
     #[serde(
@@ -4445,8 +4458,8 @@ pub struct SwapProgress {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub slices: ::buffa::alloc::vec::Vec<SwapSlice>,
-    /// True when the TWAP has more than 50 slices; only the first 50 are
-    /// listed, and completed_slices still counts them all.
+    /// True when the TWAP has more than 50 slices; only 50 of them are listed,
+    /// and completed_slices still counts them all.
     ///
     /// Field 6: `slices_truncated`
     #[serde(
@@ -4815,7 +4828,10 @@ pub struct Swap {
     pub received_amount_e18: ::buffa::MessageField<
         super::super::polyester::r#type::v1::U128,
     >,
-    /// The Swap's spot orders, in placement order.
+    /// The Swap's spot orders, in placement order, at most 50. A Swap that
+    /// placed more lists its 50 most recent, with orders_truncated set;
+    /// ListSwapOrders pages through all of them. The Swap's amounts, legs and
+    /// progress always count every order.
     ///
     /// Field 15: `orders`
     #[serde(
@@ -4896,6 +4912,29 @@ pub struct Swap {
     pub cancel_requested_at: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
+    /// True when the Swap placed more than 50 orders; orders lists only the 50
+    /// most recent.
+    ///
+    /// Field 23: `orders_truncated`
+    #[serde(
+        rename = "ordersTruncated",
+        alias = "orders_truncated",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub orders_truncated: bool,
+    /// Positive version of this Swap. Every change to a field raises it. For
+    /// the same swap_id, a higher version is newer and equal versions have
+    /// identical fields. Later changes to market step sizes or asset scales
+    /// leave an ended Swap's outcome unchanged. Versions may skip numbers.
+    ///
+    /// Field 24: `version`
+    #[serde(
+        rename = "version",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub version: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4924,6 +4963,8 @@ impl ::core::fmt::Debug for Swap {
             .field("legs", &self.legs)
             .field("progress", &self.progress)
             .field("cancel_requested_at", &self.cancel_requested_at)
+            .field("orders_truncated", &self.orders_truncated)
+            .field("version", &self.version)
             .finish()
     }
 }
@@ -5091,6 +5132,12 @@ impl ::buffa::Message for Swap {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.orders_truncated {
+            size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.version != 0u64 {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -5181,6 +5228,12 @@ impl ::buffa::Message for Swap {
         if self.cancel_requested_at.is_set() {
             ::buffa::types::put_len_delimited_header(22u32, __cache.consume_next(), buf);
             self.cancel_requested_at.write_to(__cache, buf);
+        }
+        if self.orders_truncated {
+            ::buffa::types::put_bool_field(23u32, self.orders_truncated, buf);
+        }
+        if self.version != 0u64 {
+            ::buffa::types::put_uint64_field(24u32, self.version, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -5390,6 +5443,20 @@ impl ::buffa::Message for Swap {
                     ctx,
                 )?;
             }
+            23u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.orders_truncated = ::buffa::types::decode_bool(buf)?;
+            }
+            24u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.version = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -5419,6 +5486,8 @@ impl ::buffa::Message for Swap {
         self.legs.clear();
         self.progress = ::buffa::MessageField::none();
         self.cancel_requested_at = ::buffa::MessageField::none();
+        self.orders_truncated = false;
+        self.version = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7139,6 +7208,349 @@ pub const __LIST_SWAPS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
     from_json: ::buffa::type_registry::any_from_json::<ListSwapsResponse>,
     is_wkt: false,
 };
+/// ListSwapOrdersRequest lists the spot orders of one of the caller's Swaps,
+/// newest first.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListSwapOrdersRequest {
+    /// Swap ID.
+    ///
+    /// Field 1: `swap_id`
+    #[serde(
+        rename = "swapId",
+        alias = "swap_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub swap_id: u64,
+    /// Maximum number of orders to return: 0 means 50, at most 200.
+    ///
+    /// Field 2: `limit`
+    #[serde(
+        rename = "limit",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub limit: u32,
+    /// Opaque, exclusive, keyset-backed cursor from a previous response's
+    /// next_page_token. It is bound to the caller and swap_id; reuse it only
+    /// with the same swap_id. Empty for the first page.
+    ///
+    /// Field 3: `page_token`
+    #[serde(
+        rename = "pageToken",
+        alias = "page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub page_token: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListSwapOrdersRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListSwapOrdersRequest")
+            .field("swap_id", &self.swap_id)
+            .field("limit", &self.limit)
+            .field("page_token", &self.page_token)
+            .finish()
+    }
+}
+impl ListSwapOrdersRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersRequest";
+}
+::buffa::impl_default_instance!(ListSwapOrdersRequest);
+impl ::buffa::MessageName for ListSwapOrdersRequest {
+    const PACKAGE: &'static str = "swap.v1";
+    const NAME: &'static str = "ListSwapOrdersRequest";
+    const FULL_NAME: &'static str = "swap.v1.ListSwapOrdersRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersRequest";
+}
+impl ::buffa::Message for ListSwapOrdersRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.swap_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.limit != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+        }
+        if !self.page_token.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.page_token) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.swap_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.swap_id, buf);
+        }
+        if self.limit != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+        }
+        if !self.page_token.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.swap_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.limit = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.page_token, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.swap_id = 0u64;
+        self.limit = 0u32;
+        self.page_token.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListSwapOrdersRequest {
+    const PROTO_FQN: &'static str = "swap.v1.ListSwapOrdersRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListSwapOrdersRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_SWAP_ORDERS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.v1.ListSwapOrdersRequest",
+    to_json: ::buffa::type_registry::any_to_json::<ListSwapOrdersRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<ListSwapOrdersRequest>,
+    is_wkt: false,
+};
+/// ListSwapOrdersResponse returns one page of a Swap's orders, newest first.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListSwapOrdersResponse {
+    /// Orders most recently placed first: by slice, then leg, then placement
+    /// within the leg, all descending. Each is as GetSwap lists it.
+    ///
+    /// Field 1: `orders`
+    #[serde(
+        rename = "orders",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub orders: ::buffa::alloc::vec::Vec<SwapOrder>,
+    /// Cursor for the next, older page. Empty when no more orders exist.
+    ///
+    /// Field 2: `next_page_token`
+    #[serde(
+        rename = "nextPageToken",
+        alias = "next_page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub next_page_token: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListSwapOrdersResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListSwapOrdersResponse")
+            .field("orders", &self.orders)
+            .field("next_page_token", &self.next_page_token)
+            .finish()
+    }
+}
+impl ListSwapOrdersResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersResponse";
+}
+::buffa::impl_default_instance!(ListSwapOrdersResponse);
+impl ::buffa::MessageName for ListSwapOrdersResponse {
+    const PACKAGE: &'static str = "swap.v1";
+    const NAME: &'static str = "ListSwapOrdersResponse";
+    const FULL_NAME: &'static str = "swap.v1.ListSwapOrdersResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersResponse";
+}
+impl ::buffa::Message for ListSwapOrdersResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.orders {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.next_page_token.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.orders {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if !self.next_page_token.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.orders.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.next_page_token, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.orders.clear();
+        self.next_page_token.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListSwapOrdersResponse {
+    const PROTO_FQN: &'static str = "swap.v1.ListSwapOrdersResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListSwapOrdersResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_SWAP_ORDERS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.v1.ListSwapOrdersResponse",
+    to_json: ::buffa::type_registry::any_to_json::<ListSwapOrdersResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<ListSwapOrdersResponse>,
+    is_wkt: false,
+};
 /// ErrorDetail is attached to Swap errors as an error detail of type
 /// swap.v1.ErrorDetail.
 #[derive(Clone, PartialEq, Default)]
@@ -7187,6 +7599,16 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub max_amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// OPEN_SWAP_LIMIT only: maximum number of concurrent open Swaps.
+    ///
+    /// Field 5: `max_open_swaps`
+    #[serde(
+        rename = "maxOpenSwaps",
+        alias = "max_open_swaps",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub max_open_swaps: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7198,6 +7620,7 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("swap_id", &self.swap_id)
             .field("min_amount_e18", &self.min_amount_e18)
             .field("max_amount_e18", &self.max_amount_e18)
+            .field("max_open_swaps", &self.max_open_swaps)
             .finish()
     }
 }
@@ -7251,6 +7674,10 @@ impl ::buffa::Message for ErrorDetail {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.max_open_swaps != 0u32 {
+            size
+                += 1u32 + ::buffa::types::uint32_encoded_len(self.max_open_swaps) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7277,6 +7704,9 @@ impl ::buffa::Message for ErrorDetail {
         if self.max_amount_e18.is_set() {
             ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
             self.max_amount_e18.write_to(__cache, buf);
+        }
+        if self.max_open_swaps != 0u32 {
+            ::buffa::types::put_uint32_field(5u32, self.max_open_swaps, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7327,6 +7757,13 @@ impl ::buffa::Message for ErrorDetail {
                     ctx,
                 )?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.max_open_swaps = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7339,6 +7776,7 @@ impl ::buffa::Message for ErrorDetail {
         self.swap_id = 0u64;
         self.min_amount_e18 = ::buffa::MessageField::none();
         self.max_amount_e18 = ::buffa::MessageField::none();
+        self.max_open_swaps = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12516,15 +12954,19 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// A TWAP's slices in index order, at most 50, including future slices.
-            /// Empty at market.
+            /// A TWAP of 50 slices or fewer lists them all. Longer TWAPs list slices
+            /// 0 through 49 until a later slice has executed_at set, then the 50
+            /// consecutive slices ending at the highest index with executed_at set.
+            /// Skipped slots without executed_at never move the window, including
+            /// when the Swap ends. Empty at market.
             ///
             /// Field 5: `slices`
             pub slices: ::buffa::RepeatedView<
                 'a,
                 super::super::__buffa::view::SwapSliceView<'a>,
             >,
-            /// True when the TWAP has more than 50 slices; only the first 50 are
-            /// listed, and completed_slices still counts them all.
+            /// True when the TWAP has more than 50 slices; only 50 of them are listed,
+            /// and completed_slices still counts them all.
             ///
             /// Field 6: `slices_truncated`
             pub slices_truncated: bool,
@@ -12989,7 +13431,11 @@ pub mod __buffa {
                 &self.0.reborrow().deadline
             }
             /// A TWAP's slices in index order, at most 50, including future slices.
-            /// Empty at market.
+            /// A TWAP of 50 slices or fewer lists them all. Longer TWAPs list slices
+            /// 0 through 49 until a later slice has executed_at set, then the 50
+            /// consecutive slices ending at the highest index with executed_at set.
+            /// Skipped slots without executed_at never move the window, including
+            /// when the Swap ends. Empty at market.
             ///
             /// Field 5: `slices`
             #[must_use]
@@ -13001,8 +13447,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().slices
             }
-            /// True when the TWAP has more than 50 slices; only the first 50 are
-            /// listed, and completed_slices still counts them all.
+            /// True when the TWAP has more than 50 slices; only 50 of them are listed,
+            /// and completed_slices still counts them all.
             ///
             /// Field 6: `slices_truncated`
             #[must_use]
@@ -13120,7 +13566,10 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// The Swap's spot orders, in placement order.
+            /// The Swap's spot orders, in placement order, at most 50. A Swap that
+            /// placed more lists its 50 most recent, with orders_truncated set;
+            /// ListSwapOrders pages through all of them. The Swap's amounts, legs and
+            /// progress always count every order.
             ///
             /// Field 15: `orders`
             pub orders: ::buffa::RepeatedView<
@@ -13176,6 +13625,18 @@ pub mod __buffa {
             pub cancel_requested_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// True when the Swap placed more than 50 orders; orders lists only the 50
+            /// most recent.
+            ///
+            /// Field 23: `orders_truncated`
+            pub orders_truncated: bool,
+            /// Positive version of this Swap. Every change to a field raises it. For
+            /// the same swap_id, a higher version is newer and equal versions have
+            /// identical fields. Later changes to market step sizes or asset scales
+            /// leave an ended Swap's outcome unchanged. Versions may skip numbers.
+            ///
+            /// Field 24: `version`
+            pub version: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SwapView<'a> {
@@ -13530,6 +13991,20 @@ pub mod __buffa {
                             }
                         }
                     }
+                    23u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.orders_truncated = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    24u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.version = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
                     15u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -13685,6 +14160,8 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    orders_truncated: self.orders_truncated,
+                    version: self.version,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -13844,6 +14321,14 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.orders_truncated {
+                    size += 2u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.version != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(self.version) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -13991,6 +14476,12 @@ pub mod __buffa {
                         buf,
                     );
                     self.cancel_requested_at.write_to(__cache, buf);
+                }
+                if self.orders_truncated {
+                    ::buffa::types::put_bool_field(23u32, self.orders_truncated, buf);
+                }
+                if self.version != 0u64 {
+                    ::buffa::types::put_uint64_field(24u32, self.version, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -14147,6 +14638,16 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("cancelRequestedAt", __v)?;
                     }
+                }
+                if self.orders_truncated {
+                    __map.serialize_entry("ordersTruncated", &self.orders_truncated)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.version) {
+                    __map
+                        .serialize_entry(
+                            "version",
+                            &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
                 }
                 __map.end()
             }
@@ -14362,7 +14863,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().received_amount_e18
             }
-            /// The Swap's spot orders, in placement order.
+            /// The Swap's spot orders, in placement order, at most 50. A Swap that
+            /// placed more lists its 50 most recent, with orders_truncated set;
+            /// ListSwapOrders pages through all of them. The Swap's amounts, legs and
+            /// progress always count every order.
             ///
             /// Field 15: `orders`
             #[must_use]
@@ -14455,6 +14959,24 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().cancel_requested_at
+            }
+            /// True when the Swap placed more than 50 orders; orders lists only the 50
+            /// most recent.
+            ///
+            /// Field 23: `orders_truncated`
+            #[must_use]
+            pub fn orders_truncated(&self) -> bool {
+                self.0.reborrow().orders_truncated
+            }
+            /// Positive version of this Swap. Every change to a field raises it. For
+            /// the same swap_id, a higher version is newer and equal versions have
+            /// identical fields. Later changes to market step sizes or asset scales
+            /// leave an ended Swap's outcome unchanged. Versions may skip numbers.
+            ///
+            /// Field 24: `version`
+            #[must_use]
+            pub fn version(&self) -> u64 {
+                self.0.reborrow().version
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<SwapView<'static>>>
@@ -17888,6 +18410,683 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// ListSwapOrdersRequest lists the spot orders of one of the caller's Swaps,
+        /// newest first.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListSwapOrdersRequestView<'a> {
+            /// Swap ID.
+            ///
+            /// Field 1: `swap_id`
+            pub swap_id: u64,
+            /// Maximum number of orders to return: 0 means 50, at most 200.
+            ///
+            /// Field 2: `limit`
+            pub limit: u32,
+            /// Opaque, exclusive, keyset-backed cursor from a previous response's
+            /// next_page_token. It is bound to the caller and swap_id; reuse it only
+            /// with the same swap_id. Empty for the first page.
+            ///
+            /// Field 3: `page_token`
+            pub page_token: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListSwapOrdersRequestView<'a> {
+            type Owned = super::super::ListSwapOrdersRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.swap_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.limit = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListSwapOrdersRequest {
+                    swap_id: self.swap_id,
+                    limit: self.limit,
+                    page_token: self.page_token.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListSwapOrdersRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.swap_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.limit != 0u32 {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+                }
+                if !self.page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.page_token)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.swap_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.swap_id, buf);
+                }
+                if self.limit != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+                }
+                if !self.page_token.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListSwapOrdersRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.swap_id) {
+                    __map
+                        .serialize_entry(
+                            "swapId",
+                            &::buffa::json_helpers::ProtoJson(&self.swap_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.limit) {
+                    __map
+                        .serialize_entry(
+                            "limit",
+                            &::buffa::json_helpers::ProtoJson(&self.limit),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.page_token) {
+                    __map.serialize_entry("pageToken", self.page_token)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListSwapOrdersRequestView<'a> {
+            const PACKAGE: &'static str = "swap.v1";
+            const NAME: &'static str = "ListSwapOrdersRequest";
+            const FULL_NAME: &'static str = "swap.v1.ListSwapOrdersRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersRequest";
+        }
+        ::buffa::impl_default_view_instance!(ListSwapOrdersRequestView);
+        ::buffa::impl_view_reborrow!(ListSwapOrdersRequestView);
+        /** Self-contained, `'static` owned view of a `ListSwapOrdersRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListSwapOrdersRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListSwapOrdersRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListSwapOrdersRequestOwnedView(
+            ::buffa::OwnedView<ListSwapOrdersRequestView<'static>>,
+        );
+        impl ListSwapOrdersRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListSwapOrdersRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ListSwapOrdersRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListSwapOrdersRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Swap ID.
+            ///
+            /// Field 1: `swap_id`
+            #[must_use]
+            pub fn swap_id(&self) -> u64 {
+                self.0.reborrow().swap_id
+            }
+            /// Maximum number of orders to return: 0 means 50, at most 200.
+            ///
+            /// Field 2: `limit`
+            #[must_use]
+            pub fn limit(&self) -> u32 {
+                self.0.reborrow().limit
+            }
+            /// Opaque, exclusive, keyset-backed cursor from a previous response's
+            /// next_page_token. It is bound to the caller and swap_id; reuse it only
+            /// with the same swap_id. Empty for the first page.
+            ///
+            /// Field 3: `page_token`
+            #[must_use]
+            pub fn page_token(&self) -> &'_ str {
+                self.0.reborrow().page_token
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListSwapOrdersRequestView<'static>>,
+        > for ListSwapOrdersRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListSwapOrdersRequestView<'static>>,
+            ) -> Self {
+                ListSwapOrdersRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListSwapOrdersRequestOwnedView>
+        for ::buffa::OwnedView<ListSwapOrdersRequestView<'static>> {
+            fn from(wrapper: ListSwapOrdersRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListSwapOrdersRequestView<'static>>,
+        > for ListSwapOrdersRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<ListSwapOrdersRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListSwapOrdersRequest {
+            type View<'a> = ListSwapOrdersRequestView<'a>;
+            type ViewHandle = ListSwapOrdersRequestOwnedView;
+        }
+        impl ::serde::Serialize for ListSwapOrdersRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ListSwapOrdersResponse returns one page of a Swap's orders, newest first.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListSwapOrdersResponseView<'a> {
+            /// Orders most recently placed first: by slice, then leg, then placement
+            /// within the leg, all descending. Each is as GetSwap lists it.
+            ///
+            /// Field 1: `orders`
+            pub orders: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SwapOrderView<'a>,
+            >,
+            /// Cursor for the next, older page. Empty when no more orders exist.
+            ///
+            /// Field 2: `next_page_token`
+            pub next_page_token: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListSwapOrdersResponseView<'a> {
+            type Owned = super::super::ListSwapOrdersResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.next_page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.orders
+                            .push(
+                                <super::super::__buffa::view::SwapOrderView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListSwapOrdersResponse {
+                    orders: self
+                        .orders
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    next_page_token: self.next_page_token.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListSwapOrdersResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.orders {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.next_page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.next_page_token)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.orders {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if !self.next_page_token.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListSwapOrdersResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.orders.is_empty() {
+                    __map.serialize_entry("orders", &*self.orders)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.next_page_token) {
+                    __map.serialize_entry("nextPageToken", self.next_page_token)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListSwapOrdersResponseView<'a> {
+            const PACKAGE: &'static str = "swap.v1";
+            const NAME: &'static str = "ListSwapOrdersResponse";
+            const FULL_NAME: &'static str = "swap.v1.ListSwapOrdersResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.v1.ListSwapOrdersResponse";
+        }
+        ::buffa::impl_default_view_instance!(ListSwapOrdersResponseView);
+        ::buffa::impl_view_reborrow!(ListSwapOrdersResponseView);
+        /** Self-contained, `'static` owned view of a `ListSwapOrdersResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListSwapOrdersResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListSwapOrdersResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListSwapOrdersResponseOwnedView(
+            ::buffa::OwnedView<ListSwapOrdersResponseView<'static>>,
+        );
+        impl ListSwapOrdersResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListSwapOrdersResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListSwapOrdersResponseOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ListSwapOrdersResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListSwapOrdersResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListSwapOrdersResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Orders most recently placed first: by slice, then leg, then placement
+            /// within the leg, all descending. Each is as GetSwap lists it.
+            ///
+            /// Field 1: `orders`
+            #[must_use]
+            pub fn orders(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SwapOrderView<'_>,
+            > {
+                &self.0.reborrow().orders
+            }
+            /// Cursor for the next, older page. Empty when no more orders exist.
+            ///
+            /// Field 2: `next_page_token`
+            #[must_use]
+            pub fn next_page_token(&self) -> &'_ str {
+                self.0.reborrow().next_page_token
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListSwapOrdersResponseView<'static>>,
+        > for ListSwapOrdersResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListSwapOrdersResponseView<'static>>,
+            ) -> Self {
+                ListSwapOrdersResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListSwapOrdersResponseOwnedView>
+        for ::buffa::OwnedView<ListSwapOrdersResponseView<'static>> {
+            fn from(wrapper: ListSwapOrdersResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListSwapOrdersResponseView<'static>>,
+        > for ListSwapOrdersResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListSwapOrdersResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListSwapOrdersResponse {
+            type View<'a> = ListSwapOrdersResponseView<'a>;
+            type ViewHandle = ListSwapOrdersResponseOwnedView;
+        }
+        impl ::serde::Serialize for ListSwapOrdersResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// ErrorDetail is attached to Swap errors as an error detail of type
         /// swap.v1.ErrorDetail.
         #[derive(Clone, Debug, Default)]
@@ -17921,6 +19120,10 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// OPEN_SWAP_LIMIT only: maximum number of concurrent open Swaps.
+            ///
+            /// Field 5: `max_open_swaps`
+            pub max_open_swaps: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -18020,6 +19223,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.max_open_swaps = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -18067,6 +19277,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    max_open_swaps: self.max_open_swaps,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -18106,6 +19317,12 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.max_open_swaps != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.max_open_swaps)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -18141,6 +19358,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.max_amount_e18.write_to(__cache, buf);
+                }
+                if self.max_open_swaps != 0u32 {
+                    ::buffa::types::put_uint32_field(5u32, self.max_open_swaps, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -18188,6 +19408,13 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("maxAmountE18", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.max_open_swaps) {
+                    __map
+                        .serialize_entry(
+                            "maxOpenSwaps",
+                            &::buffa::json_helpers::ProtoJson(&self.max_open_swaps),
+                        )?;
                 }
                 __map.end()
             }
@@ -18327,6 +19554,13 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().max_amount_e18
+            }
+            /// OPEN_SWAP_LIMIT only: maximum number of concurrent open Swaps.
+            ///
+            /// Field 5: `max_open_swaps`
+            #[must_use]
+            pub fn max_open_swaps(&self) -> u32 {
+                self.0.reborrow().max_open_swaps
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
@@ -18564,6 +19798,8 @@ pub mod __buffa {
         reg.register_json_any(super::__CANCEL_SWAP_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LIST_SWAPS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_SWAPS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LIST_SWAP_ORDERS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__LIST_SWAP_ORDERS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__ERROR_DETAIL_JSON_ANY);
     }
 }
@@ -18651,6 +19887,14 @@ pub use self::__buffa::view::ListSwapsRequestOwnedView;
 pub use self::__buffa::view::ListSwapsResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::ListSwapsResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListSwapOrdersRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::ListSwapOrdersRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListSwapOrdersResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::ListSwapOrdersResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ErrorDetailView;
 #[doc(inline)]

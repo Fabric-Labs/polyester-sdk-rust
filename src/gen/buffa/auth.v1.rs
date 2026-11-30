@@ -20321,6 +20321,8 @@ pub enum ActivitySystemReason {
     /// not match what was submitted, and is being reconciled. A later event
     /// records how the change ended.
     ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING = 5i32,
+    /// A trading bot stopped, so its access to its sub-account ended.
+    ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED = 6i32,
 }
 impl ActivitySystemReason {
     ///Idiomatic alias for [`Self::ACTIVITY_SYSTEM_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -20341,6 +20343,9 @@ impl ActivitySystemReason {
     ///Idiomatic alias for [`Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ActivitySystemBrokerAllowlistChangeReconciling: Self = Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING;
+    ///Idiomatic alias for [`Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ActivitySystemStrategyBotStopped: Self = Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED;
 }
 impl ::core::default::Default for ActivitySystemReason {
     fn default() -> Self {
@@ -20467,6 +20472,9 @@ impl ::buffa::Enumeration for ActivitySystemReason {
                     Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING,
                 )
             }
+            6i32 => {
+                ::core::option::Option::Some(Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20492,6 +20500,9 @@ impl ::buffa::Enumeration for ActivitySystemReason {
             }
             Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING => {
                 "ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING"
+            }
+            Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED => {
+                "ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED"
             }
         }
     }
@@ -20525,6 +20536,9 @@ impl ::buffa::Enumeration for ActivitySystemReason {
                     Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING,
                 )
             }
+            "ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED" => {
+                ::core::option::Option::Some(Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -20536,6 +20550,7 @@ impl ::buffa::Enumeration for ActivitySystemReason {
             Self::ACTIVITY_SYSTEM_QUICKSWAP_POOL_PROVISIONED,
             Self::ACTIVITY_SYSTEM_QUICKSWAP_BROKER_PROVISIONED,
             Self::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING,
+            Self::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED,
         ]
     }
 }
@@ -49509,6 +49524,12 @@ pub enum AuthErrorCode {
     /// sub-account carrying it. HTTP 409,
     /// AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT.
     AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT = 77i32,
+    /// The sub-account was a trading bot's, whose access has ended: it still
+    /// takes no human API key. Use a key of the main account, which acts for
+    /// its sub-accounts. While a bot holds the sub-account, the answer is
+    /// AUTH_STRATEGY_BOT_MANAGED instead. HTTP 412,
+    /// AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED.
+    AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED = 78i32,
 }
 impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -49739,6 +49760,9 @@ impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AuthSubaccountIdempotencyConflict: Self = Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT;
+    ///Idiomatic alias for [`Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthStrategyBotSubaccountKeyRefused: Self = Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED;
 }
 impl ::core::default::Default for AuthErrorCode {
     fn default() -> Self {
@@ -49948,6 +49972,11 @@ impl ::buffa::Enumeration for AuthErrorCode {
             77i32 => {
                 ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT)
             }
+            78i32 => {
+                ::core::option::Option::Some(
+                    Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -50061,6 +50090,9 @@ impl ::buffa::Enumeration for AuthErrorCode {
             }
             Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT => {
                 "AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT"
+            }
+            Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED => {
+                "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED"
             }
         }
     }
@@ -50294,6 +50326,11 @@ impl ::buffa::Enumeration for AuthErrorCode {
             "AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT" => {
                 ::core::option::Option::Some(Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT)
             }
+            "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED" => {
+                ::core::option::Option::Some(
+                    Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -50375,6 +50412,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_STRATEGY_BOT_SUBACCOUNT_INELIGIBLE,
             Self::AUTH_STRATEGY_BOT_OPERATION_CONFLICT,
             Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT,
+            Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
         ]
     }
 }

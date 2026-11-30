@@ -199,6 +199,9 @@ pub enum ActivitySystemReason {
     /// A QuickSwap broker allowlist change is being reconciled; a later event
     /// records how it ended.
     BrokerAllowlistChangeReconciling,
+    /// A strategy bot stopped, so Polyester revoked its API key: its access
+    /// to its sub-account ended.
+    StrategyBotStopped,
     /// A value this SDK does not know, kept as its number.
     Unknown(i32),
 }

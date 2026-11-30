@@ -191,9 +191,20 @@ pub enum TriggerStatus {
     STATUS_UNSPECIFIED = 0i32,
     /// Trigger was created and is pending activation.
     STATUS_CREATED = 1i32,
-    /// Trigger admitted and actively evaluating conditions.
+    /// A standalone stop-loss, take-profit or trailing stop is waiting for its
+    /// trigger price, and fires its child order when the price reaches it. A
+    /// trailing stop with an activation price shows STATUS_CREATED until the
+    /// price activates it. Attached legs and OCO legs never show STATUS_ARMED:
+    /// they show STATUS_RUNNING while they protect.
     STATUS_ARMED = 2i32,
-    /// Trigger is actively executing (for example, TWAP slices in progress).
+    /// A TWAP or ladder is working its child orders, or an attached leg or OCO
+    /// leg protects its position. An attached leg can show STATUS_CREATED with
+    /// no executable settled exposure at installation; settled fills can move it
+    /// to STATUS_RUNNING even if no full quantity step remains. It can fire only
+    /// while a full quantity step is available. An OCO leg shows STATUS_RUNNING
+    /// from its creation. A leg stays STATUS_RUNNING
+    /// when it fires: its fire shows as an EVENT_FIRED trigger event and a child
+    /// order whose origin.trigger_id is the leg, not as a status change.
     STATUS_RUNNING = 3i32,
     /// Trigger completed. A ladder completes once none of its child orders
     /// remains open and at least one of them was placed on the book, unless it
@@ -8395,9 +8406,15 @@ pub const __CREATE_OCO_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelOcoRequest {
-    /// OCO ID from CreateOco. An ID that is not an OCO of the account, such as
-    /// a trigger ID or a leg's ID, is refused TRIGGER_NOT_FOUND and nothing is
-    /// canceled.
+    /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+    /// same account has ended, a cancel of it answers
+    /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
+    /// at any time after it ends, including a repeat of a cancel that succeeded
+    /// and a cancel retried after a timeout: treat either as already done, and
+    /// read its legs with GetTrigger to see how they ended. An ID that is not an
+    /// OCO of the account, such as a trigger, leg or order ID, is refused with
+    /// either code, and nothing is canceled. These codes alone do not establish
+    /// that the ID named an OCO.
     ///
     /// Field 1: `order_list_id`
     #[serde(
@@ -8564,7 +8581,7 @@ pub const __CANCEL_OCO_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = 
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelOcoResponse {
-    /// OCO ID that was canceled.
+    /// OCO ID that was canceled: the request's order_list_id, exactly as sent.
     ///
     /// Field 1: `order_list_id`
     #[serde(
@@ -9156,7 +9173,9 @@ pub struct ListTriggersRequest {
     /// the OCO created with this client_list_id, which follows the same rule as
     /// OcoIntent.client_list_id: other IDs are rejected with INVALID_ARGUMENT and
     /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
-    /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN.
+    /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
+    /// usually still be listed by its client_list_id; an empty result does not
+    /// prove the OCO was never created: retry the lookup.
     ///
     /// Field 7: `client_list_id`
     #[serde(
@@ -9174,14 +9193,14 @@ pub struct ListTriggersRequest {
     /// trigger_type to keep one ID's scope. The newest of them is the latest
     /// create with the ID, not necessarily the create being resolved, which may
     /// not have taken effect: compare its created_at with when that create was
-    /// sent, or use a new client trigger ID for every create. An empty result
-    /// says only that no trigger of the filters' scope was created with the ID
-    /// before the read, or that it ended more than 24 hours ago: a create still
-    /// in flight can take effect after the read. To settle a create of unknown
-    /// outcome, retry the identical create with the same client trigger ID
-    /// within its window, which returns the trigger it created, if any, instead
-    /// of creating a second. An OCO's take-profit and stop-loss have no client
-    /// trigger ID: find them by client_list_id. 1 to 36 bytes in UTF-8, as
+    /// sent, or use a new client trigger ID for every create. An ended trigger
+    /// can usually still be listed by its ID; an empty result does not prove the
+    /// trigger was never created: retry the lookup. A create still in flight can
+    /// also take effect after the read. To settle a create of unknown outcome,
+    /// retry the identical create with the same client trigger ID within its
+    /// window, which returns the trigger it created, if any, instead of creating
+    /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
+    /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
     /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
     /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
     ///
@@ -11227,7 +11246,7 @@ pub const __CANCEL_TRIGGER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelTriggerResponse {
-    /// Trigger ID that was canceled.
+    /// Trigger ID that was canceled: the request's trigger_id, exactly as sent.
     ///
     /// Field 1: `trigger_id`
     #[serde(
@@ -11468,6 +11487,9 @@ pub struct BatchCancelTriggersRequest {
     /// trigger_ids within 2 minutes returns the original results and cancels
     /// nothing again. The same request_id with other trigger_ids rejects every
     /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
+    /// A batch in which no item counted against the rate limit (every item was
+    /// rate limited, or rejected before reaching admission) keeps no result: a
+    /// repeat of it is evaluated as a new request.
     /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
     /// slash, or hyphen.
     ///
@@ -13781,7 +13803,7 @@ pub mod modify_trigger_request {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ModifyTriggerResponse {
-    /// Modified trigger ID.
+    /// Modified trigger ID: the request's trigger_id, exactly as sent.
     ///
     /// Field 1: `trigger_id`
     #[serde(
@@ -14169,7 +14191,7 @@ pub const __PAUSE_TRIGGER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct PauseTriggerResponse {
-    /// Paused trigger ID.
+    /// Paused trigger ID: the request's trigger_id, exactly as sent.
     ///
     /// Field 1: `trigger_id`
     #[serde(
@@ -14589,7 +14611,7 @@ pub const __RESUME_TRIGGER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ResumeTriggerResponse {
-    /// Resumed trigger ID.
+    /// Resumed trigger ID: the request's trigger_id, exactly as sent.
     ///
     /// Field 1: `trigger_id`
     #[serde(
@@ -15443,7 +15465,9 @@ pub struct TwapDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
     )]
     pub twap_slice_interval_ms: i64,
-    /// Current slice index, zero-based.
+    /// Number of slices placed so far: 0 before the first is placed, and
+    /// slice_count once every slice has been placed. A slice that was refused
+    /// and retried counts once, when it is placed.
     ///
     /// Field 4: `slice_idx`
     #[serde(
@@ -25619,9 +25643,15 @@ pub mod __buffa {
         /// CancelOcoRequest cancels both legs of an OCO.
         #[derive(Clone, Debug, Default)]
         pub struct CancelOcoRequestView<'a> {
-            /// OCO ID from CreateOco. An ID that is not an OCO of the account, such as
-            /// a trigger ID or a leg's ID, is refused TRIGGER_NOT_FOUND and nothing is
-            /// canceled.
+            /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+            /// same account has ended, a cancel of it answers
+            /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
+            /// at any time after it ends, including a repeat of a cancel that succeeded
+            /// and a cancel retried after a timeout: treat either as already done, and
+            /// read its legs with GetTrigger to see how they ended. An ID that is not an
+            /// OCO of the account, such as a trigger, leg or order ID, is refused with
+            /// either code, and nothing is canceled. These codes alone do not establish
+            /// that the ID named an OCO.
             ///
             /// Field 1: `order_list_id`
             pub order_list_id: u64,
@@ -25879,9 +25909,15 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// OCO ID from CreateOco. An ID that is not an OCO of the account, such as
-            /// a trigger ID or a leg's ID, is refused TRIGGER_NOT_FOUND and nothing is
-            /// canceled.
+            /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+            /// same account has ended, a cancel of it answers
+            /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
+            /// at any time after it ends, including a repeat of a cancel that succeeded
+            /// and a cancel retried after a timeout: treat either as already done, and
+            /// read its legs with GetTrigger to see how they ended. An ID that is not an
+            /// OCO of the account, such as a trigger, leg or order ID, is refused with
+            /// either code, and nothing is canceled. These codes alone do not establish
+            /// that the ID named an OCO.
             ///
             /// Field 1: `order_list_id`
             #[must_use]
@@ -25932,7 +25968,7 @@ pub mod __buffa {
         /// the OCO's reserved quantity is released.
         #[derive(Clone, Debug, Default)]
         pub struct CancelOcoResponseView<'a> {
-            /// OCO ID that was canceled.
+            /// OCO ID that was canceled: the request's order_list_id, exactly as sent.
             ///
             /// Field 1: `order_list_id`
             pub order_list_id: u64,
@@ -26275,7 +26311,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// OCO ID that was canceled.
+            /// OCO ID that was canceled: the request's order_list_id, exactly as sent.
             ///
             /// Field 1: `order_list_id`
             #[must_use]
@@ -27000,7 +27036,9 @@ pub mod __buffa {
             /// the OCO created with this client_list_id, which follows the same rule as
             /// OcoIntent.client_list_id: other IDs are rejected with INVALID_ARGUMENT and
             /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
-            /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN.
+            /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
+            /// usually still be listed by its client_list_id; an empty result does not
+            /// prove the OCO was never created: retry the lookup.
             ///
             /// Field 7: `client_list_id`
             pub client_list_id: ::core::option::Option<&'a str>,
@@ -27013,14 +27051,14 @@ pub mod __buffa {
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
             /// not have taken effect: compare its created_at with when that create was
-            /// sent, or use a new client trigger ID for every create. An empty result
-            /// says only that no trigger of the filters' scope was created with the ID
-            /// before the read, or that it ended more than 24 hours ago: a create still
-            /// in flight can take effect after the read. To settle a create of unknown
-            /// outcome, retry the identical create with the same client trigger ID
-            /// within its window, which returns the trigger it created, if any, instead
-            /// of creating a second. An OCO's take-profit and stop-loss have no client
-            /// trigger ID: find them by client_list_id. 1 to 36 bytes in UTF-8, as
+            /// sent, or use a new client trigger ID for every create. An ended trigger
+            /// can usually still be listed by its ID; an empty result does not prove the
+            /// trigger was never created: retry the lookup. A create still in flight can
+            /// also take effect after the read. To settle a create of unknown outcome,
+            /// retry the identical create with the same client trigger ID within its
+            /// window, which returns the trigger it created, if any, instead of creating
+            /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
+            /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
             /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
             /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
@@ -27555,7 +27593,9 @@ pub mod __buffa {
             /// the OCO created with this client_list_id, which follows the same rule as
             /// OcoIntent.client_list_id: other IDs are rejected with INVALID_ARGUMENT and
             /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
-            /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN.
+            /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
+            /// usually still be listed by its client_list_id; an empty result does not
+            /// prove the OCO was never created: retry the lookup.
             ///
             /// Field 7: `client_list_id`
             #[must_use]
@@ -27571,14 +27611,14 @@ pub mod __buffa {
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
             /// not have taken effect: compare its created_at with when that create was
-            /// sent, or use a new client trigger ID for every create. An empty result
-            /// says only that no trigger of the filters' scope was created with the ID
-            /// before the read, or that it ended more than 24 hours ago: a create still
-            /// in flight can take effect after the read. To settle a create of unknown
-            /// outcome, retry the identical create with the same client trigger ID
-            /// within its window, which returns the trigger it created, if any, instead
-            /// of creating a second. An OCO's take-profit and stop-loss have no client
-            /// trigger ID: find them by client_list_id. 1 to 36 bytes in UTF-8, as
+            /// sent, or use a new client trigger ID for every create. An ended trigger
+            /// can usually still be listed by its ID; an empty result does not prove the
+            /// trigger was never created: retry the lookup. A create still in flight can
+            /// also take effect after the read. To settle a create of unknown outcome,
+            /// retry the identical create with the same client trigger ID within its
+            /// window, which returns the trigger it created, if any, instead of creating
+            /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
+            /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
             /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
             /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
@@ -30056,7 +30096,7 @@ pub mod __buffa {
         /// CancelTriggerResponse returns the final status after cancellation.
         #[derive(Clone, Debug, Default)]
         pub struct CancelTriggerResponseView<'a> {
-            /// Trigger ID that was canceled.
+            /// Trigger ID that was canceled: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             pub trigger_id: u64,
@@ -30399,7 +30439,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Trigger ID that was canceled.
+            /// Trigger ID that was canceled: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             #[must_use]
@@ -30486,6 +30526,9 @@ pub mod __buffa {
             /// trigger_ids within 2 minutes returns the original results and cancels
             /// nothing again. The same request_id with other trigger_ids rejects every
             /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -30808,6 +30851,9 @@ pub mod __buffa {
             /// trigger_ids within 2 minutes returns the original results and cancels
             /// nothing again. The same request_id with other trigger_ids rejects every
             /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -33469,7 +33515,7 @@ pub mod __buffa {
         /// ModifyTriggerResponse returns the trigger status after modification.
         #[derive(Clone, Debug, Default)]
         pub struct ModifyTriggerResponseView<'a> {
-            /// Modified trigger ID.
+            /// Modified trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             pub trigger_id: u64,
@@ -33812,7 +33858,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Modified trigger ID.
+            /// Modified trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             #[must_use]
@@ -34196,7 +34242,7 @@ pub mod __buffa {
         /// PauseTriggerResponse returns the trigger status after pausing.
         #[derive(Clone, Debug, Default)]
         pub struct PauseTriggerResponseView<'a> {
-            /// Paused trigger ID.
+            /// Paused trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             pub trigger_id: u64,
@@ -34539,7 +34585,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Paused trigger ID.
+            /// Paused trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             #[must_use]
@@ -34971,7 +35017,7 @@ pub mod __buffa {
         /// ResumeTriggerResponse returns the trigger status after resuming.
         #[derive(Clone, Debug, Default)]
         pub struct ResumeTriggerResponseView<'a> {
-            /// Resumed trigger ID.
+            /// Resumed trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             pub trigger_id: u64,
@@ -35314,7 +35360,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Resumed trigger ID.
+            /// Resumed trigger ID: the request's trigger_id, exactly as sent.
             ///
             /// Field 1: `trigger_id`
             #[must_use]
@@ -36434,7 +36480,9 @@ pub mod __buffa {
             ///
             /// Field 2: `twap_slice_interval_ms`
             pub twap_slice_interval_ms: i64,
-            /// Current slice index, zero-based.
+            /// Number of slices placed so far: 0 before the first is placed, and
+            /// slice_count once every slice has been placed. A slice that was refused
+            /// and retried counts once, when it is placed.
             ///
             /// Field 4: `slice_idx`
             pub slice_idx: i32,
@@ -36796,7 +36844,9 @@ pub mod __buffa {
             pub fn twap_slice_interval_ms(&self) -> i64 {
                 self.0.reborrow().twap_slice_interval_ms
             }
-            /// Current slice index, zero-based.
+            /// Number of slices placed so far: 0 before the first is placed, and
+            /// slice_count once every slice has been placed. A slice that was refused
+            /// and retried counts once, when it is placed.
             ///
             /// Field 4: `slice_idx`
             #[must_use]

@@ -40,6 +40,14 @@ pub type OwnedListSwapsRequestView = ::buffa::view::OwnedView<
 pub type OwnedListSwapsResponseView = ::buffa::view::OwnedView<
     crate::proto::swap::v1::__buffa::view::ListSwapsResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListSwapOrdersRequestView<'static>>`.
+pub type OwnedListSwapOrdersRequestView = ::buffa::view::OwnedView<
+    crate::proto::swap::v1::__buffa::view::ListSwapOrdersRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListSwapOrdersResponseView<'static>>`.
+pub type OwnedListSwapOrdersResponseView = ::buffa::view::OwnedView<
+    crate::proto::swap::v1::__buffa::view::ListSwapOrdersResponseView<'static>,
+>;
 impl ::connectrpc::Encodable<crate::proto::swap::v1::QuoteSwapResponse>
 for crate::proto::swap::v1::__buffa::view::QuoteSwapResponseView<'_> {
     fn encode(
@@ -140,6 +148,26 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::swap::v1::ListSwapOrdersResponse>
+for crate::proto::swap::v1::__buffa::view::ListSwapOrdersResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::swap::v1::ListSwapOrdersResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::swap::v1::__buffa::view::ListSwapOrdersResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const SWAP_SERVICE_SERVICE_NAME: &str = "swap.v1.SwapService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `QuoteSwap` RPC.
@@ -187,6 +215,15 @@ pub const SWAP_SERVICE_LIST_SWAPS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec:
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListSwapOrders` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const SWAP_SERVICE_LIST_SWAP_ORDERS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/swap.v1.SwapService/ListSwapOrders",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// SwapService converts one asset of an account's Trading balance into another
 /// through Polyester's spot order books, on the direct market or through USDT
 /// or USDC, at market or as a TWAP over up to 24 hours. A Swap
@@ -208,7 +245,9 @@ pub const SWAP_SERVICE_LIST_SWAPS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec:
 /// completes within seconds, a TWAP by its deadline. CancelSwap stops a Swap
 /// that has not ended: no further slice starts, and what already traded
 /// stays traded. ListSwaps finds an account's Swaps again, those that have
-/// not ended among them.
+/// not ended among them. Every Swap these return carries a version: keep
+/// the copy with the higher one. A Swap lists its 50 most recent orders;
+/// ListSwapOrders reads the rest.
 ///
 /// # Implementing handlers
 ///
@@ -305,6 +344,10 @@ pub trait SwapService: Send + Sync + 'static {
     /// PROTECTION_UNACHIEVABLE, QUOTE_EXPIRED or SUBACCOUNT_INACTIVE; nothing is
     /// created.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original Swap stands.
+    /// - RESOURCE_EXHAUSTED: OPEN_SWAP_LIMIT. Each funding account may have
+    /// 50 open Swaps, including market Swaps, TWAPs and auto-withdraw
+    /// conversions. Retry the same key once a Swap ends, refreshing an
+    /// expired quote. A previously accepted key still returns its Swap.
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: QUOTE_UNAVAILABLE, SERVICE_UNAVAILABLE
@@ -458,6 +501,43 @@ pub trait SwapService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::swap::v1::ListSwapsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// ListSwapOrders lists every spot order of one of the caller's Swaps,
+    /// newest first, in pages: a Swap itself lists only its 50 most recent. It
+    /// needs what GetSwap needs: the SWAP permission on the Swap's funding
+    /// account, and it reads the Swaps of a sub-account that is not active too.
+    /// Each page continues strictly after the last order of the page before
+    /// it, so a listing never repeats an order and never skips one placed
+    /// before it started; an order placed while a listing is under way appears
+    /// only when listing starts again. Orders are as they are when their page
+    /// is read.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request or page_token.
+    /// - NOT_FOUND: SWAP_NOT_FOUND.
+    /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_swap_orders<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::swap::v1::ListSwapOrdersRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::swap::v1::ListSwapOrdersResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -632,6 +712,35 @@ impl<S: SwapService> SwapServiceExt for S {
                 },
             )
             .with_spec(SWAP_SERVICE_LIST_SWAPS_SPEC)
+            .route_view(
+                SWAP_SERVICE_SERVICE_NAME,
+                "ListSwapOrders",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::swap::v1::__buffa::view::ListSwapOrdersRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::swap::v1::ListSwapOrdersRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_swap_orders(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::swap::v1::ListSwapOrdersResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(SWAP_SERVICE_LIST_SWAP_ORDERS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -714,6 +823,12 @@ impl<T: SwapService> ::connectrpc::Dispatcher for SwapServiceServer<T> {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(SWAP_SERVICE_LIST_SWAPS_SPEC),
+                )
+            }
+            "ListSwapOrders" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(SWAP_SERVICE_LIST_SWAP_ORDERS_SPEC),
                 )
             }
             _ => None,
@@ -824,6 +939,25 @@ impl<T: SwapService> ::connectrpc::Dispatcher for SwapServiceServer<T> {
                     svc.list_swaps(ctx, req)
                         .await?
                         .encode::<crate::proto::swap::v1::ListSwapsResponse>(format)
+                })
+            }
+            "ListSwapOrders" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::swap::v1::ListSwapOrdersRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::swap::v1::__buffa::view::ListSwapOrdersRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::swap::v1::ListSwapOrdersRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_swap_orders(ctx, req)
+                        .await?
+                        .encode::<crate::proto::swap::v1::ListSwapOrdersResponse>(format)
                 })
             }
             _ => ::connectrpc::dispatcher::codegen::unimplemented_unary(path),
@@ -1125,6 +1259,51 @@ where
                 &self.config,
                 SWAP_SERVICE_SERVICE_NAME,
                 "ListSwaps",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListSwapOrders RPC. Sends a request to /swap.v1.SwapService/ListSwapOrders.
+    pub async fn list_swap_orders(
+        &self,
+        request: crate::proto::swap::v1::ListSwapOrdersRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::v1::__buffa::view::ListSwapOrdersResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_swap_orders_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListSwapOrders RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_swap_orders_with_options(
+        &self,
+        request: crate::proto::swap::v1::ListSwapOrdersRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::v1::__buffa::view::ListSwapOrdersResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                SWAP_SERVICE_SERVICE_NAME,
+                "ListSwapOrders",
                 request,
                 options,
             )

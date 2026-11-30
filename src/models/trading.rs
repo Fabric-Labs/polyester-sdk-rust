@@ -459,6 +459,9 @@ pub struct ModifyOrderResult {
     pub action_taken: String,
     pub old_order_id: String,
     pub final_order_id: String,
+    /// A rejected modification's refusal as every order path names it: the
+    /// full `orders.v1.ErrorCode` name (`ERROR_CODE_MIN_QTY`); a name this SDK
+    /// does not know is kept as sent. Empty when it was applied.
     pub code: String,
     /// Public ID of the attached take-profit trigger, when the final order has one.
     pub take_profit_trigger_id: Option<String>,
@@ -470,6 +473,44 @@ pub struct ModifyOrderResult {
     /// epoch: the contract's `ts_ns`, or `ts` when only that is sent; 0 when
     /// neither is.
     pub ts_ns: u64,
+}
+
+/// Where a modification read back by its request ID stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ModifyOrderResultPhase {
+    /// Accepted with no final answer yet; read again shortly.
+    InFlight,
+    /// The final answer is in [`ModifyOrderResultStatus::result`].
+    Answered,
+    /// A phase this SDK does not know, kept as its number.
+    Unknown(i32),
+}
+
+impl ModifyOrderResultPhase {
+    /// `in_flight`, `answered`, or `unknown`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::InFlight => "in_flight",
+            Self::Answered => "answered",
+            Self::Unknown(_) => "unknown",
+        }
+    }
+}
+
+/// A modification read back by its request ID
+/// ([`crate::services::OrdersService::get_modify_result`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModifyOrderResultStatus {
+    /// The request ID read, as the server echoes it.
+    pub request_id: String,
+    pub phase: ModifyOrderResultPhase,
+    /// The final answer once the phase is [`ModifyOrderResultPhase::Answered`];
+    /// `None` while it is in flight. An applied modification has
+    /// `action_taken`, `old_order_id`, `final_order_id` and any attached
+    /// trigger IDs; a rejected one has an empty `action_taken`, empty order
+    /// IDs and its `code`, such as `MIN_QTY`.
+    pub result: Option<ModifyOrderResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -823,6 +864,11 @@ impl TrailingStop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedRiskLegState {
     /// Lowercase lifecycle label, or `UNKNOWN(<number>)` for a future enum.
+    /// `created` while the parent order has no executable settled exposure,
+    /// and `running` once settled fills move it there, even if no full
+    /// quantity step remains; the leg can fire only while a full quantity
+    /// step is available, and stays `running` when it fires, with its child
+    /// order. An attached leg never shows `armed`.
     pub status: String,
     /// Nanoseconds since epoch as a decimal string; empty when not armed.
     pub armed_ts_ns: String,
@@ -1005,6 +1051,9 @@ pub struct BatchReplaceOrdersResult {
     pub results: Vec<BatchReplaceAdmissionItem>,
     pub accepted_count: u32,
     pub rejected_count: u32,
+    /// When the account's trading engine admitted the batch, in nanoseconds
+    /// since the Unix epoch. A replay of the batch under the same request ID
+    /// returns the same value.
     pub accepted_ts_ns: u64,
 }
 
@@ -1128,6 +1177,13 @@ pub struct ListOpenOrdersOpts {
     pub include_attached_risk_state: bool,
     /// When set, only child orders created by this trigger are returned.
     pub trigger_id: Option<String>,
+    /// When set, only the open generation of this logical order: its
+    /// `Order::lineage` ID, the order ID of its first generation. One
+    /// generation is open at a time: while a replace is processed it is the
+    /// order being replaced, and its replacement once it was accepted. A later
+    /// generation's order ID matches nothing. An ID that is not an order ID,
+    /// or zero, is refused before sending.
+    pub lineage_id: Option<String>,
 }
 
 /// Options for [`crate::services::OrdersService::list_history_with`].
@@ -1152,6 +1208,13 @@ pub struct ListOrderHistoryOpts {
     /// answers an empty page. Any other end earlier than `start_ts_ns` is
     /// refused with [`crate::Error::Validation`] before sending.
     pub end_ts_ns: Option<u64>,
+    /// When set, only the ended generations of this logical order, newest
+    /// (highest lineage generation) first: its `Order::lineage` ID. A later
+    /// generation's order ID matches nothing. A page token is bound to it:
+    /// send the same `lineage_id` with it. The open generation is listed by
+    /// [`crate::services::OrdersService::list_open_with`]. An ID that is not
+    /// an order ID, or zero, is refused before sending.
+    pub lineage_id: Option<String>,
 }
 
 /// Options for [`crate::services::TradesService::list_with`].
@@ -1726,12 +1789,17 @@ pub struct InternalTransferBatchResult {
     /// key and legs answers `refused` again, even once the leg would pass,
     /// and one with other legs is refused `IDEMPOTENCY_CONFLICT`. Fix the
     /// cause and submit under a new key. `abandoned`, which only
-    /// `abandon_batch` answers, means no batch was ever submitted under the
+    /// `abandon_batch` and `get_batch_by_key` answer, means no batch was ever submitted under the
     /// idempotency key and none ever will be: nothing moved, `request_id` is
     /// empty and `legs` is empty.
     pub status: String,
     /// One result per leg, in request order.
     pub legs: Vec<InternalTransferBatchLegResult>,
+    /// The 32-byte fingerprint of the create request stored with the batch
+    /// ([`crate::codecs::internal_transfer_batch_request_hash`] of its legs).
+    /// Only [`crate::services::InternalTransfersService::get_batch_by_key`]
+    /// sets it, and not for an abandoned key; `None` otherwise.
+    pub request_hash: Option<Vec<u8>>,
 }
 
 /// The destination the server resolved for a transfer leg

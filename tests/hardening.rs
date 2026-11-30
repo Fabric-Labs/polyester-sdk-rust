@@ -61,6 +61,8 @@ mod market_overview_stats;
 mod market_tif;
 #[path = "market_trades_ns_bounds/mod.rs"]
 mod market_trades_ns_bounds;
+#[path = "modify_order_result/mod.rs"]
+mod modify_order_result;
 #[path = "modify_zero_values/mod.rs"]
 mod modify_zero_values;
 #[path = "optional_market_filters/mod.rs"]
@@ -87,6 +89,8 @@ mod orderbook_timestamp;
 mod orders_and_batches;
 #[path = "orders_cancel_all/mod.rs"]
 mod orders_cancel_all;
+#[path = "orders_lineage_filter/mod.rs"]
+mod orders_lineage_filter;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
 #[path = "public_id_strings/mod.rs"]

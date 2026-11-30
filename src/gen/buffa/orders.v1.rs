@@ -1083,7 +1083,7 @@ pub enum ErrorCode {
     ERROR_CODE_EMPTY_BOOK = 62i32,
     /// FOK order rejected due to insufficient immediate liquidity.
     ERROR_CODE_FOK_INSUFFICIENT_LIQUIDITY = 63i32,
-    /// The order has already ended (filled, canceled or expired).
+    /// The order has already ended (filled, canceled, expired or rejected).
     ERROR_CODE_ORDER_ALREADY_TERMINAL = 64i32,
     /// Trigger-specific error codes (40-49 range).
     /// The trigger price is invalid: for example not positive, an attached
@@ -1338,7 +1338,12 @@ pub enum ErrorCode {
     /// order.
     ERROR_CODE_SLIPPAGE_BPS_INVALID = 252i32,
     /// The trigger change was not confirmed within its time bound. Its outcome is
-    /// unknown and it may still apply; read the trigger before retrying.
+    /// unknown and it may still apply. A cancel is safe to resend; a repeat may
+    /// answer ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS while the first is still
+    /// being applied: wait and resend, or read the trigger. Before
+    /// retrying a pause, resume or modify, read the trigger: GetTrigger by
+    /// trigger ID, or ListTriggers by order_list_id or client_list_id for an
+    /// OCO's legs.
     ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN = 253i32,
     /// The venue holds its maximum number of triggers across accounts right now.
     /// Retry later.
@@ -8219,7 +8224,11 @@ pub const __PREVIEW_ORDER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
 #[serde(default)]
 pub struct PreviewOrderResponse {
     /// Whether the order passed the current validation, policy, risk, and
-    /// available-balance checks.
+    /// available-balance checks. A post-only limit is checked against a recent
+    /// best opposite price, at its limit price or, for a pegged order, at the
+    /// price its peg sets, never its cap. The check is skipped when no recent
+    /// price is available or a pegged order's price cannot be set from it, and
+    /// the market can move, so CreateOrder may still return POST_ONLY_CROSS.
     ///
     /// Field 1: `admissible`
     #[serde(
@@ -14687,6 +14696,9 @@ pub struct BatchCreateOrdersRequest {
     /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
     /// is a new request and can place its orders again, so read the items back
     /// instead of repeating an older batch.
+    /// A batch in which no item counted against the rate limit (every item was
+    /// rate limited, or rejected before reaching admission) keeps no result: a
+    /// repeat of it is evaluated as a new request.
     /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
     /// slash, or hyphen.
     ///
@@ -15196,9 +15208,19 @@ pub struct ModifyOrderRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub behavior: ::buffa::EnumValue<ModifyBehavior>,
-    /// Optional new client order id when replace path is taken: at most 36 ASCII
-    /// characters using letters, digits, period, underscore, colon, slash, or
-    /// hyphen.
+    /// Optional client order ID for the successor order. An empty value is the
+    /// same as omitting it. A value other than the order's client order ID
+    /// requires a replacement: under AMEND_OR_REPLACE the modify is a
+    /// replacement, and AMEND_ONLY refuses it with
+    /// ERROR_CODE_MODIFICATION_REQUIRES_REPLACE.
+    /// It is no patch on its own: set new_price_ticks, new_qty_scaled or
+    /// new_attached_risk too. When the modify answers REPLACED, the successor,
+    /// final_order_id, carries this client order ID when one is sent, and
+    /// otherwise keeps the replaced order's client order ID, if it had one. A
+    /// new total quantity at or below the order's filled quantity ends the order
+    /// with no successor (see ModifyBehavior), so no order takes this client
+    /// order ID. At most 36 ASCII characters using letters, digits, period,
+    /// underscore, colon, slash, or hyphen.
     ///
     /// Field 9: `new_client_order_id`
     #[serde(
@@ -16218,9 +16240,15 @@ pub struct BatchReplaceOrderItem {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub new_attached_risk: ::buffa::MessageField<RiskPolicy>,
-    /// Optional client order ID for the successor. A value other than the order's
-    /// client order ID makes the item a replacement. At most 36 ASCII characters
-    /// using letters, digits, period, underscore, colon, slash, or hyphen.
+    /// Optional client order ID for the successor. An empty value is the same
+    /// as omitting it. A value other than the order's client order ID makes the
+    /// item a replacement; it is no patch on its own. A REPLACED item's
+    /// successor carries this client order ID when one is sent, and otherwise
+    /// keeps the order's client order ID, if it had one. A new total quantity at
+    /// or below the order's filled quantity when the item applies ends the order
+    /// with no successor, so no order takes this client order ID. At most 36
+    /// ASCII characters using letters, digits, period, underscore, colon, slash,
+    /// or hyphen.
     ///
     /// Field 6: `new_client_order_id`
     #[serde(
@@ -16992,8 +17020,14 @@ pub const __BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY: ::buffa::type_registry::JsonA
 /// order, supplies no patch field or breaks a field rule, or a failed
 /// authentication, permission or receive-window check. Once a request reaches
 /// admission, each item is admitted or rejected on its own.
-/// Identical retries replay the admission result for 60 seconds from acceptance;
-/// a different payload under the same key conflicts. Use a fresh key for a new batch.
+/// A batch that admitted at least one item keeps its admission result for 60
+/// seconds from acceptance: an identical retry returns each item's original
+/// status, IDs and code with the batch's accepted_ts, and admits nothing
+/// again (a rate-limited item's retry guidance is as of the retry), and a
+/// different payload under the same key is refused with
+/// CONFLICT_IDEMPOTENCY_KEY_REUSE. A batch in which every item was rejected
+/// keeps no result: a repeat of it, or another payload under its key, is
+/// evaluated as a new request. Use a fresh key for a new batch.
 /// Read the batch's status with GetBatchReplaceStatus within the same window;
 /// after it, reconcile the individual orders and never resubmit an accepted batch.
 /// The response answers admission, before an admitted item's change completes.
@@ -17002,8 +17036,8 @@ pub const __BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY: ::buffa::type_registry::JsonA
 /// names the order by client order ID, and ORDER_PLACEMENT_PENDING (or
 /// ORDER_MODIFY_IN_PROGRESS) when it names the replacement_order_id returned
 /// here. Resend only the rejected items, in a new batch under a fresh key, after
-/// a short backoff: the rejected batch's key keeps replaying its rejection, and
-/// admitted items must not be sent again.
+/// a short backoff: a batch that admitted an item keeps replaying its result
+/// under its key, and admitted items must not be sent again.
 /// An admitted item that amends or replaces its order can still be refused when
 /// it applies: the item changes nothing, leaving the order as it was (at its old
 /// price, quantity and client order ID unless it had ended), and a refused
@@ -18150,7 +18184,12 @@ pub struct BatchCancelOrdersRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
-    /// Idempotency key (required).
+    /// Idempotency key (required). Retrying with the same request_id and items
+    /// within 2 minutes returns each decided item's original result and retries
+    /// the items still unresolved, never canceling an order twice.
+    /// A batch in which no item counted against the rate limit (every item was
+    /// rate limited, or rejected before reaching admission) keeps no result: a
+    /// repeat of it is evaluated as a new request.
     /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
     /// slash, or hyphen.
     ///
@@ -19375,6 +19414,175 @@ impl ::buffa::Enumeration for BatchReplacePhase {
         ]
     }
 }
+/// ModifyOrderResultPhase is where one modification stands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum ModifyOrderResultPhase {
+    /// Phase is unavailable.
+    MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED = 0i32,
+    /// The modification was accepted and has no final answer yet.
+    MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT = 1i32,
+    /// The modification has its final answer, applied or rejected.
+    MODIFY_ORDER_RESULT_PHASE_ANSWERED = 2i32,
+}
+impl ModifyOrderResultPhase {
+    ///Idiomatic alias for [`Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unspecified: Self = Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InFlight: Self = Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT;
+    ///Idiomatic alias for [`Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Answered: Self = Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED;
+}
+impl ::core::default::Default for ModifyOrderResultPhase {
+    fn default() -> Self {
+        Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for ModifyOrderResultPhase {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ModifyOrderResultPhase {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = ModifyOrderResultPhase;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(ModifyOrderResultPhase)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<ModifyOrderResultPhase, E> {
+                <ModifyOrderResultPhase as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<ModifyOrderResultPhase, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ModifyOrderResultPhase as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<ModifyOrderResultPhase, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ModifyOrderResultPhase as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<ModifyOrderResultPhase, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ModifyOrderResultPhase {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for ModifyOrderResultPhase {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED)
+            }
+            1i32 => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT)
+            }
+            2i32 => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED => {
+                "MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED"
+            }
+            Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT => {
+                "MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT"
+            }
+            Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED => {
+                "MODIFY_ORDER_RESULT_PHASE_ANSWERED"
+            }
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED)
+            }
+            "MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT" => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT)
+            }
+            "MODIFY_ORDER_RESULT_PHASE_ANSWERED" => {
+                ::core::option::Option::Some(Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::MODIFY_ORDER_RESULT_PHASE_UNSPECIFIED,
+            Self::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT,
+            Self::MODIFY_ORDER_RESULT_PHASE_ANSWERED,
+        ]
+    }
+}
 /// OrderOriginScope captures broad origin classes for an order.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
@@ -19729,10 +19937,13 @@ impl ::buffa::Enumeration for OrderTriggerType {
 /// OrderOrigin explains why an order exists and where it came from.
 ///
 /// Population rules:
-/// - direct/manual orders: scope=DIRECT; trigger fields unset/unspecified.
+/// - direct/manual orders: scope=DIRECT; trigger fields unset/unspecified;
+///   child_seq is 0.
 /// - attached children: scope=ATTACHED_RISK; parent_order_id is set.
 /// - standalone trigger children: scope=STANDALONE_TRIGGER.
-/// - child_seq is set for multi-child strategies (for example TWAP/LADDER).
+/// - every order a trigger placed carries child_seq 1 or more, whatever the
+///   trigger type: stop-loss, take-profit and trailing-stop children,
+///   attached exits, OCO legs, TWAP slices and ladder levels alike.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -19777,7 +19988,15 @@ pub struct OrderOrigin {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub parent_order_id: ::core::option::Option<u64>,
-    /// Child sequence number for multi-child trigger strategies. Zero when not applicable.
+    /// Which of its trigger's fires placed the order: 1 for the trigger's first
+    /// fire, and the next value for each later one, so with trigger_id it names
+    /// one fire. A refused attempt that creates no child still consumes a value,
+    /// so gaps are possible; some refusals instead refer to a child that exists
+    /// and has ended, such as an attached exit that self-trade prevention
+    /// expired or a ladder level the order book rejected (triggers.v1
+    /// EVENT_FIRE_REFUSED). An order that replaces a trigger's child keeps that
+    /// child's child_seq; count logical orders by lineage. 0 for an order no
+    /// trigger placed.
     ///
     /// Field 5: `child_seq`
     #[serde(
@@ -20263,11 +20482,15 @@ pub mod attached_risk_leg_state {
         STATUS_UNSPECIFIED = 0i32,
         /// No leg configured on the parent order.
         NOT_CONFIGURED = 1i32,
-        /// Trigger persisted, waiting for admission/arming.
+        /// The leg can show CREATED with no executable settled exposure of its
+        /// parent order at installation.
         CREATED = 2i32,
-        /// Trigger is actively armed.
+        /// Not shown for an attached leg, which goes from CREATED to RUNNING.
         ARMED = 3i32,
-        /// Trigger is executing runtime work (for example multi-step workflows).
+        /// Settled fills of its parent order can move the leg to RUNNING even if no
+        /// full quantity step remains. It can fire only while a full quantity step
+        /// is available. It stays RUNNING when it fires: its child order shows in
+        /// child_order_id.
         RUNNING = 4i32,
         /// Trigger finished successfully.
         COMPLETED = 5i32,
@@ -21583,6 +21806,9 @@ pub struct Order {
     pub symbol_id: u32,
     /// Client-provided, account-scoped identifier for correlation, lookup, and
     /// cancellation. Empty when none was supplied.
+    /// Unset for the replacement order of a batch item refused when it applied
+    /// (REJECTED with batch_request_id set) when read by its order ID. Read by
+    /// the new client order ID its batch item named, it carries that ID.
     ///
     /// Field 4: `client_order_id`
     #[serde(
@@ -23568,7 +23794,9 @@ pub struct OrderTransfer {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_ns: u64,
-    /// Transfer transaction identifier.
+    /// Stable transfer identifier, an unsigned 128-bit integer as a decimal
+    /// string. Equals ledger.read.v1.TransferRow.transfer_id and is shared by
+    /// both legs of a transfer; (tx_id, account_code, is_debit) identifies a leg.
     ///
     /// Field 9: `tx_id`
     #[serde(
@@ -23924,6 +24152,23 @@ pub struct GetOpenOrdersRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub trigger_id: ::core::option::Option<u64>,
+    /// Optional logical-order filter: Order.lineage.id, the public ID of the
+    /// lineage's first order. When set, returns only the open generation of
+    /// that logical order. One generation is open at a time: while a replace is
+    /// being processed that is the order being replaced, and its replacement is
+    /// returned once it has been accepted. The order ID of a later generation
+    /// is not a lineage ID and matches nothing. It combines with the other
+    /// filters. An ID that is not an order ID of the account is rejected with
+    /// INVALID_ARGUMENT.
+    ///
+    /// Field 15: `lineage_id`
+    #[serde(
+        rename = "lineageId",
+        alias = "lineage_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub lineage_id: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -23939,6 +24184,7 @@ impl ::core::fmt::Debug for GetOpenOrdersRequest {
             .field("include_attached_risk", &self.include_attached_risk)
             .field("include_attached_risk_state", &self.include_attached_risk_state)
             .field("trigger_id", &self.trigger_id)
+            .field("lineage_id", &self.lineage_id)
             .finish()
     }
 }
@@ -23983,6 +24229,13 @@ impl GetOpenOrdersRequest {
     ///Sets [`Self::trigger_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_trigger_id(mut self, value: u64) -> Self {
         self.trigger_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::lineage_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_lineage_id(mut self, value: u64) -> Self {
+        self.lineage_id = Some(value);
         self
     }
 }
@@ -24037,6 +24290,9 @@ impl ::buffa::Message for GetOpenOrdersRequest {
         if self.trigger_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.lineage_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -24081,6 +24337,9 @@ impl ::buffa::Message for GetOpenOrdersRequest {
         }
         if let Some(v) = self.trigger_id {
             ::buffa::types::put_fixed64_field(14u32, v, buf);
+        }
+        if let Some(v) = self.lineage_id {
+            ::buffa::types::put_fixed64_field(15u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -24185,6 +24444,15 @@ impl ::buffa::Message for GetOpenOrdersRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lineage_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -24201,6 +24469,7 @@ impl ::buffa::Message for GetOpenOrdersRequest {
         self.include_attached_risk = ::core::option::Option::None;
         self.include_attached_risk_state = ::core::option::Option::None;
         self.trigger_id = ::core::option::Option::None;
+        self.lineage_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -24441,7 +24710,8 @@ pub struct GetOrderHistoryRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub status: ::buffa::EnumValue<OrderStatus>,
-    /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+    /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
+    /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
     ///
     /// Field 10: `start_ts_ns`
     #[serde(
@@ -24451,7 +24721,7 @@ pub struct GetOrderHistoryRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub start_ts_ns: ::core::option::Option<u64>,
-    /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
+    /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
     /// Omit for no upper bound; an explicit zero returns an empty page. Any
     /// other value must not be earlier than start_ts_ns when both are set.
     ///
@@ -24513,6 +24783,22 @@ pub struct GetOrderHistoryRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub trigger_id: ::core::option::Option<u64>,
+    /// Optional logical-order filter: Order.lineage.id, the public ID of the
+    /// lineage's first order. When set, returns only the ended generations of
+    /// that logical order, newest generation first; its open generation is
+    /// returned by GetOpenOrders with the same filter. The order ID of a later
+    /// generation is not a lineage ID and matches nothing. It combines with the
+    /// other filters. An ID that is not an order ID of the account is rejected
+    /// with INVALID_ARGUMENT.
+    ///
+    /// Field 17: `lineage_id`
+    #[serde(
+        rename = "lineageId",
+        alias = "lineage_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub lineage_id: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -24531,6 +24817,7 @@ impl ::core::fmt::Debug for GetOrderHistoryRequest {
             .field("include_attached_risk", &self.include_attached_risk)
             .field("include_attached_risk_state", &self.include_attached_risk_state)
             .field("trigger_id", &self.trigger_id)
+            .field("lineage_id", &self.lineage_id)
             .finish()
     }
 }
@@ -24589,6 +24876,13 @@ impl GetOrderHistoryRequest {
     ///Sets [`Self::trigger_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_trigger_id(mut self, value: u64) -> Self {
         self.trigger_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::lineage_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_lineage_id(mut self, value: u64) -> Self {
+        self.lineage_id = Some(value);
         self
     }
 }
@@ -24655,6 +24949,9 @@ impl ::buffa::Message for GetOrderHistoryRequest {
         if self.trigger_id.is_some() {
             size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.lineage_id.is_some() {
+            size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -24711,6 +25008,9 @@ impl ::buffa::Message for GetOrderHistoryRequest {
         }
         if let Some(v) = self.trigger_id {
             ::buffa::types::put_fixed64_field(16u32, v, buf);
+        }
+        if let Some(v) = self.lineage_id {
+            ::buffa::types::put_fixed64_field(17u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -24842,6 +25142,15 @@ impl ::buffa::Message for GetOrderHistoryRequest {
                     ::buffa::types::decode_fixed64(buf)?,
                 );
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lineage_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -24861,6 +25170,7 @@ impl ::buffa::Message for GetOrderHistoryRequest {
         self.include_attached_risk = ::core::option::Option::None;
         self.include_attached_risk_state = ::core::option::Option::None;
         self.trigger_id = ::core::option::Option::None;
+        self.lineage_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -24898,7 +25208,8 @@ pub const __GET_ORDER_HISTORY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyE
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetOrderHistoryResponse {
-    /// Historical orders ordered newest-first.
+    /// Historical orders, newest creation time first; the time range filters
+    /// terminal time.
     ///
     /// Field 1: `orders`
     #[serde(
@@ -25161,7 +25472,8 @@ pub struct GetUserTradesRequest {
     )]
     pub through_generation: ::core::option::Option<u32>,
     /// Include account settlement legs linked to matches on this page.
-    /// Legs may repeat across pages when two fills share a match; deduplicate by tx_id.
+    /// Legs may repeat across pages when two fills share a match; deduplicate by
+    /// (tx_id, account_code, is_debit).
     ///
     /// Field 18: `include_transfers`
     #[serde(
@@ -26625,8 +26937,9 @@ pub struct GetOrderResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub trades: ::buffa::alloc::vec::Vec<UserTrade>,
-    /// Account settlement legs for matches on this page. Deduplicate by tx_id when
-    /// multiple execution pages contain legs of the same match.
+    /// Account settlement legs for matches on this page. Deduplicate by
+    /// (tx_id, account_code, is_debit) when multiple execution pages contain legs
+    /// of the same match.
     ///
     /// Field 3: `transfers`
     #[serde(
@@ -26868,7 +27181,8 @@ pub const __GET_ORDER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = 
 /// phase then advances asynchronously. UNAVAILABLE means the status cannot be
 /// established yet: retry the same request within the window. NOT_FOUND means
 /// the account has no retained batch with this identity: none was accepted for
-/// it, or the window ended. NOT_FOUND never proves that a replacement was
+/// it, the batch admitted no item (it executed nothing and keeps no
+/// result), or the window ended. NOT_FOUND never proves that a replacement was
 /// rejected. After the window, reconcile the individual orders, and never
 /// submit an accepted batch again because its status is not found.
 #[derive(Clone, PartialEq, Default)]
@@ -27034,6 +27348,388 @@ pub const __GET_BATCH_REPLACE_STATUS_REQUEST_JSON_ANY: ::buffa::type_registry::J
     type_url: "type.googleapis.com/orders.v1.GetBatchReplaceStatusRequest",
     to_json: ::buffa::type_registry::any_to_json::<GetBatchReplaceStatusRequest>,
     from_json: ::buffa::type_registry::any_from_json::<GetBatchReplaceStatusRequest>,
+    is_wkt: false,
+};
+/// GetModifyOrderResultRequest retrieves one modification by the request_id
+/// ModifyOrder was sent with. A modification's final result is retained for 5
+/// minutes after its answer; an identical ModifyOrder retry replays it only
+/// during the first 60 seconds of that. It is readable as soon as ModifyOrder
+/// returns, including when it returned ORDER_MODIFY_OUTCOME_UNKNOWN.
+/// UNAVAILABLE means the result cannot be established yet: retry the same
+/// request. NOT_FOUND means the account has no modification in flight and no
+/// retained result under this request_id: none was accepted with it,
+/// ModifyOrder itself returned the rejection, or the 5 minutes ended.
+/// NOT_FOUND never proves that a modification was rejected. After the window,
+/// reconcile the order itself, and never send a modification again because
+/// its result is not found. Use a fresh request_id for each distinct
+/// modification. A request_id used again after its 60 second replay names
+/// the newest modification accepted under it; a reuse rejected before it was
+/// accepted leaves no result, so the read still returns the earlier answer.
+/// On reuse, compare the result's ts_ns with when the modification was sent.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetModifyOrderResultRequest {
+    /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
+    /// use their bound subaccount; other callers use their authenticated root
+    /// account.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// The request_id ModifyOrder was sent with: 1 to 64 ASCII characters
+    /// using letters, digits, period, underscore, colon, slash, or hyphen.
+    ///
+    /// Field 2: `request_id`
+    #[serde(
+        rename = "requestId",
+        alias = "request_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub request_id: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetModifyOrderResultRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetModifyOrderResultRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("request_id", &self.request_id)
+            .finish()
+    }
+}
+impl GetModifyOrderResultRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultRequest";
+}
+impl GetModifyOrderResultRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(GetModifyOrderResultRequest);
+impl ::buffa::MessageName for GetModifyOrderResultRequest {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "GetModifyOrderResultRequest";
+    const FULL_NAME: &'static str = "orders.v1.GetModifyOrderResultRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultRequest";
+}
+impl ::buffa::Message for GetModifyOrderResultRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.request_id.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.request_id) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if !self.request_id.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.request_id, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.request_id, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.request_id.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetModifyOrderResultRequest {
+    const PROTO_FQN: &'static str = "orders.v1.GetModifyOrderResultRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetModifyOrderResultRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_MODIFY_ORDER_RESULT_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.GetModifyOrderResultRequest",
+    to_json: ::buffa::type_registry::any_to_json::<GetModifyOrderResultRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<GetModifyOrderResultRequest>,
+    is_wkt: false,
+};
+/// GetModifyOrderResultResponse returns where one modification stands, and
+/// its final result once it has one.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetModifyOrderResultResponse {
+    /// The request_id read.
+    ///
+    /// Field 1: `request_id`
+    #[serde(
+        rename = "requestId",
+        alias = "request_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub request_id: ::buffa::alloc::string::String,
+    /// Where the modification stands.
+    ///
+    /// Field 2: `phase`
+    #[serde(
+        rename = "phase",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub phase: ::buffa::EnumValue<ModifyOrderResultPhase>,
+    /// For MODIFY_ORDER_RESULT_PHASE_ANSWERED: the recorded outcome. An
+    /// applied modification carries action_taken, old_order_id, final_order_id
+    /// and its attached trigger IDs; a rejected one carries its code, with
+    /// action_taken unspecified. ts and ts_ns are when the answer was recorded.
+    /// It is the outcome ModifyOrder returned, not its bytes: ModifyOrder
+    /// returns a rejection as an error, and stamps an applied modification with
+    /// the time it answered. Unset while in flight.
+    ///
+    /// Field 3: `result`
+    #[serde(
+        rename = "result",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub result: ::buffa::MessageField<ModifyOrderResponse>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetModifyOrderResultResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetModifyOrderResultResponse")
+            .field("request_id", &self.request_id)
+            .field("phase", &self.phase)
+            .field("result", &self.result)
+            .finish()
+    }
+}
+impl GetModifyOrderResultResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultResponse";
+}
+::buffa::impl_default_instance!(GetModifyOrderResultResponse);
+impl ::buffa::MessageName for GetModifyOrderResultResponse {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "GetModifyOrderResultResponse";
+    const FULL_NAME: &'static str = "orders.v1.GetModifyOrderResultResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultResponse";
+}
+impl ::buffa::Message for GetModifyOrderResultResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.request_id.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.request_id) as u32;
+        }
+        {
+            let val = self.phase.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.result.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.result.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.request_id.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.request_id, buf);
+        }
+        {
+            let val = self.phase.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if self.result.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.result.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.request_id, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.phase = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.result.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.request_id.clear();
+        self.phase = ::buffa::EnumValue::from(0);
+        self.result = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetModifyOrderResultResponse {
+    const PROTO_FQN: &'static str = "orders.v1.GetModifyOrderResultResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetModifyOrderResultResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_MODIFY_ORDER_RESULT_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.GetModifyOrderResultResponse",
+    to_json: ::buffa::type_registry::any_to_json::<GetModifyOrderResultResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<GetModifyOrderResultResponse>,
     is_wkt: false,
 };
 /// BatchReplaceStatusItem is the index-stable execution status for one replacement.
@@ -32175,7 +32871,11 @@ pub mod __buffa {
         #[derive(Clone, Debug, Default)]
         pub struct PreviewOrderResponseView<'a> {
             /// Whether the order passed the current validation, policy, risk, and
-            /// available-balance checks.
+            /// available-balance checks. A post-only limit is checked against a recent
+            /// best opposite price, at its limit price or, for a pegged order, at the
+            /// price its peg sets, never its cap. The check is skipped when no recent
+            /// price is available or a pegged order's price cannot be set from it, and
+            /// the market can move, so CreateOrder may still return POST_ONLY_CROSS.
             ///
             /// Field 1: `admissible`
             pub admissible: ::core::option::Option<bool>,
@@ -32597,7 +33297,11 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// Whether the order passed the current validation, policy, risk, and
-            /// available-balance checks.
+            /// available-balance checks. A post-only limit is checked against a recent
+            /// best opposite price, at its limit price or, for a pegged order, at the
+            /// price its peg sets, never its cap. The check is skipped when no recent
+            /// price is available or a pegged order's price cannot be set from it, and
+            /// the market can move, so CreateOrder may still return POST_ONLY_CROSS.
             ///
             /// Field 1: `admissible`
             #[must_use]
@@ -41619,6 +42323,9 @@ pub mod __buffa {
             /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
             /// is a new request and can place its orders again, so read the items back
             /// instead of repeating an older batch.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -41938,6 +42645,9 @@ pub mod __buffa {
             /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
             /// is a new request and can place its orders again, so read the items back
             /// instead of repeating an older batch.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -42522,9 +43232,19 @@ pub mod __buffa {
             ///
             /// Field 8: `behavior`
             pub behavior: ::buffa::EnumValue<super::super::ModifyBehavior>,
-            /// Optional new client order id when replace path is taken: at most 36 ASCII
-            /// characters using letters, digits, period, underscore, colon, slash, or
-            /// hyphen.
+            /// Optional client order ID for the successor order. An empty value is the
+            /// same as omitting it. A value other than the order's client order ID
+            /// requires a replacement: under AMEND_OR_REPLACE the modify is a
+            /// replacement, and AMEND_ONLY refuses it with
+            /// ERROR_CODE_MODIFICATION_REQUIRES_REPLACE.
+            /// It is no patch on its own: set new_price_ticks, new_qty_scaled or
+            /// new_attached_risk too. When the modify answers REPLACED, the successor,
+            /// final_order_id, carries this client order ID when one is sent, and
+            /// otherwise keeps the replaced order's client order ID, if it had one. A
+            /// new total quantity at or below the order's filled quantity ends the order
+            /// with no successor (see ModifyBehavior), so no order takes this client
+            /// order ID. At most 36 ASCII characters using letters, digits, period,
+            /// underscore, colon, slash, or hyphen.
             ///
             /// Field 9: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -43109,9 +43829,19 @@ pub mod __buffa {
             pub fn behavior(&self) -> ::buffa::EnumValue<super::super::ModifyBehavior> {
                 self.0.reborrow().behavior
             }
-            /// Optional new client order id when replace path is taken: at most 36 ASCII
-            /// characters using letters, digits, period, underscore, colon, slash, or
-            /// hyphen.
+            /// Optional client order ID for the successor order. An empty value is the
+            /// same as omitting it. A value other than the order's client order ID
+            /// requires a replacement: under AMEND_OR_REPLACE the modify is a
+            /// replacement, and AMEND_ONLY refuses it with
+            /// ERROR_CODE_MODIFICATION_REQUIRES_REPLACE.
+            /// It is no patch on its own: set new_price_ticks, new_qty_scaled or
+            /// new_attached_risk too. When the modify answers REPLACED, the successor,
+            /// final_order_id, carries this client order ID when one is sent, and
+            /// otherwise keeps the replaced order's client order ID, if it had one. A
+            /// new total quantity at or below the order's filled quantity ends the order
+            /// with no successor (see ModifyBehavior), so no order takes this client
+            /// order ID. At most 36 ASCII characters using letters, digits, period,
+            /// underscore, colon, slash, or hyphen.
             ///
             /// Field 9: `new_client_order_id`
             #[must_use]
@@ -43773,9 +44503,15 @@ pub mod __buffa {
             pub new_attached_risk: ::buffa::MessageFieldView<
                 super::super::__buffa::view::RiskPolicyView<'a>,
             >,
-            /// Optional client order ID for the successor. A value other than the order's
-            /// client order ID makes the item a replacement. At most 36 ASCII characters
-            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            /// Optional client order ID for the successor. An empty value is the same
+            /// as omitting it. A value other than the order's client order ID makes the
+            /// item a replacement; it is no patch on its own. A REPLACED item's
+            /// successor carries this client order ID when one is sent, and otherwise
+            /// keeps the order's client order ID, if it had one. A new total quantity at
+            /// or below the order's filled quantity when the item applies ends the order
+            /// with no successor, so no order takes this client order ID. At most 36
+            /// ASCII characters using letters, digits, period, underscore, colon, slash,
+            /// or hyphen.
             ///
             /// Field 6: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -44231,9 +44967,15 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().new_attached_risk
             }
-            /// Optional client order ID for the successor. A value other than the order's
-            /// client order ID makes the item a replacement. At most 36 ASCII characters
-            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            /// Optional client order ID for the successor. An empty value is the same
+            /// as omitting it. A value other than the order's client order ID makes the
+            /// item a replacement; it is no patch on its own. A REPLACED item's
+            /// successor carries this client order ID when one is sent, and otherwise
+            /// keeps the order's client order ID, if it had one. A new total quantity at
+            /// or below the order's filled quantity when the item applies ends the order
+            /// with no successor, so no order takes this client order ID. At most 36
+            /// ASCII characters using letters, digits, period, underscore, colon, slash,
+            /// or hyphen.
             ///
             /// Field 6: `new_client_order_id`
             #[must_use]
@@ -44881,8 +45623,14 @@ pub mod __buffa {
         /// order, supplies no patch field or breaks a field rule, or a failed
         /// authentication, permission or receive-window check. Once a request reaches
         /// admission, each item is admitted or rejected on its own.
-        /// Identical retries replay the admission result for 60 seconds from acceptance;
-        /// a different payload under the same key conflicts. Use a fresh key for a new batch.
+        /// A batch that admitted at least one item keeps its admission result for 60
+        /// seconds from acceptance: an identical retry returns each item's original
+        /// status, IDs and code with the batch's accepted_ts, and admits nothing
+        /// again (a rate-limited item's retry guidance is as of the retry), and a
+        /// different payload under the same key is refused with
+        /// CONFLICT_IDEMPOTENCY_KEY_REUSE. A batch in which every item was rejected
+        /// keeps no result: a repeat of it, or another payload under its key, is
+        /// evaluated as a new request. Use a fresh key for a new batch.
         /// Read the batch's status with GetBatchReplaceStatus within the same window;
         /// after it, reconcile the individual orders and never resubmit an accepted batch.
         /// The response answers admission, before an admitted item's change completes.
@@ -44891,8 +45639,8 @@ pub mod __buffa {
         /// names the order by client order ID, and ORDER_PLACEMENT_PENDING (or
         /// ORDER_MODIFY_IN_PROGRESS) when it names the replacement_order_id returned
         /// here. Resend only the rejected items, in a new batch under a fresh key, after
-        /// a short backoff: the rejected batch's key keeps replaying its rejection, and
-        /// admitted items must not be sent again.
+        /// a short backoff: a batch that admitted an item keeps replaying its result
+        /// under its key, and admitted items must not be sent again.
         /// An admitted item that amends or replaces its order can still be refused when
         /// it applies: the item changes nothing, leaving the order as it was (at its old
         /// price, quantity and client order ID unless it had ended), and a refused
@@ -46682,7 +47430,12 @@ pub mod __buffa {
             ///
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
-            /// Idempotency key (required).
+            /// Idempotency key (required). Retrying with the same request_id and items
+            /// within 2 minutes returns each decided item's original result and retries
+            /// the items still unresolved, never canceling an order twice.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -46992,7 +47745,12 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
-            /// Idempotency key (required).
+            /// Idempotency key (required). Retrying with the same request_id and items
+            /// within 2 minutes returns each decided item's original result and retries
+            /// the items still unresolved, never canceling an order twice.
+            /// A batch in which no item counted against the rate limit (every item was
+            /// rate limited, or rejected before reaching admission) keeps no result: a
+            /// repeat of it is evaluated as a new request.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -47532,10 +48290,13 @@ pub mod __buffa {
         /// OrderOrigin explains why an order exists and where it came from.
         ///
         /// Population rules:
-        /// - direct/manual orders: scope=DIRECT; trigger fields unset/unspecified.
+        /// - direct/manual orders: scope=DIRECT; trigger fields unset/unspecified;
+        ///   child_seq is 0.
         /// - attached children: scope=ATTACHED_RISK; parent_order_id is set.
         /// - standalone trigger children: scope=STANDALONE_TRIGGER.
-        /// - child_seq is set for multi-child strategies (for example TWAP/LADDER).
+        /// - every order a trigger placed carries child_seq 1 or more, whatever the
+        ///   trigger type: stop-loss, take-profit and trailing-stop children,
+        ///   attached exits, OCO legs, TWAP slices and ladder levels alike.
         #[derive(Clone, Debug, Default)]
         pub struct OrderOriginView<'a> {
             /// Broad class describing how the order was created.
@@ -47555,7 +48316,15 @@ pub mod __buffa {
             ///
             /// Field 4: `parent_order_id`
             pub parent_order_id: ::core::option::Option<u64>,
-            /// Child sequence number for multi-child trigger strategies. Zero when not applicable.
+            /// Which of its trigger's fires placed the order: 1 for the trigger's first
+            /// fire, and the next value for each later one, so with trigger_id it names
+            /// one fire. A refused attempt that creates no child still consumes a value,
+            /// so gaps are possible; some refusals instead refer to a child that exists
+            /// and has ended, such as an attached exit that self-trade prevention
+            /// expired or a ladder level the order book rejected (triggers.v1
+            /// EVENT_FIRE_REFUSED). An order that replaces a trigger's child keeps that
+            /// child's child_seq; count logical orders by lineage. 0 for an order no
+            /// trigger placed.
             ///
             /// Field 5: `child_seq`
             pub child_seq: u32,
@@ -47913,7 +48682,15 @@ pub mod __buffa {
             pub fn parent_order_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().parent_order_id
             }
-            /// Child sequence number for multi-child trigger strategies. Zero when not applicable.
+            /// Which of its trigger's fires placed the order: 1 for the trigger's first
+            /// fire, and the next value for each later one, so with trigger_id it names
+            /// one fire. A refused attempt that creates no child still consumes a value,
+            /// so gaps are possible; some refusals instead refer to a child that exists
+            /// and has ended, such as an attached exit that self-trade prevention
+            /// expired or a ladder level the order book rejected (triggers.v1
+            /// EVENT_FIRE_REFUSED). An order that replaces a trigger's child keeps that
+            /// child's child_seq; count logical orders by lineage. 0 for an order no
+            /// trigger placed.
             ///
             /// Field 5: `child_seq`
             #[must_use]
@@ -50737,6 +51514,9 @@ pub mod __buffa {
             pub symbol_id: u32,
             /// Client-provided, account-scoped identifier for correlation, lookup, and
             /// cancellation. Empty when none was supplied.
+            /// Unset for the replacement order of a batch item refused when it applied
+            /// (REJECTED with batch_request_id set) when read by its order ID. Read by
+            /// the new client order ID its batch item named, it carries that ID.
             ///
             /// Field 4: `client_order_id`
             pub client_order_id: &'a str,
@@ -52386,6 +53166,9 @@ pub mod __buffa {
             }
             /// Client-provided, account-scoped identifier for correlation, lookup, and
             /// cancellation. Empty when none was supplied.
+            /// Unset for the replacement order of a batch item refused when it applied
+            /// (REJECTED with batch_request_id set) when read by its order ID. Read by
+            /// the new client order ID its batch item named, it carries that ID.
             ///
             /// Field 4: `client_order_id`
             #[must_use]
@@ -53974,7 +54757,9 @@ pub mod __buffa {
             ///
             /// Field 8: `ts_ns`
             pub ts_ns: u64,
-            /// Transfer transaction identifier.
+            /// Stable transfer identifier, an unsigned 128-bit integer as a decimal
+            /// string. Equals ledger.read.v1.TransferRow.transfer_id and is shared by
+            /// both legs of a transfer; (tx_id, account_code, is_debit) identifies a leg.
             ///
             /// Field 9: `tx_id`
             pub tx_id: &'a str,
@@ -54488,7 +55273,9 @@ pub mod __buffa {
             pub fn ts_ns(&self) -> u64 {
                 self.0.reborrow().ts_ns
             }
-            /// Transfer transaction identifier.
+            /// Stable transfer identifier, an unsigned 128-bit integer as a decimal
+            /// string. Equals ledger.read.v1.TransferRow.transfer_id and is shared by
+            /// both legs of a transfer; (tx_id, account_code, is_debit) identifies a leg.
             ///
             /// Field 9: `tx_id`
             #[must_use]
@@ -54567,6 +55354,17 @@ pub mod __buffa {
             ///
             /// Field 14: `trigger_id`
             pub trigger_id: ::core::option::Option<u64>,
+            /// Optional logical-order filter: Order.lineage.id, the public ID of the
+            /// lineage's first order. When set, returns only the open generation of
+            /// that logical order. One generation is open at a time: while a replace is
+            /// being processed that is the order being replaced, and its replacement is
+            /// returned once it has been accepted. The order ID of a later generation
+            /// is not a lineage ID and matches nothing. It combines with the other
+            /// filters. An ID that is not an order ID of the account is rejected with
+            /// INVALID_ARGUMENT.
+            ///
+            /// Field 15: `lineage_id`
+            pub lineage_id: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetOpenOrdersRequestView<'a> {
@@ -54659,6 +55457,15 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lineage_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
                     2u32 => {
                         if tag.wire_type()
                             == ::buffa::encoding::WireType::LengthDelimited
@@ -54721,6 +55528,7 @@ pub mod __buffa {
                     include_attached_risk: self.include_attached_risk,
                     include_attached_risk_state: self.include_attached_risk_state,
                     trigger_id: self.trigger_id,
+                    lineage_id: self.lineage_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -54772,6 +55580,9 @@ pub mod __buffa {
                 if self.trigger_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.lineage_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -54817,6 +55628,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.trigger_id {
                     ::buffa::types::put_fixed64_field(14u32, v, buf);
+                }
+                if let Some(v) = self.lineage_id {
+                    ::buffa::types::put_fixed64_field(15u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -54878,6 +55692,13 @@ pub mod __buffa {
                     __map
                         .serialize_entry(
                             "triggerId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.lineage_id {
+                    __map
+                        .serialize_entry(
+                            "lineageId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
@@ -55038,6 +55859,20 @@ pub mod __buffa {
             #[must_use]
             pub fn trigger_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().trigger_id
+            }
+            /// Optional logical-order filter: Order.lineage.id, the public ID of the
+            /// lineage's first order. When set, returns only the open generation of
+            /// that logical order. One generation is open at a time: while a replace is
+            /// being processed that is the order being replaced, and its replacement is
+            /// returned once it has been accepted. The order ID of a later generation
+            /// is not a lineage ID and matches nothing. It combines with the other
+            /// filters. An ID that is not an order ID of the account is rejected with
+            /// INVALID_ARGUMENT.
+            ///
+            /// Field 15: `lineage_id`
+            #[must_use]
+            pub fn lineage_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().lineage_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<GetOpenOrdersRequestView<'static>>>
@@ -55423,11 +56258,12 @@ pub mod __buffa {
             ///
             /// Field 4: `status`
             pub status: ::buffa::EnumValue<super::super::OrderStatus>,
-            /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+            /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
             ///
             /// Field 10: `start_ts_ns`
             pub start_ts_ns: ::core::option::Option<u64>,
-            /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
+            /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
             /// Omit for no upper bound; an explicit zero returns an empty page. Any
             /// other value must not be earlier than start_ts_ns when both are set.
             ///
@@ -55456,6 +56292,16 @@ pub mod __buffa {
             ///
             /// Field 16: `trigger_id`
             pub trigger_id: ::core::option::Option<u64>,
+            /// Optional logical-order filter: Order.lineage.id, the public ID of the
+            /// lineage's first order. When set, returns only the ended generations of
+            /// that logical order, newest generation first; its open generation is
+            /// returned by GetOpenOrders with the same filter. The order ID of a later
+            /// generation is not a lineage ID and matches nothing. It combines with the
+            /// other filters. An ID that is not an order ID of the account is rejected
+            /// with INVALID_ARGUMENT.
+            ///
+            /// Field 17: `lineage_id`
+            pub lineage_id: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetOrderHistoryRequestView<'a> {
@@ -55573,6 +56419,15 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lineage_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
                     2u32 => {
                         if tag.wire_type()
                             == ::buffa::encoding::WireType::LengthDelimited
@@ -55638,6 +56493,7 @@ pub mod __buffa {
                     include_attached_risk: self.include_attached_risk,
                     include_attached_risk_state: self.include_attached_risk_state,
                     trigger_id: self.trigger_id,
+                    lineage_id: self.lineage_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -55701,6 +56557,9 @@ pub mod __buffa {
                 if self.trigger_id.is_some() {
                     size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.lineage_id.is_some() {
+                    size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -55758,6 +56617,9 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.trigger_id {
                     ::buffa::types::put_fixed64_field(16u32, v, buf);
+                }
+                if let Some(v) = self.lineage_id {
+                    ::buffa::types::put_fixed64_field(17u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -55836,6 +56698,13 @@ pub mod __buffa {
                     __map
                         .serialize_entry(
                             "triggerId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.lineage_id {
+                    __map
+                        .serialize_entry(
+                            "lineageId",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
@@ -55966,14 +56835,15 @@ pub mod __buffa {
             pub fn status(&self) -> ::buffa::EnumValue<super::super::OrderStatus> {
                 self.0.reborrow().status
             }
-            /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+            /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
             ///
             /// Field 10: `start_ts_ns`
             #[must_use]
             pub fn start_ts_ns(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().start_ts_ns
             }
-            /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
+            /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
             /// Omit for no upper bound; an explicit zero returns an empty page. Any
             /// other value must not be earlier than start_ts_ns when both are set.
             ///
@@ -56020,6 +56890,19 @@ pub mod __buffa {
             pub fn trigger_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().trigger_id
             }
+            /// Optional logical-order filter: Order.lineage.id, the public ID of the
+            /// lineage's first order. When set, returns only the ended generations of
+            /// that logical order, newest generation first; its open generation is
+            /// returned by GetOpenOrders with the same filter. The order ID of a later
+            /// generation is not a lineage ID and matches nothing. It combines with the
+            /// other filters. An ID that is not an order ID of the account is rejected
+            /// with INVALID_ARGUMENT.
+            ///
+            /// Field 17: `lineage_id`
+            #[must_use]
+            pub fn lineage_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().lineage_id
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetOrderHistoryRequestView<'static>>,
@@ -56060,7 +56943,8 @@ pub mod __buffa {
         /// GetOrderHistoryResponse returns historical orders and an optional next-page cursor.
         #[derive(Clone, Debug, Default)]
         pub struct GetOrderHistoryResponseView<'a> {
-            /// Historical orders ordered newest-first.
+            /// Historical orders, newest creation time first; the time range filters
+            /// terminal time.
             ///
             /// Field 1: `orders`
             pub orders: ::buffa::RepeatedView<
@@ -56338,7 +57222,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Historical orders ordered newest-first.
+            /// Historical orders, newest creation time first; the time range filters
+            /// terminal time.
             ///
             /// Field 1: `orders`
             #[must_use]
@@ -56443,7 +57328,8 @@ pub mod __buffa {
             /// Field 17: `through_generation`
             pub through_generation: ::core::option::Option<u32>,
             /// Include account settlement legs linked to matches on this page.
-            /// Legs may repeat across pages when two fills share a match; deduplicate by tx_id.
+            /// Legs may repeat across pages when two fills share a match; deduplicate by
+            /// (tx_id, account_code, is_debit).
             ///
             /// Field 18: `include_transfers`
             pub include_transfers: bool,
@@ -57038,7 +57924,8 @@ pub mod __buffa {
                 self.0.reborrow().through_generation
             }
             /// Include account settlement legs linked to matches on this page.
-            /// Legs may repeat across pages when two fills share a match; deduplicate by tx_id.
+            /// Legs may repeat across pages when two fills share a match; deduplicate by
+            /// (tx_id, account_code, is_debit).
             ///
             /// Field 18: `include_transfers`
             #[must_use]
@@ -58037,8 +58924,9 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::UserTradeView<'a>,
             >,
-            /// Account settlement legs for matches on this page. Deduplicate by tx_id when
-            /// multiple execution pages contain legs of the same match.
+            /// Account settlement legs for matches on this page. Deduplicate by
+            /// (tx_id, account_code, is_debit) when multiple execution pages contain legs
+            /// of the same match.
             ///
             /// Field 3: `transfers`
             pub transfers: ::buffa::RepeatedView<
@@ -58459,8 +59347,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().trades
             }
-            /// Account settlement legs for matches on this page. Deduplicate by tx_id when
-            /// multiple execution pages contain legs of the same match.
+            /// Account settlement legs for matches on this page. Deduplicate by
+            /// (tx_id, account_code, is_debit) when multiple execution pages contain legs
+            /// of the same match.
             ///
             /// Field 3: `transfers`
             #[must_use]
@@ -58529,7 +59418,8 @@ pub mod __buffa {
         /// phase then advances asynchronously. UNAVAILABLE means the status cannot be
         /// established yet: retry the same request within the window. NOT_FOUND means
         /// the account has no retained batch with this identity: none was accepted for
-        /// it, or the window ended. NOT_FOUND never proves that a replacement was
+        /// it, the batch admitted no item (it executed nothing and keeps no
+        /// result), or the window ended. NOT_FOUND never proves that a replacement was
         /// rejected. After the window, reconcile the individual orders, and never
         /// submit an accepted batch again because its status is not found.
         #[derive(Clone, Debug, Default)]
@@ -58844,6 +59734,741 @@ pub mod __buffa {
             type ViewHandle = GetBatchReplaceStatusRequestOwnedView;
         }
         impl ::serde::Serialize for GetBatchReplaceStatusRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetModifyOrderResultRequest retrieves one modification by the request_id
+        /// ModifyOrder was sent with. A modification's final result is retained for 5
+        /// minutes after its answer; an identical ModifyOrder retry replays it only
+        /// during the first 60 seconds of that. It is readable as soon as ModifyOrder
+        /// returns, including when it returned ORDER_MODIFY_OUTCOME_UNKNOWN.
+        /// UNAVAILABLE means the result cannot be established yet: retry the same
+        /// request. NOT_FOUND means the account has no modification in flight and no
+        /// retained result under this request_id: none was accepted with it,
+        /// ModifyOrder itself returned the rejection, or the 5 minutes ended.
+        /// NOT_FOUND never proves that a modification was rejected. After the window,
+        /// reconcile the order itself, and never send a modification again because
+        /// its result is not found. Use a fresh request_id for each distinct
+        /// modification. A request_id used again after its 60 second replay names
+        /// the newest modification accepted under it; a reuse rejected before it was
+        /// accepted leaves no result, so the read still returns the earlier answer.
+        /// On reuse, compare the result's ts_ns with when the modification was sent.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetModifyOrderResultRequestView<'a> {
+            /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
+            /// use their bound subaccount; other callers use their authenticated root
+            /// account.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// The request_id ModifyOrder was sent with: 1 to 64 ASCII characters
+            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            ///
+            /// Field 2: `request_id`
+            pub request_id: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetModifyOrderResultRequestView<'a> {
+            type Owned = super::super::GetModifyOrderResultRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.request_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetModifyOrderResultRequest {
+                    subaccount_id: self.subaccount_id,
+                    request_id: self.request_id.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetModifyOrderResultRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.request_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.request_id)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if !self.request_id.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.request_id, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetModifyOrderResultRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.request_id) {
+                    __map.serialize_entry("requestId", self.request_id)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetModifyOrderResultRequestView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "GetModifyOrderResultRequest";
+            const FULL_NAME: &'static str = "orders.v1.GetModifyOrderResultRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultRequest";
+        }
+        ::buffa::impl_default_view_instance!(GetModifyOrderResultRequestView);
+        ::buffa::impl_view_reborrow!(GetModifyOrderResultRequestView);
+        /** Self-contained, `'static` owned view of a `GetModifyOrderResultRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetModifyOrderResultRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetModifyOrderResultRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetModifyOrderResultRequestOwnedView(
+            ::buffa::OwnedView<GetModifyOrderResultRequestView<'static>>,
+        );
+        impl GetModifyOrderResultRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetModifyOrderResultRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetModifyOrderResultRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetModifyOrderResultRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
+            /// use their bound subaccount; other callers use their authenticated root
+            /// account.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// The request_id ModifyOrder was sent with: 1 to 64 ASCII characters
+            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            ///
+            /// Field 2: `request_id`
+            #[must_use]
+            pub fn request_id(&self) -> &'_ str {
+                self.0.reborrow().request_id
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetModifyOrderResultRequestView<'static>>,
+        > for GetModifyOrderResultRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetModifyOrderResultRequestView<'static>>,
+            ) -> Self {
+                GetModifyOrderResultRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetModifyOrderResultRequestOwnedView>
+        for ::buffa::OwnedView<GetModifyOrderResultRequestView<'static>> {
+            fn from(wrapper: GetModifyOrderResultRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetModifyOrderResultRequestView<'static>>,
+        > for GetModifyOrderResultRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetModifyOrderResultRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetModifyOrderResultRequest {
+            type View<'a> = GetModifyOrderResultRequestView<'a>;
+            type ViewHandle = GetModifyOrderResultRequestOwnedView;
+        }
+        impl ::serde::Serialize for GetModifyOrderResultRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetModifyOrderResultResponse returns where one modification stands, and
+        /// its final result once it has one.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetModifyOrderResultResponseView<'a> {
+            /// The request_id read.
+            ///
+            /// Field 1: `request_id`
+            pub request_id: &'a str,
+            /// Where the modification stands.
+            ///
+            /// Field 2: `phase`
+            pub phase: ::buffa::EnumValue<super::super::ModifyOrderResultPhase>,
+            /// For MODIFY_ORDER_RESULT_PHASE_ANSWERED: the recorded outcome. An
+            /// applied modification carries action_taken, old_order_id, final_order_id
+            /// and its attached trigger IDs; a rejected one carries its code, with
+            /// action_taken unspecified. ts and ts_ns are when the answer was recorded.
+            /// It is the outcome ModifyOrder returned, not its bytes: ModifyOrder
+            /// returns a rejection as an error, and stamps an applied modification with
+            /// the time it answered. Unset while in flight.
+            ///
+            /// Field 3: `result`
+            pub result: ::buffa::MessageFieldView<
+                super::super::__buffa::view::ModifyOrderResponseView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetModifyOrderResultResponseView<'a> {
+            type Owned = super::super::GetModifyOrderResultResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.request_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.phase = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.result.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.result = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::ModifyOrderResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetModifyOrderResultResponse {
+                    request_id: self.request_id.to_string(),
+                    phase: self.phase,
+                    result: match self.result.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::ModifyOrderResponse,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetModifyOrderResultResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.request_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.request_id)
+                                as u32;
+                }
+                {
+                    let val = self.phase.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.result.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.result.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.request_id.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.request_id, buf);
+                }
+                {
+                    let val = self.phase.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if self.result.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.result.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetModifyOrderResultResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.request_id) {
+                    __map.serialize_entry("requestId", self.request_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.phase) {
+                    __map.serialize_entry("phase", &self.phase)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.result.as_option() {
+                        __map.serialize_entry("result", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetModifyOrderResultResponseView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "GetModifyOrderResultResponse";
+            const FULL_NAME: &'static str = "orders.v1.GetModifyOrderResultResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.GetModifyOrderResultResponse";
+        }
+        ::buffa::impl_default_view_instance!(GetModifyOrderResultResponseView);
+        ::buffa::impl_view_reborrow!(GetModifyOrderResultResponseView);
+        /** Self-contained, `'static` owned view of a `GetModifyOrderResultResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetModifyOrderResultResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetModifyOrderResultResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetModifyOrderResultResponseOwnedView(
+            ::buffa::OwnedView<GetModifyOrderResultResponseView<'static>>,
+        );
+        impl GetModifyOrderResultResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetModifyOrderResultResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetModifyOrderResultResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetModifyOrderResultResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetModifyOrderResultResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetModifyOrderResultResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The request_id read.
+            ///
+            /// Field 1: `request_id`
+            #[must_use]
+            pub fn request_id(&self) -> &'_ str {
+                self.0.reborrow().request_id
+            }
+            /// Where the modification stands.
+            ///
+            /// Field 2: `phase`
+            #[must_use]
+            pub fn phase(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::ModifyOrderResultPhase> {
+                self.0.reborrow().phase
+            }
+            /// For MODIFY_ORDER_RESULT_PHASE_ANSWERED: the recorded outcome. An
+            /// applied modification carries action_taken, old_order_id, final_order_id
+            /// and its attached trigger IDs; a rejected one carries its code, with
+            /// action_taken unspecified. ts and ts_ns are when the answer was recorded.
+            /// It is the outcome ModifyOrder returned, not its bytes: ModifyOrder
+            /// returns a rejection as an error, and stamps an applied modification with
+            /// the time it answered. Unset while in flight.
+            ///
+            /// Field 3: `result`
+            #[must_use]
+            pub fn result(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::ModifyOrderResponseView<'_>,
+            > {
+                &self.0.reborrow().result
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetModifyOrderResultResponseView<'static>>,
+        > for GetModifyOrderResultResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetModifyOrderResultResponseView<'static>>,
+            ) -> Self {
+                GetModifyOrderResultResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetModifyOrderResultResponseOwnedView>
+        for ::buffa::OwnedView<GetModifyOrderResultResponseView<'static>> {
+            fn from(wrapper: GetModifyOrderResultResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetModifyOrderResultResponseView<'static>>,
+        > for GetModifyOrderResultResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetModifyOrderResultResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetModifyOrderResultResponse {
+            type View<'a> = GetModifyOrderResultResponseView<'a>;
+            type ViewHandle = GetModifyOrderResultResponseOwnedView;
+        }
+        impl ::serde::Serialize for GetModifyOrderResultResponseOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -60725,6 +62350,8 @@ pub mod __buffa {
         reg.register_json_any(super::__GET_ORDER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_ORDER_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_BATCH_REPLACE_STATUS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_MODIFY_ORDER_RESULT_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_MODIFY_ORDER_RESULT_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__BATCH_REPLACE_STATUS_ITEM_JSON_ANY);
         reg.register_json_any(super::__GET_BATCH_REPLACE_STATUS_RESPONSE_JSON_ANY);
     }
@@ -60985,6 +62612,14 @@ pub use self::__buffa::view::GetOrderResponseOwnedView;
 pub use self::__buffa::view::GetBatchReplaceStatusRequestView;
 #[doc(inline)]
 pub use self::__buffa::view::GetBatchReplaceStatusRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetModifyOrderResultRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::GetModifyOrderResultRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetModifyOrderResultResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::GetModifyOrderResultResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::BatchReplaceStatusItemView;
 #[doc(inline)]
