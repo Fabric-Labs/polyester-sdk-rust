@@ -1853,6 +1853,12 @@ impl SocialVerificationService {
     /// change within 30 days of the last one is refused with
     /// `AUTH_SOCIAL_CHANGE_LIMIT_REACHED`, and [`crate::Error::retry_at`]
     /// says when it may succeed.
+    ///
+    /// `provider` is `"twitter"`, `"discord"` or `"telegram"`, and `method`
+    /// `"profile"`, `"channel"` or `"dm"`, or `""` for the server's default,
+    /// in any case. Any other provider or method is refused with
+    /// `Error::Validation` before sending, never sent as unspecified; so is
+    /// any other provider on [`Self::mark_ready`] and [`Self::get`].
     pub async fn start(
         &self,
         provider: &str,
@@ -1860,7 +1866,7 @@ impl SocialVerificationService {
         handle: &str,
     ) -> crate::errors::Result<crate::models::ApiData> {
         use crate::codecs::decode::api_data_from_proto;
-        let req = start_social_request(provider, method, handle);
+        let req = start_social_request(provider, method, handle)?;
         let client = self.connect_client();
         let resp = {
             use super::unary;
@@ -1883,7 +1889,7 @@ impl SocialVerificationService {
         use crate::codecs::decode::api_data_from_proto;
         use crate::proto::auth::v1::SocialVerificationReadyRequest;
         let req = SocialVerificationReadyRequest {
-            provider: social_provider_enum(provider).into(),
+            provider: social_provider_enum(provider)?.into(),
             ..Default::default()
         };
         let client = self.connect_client();
@@ -1922,7 +1928,7 @@ impl SocialVerificationService {
         use crate::codecs::decode::api_data_from_proto;
         use crate::proto::auth::v1::GetSocialVerificationRequest;
         let req = GetSocialVerificationRequest {
-            provider: social_provider_enum(provider).into(),
+            provider: social_provider_enum(provider)?.into(),
             ..Default::default()
         };
         let client = self.connect_client();
@@ -1945,33 +1951,46 @@ fn start_social_request(
     provider: &str,
     method: &str,
     handle: &str,
-) -> crate::proto::auth::v1::StartSocialVerificationRequest {
+) -> crate::errors::Result<crate::proto::auth::v1::StartSocialVerificationRequest> {
     use crate::proto::auth::v1::StartSocialVerificationRequest;
-    StartSocialVerificationRequest {
-        provider: social_provider_enum(provider).into(),
-        method: social_method_enum(method).into(),
+    Ok(StartSocialVerificationRequest {
+        provider: social_provider_enum(provider)?.into(),
+        method: social_method_enum(method)?.into(),
         handle: handle.to_owned(),
         ..Default::default()
-    }
+    })
 }
 
-fn social_provider_enum(v: &str) -> crate::proto::auth::v1::SocialProvider {
+/// A provider, in any case. Any other value, `""` included, is refused: the
+/// unspecified provider names no verification.
+fn social_provider_enum(v: &str) -> crate::errors::Result<crate::proto::auth::v1::SocialProvider> {
     use crate::proto::auth::v1::SocialProvider;
     match v.trim().to_ascii_lowercase().as_str() {
-        "twitter" => SocialProvider::TWITTER,
-        "discord" => SocialProvider::DISCORD,
-        "telegram" => SocialProvider::TELEGRAM,
-        _ => SocialProvider::PROVIDER_UNSPECIFIED,
+        "twitter" => Ok(SocialProvider::TWITTER),
+        "discord" => Ok(SocialProvider::DISCORD),
+        "telegram" => Ok(SocialProvider::TELEGRAM),
+        _ => Err(crate::errors::Error::validation(format!(
+            "provider must be twitter, discord or telegram; got {v:?}"
+        ))),
     }
 }
 
-fn social_method_enum(v: &str) -> crate::proto::auth::v1::SocialVerificationMethod {
+/// A verification method, in any case; `""` leaves it to the server's
+/// default. Any other value is refused, never sent as unspecified.
+fn social_method_enum(
+    v: &str,
+) -> crate::errors::Result<crate::proto::auth::v1::SocialVerificationMethod> {
     use crate::proto::auth::v1::SocialVerificationMethod;
+    if v.is_empty() {
+        return Ok(SocialVerificationMethod::METHOD_UNSPECIFIED);
+    }
     match v.trim().to_ascii_lowercase().as_str() {
-        "profile" => SocialVerificationMethod::METHOD_PROFILE,
-        "channel" => SocialVerificationMethod::METHOD_CHANNEL,
-        "dm" => SocialVerificationMethod::METHOD_DM,
-        _ => SocialVerificationMethod::METHOD_UNSPECIFIED,
+        "profile" => Ok(SocialVerificationMethod::METHOD_PROFILE),
+        "channel" => Ok(SocialVerificationMethod::METHOD_CHANNEL),
+        "dm" => Ok(SocialVerificationMethod::METHOD_DM),
+        _ => Err(crate::errors::Error::validation(format!(
+            "method must be profile, channel or dm, or empty for the server default; got {v:?}"
+        ))),
     }
 }
 
@@ -2225,7 +2244,7 @@ mod tests {
 
     #[test]
     fn social_start_preserves_leading_at_on_handle() {
-        let req = super::start_social_request("twitter", "profile", "@alice");
+        let req = super::start_social_request("twitter", "profile", "@alice").unwrap();
         assert_eq!(req.handle, "@alice");
         assert_eq!(
             req.provider.as_known(),
@@ -2237,7 +2256,7 @@ mod tests {
     /// `SocialProvider::TELEGRAM` on start, ready and get.
     #[test]
     fn social_provider_accepts_telegram() {
-        let req = super::start_social_request("Telegram", "", "");
+        let req = super::start_social_request("Telegram", "", "").unwrap();
         assert_eq!(
             req.provider.as_known(),
             Some(crate::proto::auth::v1::SocialProvider::TELEGRAM)
@@ -2284,7 +2303,7 @@ mod tests {
 
     #[test]
     fn social_start_allows_discord_without_handle() {
-        let req = super::start_social_request("discord", "", "");
+        let req = super::start_social_request("discord", "", "").unwrap();
         assert_eq!(
             req.provider.as_known(),
             Some(crate::proto::auth::v1::SocialProvider::DISCORD)

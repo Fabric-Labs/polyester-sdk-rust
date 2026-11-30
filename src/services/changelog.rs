@@ -75,7 +75,8 @@ pub struct ListChangelogChangesOptions {
     /// Restrict the result to one post.
     pub post_slug: Option<String>,
     /// `"desc"` (newest post first, the default) or `"asc"`. Changes keep
-    /// publication order inside each post.
+    /// publication order inside each post. `None` leaves the order to the
+    /// server; any other value, `""` included, is refused before sending.
     pub sort: Option<String>,
     /// Page size; `None` uses the server default of 100 (maximum 500).
     pub limit: Option<u32>,
@@ -441,7 +442,8 @@ pub(crate) fn filter_labels_to_enums<T: Enumeration>(
 
 fn sort_direction(sort: Option<&str>) -> Result<SortDirection> {
     match sort.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-        None | Some("") => Ok(SortDirection::SORT_DIRECTION_UNSPECIFIED),
+        // Only an omitted sort leaves the order to the server: "" is refused.
+        None => Ok(SortDirection::SORT_DIRECTION_UNSPECIFIED),
         Some("desc") => Ok(SortDirection::SORT_DESC),
         Some("asc") => Ok(SortDirection::SORT_ASC),
         Some(other) => Err(Error::validation(format!(

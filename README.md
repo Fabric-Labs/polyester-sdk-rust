@@ -1142,7 +1142,10 @@ requests are rate-limited per client address. Responses are newest post first.
   (`start_time` inclusive, `end_time` exclusive) or post; `changes(opts)`
   is a stream over every page that yields each change id once: when a post is
   republished during the walk, paging restarts at that post's first change.
-  Values within one filter combine with OR.
+  Values within one filter combine with OR. `sort` is `"desc"` (newest post
+  first, the default) or `"asc"`; `None` leaves the order to the server, and
+  any other value, `""` included, is refused with `Error::Validation` before
+  sending.
 - `breaking_changes_since(t)` and `action_required_since(t)` collect every
   matching change published at or after `t`, each once with the wording last
   received. They filter on `published_at`, which a republication does not
