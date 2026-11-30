@@ -214,8 +214,10 @@ pub struct PostOnlyOrder {
     pub qty: Quantity,
     /// 1 to 36 of `A-Z a-z 0-9 . _ : / -`, unique in the account while the
     /// server retains it. It is how an order of an unknown outcome is found.
-    /// Surrounding whitespace is trimmed before the check and not sent, as
-    /// the Orders API's REST path does.
+    /// Surrounding whitespace is trimmed before the check and not sent, and
+    /// an empty or blank one sends the order without a client order ID, as
+    /// the Orders API's create does; such an order cannot be found by one
+    /// after an unknown outcome.
     pub client_order_id: String,
 }
 
@@ -1237,11 +1239,18 @@ fn not_sent(command: Command, reason: NotSent) -> Error {
     Error::TradeSession(TradeError::NotSent { command, reason })
 }
 
-/// A client order ID as the Orders API takes it: trimmed, then 1 to 36 of
-/// `A-Z a-z 0-9 . _ : / -`. The trimmed ID is what is sent, so an ID gives
-/// the same outcome here as over REST.
+/// A client order ID naming an order, as the Orders API takes a client order
+/// ID key: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank
+/// is refused. The trimmed ID is what is sent.
 pub(crate) fn client_order_id(id: &str) -> Result<&str> {
     crate::services::correlation_id::client_style_id(id, "client_order_id")
+}
+
+/// A new order's optional client order ID, as the Orders API's create takes
+/// it: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank is no
+/// ID, sent as the schema's empty `clientOrderId`.
+pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
+    Ok(crate::services::correlation_id::client_order_id_if_any(id)?.unwrap_or_default())
 }
 
 fn check_symbol(symbol_id: u32) -> Result<()> {
@@ -1366,7 +1375,7 @@ impl Pair {
 impl PostOnlyOrder {
     pub(crate) fn check(&self, pairs: &dyn Pairs) -> Result<(i64, i64)> {
         check_symbol(self.symbol_id)?;
-        client_order_id(&self.client_order_id)?;
+        new_client_order_id(&self.client_order_id)?;
         let pair = Pair::of(pairs, self.symbol_id)?;
         Ok((pair.price_ticks(&self.price)?, pair.qty_scaled(&self.qty)?))
     }

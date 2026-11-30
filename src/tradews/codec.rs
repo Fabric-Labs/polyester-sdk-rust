@@ -190,7 +190,7 @@ pub(crate) fn encode_create(
     order_fields!(e, order, price, qty);
     e.timestamp_ms(deadline.timestamp_ms);
     e.recv_window_ms(deadline.window_ms);
-    e.client_order_id(super::client_order_id(&order.client_order_id)?.as_bytes());
+    e.client_order_id(super::new_client_order_id(&order.client_order_id)?.as_bytes());
     let len = HEADER + e.encoded_length();
     buf.truncate(len);
     Ok(buf)
@@ -220,7 +220,7 @@ pub(crate) fn encode_batch_create(
         let (price, qty) = order.check(pairs)?;
         g.advance().expect("the group encoder holds its parent");
         order_fields!(g, order, price, qty);
-        g.client_order_id(super::client_order_id(&order.client_order_id)?.as_bytes());
+        g.client_order_id(super::new_client_order_id(&order.client_order_id)?.as_bytes());
     }
     let e = g.parent().expect("the group encoder holds its parent");
     let len = HEADER + e.encoded_length();

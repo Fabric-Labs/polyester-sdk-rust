@@ -1032,7 +1032,8 @@ fn commands_the_server_would_refuse_are_refused_here() {
 
     let bad_orders = [
         order(Side::Buy, 1, &"x".repeat(37)),
-        order(Side::Buy, 1, ""),
+        // An empty client order ID is no ID, as the Orders API's create
+        // takes it (see client_order_id.rs); a bad one is refused.
         order(Side::Buy, 1, "has space"),
         order(Side::Buy, 0, "zero-price"),
         PostOnlyOrder {

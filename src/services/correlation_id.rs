@@ -35,15 +35,23 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
 
 /// Trim and validate an optional client order id. Blank/whitespace becomes `None`.
 pub(crate) fn optional_client_order_id(value: Option<&str>) -> Result<Option<String>> {
-    let Some(raw) = value else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
+    Ok(value
+        .map(client_order_id_if_any)
+        .transpose()?
+        .flatten()
+        .map(str::to_owned))
+}
+
+/// [`optional_client_order_id`] without allocating: the trimmed ID borrowed
+/// from `value`, or `None` when it is empty or blank. The trade session's
+/// create takes its optional client order ID with this rule.
+pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
+    let trimmed = value.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
     validate_correlation_id(trimmed, "client_order_id", CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(Some(trimmed.to_owned()))
+    Ok(Some(trimmed))
 }
 
 /// The code the Triggers API answers for a client OCO ID that breaks its

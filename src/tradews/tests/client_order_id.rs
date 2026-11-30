@@ -1,13 +1,20 @@
 //! One client order ID gives one outcome on every transport: the trade
-//! session checks a client order ID with the Orders API rule, so an ID the
-//! REST path trims and sends is trimmed and sent here, and one it refuses is
-//! refused here, on every command that carries one.
+//! session checks a client order ID with the Orders API's rule for the same
+//! command, so an ID the REST path trims and sends is trimmed and sent here,
+//! one it leaves out is left out here, and one it refuses is refused here.
+//!
+//! A create (and each batch create item) takes an optional ID, as REST
+//! create does (`optional_client_order_id`): empty or blank is no ID, sent as
+//! the schema's empty `clientOrderId`. A modify, batch replace, cancel or
+//! batch cancel names an order by it, as the REST key does
+//! (`require_client_style_id`): empty or blank is refused.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::errors::{Error, Result};
-use crate::services::correlation_id::require_client_style_id;
+use crate::services::correlation_id::{optional_client_order_id, require_client_style_id};
 use crate::tradews::codec;
+use crate::tradews::sbe;
 use crate::tradews::{
     BatchCancelOrders, BatchCreateOrders, BatchReplaceOrders, CancelItem, Deadline, ModifyOrder,
     OrderRef, PostOnlyOrder, ReplaceItem, Side,
@@ -79,6 +86,17 @@ fn encodings(id: &str) -> Vec<(&'static str, Result<Vec<u8>>)> {
     ]
 }
 
+/// What the REST path does with `id` for `command`: the ID it sends (empty
+/// for none), or a refusal.
+fn rest(command: &str, id: &str) -> Result<String> {
+    match command {
+        "create" | "batch create" => {
+            optional_client_order_id(Some(id)).map(Option::unwrap_or_default)
+        }
+        _ => require_client_style_id(id, "client_order_id"),
+    }
+}
+
 #[test]
 fn client_order_ids_follow_the_orders_api_rule() {
     for id in [
@@ -89,28 +107,45 @@ fn client_order_ids_follow_the_orders_api_rule() {
         "\u{00A0}q-a1",
         "",
         " ",
+        "\t",
         "has space",
         "bad!",
         &"x".repeat(36),
         &format!(" {} ", "x".repeat(36)),
         &"x".repeat(37),
     ] {
-        let rest = require_client_style_id(id, "client_order_id");
-        let sent = rest.as_deref().ok().map(encodings);
         for (command, encoded) in encodings(id) {
-            match (&rest, encoded) {
-                (Ok(_), Ok(bytes)) => {
-                    let want = sent.as_ref().unwrap().iter().find(|(c, _)| *c == command);
-                    let want = want.unwrap().1.as_ref().unwrap();
-                    assert_eq!(&bytes, want, "{command} {id:?}: want the REST value sent");
+            match (rest(command, id), encoded) {
+                (Ok(sent), Ok(bytes)) => {
+                    let want = encodings(&sent).into_iter().find(|(c, _)| *c == command);
+                    let want = want.unwrap().1.expect("the REST value encodes");
+                    assert_eq!(
+                        bytes, want,
+                        "{command} {id:?}: want {sent:?} sent, as REST sends"
+                    );
                 }
                 (Err(_), Err(Error::Validation(_))) => {}
                 (rest, encoded) => panic!(
-                    "{command} {id:?}: the REST rule gives {:?}, the trade session {:?}",
-                    rest.as_ref().map(String::as_str),
-                    encoded.map(|_| "sent")
+                    "{command} {id:?}: REST gives {:?}, the trade session {:?}",
+                    rest.map_err(|e| e.to_string()),
+                    encoded.map(|_| "sent").map_err(|e| e.to_string())
                 ),
             }
         }
+    }
+}
+
+/// A create without a client order ID sends the schema's empty
+/// `clientOrderId`, its "omitted".
+#[test]
+fn a_create_without_a_client_order_id_sends_it_empty() {
+    for id in ["", " ", "\t\n"] {
+        let frame =
+            codec::encode_create(&order(id), 2, &deadline(), &*super::pairs()).expect("sent");
+        let header = sbe::message_header_codec::MessageHeaderDecoder::default()
+            .wrap(sbe::ReadBuf::new(&frame), 0);
+        let mut d = sbe::create_order_codec::CreateOrderDecoder::default().header(header, 0);
+        let coordinates = d.client_order_id_decoder();
+        assert_eq!(d.client_order_id_slice(coordinates), b"", "{id:?}");
     }
 }
