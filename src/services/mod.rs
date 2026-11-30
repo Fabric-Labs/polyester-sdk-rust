@@ -5,7 +5,7 @@ mod api_keys;
 mod auth;
 mod balances;
 mod changelog;
-mod correlation_id;
+pub(crate) mod correlation_id;
 mod deposit_withdraw;
 mod dust;
 mod limits;

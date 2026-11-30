@@ -97,10 +97,12 @@ fn count(n: usize) -> u16 {
 
 /// The wire form of an order reference: an order ID or a client order ID,
 /// the other zero or empty.
-fn split(order: &OrderRef) -> (u64, &[u8]) {
+/// The order ID or the client order ID, trimmed as the Orders API trims it,
+/// that an order reference sends.
+fn split(order: &OrderRef) -> Result<(u64, &[u8])> {
     match order {
-        OrderRef::Id(id) => (*id, b""),
-        OrderRef::Client(id) => (0, id.as_bytes()),
+        OrderRef::Id(id) => Ok((*id, b"")),
+        OrderRef::Client(id) => Ok((0, super::client_order_id(id)?.as_bytes())),
     }
 }
 
@@ -188,7 +190,7 @@ pub(crate) fn encode_create(
     order_fields!(e, order, price, qty);
     e.timestamp_ms(deadline.timestamp_ms);
     e.recv_window_ms(deadline.window_ms);
-    e.client_order_id(order.client_order_id.as_bytes());
+    e.client_order_id(super::client_order_id(&order.client_order_id)?.as_bytes());
     let len = HEADER + e.encoded_length();
     buf.truncate(len);
     Ok(buf)
@@ -218,7 +220,7 @@ pub(crate) fn encode_batch_create(
         let (price, qty) = order.check(pairs)?;
         g.advance().expect("the group encoder holds its parent");
         order_fields!(g, order, price, qty);
-        g.client_order_id(order.client_order_id.as_bytes());
+        g.client_order_id(super::client_order_id(&order.client_order_id)?.as_bytes());
     }
     let e = g.parent().expect("the group encoder holds its parent");
     let len = HEADER + e.encoded_length();
@@ -244,7 +246,7 @@ pub(crate) fn encode_modify(
     let mut e = encoder!(modify_order_codec::ModifyOrderEncoder, &mut buf);
     e.seq(0);
     e.correlation_id(modify.correlation_id);
-    let (order_id, client) = split(&modify.order);
+    let (order_id, client) = split(&modify.order)?;
     e.order_id(order_id);
     e.symbol_id(modify.symbol_id);
     e.new_qty_scaled(opt_qty(modify.qty.as_ref()));
@@ -282,7 +284,7 @@ pub(crate) fn encode_batch_replace(
     let mut g = e.items_encoder(count(batch.items.len()), Default::default());
     for item in &batch.items {
         g.advance().expect("the group encoder holds its parent");
-        let (order_id, client) = split(&item.order);
+        let (order_id, client) = split(&item.order)?;
         g.order_id(order_id);
         g.new_qty_scaled(opt_qty(item.qty.as_ref()));
         g.price_ticks(opt_price(item.price.as_ref()));
@@ -307,7 +309,7 @@ pub(crate) fn encode_cancel(
     let mut e = encoder!(cancel_order_codec::CancelOrderEncoder, &mut buf);
     e.seq(0);
     e.correlation_id(correlation_id);
-    let (order_id, client) = split(order);
+    let (order_id, client) = split(order)?;
     e.order_id(order_id);
     e.symbol_id(symbol_id);
     e.timestamp_ms(deadline.timestamp_ms);
@@ -339,7 +341,7 @@ pub(crate) fn encode_batch_cancel(
     let mut g = e.items_encoder(count(batch.items.len()), Default::default());
     for item in &batch.items {
         g.advance().expect("the group encoder holds its parent");
-        let (order_id, client) = split(&item.order);
+        let (order_id, client) = split(&item.order)?;
         g.order_id(order_id);
         g.symbol_id(item.symbol_id);
         g.client_order_id(client);

@@ -74,6 +74,13 @@ pub(crate) fn require_client_list_id(value: &str, field: &str) -> Result<String>
 
 /// Trim and validate a required client-style id (client order / trigger id).
 pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String> {
+    client_style_id(value, field).map(str::to_owned)
+}
+
+/// [`require_client_style_id`] without allocating: the trimmed ID, borrowed
+/// from `value`. The trade session sends a client order ID with this rule, so
+/// one ID gives one outcome on every transport.
+pub(crate) fn client_style_id<'a>(value: &'a str, field: &str) -> Result<&'a str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(Error::validation(format!(
@@ -81,7 +88,7 @@ pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String
         )));
     }
     validate_correlation_id(trimmed, field, CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(trimmed.to_owned())
+    Ok(trimmed)
 }
 
 /// Trim and validate an optional request id. Blank/whitespace becomes `None`.

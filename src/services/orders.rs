@@ -1955,8 +1955,14 @@ impl OrdersService {
     /// Every cancel counts against the cancel rate limit, repeats included.
     ///
     /// An unset `subaccount_id` takes the configured default sub-account, as
-    /// the typed helpers do; a sub-account set on `req` is sent unchanged.
+    /// the typed helpers do; a sub-account set on `req` is sent unchanged. A
+    /// client order ID key follows the typed helpers' rule: trimmed, then 1
+    /// to 36 of `A-Z a-z 0-9 . _ : / -`, and refused before sending
+    /// otherwise.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
+        if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
+            *cid = require_client_style_id(cid, "client_order_id")?;
+        }
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         self.cancel_scoped(req).await
     }

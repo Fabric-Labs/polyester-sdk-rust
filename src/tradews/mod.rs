@@ -191,7 +191,8 @@ pub enum Side {
     Sell,
 }
 
-/// An order named by its order ID or its client order ID.
+/// An order named by its order ID or its client order ID. A client order ID
+/// is trimmed and checked as [`PostOnlyOrder::client_order_id`] is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OrderRef {
     Id(u64),
@@ -213,6 +214,8 @@ pub struct PostOnlyOrder {
     pub qty: Quantity,
     /// 1 to 36 of `A-Z a-z 0-9 . _ : / -`, unique in the account while the
     /// server retains it. It is how an order of an unknown outcome is found.
+    /// Surrounding whitespace is trimmed before the check and not sent, as
+    /// the Orders API's REST path does.
     pub client_order_id: String,
 }
 
@@ -1234,22 +1237,11 @@ fn not_sent(command: Command, reason: NotSent) -> Error {
     Error::TradeSession(TradeError::NotSent { command, reason })
 }
 
-/// Checks a client order ID: 1 to 36 of `A-Z a-z 0-9 . _ : / -`.
-fn check_client_order_id(id: &str) -> Result<()> {
-    if id.is_empty() || id.len() > MAX_CLIENT_ORDER_ID_LEN {
-        return Err(Error::validation(format!(
-            "tradews client order ID {id:?} is not 1 to {MAX_CLIENT_ORDER_ID_LEN} characters"
-        )));
-    }
-    if !id
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b".-_:/".contains(&b))
-    {
-        return Err(Error::validation(format!(
-            "tradews client order ID {id:?} has a character outside A-Z a-z 0-9 . _ : / -"
-        )));
-    }
-    Ok(())
+/// A client order ID as the Orders API takes it: trimmed, then 1 to 36 of
+/// `A-Z a-z 0-9 . _ : / -`. The trimmed ID is what is sent, so an ID gives
+/// the same outcome here as over REST.
+pub(crate) fn client_order_id(id: &str) -> Result<&str> {
+    crate::services::correlation_id::client_style_id(id, "client_order_id")
 }
 
 fn check_symbol(symbol_id: u32) -> Result<()> {
@@ -1270,7 +1262,7 @@ fn check_ref(order: &OrderRef) -> Result<()> {
     match order {
         OrderRef::Id(0) => Err(Error::validation("tradews order ID must be nonzero")),
         OrderRef::Id(_) => Ok(()),
-        OrderRef::Client(id) => check_client_order_id(id),
+        OrderRef::Client(id) => client_order_id(id).map(drop),
     }
 }
 
@@ -1374,7 +1366,7 @@ impl Pair {
 impl PostOnlyOrder {
     pub(crate) fn check(&self, pairs: &dyn Pairs) -> Result<(i64, i64)> {
         check_symbol(self.symbol_id)?;
-        check_client_order_id(&self.client_order_id)?;
+        client_order_id(&self.client_order_id)?;
         let pair = Pair::of(pairs, self.symbol_id)?;
         Ok((pair.price_ticks(&self.price)?, pair.qty_scaled(&self.qty)?))
     }
