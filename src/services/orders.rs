@@ -1830,22 +1830,27 @@ impl OrdersService {
         // include_triggers, stop every trigger on every market when it
         // fires): refused before any wait or request.
         crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
+        // The inputs that need no catalog are checked before the wait: a
+        // failed or pending catalog load never hides their refusal.
+        let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?;
+        let request_id = Self::coalesce_request_id(opts.request_id, "cancel-after")?;
+        let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
         if opts.symbol.is_some() {
             self.ctx.wait_for_catalogs().await?;
         }
         let mut req = CancelAllAfterRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
+            subaccount_id,
             timeout_sec,
             symbol_id: self
                 .ctx
                 .catalogs
                 .optional_symbol_id(opts.symbol.as_deref(), None)?,
             include_triggers: opts.include_triggers,
-            request_id: Self::coalesce_request_id(opts.request_id, "cancel-after")?,
+            request_id,
             ..Default::default()
         };
-        if let Some(side) = opts.side.as_deref() {
-            req.side = Self::parse_side(side)?.into();
+        if let Some(side) = side {
+            req.side = side.into();
         }
         let client = self.write_client();
         let resp = unary::await_auth(
@@ -2001,11 +2006,21 @@ impl OrdersService {
     /// than 100 markets are refused before sending too.
     pub async fn cancel_all_with(&self, opts: CancelAllOpts) -> Result<CancelAllOrdersResult> {
         Self::check_cancel_all(&opts)?;
+        // The inputs that need no catalog are checked before the wait: a
+        // failed or pending catalog load never hides their refusal.
+        let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?;
+        // A caller's request ID is sent exactly as given, or refused: never
+        // trimmed or replaced, so a retry replays the same key.
+        let request_id = match opts.request_id.clone() {
+            Some(id) => exact_request_id(&id)?,
+            None => Self::coalesce_request_id(None, "cancel-all")?,
+        };
+        let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
         if opts.symbol.is_some() || !opts.symbols.is_empty() {
             self.ctx.wait_for_catalogs().await?;
         }
         let mut req = CancelAllOrdersRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
+            subaccount_id,
             symbol_ids: {
                 let mut ids = opts.symbol_ids.clone();
                 if let Some(symbol_id) = opts.symbol_id {
@@ -2020,16 +2035,11 @@ impl OrdersService {
             },
             dry_run: opts.dry_run,
             include_triggers: opts.include_triggers,
-            // A caller's request ID is sent exactly as given, or refused:
-            // never trimmed or replaced, so a retry replays the same key.
-            request_id: match opts.request_id {
-                Some(id) => exact_request_id(&id)?,
-                None => Self::coalesce_request_id(None, "cancel-all")?,
-            },
+            request_id,
             ..Default::default()
         };
-        if let Some(side) = opts.side.as_deref() {
-            req.side = Self::parse_side(side)?.into();
+        if let Some(side) = side {
+            req.side = side.into();
         }
         let client = self.write_client();
         let resp = unary::await_auth(

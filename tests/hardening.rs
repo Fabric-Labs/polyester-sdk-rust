@@ -9,6 +9,8 @@ mod api_key_display;
 mod batch_replace_status_errors;
 #[path = "blank_ids/mod.rs"]
 mod blank_ids;
+#[path = "cancel_checks_before_catalogs/mod.rs"]
+mod cancel_checks_before_catalogs;
 #[path = "catalog_hydration_wait/mod.rs"]
 mod catalog_hydration_wait;
 #[path = "catalog_startup_recovery/mod.rs"]
