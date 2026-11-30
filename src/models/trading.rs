@@ -1174,6 +1174,13 @@ pub struct ListOpenOrdersOpts {
     pub include_attached_risk_state: bool,
     /// When set, only child orders created by this trigger are returned.
     pub trigger_id: Option<String>,
+    /// When set, only the open generation of this logical order: its
+    /// `Order::lineage` ID, the order ID of its first generation. One
+    /// generation is open at a time: while a replace is processed it is the
+    /// order being replaced, and its replacement once it was accepted. A later
+    /// generation's order ID matches nothing. An ID that is not an order ID,
+    /// or zero, is refused before sending.
+    pub lineage_id: Option<String>,
 }
 
 /// Options for [`crate::services::OrdersService::list_history_with`].
@@ -1198,6 +1205,13 @@ pub struct ListOrderHistoryOpts {
     /// answers an empty page. Any other end earlier than `start_ts_ns` is
     /// refused with [`crate::Error::Validation`] before sending.
     pub end_ts_ns: Option<u64>,
+    /// When set, only the ended generations of this logical order, newest
+    /// (highest lineage generation) first: its `Order::lineage` ID. A later
+    /// generation's order ID matches nothing. A page token is bound to it:
+    /// send the same `lineage_id` with it. The open generation is listed by
+    /// [`crate::services::OrdersService::list_open_with`]. An ID that is not
+    /// an order ID, or zero, is refused before sending.
+    pub lineage_id: Option<String>,
 }
 
 /// Options for [`crate::services::TradesService::list_with`].

@@ -242,6 +242,7 @@ impl OrdersService {
             .map(|raw| id_to_u64(raw, "trigger_id"))
             .transpose()?;
         let limit = check_optional_limit("list_open_orders", opts.limit, ORDER_READ_LIMIT_MAX)?;
+        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
         let req = GetOpenOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             page_token: opts.page_token.unwrap_or_default(),
@@ -249,6 +250,7 @@ impl OrdersService {
             include_attached_risk: Some(opts.include_attached_risk),
             include_attached_risk_state: Some(opts.include_attached_risk_state),
             trigger_id,
+            lineage_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -283,6 +285,7 @@ impl OrdersService {
     pub async fn list_history_with(&self, opts: ListOrderHistoryOpts) -> Result<OrdersList> {
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
+        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
         // A market name is resolved, or checked against the ID given with it,
         // through the catalog.
         if opts
@@ -336,6 +339,7 @@ impl OrdersService {
             trigger_id,
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
+            lineage_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -2527,6 +2531,18 @@ fn resolve_new_qty_scaled(qty: &Quantity, scale: u32, symbol: &str, symbol_id: u
         ));
     }
     resolve_qty_scaled(qty, scale, Some(symbol), Some(symbol_id))
+}
+
+/// The `lineage_id` of an optional lineage filter: `None` when absent; an ID
+/// that is not an order ID, or zero, is refused.
+fn lineage_filter(lineage_id: Option<&str>) -> Result<Option<u64>> {
+    let Some(raw) = lineage_id else {
+        return Ok(None);
+    };
+    match id_to_u64(raw, "lineage_id")? {
+        0 => Err(Error::validation("lineage_id must be a non-zero order ID")),
+        id => Ok(Some(id)),
+    }
 }
 
 #[cfg(test)]

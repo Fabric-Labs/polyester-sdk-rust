@@ -89,6 +89,8 @@ mod orderbook_timestamp;
 mod orders_and_batches;
 #[path = "orders_cancel_all/mod.rs"]
 mod orders_cancel_all;
+#[path = "orders_lineage_filter/mod.rs"]
+mod orders_lineage_filter;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
 #[path = "public_id_strings/mod.rs"]

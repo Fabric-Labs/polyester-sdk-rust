@@ -1052,6 +1052,14 @@ restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
 `Error::Validation` before sending.
 
+To read every generation of one logical order (an order and the orders that
+replaced it), set `lineage_id` to its lineage ID: `ListOpenOrdersOpts` lists
+the open generation and `ListOrderHistoryOpts` the ended ones, newest
+generation first. A later generation's order ID matches nothing. If a replace
+can happen between the two calls, keep the higher `version` of each order ID,
+and read again until the generations run from 1 with none missing and the
+newest did not end with cancel reason `replaced`.
+
 `UserTrade` fee fields are fixed **18-decimal** magnitudes of `fee_asset`
 (`fee_amount_e18`, `referral_share_amount_e18`), not catalog asset-scaled
 integers. Convert e18 → the fee asset's catalog scale before subtracting from a
