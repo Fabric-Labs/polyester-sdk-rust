@@ -115,3 +115,9 @@ jobs:
       # so README drift from the API fails the build.
       - name: Doc tests (README examples)
         run: cargo test --all-features --doc
+
+      # Build only, no fuzzing: the fuzz target must keep compiling against the
+      # SDK API, and fuzz/Cargo.lock must stay current with its manifest. Fuzz
+      # locally with `cargo +nightly fuzz run realtime_decoders`.
+      - name: Fuzz target builds
+        run: cargo build --locked --manifest-path fuzz/Cargo.toml --bins
