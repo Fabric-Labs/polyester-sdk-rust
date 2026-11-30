@@ -12,6 +12,33 @@ permissions:
   contents: read
 
 jobs:
+  # Fails on any vulnerability advisory, and on unsound or yanked crates, in
+  # either lockfile. Cargo locks optional dependencies a build never compiles,
+  # so `cargo tree` can be clean while this is not.
+  advisories:
+    name: Advisory scan
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.90 toolchain
+        uses: dtolnay/rust-toolchain@1.90.0
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-audit 0.23.0
+        run: cargo install cargo-audit --version 0.23.0 --locked
+
+      - name: Audit Cargo.lock
+        run: cargo audit --file Cargo.lock --deny unsound --deny yanked
+
+      - name: Audit fuzz/Cargo.lock
+        run: cargo audit --file fuzz/Cargo.lock --deny unsound --deny yanked
+
   rust:
     name: Rust checks
     runs-on: blacksmith-4vcpu-ubuntu-2404
