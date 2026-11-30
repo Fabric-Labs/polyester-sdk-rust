@@ -3085,7 +3085,11 @@ Public trade, user fill, ledger transfer and trigger-event publications are
 batches. Their subscriptions yield every event in order, one at a time; an
 event that fails to decode is reported through `set_on_error` and the rest of
 its batch is still delivered. Both legs of a ledger transfer share
-`LedgerTransfer.transfer_id`. `LedgerTransfer.balance_after` is the account
+`LedgerTransfer.transfer_id`; a leg is identified by `(transfer_id,
+account_code, is_debit)`. An order's settlement legs (`OrderTransfer`, from
+`orders.get` or `trades.list_with` with `include_transfers`) join to ledger
+transfers on `OrderTransfer.tx_id` = `LedgerTransfer.transfer_id`.
+`LedgerTransfer.balance_after` is the account
 bucket's balance after the transfer, an exact integer at the 18-decimal ledger
 scale like `amount`, or `None` when the server sends none.
 `LedgerTransfer.link_id` is the decimal correlation ID of related legs, `None`
