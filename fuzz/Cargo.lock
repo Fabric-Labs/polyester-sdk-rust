@@ -1325,6 +1325,7 @@ dependencies = [
  "buffa-types",
  "bytes",
  "connectrpc",
+ "curve25519-dalek",
  "ed25519-dalek",
  "elliptic-curve",
  "futures-util",
