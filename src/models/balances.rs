@@ -261,7 +261,10 @@ pub struct LedgerTransfer {
     pub transfer_id: String,
     /// The account bucket's balance after this transfer, an exact decimal
     /// integer at the fixed 18-decimal ledger scale, like `amount`. `None`
-    /// when the server sent none; a zero balance is `Some("0")`.
+    /// when the server sent none; a zero balance is `Some("0")`. A leg of a
+    /// TRADING balance update that counts the transfer before its balance
+    /// after it is final carries none, and does not arrive again: read it from
+    /// the transfer list or stream by `transfer_id`. Never read `None` as zero.
     pub balance_after: Option<String>,
     /// Decimal correlation ID that groups related transfer legs. `None` when
     /// the server has none.
