@@ -415,9 +415,10 @@ async fn l2_wait_keys_each_settlement_leg_by_tx_id_account_and_side() {
 }
 
 /// The contract repeats a match's settlement legs on every execution page
-/// that holds one of its fills: a leg whose `tx_id` an earlier page carried is
-/// the same leg, kept once where it first appeared. Legs within one page, legs
-/// with distinct `tx_id`s and legs without one are all kept.
+/// that holds one of its fills: a leg whose key `(tx_id, account_code,
+/// is_debit)` an earlier page carried is the same leg, kept once where it
+/// first appeared. Legs within one page, legs with distinct keys and legs
+/// without a `tx_id` are all kept.
 #[tokio::test]
 async fn l2_wait_keeps_each_settlement_leg_once_across_pages() {
     let cases: Vec<(&str, Vec<Page>, Vec<&str>)> = vec![
