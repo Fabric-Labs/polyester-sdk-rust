@@ -74,8 +74,12 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["http1"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 tokio-rustls = { version = "0.26", default-features = false }
-alloy-primitives = { version = "1" }
-alloy-sol-types = { version = "1" }
+# Without default features: only the types, keccak256 and `sol!` encoding are
+# used. Their default `std` names alloy's optional k256 0.13 (`k256?/std`),
+# which keeps k256 0.13 and crypto-bigint 0.5.5 (RUSTSEC-2026-0387) in
+# Cargo.lock even though nothing compiles them.
+alloy-primitives = { version = "1", default-features = false }
+alloy-sol-types = { version = "1", default-features = false }
 k256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 # Not used directly: a floor for k256's elliptic-curve. elliptic-curve 0.14.3
 # requires crypto-bigint ^0.7.8, past the timing fixes of RUSTSEC-2026-0387;
