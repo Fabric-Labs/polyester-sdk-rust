@@ -289,6 +289,7 @@ procedure	access
 /swap.v1.SwapService/CancelSwap	signed
 /swap.v1.SwapService/CreateSwap	signed
 /swap.v1.SwapService/GetSwap	signed
+/swap.v1.SwapService/ListSwapOrders	signed
 /swap.v1.SwapService/ListSwaps	signed
 /swap.v1.SwapService/QuoteSwap	signed
 /system.v1.SystemService/GetTime	public
