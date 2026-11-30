@@ -459,6 +459,9 @@ pub struct ModifyOrderResult {
     pub action_taken: String,
     pub old_order_id: String,
     pub final_order_id: String,
+    /// A rejected modification's refusal as every order path names it: the
+    /// full `orders.v1.ErrorCode` name (`ERROR_CODE_MIN_QTY`); a name this SDK
+    /// does not know is kept as sent. Empty when it was applied.
     pub code: String,
     /// Public ID of the attached take-profit trigger, when the final order has one.
     pub take_profit_trigger_id: Option<String>,

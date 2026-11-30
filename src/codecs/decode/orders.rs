@@ -709,7 +709,7 @@ pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderR
         action_taken,
         old_order_id: format_uint64_id(msg.old_order_id),
         final_order_id: format_uint64_id(msg.final_order_id),
-        code: msg.code.clone(),
+        code: modify_refusal_code(&msg.code),
         take_profit_trigger_id: leg_trigger_id(msg.take_profit_trigger_id),
         stop_loss_trigger_id: leg_trigger_id(msg.stop_loss_trigger_id),
         trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),
@@ -717,13 +717,26 @@ pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderR
     })
 }
 
-/// A `GetModifyOrderResult` answer: in flight with no result, or answered
-/// with the final answer, applied or rejected. An answered phase without its
-/// result is refused with [`Error::ResponseContract`].
+/// A modification's refusal as every order path names it: the full
+/// `orders.v1.ErrorCode` name (`ERROR_CODE_MIN_QTY`); a name this SDK does
+/// not know is kept as sent. Empty for no refusal.
+fn modify_refusal_code(code: &str) -> String {
+    order_codes::from_status_code(code).unwrap_or_default()
+}
+
+/// A `GetModifyOrderResult` answer, failing closed:
+/// - in flight carries no result;
+/// - answered carries its final answer, which is exactly one of an applied
+///   modification (its action and both order IDs) or a rejected one (no
+///   action and its refusal code).
+///
+/// Anything else is refused with [`Error::ResponseContract`]. A phase this
+/// SDK does not know is kept with its result as sent.
 pub fn modify_order_result_status_from_proto(
     msg: &crate::proto::orders::v1::GetModifyOrderResultResponse,
 ) -> Result<ModifyOrderResultStatus> {
     use crate::proto::orders::v1::ModifyOrderResultPhase as P;
+    const OP: &str = "GetModifyOrderResult";
     let phase = match msg.phase.as_known() {
         Some(P::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT) => ModifyOrderResultPhase::InFlight,
         Some(P::MODIFY_ORDER_RESULT_PHASE_ANSWERED) => ModifyOrderResultPhase::Answered,
@@ -731,13 +744,25 @@ pub fn modify_order_result_status_from_proto(
             ModifyOrderResultPhase::Unknown(msg.phase.to_i32())
         }
     };
-    let result = msg.result.as_option().map(modify_order_answer_from_proto);
-    if phase == ModifyOrderResultPhase::Answered && result.is_none() {
-        return Err(Error::response_contract(
-            "GetModifyOrderResult",
-            "an answered modification without its result",
-        ));
-    }
+    let result = match (&phase, msg.result.as_option()) {
+        (ModifyOrderResultPhase::InFlight, Some(_)) => {
+            return Err(Error::response_contract(
+                OP,
+                "an in-flight modification with a result",
+            ));
+        }
+        (ModifyOrderResultPhase::InFlight, None) => None,
+        (ModifyOrderResultPhase::Answered, None) => {
+            return Err(Error::response_contract(
+                OP,
+                "an answered modification without its result",
+            ));
+        }
+        (ModifyOrderResultPhase::Answered, Some(answer)) => {
+            Some(modify_order_answer_from_proto(answer)?)
+        }
+        (ModifyOrderResultPhase::Unknown(_), answer) => answer.map(modify_order_answer_as_sent),
+    };
     Ok(ModifyOrderResultStatus {
         request_id: msg.request_id.clone(),
         phase,
@@ -745,10 +770,36 @@ pub fn modify_order_result_status_from_proto(
     })
 }
 
-/// A modification's final answer as `GetModifyOrderResult` returns it: an
-/// applied one names its action and orders, a rejected one has an empty
-/// action and its code.
-fn modify_order_answer_from_proto(msg: &ModifyOrderResponse) -> ModifyOrderResult {
+/// A modification's final answer as `GetModifyOrderResult` returns it:
+/// exactly one of an applied modification, decoded as
+/// [`modify_order_from_proto`] decodes `orders.modify`'s, or a rejected one,
+/// with no action and its refusal code.
+fn modify_order_answer_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderResult> {
+    const OP: &str = "GetModifyOrderResult";
+    let applied = msg.action_taken.to_i32() != 0;
+    match (applied, msg.code.is_empty()) {
+        (true, false) => Err(Error::response_contract(
+            OP,
+            "an answered modification with both an action and a refusal code",
+        )),
+        (false, true) => Err(Error::response_contract(
+            OP,
+            "an answered modification with neither an action nor a refusal code",
+        )),
+        (true, true) => modify_order_from_proto(msg).map_err(|_| {
+            Error::response_contract(
+                OP,
+                "an applied modification without its action, old_order_id or final_order_id",
+            )
+        }),
+        (false, false) => Ok(modify_order_answer_as_sent(msg)),
+    }
+}
+
+/// A modification's answer field by field, its refusal code named as every
+/// order path names one: a rejected answer, or one under a phase this SDK
+/// does not know.
+fn modify_order_answer_as_sent(msg: &ModifyOrderResponse) -> ModifyOrderResult {
     let id = |id: u64| {
         if id == 0 {
             String::new()
@@ -760,7 +811,7 @@ fn modify_order_answer_from_proto(msg: &ModifyOrderResponse) -> ModifyOrderResul
         action_taken: modify_action_name(msg.action_taken),
         old_order_id: id(msg.old_order_id),
         final_order_id: id(msg.final_order_id),
-        code: msg.code.clone(),
+        code: modify_refusal_code(&msg.code),
         take_profit_trigger_id: leg_trigger_id(msg.take_profit_trigger_id),
         stop_loss_trigger_id: leg_trigger_id(msg.stop_loss_trigger_id),
         trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),

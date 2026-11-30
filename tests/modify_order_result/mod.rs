@@ -133,9 +133,38 @@ async fn a_rejected_modification_has_no_action_and_its_code() {
         .result
         .expect("answered result");
     assert_eq!(result.action_taken, "");
-    assert_eq!(result.code, "MIN_QTY");
+    // Named as every order path names a refusal: the full ErrorCode name.
+    assert_eq!(result.code, "ERROR_CODE_MIN_QTY");
     assert_eq!(result.old_order_id, "");
     assert_eq!(result.final_order_id, "");
+}
+
+#[tokio::test]
+async fn a_recovered_refusal_is_named_as_every_order_path_names_it() {
+    for (sent, named) in [
+        ("ERROR_CODE_POST_ONLY_CROSS", "ERROR_CODE_POST_ONLY_CROSS"),
+        ("SOME_FUTURE_CODE", "SOME_FUTURE_CODE"),
+    ] {
+        let (http, _) = answering(GetModifyOrderResultResponse {
+            request_id: "r-2".into(),
+            phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_ANSWERED.into(),
+            result: ModifyOrderResponse {
+                code: sent.into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+        .await;
+        let result = api_key_client(&http)
+            .orders
+            .get_modify_result("r-2", SubAccountScope::Default)
+            .await
+            .unwrap()
+            .result
+            .expect("answered result");
+        assert_eq!(result.code, named, "{sent}");
+    }
 }
 
 #[tokio::test]
@@ -149,6 +178,53 @@ async fn an_answer_for_another_request_or_without_its_result_is_refused() {
         GetModifyOrderResultResponse {
             request_id: "r-3".into(),
             phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_ANSWERED.into(),
+            ..Default::default()
+        },
+        // Answered with neither an action nor a refusal code.
+        GetModifyOrderResultResponse {
+            request_id: "r-3".into(),
+            phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_ANSWERED.into(),
+            result: ModifyOrderResponse {
+                ts_ns: 5,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        },
+        // Answered with both an action and a refusal code.
+        GetModifyOrderResultResponse {
+            request_id: "r-3".into(),
+            phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_ANSWERED.into(),
+            result: ModifyOrderResponse {
+                action_taken: ModifyActionTaken::Replaced.into(),
+                old_order_id: 6,
+                final_order_id: 7,
+                code: "MIN_QTY".into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        },
+        // Applied, but without the orders it names.
+        GetModifyOrderResultResponse {
+            request_id: "r-3".into(),
+            phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_ANSWERED.into(),
+            result: ModifyOrderResponse {
+                action_taken: ModifyActionTaken::Amended.into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        },
+        // In flight, yet carrying a result.
+        GetModifyOrderResultResponse {
+            request_id: "r-3".into(),
+            phase: ProtoPhase::MODIFY_ORDER_RESULT_PHASE_IN_FLIGHT.into(),
+            result: ModifyOrderResponse {
+                code: "MIN_QTY".into(),
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         },
     ] {
