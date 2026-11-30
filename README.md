@@ -629,6 +629,13 @@ returns, `preview`'s `rejection.code`, and the `code` of a rejected
 from its error detail's code, or from the name it carries when the detail has
 none. A status item carries only the refusal's name, so a name this SDK does
 not know is kept as sent.
+Known rejection codes use stable labels such as `BAD_QTY`.
+A post-only limit order is checked against a recent best opposite price, as
+create checks it: one that would cross previews not `admissible` with the
+`post_only_cross` rejection. A pegged order is checked at the price its peg
+sets, never at its cap. The check is skipped when no recent price is available
+or a pegged order's price cannot be set from it, and the book can move, so
+create may still refuse the order with `POST_ONLY_CROSS`.
 Preview no longer returns fee/quote estimates. Preview is not deployed on every
 API host, so handle an unimplemented/not-found response and do not make Preview
 a prerequisite for order submission. Fee selection is `FeeAsset::Quote` or, for
@@ -1044,6 +1051,14 @@ and `after_match_id`. When `after_match_id` is set, a resolved non-zero
 restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
 `Error::Validation` before sending.
+
+To read every generation of one logical order (an order and the orders that
+replaced it), set `lineage_id` to its lineage ID: `ListOpenOrdersOpts` lists
+the open generation and `ListOrderHistoryOpts` the ended ones, newest
+generation first. A later generation's order ID matches nothing. If a replace
+can happen between the two calls, keep the higher `version` of each order ID,
+and read again until the generations run from 1 with none missing and the
+newest did not end with cancel reason `replaced`.
 
 `UserTrade` fee fields are fixed **18-decimal** magnitudes of `fee_asset`
 (`fee_amount_e18`, `referral_share_amount_e18`), not catalog asset-scaled
@@ -1745,6 +1760,20 @@ SDK notes:
   is final, not retryable and not an unknown outcome, so submit under a new
   key. Abandoning needs `INTERNAL_TRANSFER` on the API key's policy but no
   MFA, and calling it again with the same key is always safe.
+  `abandon_batch_matching(params)` does the same only for the batch those
+  `params` created: pass what you gave `batch_create`, and it sends the
+  request's fingerprint (`codecs::internal_transfer_batch_request_hash`). A
+  batch from another request under the key is refused with an `Error::Api`
+  for which `is_batch_request_hash_mismatch()` is true
+  (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are
+  unchanged.
+- **Looking without abandoning:** `get_batch_by_key(key, Some(legs))` reads
+  the batch stored under the key as `batch_create` answered it, with the
+  stored request's fingerprint in `request_hash`, and changes nothing. With the
+  legs given to `batch_create`, a batch from another request is refused
+  (`is_batch_request_hash_mismatch()`); `None` reads without the check. A key
+  no batch was submitted under answers `ERROR_CODE_NOT_FOUND` and stays free,
+  and an abandoned key reads `abandoned`.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -2098,6 +2127,19 @@ export. The statement covers movements from `start_time` up to
 `complete_through`, exclusive; when that is before `end_time`, request the rest
 later.
 
+With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
+and the file appends `reporting_currency` and price, value and price time
+columns after its type's own; the parsers read them into the rows' `price`,
+`value` and `price_time` fields (`fee_value` on an account statement; opening
+and closing prices and values, credit and debit values and `revaluation` on
+balances). A price is the asset's USD index price for the minute holding the
+instant, at most 24 hours old; a value is the amount times the price, rounded
+once to 18 fractional digits. Without a price, the price, value and time are
+`None`, never zero. A valued export stays `queued` until the prices of its
+whole period are final. `format: Some(StatementExportFormat::Pdf)` produces an
+account statement as a PDF (another type with `Pdf` is refused before
+sending); save the download under its `filename`, which ends `.csv` or `.pdf`.
+
 ## Errors, retries, and withdrawal identity
 
 The SDK never follows an HTTP redirect. ConnectRPC calls, realtime token requests and WebSocket
@@ -2115,7 +2157,11 @@ in time fails with an `Error::Api` code from `errors::order_codes::OUTCOME_UNKNO
 `ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN` or `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`). It may
 still apply, so `mutation_outcome_unknown()` is true and `is_retryable()` is false: a blind retry
 can place a second order. Read the order or trigger back, and reuse the same idempotency key if you
-send it again. `AUTH_TEMPORARILY_UNAVAILABLE` and `ERROR_CODE_ACCOUNT_REPAIRING` are retryable and
+send it again. For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send again, and
+a repeat may answer `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS` while the first is still being applied
+(wait and send it again, or read the trigger); before retrying a pause, resume or modify, read the
+trigger with `TriggersService::get_by_id`, or list an OCO's legs by its order list ID or client list
+ID. `AUTH_TEMPORARILY_UNAVAILABLE` and `ERROR_CODE_ACCOUNT_REPAIRING` are retryable and
 changed nothing, so `mutation_outcome_unknown()` is false for them. So is
 `order_codes::REQUEST_DEADLINE_EXCEEDED` (`ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`, REST 400
 `REQUEST_DEADLINE_EXCEEDED`, ConnectRPC `failed_precondition`), which refuses an order or trigger

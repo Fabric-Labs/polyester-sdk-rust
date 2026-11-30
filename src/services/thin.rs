@@ -554,6 +554,134 @@ impl InternalTransfersService {
         internal_transfer_batch_from_abandon_response(&resp)
     }
 
+    /// Read the batch stored under the idempotency key [`Self::batch_create`]
+    /// sent, without changing anything: for a create whose answer was lost,
+    /// it answers the batch's outcome as [`Self::batch_create`] answered it,
+    /// and the stored request's fingerprint in `request_hash`.
+    ///
+    /// Unlike [`Self::abandon_batch`] it never abandons the key: a key no
+    /// batch was submitted under answers an [`crate::errors::Error::Api`]
+    /// with code `ERROR_CODE_NOT_FOUND`, and the key stays free. An abandoned
+    /// key reads `abandoned`, with no request ID, legs or fingerprint.
+    ///
+    /// With `legs`, the legs given to [`Self::batch_create`] in the same
+    /// order, it sends their fingerprint
+    /// ([`crate::codecs::internal_transfer_batch_request_hash`] of the legs
+    /// [`Self::batch_create`] sends) as `expected_request_hash`: a batch from
+    /// another request under the key is refused with an
+    /// [`crate::errors::Error::Api`] for which
+    /// [`crate::errors::Error::is_batch_request_hash_mismatch`] is true. The
+    /// legs are refused before sending as [`Self::batch_create`] refuses them.
+    /// `None` reads the batch unchecked. A checked read whose reply names
+    /// another fingerprint than the one sent is an
+    /// [`crate::errors::Error::ResponseContract`]: it never answers another
+    /// request's batch.
+    ///
+    /// It needs the read permission on every source account of the batch,
+    /// not the move permission, and no MFA. An idempotency key that is empty
+    /// or over 128 characters is refused before sending. A reply that breaks
+    /// the contract is an [`crate::errors::Error::ResponseContract`].
+    pub async fn get_batch_by_key(
+        &self,
+        idempotency_key: &str,
+        legs: Option<Vec<crate::models::InternalTransferBatchLeg>>,
+    ) -> crate::errors::Result<crate::models::InternalTransferBatchResult> {
+        use super::limits::{IDEMPOTENCY_KEY_MAX_LEN, check_len};
+        use crate::codecs::decode::internal_transfer_batch_from_get_by_key_response;
+        use crate::proto::transfer::v1::GetInternalTransferBatchRequest;
+        check_len(
+            "get_internal_transfer_batch",
+            "idempotency_key",
+            idempotency_key,
+            IDEMPOTENCY_KEY_MAX_LEN,
+        )?;
+        let expected_request_hash = match legs {
+            None => None,
+            Some(legs) => {
+                let create =
+                    self.encode_batch_create(crate::models::BatchCreateInternalTransfersParams {
+                        legs,
+                        idempotency_key: idempotency_key.to_owned(),
+                    })?;
+                Some(crate::codecs::internal_transfer_batch_request_hash(&create.legs).to_vec())
+            }
+        };
+        let req = GetInternalTransferBatchRequest {
+            idempotency_key: idempotency_key.to_owned(),
+            expected_request_hash: expected_request_hash.clone(),
+            ..Default::default()
+        };
+        let client = self.connect_client();
+        let resp = super::unary::await_auth(
+            &self.ctx.factory,
+            "/transfer.v1.InternalTransferService/GetInternalTransferBatch",
+            req,
+            |req, opts| client.get_internal_transfer_batch_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let batch = internal_transfer_batch_from_get_by_key_response(&resp)?;
+        // A checked read answers only the batch of the request it named: a
+        // stored batch with another fingerprint is the server's
+        // BATCH_REQUEST_HASH_MISMATCH, never an answer.
+        if let Some(expected) = expected_request_hash
+            && batch.status != "abandoned"
+            && batch.request_hash.as_deref() != Some(expected.as_slice())
+        {
+            let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            return Err(crate::errors::Error::response_contract(
+                "GetInternalTransferBatch",
+                format!(
+                    "checked read answered request_hash {}, not the expected {}",
+                    hex(batch.request_hash.as_deref().unwrap_or_default()),
+                    hex(&expected)
+                ),
+            ));
+        }
+        Ok(batch)
+    }
+
+    /// [`Self::abandon_batch`] that acts only on the batch `params` created:
+    /// pass the [`crate::models::BatchCreateInternalTransfersParams`] given to
+    /// [`Self::batch_create`], its idempotency key and its legs in order.
+    ///
+    /// It sends the key and the request's fingerprint,
+    /// [`crate::codecs::internal_transfer_batch_request_hash`] of the legs
+    /// [`Self::batch_create`] sends for `params`, as `expected_request_hash`.
+    /// If a batch from another request is stored under the key, it is refused
+    /// with an [`crate::errors::Error::Api`] for which
+    /// [`crate::errors::Error::is_batch_request_hash_mismatch`] is true
+    /// (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`): the key and the funds are
+    /// unchanged, and it is not retryable. Otherwise it answers as
+    /// [`Self::abandon_batch`] does; a key that is free or already abandoned
+    /// answers `abandoned`. `params` is refused before sending as
+    /// [`Self::batch_create`] refuses it, so convert it with the same
+    /// catalogs and default sub-account the create used.
+    pub async fn abandon_batch_matching(
+        &self,
+        params: crate::models::BatchCreateInternalTransfersParams,
+    ) -> crate::errors::Result<crate::models::InternalTransferBatchResult> {
+        use crate::codecs::decode::internal_transfer_batch_from_abandon_response;
+        use crate::proto::transfer::v1::AbandonInternalTransferBatchRequest;
+        let create = self.encode_batch_create(params)?;
+        let hash = crate::codecs::internal_transfer_batch_request_hash(&create.legs);
+        let req = AbandonInternalTransferBatchRequest {
+            idempotency_key: create.idempotency_key,
+            expected_request_hash: Some(hash.to_vec()),
+            ..Default::default()
+        };
+        let client = self.connect_client();
+        let resp = super::unary::await_auth(
+            &self.ctx.factory,
+            "/transfer.v1.InternalTransferService/AbandonInternalTransferBatch",
+            req,
+            |req, opts| client.abandon_internal_transfer_batch_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        internal_transfer_batch_from_abandon_response(&resp)
+    }
+
     /// The `BatchCreateInternalTransfersRequest` [`Self::batch_create`]
     /// sends for `params`.
     pub(crate) fn encode_batch_create(

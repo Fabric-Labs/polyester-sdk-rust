@@ -11,8 +11,8 @@ use crate::codecs::decode::{
     attach_order_scale, attach_trade_scale, batch_cancel_from_proto, batch_create_from_proto,
     batch_replace_from_proto, batch_replace_status_from_proto, cancel_all_after_from_proto,
     cancel_all_from_proto, get_order_from_proto, modify_order_from_proto,
-    order_mutation_from_cancel, order_mutation_from_create, orders_list_from_history,
-    orders_list_from_open, preview_order_from_proto, require_echoed_id,
+    modify_order_result_status_from_proto, order_mutation_from_cancel, order_mutation_from_create,
+    orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_echoed_id,
     user_trades_list_from_proto,
 };
 use crate::codecs::scalars::{format_id, id_to_u64};
@@ -25,17 +25,18 @@ use crate::models::{
     CancelAllAfterResult, CancelAllOpts, CancelAllOrdersResult, CancelOrderParams,
     CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
     GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
-    ModifyOrderParams, ModifyOrderResult, Order, OrderKey, OrderMutationResult,
-    OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult,
-    RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
+    ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
+    OrderMutationResult, OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams,
+    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
+    UserTradesList,
 };
 use crate::proto::orders::v1::{
     BatchCancelItem as ProtoBatchCancelItem, BatchCancelOrdersRequest, BatchCreateOrdersRequest,
     BatchReplaceOrderItem as ProtoBatchReplaceOrderItem, BatchReplaceOrdersRequest,
     CancelAllAfterRequest, CancelAllOrdersRequest, CancelOrderRequest, CreateOrderRequest,
-    FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetOpenOrdersRequest,
-    GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok, LimitGtc, LimitGtd,
-    LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
+    FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetModifyOrderResultRequest,
+    GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
+    LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
     PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
     RiskPolicy, SelfTradePreventionMode, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy,
     TrailingStopPolicy, TriggerPriceSource, batch_replace_order_item, cancel_order_request,
@@ -241,6 +242,7 @@ impl OrdersService {
             .map(|raw| id_to_u64(raw, "trigger_id"))
             .transpose()?;
         let limit = check_optional_limit("list_open_orders", opts.limit, ORDER_READ_LIMIT_MAX)?;
+        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
         let req = GetOpenOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             page_token: opts.page_token.unwrap_or_default(),
@@ -248,6 +250,7 @@ impl OrdersService {
             include_attached_risk: Some(opts.include_attached_risk),
             include_attached_risk_state: Some(opts.include_attached_risk_state),
             trigger_id,
+            lineage_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -282,6 +285,7 @@ impl OrdersService {
     pub async fn list_history_with(&self, opts: ListOrderHistoryOpts) -> Result<OrdersList> {
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
+        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
         // A market name is resolved, or checked against the ID given with it,
         // through the catalog.
         if opts
@@ -335,6 +339,7 @@ impl OrdersService {
             trigger_id,
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
+            lineage_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -1354,6 +1359,14 @@ impl OrdersService {
     /// sizing / protected price-bound values resolved during evaluation. A
     /// preview is advisory; account, market, and policy inputs may change, and
     /// create always evaluates the intent again.
+    ///
+    /// A post-only limit order is checked against a recent best opposite
+    /// price, as create checks it: one that would cross previews not
+    /// admissible with `post_only_cross`. A pegged order is checked at the
+    /// price its peg sets, never at its cap. The check is skipped when no
+    /// recent price is available or a pegged order's price cannot be set from
+    /// it, and the book can move, so create may still refuse the order with
+    /// `POST_ONLY_CROSS`.
     pub async fn preview(&self, params: PreviewOrderParams) -> Result<PreviewOrderResult> {
         self.ctx.wait_for_catalogs().await?;
         let market = self
@@ -1648,6 +1661,11 @@ impl OrdersService {
     ///   has no retained batch with this ID: none was accepted for it, or the
     ///   window ended. It never proves that a replacement was rejected.
     ///
+    /// Only a batch that admitted at least one item keeps its result, with
+    /// its original `accepted_ts_ns`: one whose every item was rejected keeps
+    /// none, so a repeat under its request ID is evaluated as a new request
+    /// and this read answers `not_found` for it.
+    ///
     /// After the window, reconcile the individual orders with [`Self::get`],
     /// by each item's old and replacement order IDs, and never send an
     /// accepted batch again because its status is not found: a batch sent
@@ -1674,6 +1692,60 @@ impl OrdersService {
         .await?
         .into_owned();
         batch_replace_status_of(&resp, batch_request_id)
+    }
+
+    /// Read a modification's outcome back by the `request_id` its
+    /// [`Self::modify`] used: in flight, or answered with the final answer.
+    /// Use it to resolve a modify whose answer was lost, such as after a
+    /// timeout. It is available as soon as `modify` returns and costs one
+    /// unit of the account's trading read limit.
+    ///
+    /// `request_id` follows `modify`'s rule (1 to 64 characters from
+    /// letters, digits, `.`, `_`, `:`, `/` and `-`); another is refused with
+    /// [`Error::Validation`] before anything is sent. An answer for another
+    /// request ID, or an answered phase without its result, is refused with
+    /// [`Error::ResponseContract`].
+    ///
+    /// - In flight: read again shortly; the result is `None`.
+    /// - `unavailable` returns the retryable [`Error::AdmissionUnavailable`]
+    ///   (`ERROR_CODE_UNAVAILABLE`): send the same request again.
+    /// - `not_found` ([`Error::Api`] with code `NotFound`) means no
+    ///   modification is in flight and no result is kept under this ID: none
+    ///   was accepted with it, `modify` itself returned the rejection, or the
+    ///   5 minutes the result is kept ended. It never proves a rejection:
+    ///   reconcile the order with [`Self::get`], and never send the
+    ///   modification again because its result is not found.
+    ///
+    /// Use a fresh `request_id` for each distinct modification. One used again
+    /// after its 60-second replay names the newest modification accepted
+    /// under it; compare the result's `ts_ns` with when you sent it.
+    pub async fn get_modify_result(
+        &self,
+        request_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<ModifyOrderResultStatus> {
+        let req = GetModifyOrderResultRequest {
+            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            request_id: exact_request_id(request_id)?,
+            ..Default::default()
+        };
+        let client = self.read_client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/orders.v1.OrdersReadService/GetModifyOrderResult",
+            req,
+            |req, opts| client.get_modify_order_result_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let status = modify_order_result_status_from_proto(&resp)?;
+        require_echoed_id(
+            "GetModifyOrderResult",
+            "request_id",
+            &status.request_id,
+            request_id,
+        )?;
+        Ok(status)
     }
 
     /// Poll [`Self::get_batch_replace_status`] until no item is `admitted`:
@@ -2459,6 +2531,18 @@ fn resolve_new_qty_scaled(qty: &Quantity, scale: u32, symbol: &str, symbol_id: u
         ));
     }
     resolve_qty_scaled(qty, scale, Some(symbol), Some(symbol_id))
+}
+
+/// The `lineage_id` of an optional lineage filter: `None` when absent; an ID
+/// that is not an order ID, or zero, is refused.
+fn lineage_filter(lineage_id: Option<&str>) -> Result<Option<u64>> {
+    let Some(raw) = lineage_id else {
+        return Ok(None);
+    };
+    match id_to_u64(raw, "lineage_id")? {
+        0 => Err(Error::validation("lineage_id must be a non-zero order ID")),
+        id => Ok(Some(id)),
+    }
 }
 
 #[cfg(test)]

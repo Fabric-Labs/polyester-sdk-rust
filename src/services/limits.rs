@@ -50,6 +50,9 @@ pub(crate) const DUST_PAGE_TOKEN_MAX_LEN: usize = 256;
 /// `string.max_len` rule on `CreateStatementExportRequest.idempotency_key`
 /// (also `min_len: 1` and `pattern: "^[A-Za-z0-9._:-]+$"`).
 pub(crate) const STATEMENT_EXPORT_IDEMPOTENCY_KEY_MAX_LEN: usize = 64;
+/// The reporting currencies a statement export may name, exactly as the
+/// contract's `in` rule spells them; empty names none.
+pub(crate) const STATEMENT_EXPORT_REPORTING_CURRENCIES: &[&str] = &["USD"];
 /// Longest statement export period: the CEL rule
 /// `create_statement_export.period_valid` on `CreateStatementExportRequest`,
 /// `end_time - start_time <= duration('8784h')`, that is 366 days.
@@ -311,6 +314,11 @@ mod tests {
             &format!(
                 "/// Maximum exports to return; 0 means 20. At most {LIST_STATEMENT_EXPORTS_LIMIT_MAX}.\n"
             ),
+        );
+        assert_eq!(STATEMENT_EXPORT_REPORTING_CURRENCIES, ["USD"]);
+        assert_docs(
+            ledger,
+            "/// Optional reporting currency to value every row in: `USD`, or empty for\n    /// none. With it, the file also shows each row's prices and values in that\n    /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.\n",
         );
     }
 

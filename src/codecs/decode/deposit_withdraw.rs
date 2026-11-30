@@ -238,6 +238,54 @@ pub fn internal_transfer_batch_from_get_response(
     internal_transfer_batch(OP, &msg.request_id, &msg.status, &msg.legs, true)
 }
 
+/// Decode a batch of internal transfers read back by its idempotency key.
+///
+/// `BATCH_ABANDONED` is status `abandoned` with no request ID, no legs and no
+/// fingerprint. Any other answer is the batch stored under the key, refused
+/// with [`Error::ResponseContract`] as [`internal_transfer_batch`] says and
+/// when it has no legs, with the stored request's 32-byte `request_hash`,
+/// refused when missing or of another length. An abandoned answer with a
+/// request ID, legs or a fingerprint is refused too.
+pub fn internal_transfer_batch_from_get_by_key_response(
+    msg: &GetInternalTransferBatchResponse,
+) -> Result<InternalTransferBatchResult> {
+    const OP: &str = "GetInternalTransferBatch";
+    if msg.status.as_known() == Some(InternalTransferBatchStatus::BATCH_ABANDONED) {
+        if !msg.request_id.is_empty() || !msg.legs.is_empty() || !msg.request_hash.is_empty() {
+            return Err(Error::response_contract(
+                OP,
+                format!(
+                    "abandoned batch has request_id {:?}, {} leg results and a {}-byte request_hash",
+                    msg.request_id,
+                    msg.legs.len(),
+                    msg.request_hash.len()
+                ),
+            ));
+        }
+        return Ok(InternalTransferBatchResult {
+            request_id: String::new(),
+            status: "abandoned".to_owned(),
+            legs: Vec::new(),
+            request_hash: None,
+        });
+    }
+    if msg.legs.is_empty() {
+        return Err(Error::response_contract(OP, "batch has no legs"));
+    }
+    let mut out = internal_transfer_batch(OP, &msg.request_id, &msg.status, &msg.legs, false)?;
+    if msg.request_hash.len() != 32 {
+        return Err(Error::response_contract(
+            OP,
+            format!(
+                "batch read by key has a {}-byte request_hash, not 32",
+                msg.request_hash.len()
+            ),
+        ));
+    }
+    out.request_hash = Some(msg.request_hash.clone());
+    Ok(out)
+}
+
 /// Decode the answer to abandoning a batch's idempotency key.
 ///
 /// `BATCH_ABANDONED` is status `abandoned` with no request ID and no legs:
@@ -265,6 +313,7 @@ pub fn internal_transfer_batch_from_abandon_response(
             request_id: String::new(),
             status: "abandoned".to_owned(),
             legs: Vec::new(),
+            request_hash: None,
         });
     }
     if msg.legs.is_empty() {
@@ -382,6 +431,7 @@ fn internal_transfer_batch(
         request_id: request_id.to_owned(),
         status: status.to_owned(),
         legs,
+        request_hash: None,
     })
 }
 

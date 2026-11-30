@@ -374,6 +374,7 @@ fn activity_system_reason(
         Some(P::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING) => {
             ActivitySystemReason::BrokerAllowlistChangeReconciling
         }
+        Some(P::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED) => ActivitySystemReason::StrategyBotStopped,
         None => ActivitySystemReason::Unknown(value.to_i32()),
     })
 }
@@ -1224,6 +1225,10 @@ mod activity_tests {
             (
                 pb::ActivitySystemReason::ACTIVITY_SYSTEM_BROKER_ALLOWLIST_CHANGE_RECONCILING,
                 ActivitySystemReason::BrokerAllowlistChangeReconciling,
+            ),
+            (
+                pb::ActivitySystemReason::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED,
+                ActivitySystemReason::StrategyBotStopped,
             ),
         ] {
             assert_eq!(

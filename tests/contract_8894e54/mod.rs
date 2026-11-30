@@ -439,3 +439,66 @@ async fn get_batch_refuses_a_key_without_the_read_grant_as_permission_denied() {
     assert!(!err.is_retryable());
     assert!(!err.mutation_outcome_unknown());
 }
+
+/// Read by the client order ID a refused batch item named, `GetOrder` answers
+/// the same `REJECTED` placeholder for 60 seconds, with its client order ID
+/// set and no pair. `orders.get` sends the client order ID and decodes the
+/// placeholder as it does for the read by order ID.
+#[tokio::test]
+async fn get_order_by_client_order_id_decodes_a_refused_batch_replacement() {
+    let mut reply = refused_replacement_reply();
+    reply["order"]["clientOrderId"] = json!("succ-1");
+    let binary = serde_json::from_value::<GetOrderResponse>(reply.clone())
+        .expect("the fixed reply is a GetOrderResponse")
+        .encode_to_vec();
+    for wire in [WireFormat::Binary, WireFormat::Json] {
+        let seen: Arc<Mutex<Vec<polyester::proto::orders::v1::GetOrderRequest>>> = Arc::default();
+        let (reply, binary, log) = (reply.clone(), binary.clone(), seen.clone());
+        let server = MockHttpServer::spawn(move |request| {
+            assert_eq!(request.path, "/orders.v1.OrdersReadService/GetOrder");
+            log.lock().unwrap().push(if wire == WireFormat::Json {
+                serde_json::from_slice(&request.body).unwrap()
+            } else {
+                polyester::proto::orders::v1::GetOrderRequest::decode_from_slice(&request.body)
+                    .unwrap()
+            });
+            if wire == WireFormat::Json {
+                HttpScript::Json {
+                    status: 200,
+                    body: serde_json::to_vec(&reply).unwrap(),
+                }
+            } else {
+                HttpScript::Raw {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "application/proto".into())],
+                    body: binary.clone(),
+                }
+            }
+        })
+        .await;
+        let client = client(wire, &server).await;
+        let read = client
+            .orders
+            .get(
+                OrderKey::ClientOrderId("succ-1".into()),
+                SubAccountScope::Default,
+            )
+            .await
+            .unwrap_or_else(|err| panic!("{wire:?}: {err}"));
+        let sent = serde_json::to_value(&seen.lock().unwrap()[0]).unwrap();
+        assert_eq!(sent["clientOrderId"], json!("succ-1"), "{wire:?}: {sent}");
+        assert!(sent.get("orderId").is_none(), "{wire:?}: {sent}");
+        let order = read.order.expect("order");
+        assert_eq!(
+            (
+                order.status.as_str(),
+                order.client_order_id.as_str(),
+                order.symbol_id,
+                order.version
+            ),
+            ("rejected", "succ-1", None, 1),
+            "{wire:?}"
+        );
+        assert_eq!(order.batch_request_id, format_id(BATCH_ID), "{wire:?}");
+    }
+}
