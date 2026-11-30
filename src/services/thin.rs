@@ -572,7 +572,10 @@ impl InternalTransfersService {
     /// [`crate::errors::Error::Api`] for which
     /// [`crate::errors::Error::is_batch_request_hash_mismatch`] is true. The
     /// legs are refused before sending as [`Self::batch_create`] refuses them.
-    /// `None` reads the batch unchecked.
+    /// `None` reads the batch unchecked. A checked read whose reply names
+    /// another fingerprint than the one sent is an
+    /// [`crate::errors::Error::ResponseContract`]: it never answers another
+    /// request's batch.
     ///
     /// It needs the read permission on every source account of the batch,
     /// not the move permission, and no MFA. An idempotency key that is empty
@@ -605,7 +608,7 @@ impl InternalTransfersService {
         };
         let req = GetInternalTransferBatchRequest {
             idempotency_key: idempotency_key.to_owned(),
-            expected_request_hash,
+            expected_request_hash: expected_request_hash.clone(),
             ..Default::default()
         };
         let client = self.connect_client();
@@ -617,7 +620,25 @@ impl InternalTransfersService {
         )
         .await?
         .into_owned();
-        internal_transfer_batch_from_get_by_key_response(&resp)
+        let batch = internal_transfer_batch_from_get_by_key_response(&resp)?;
+        // A checked read answers only the batch of the request it named: a
+        // stored batch with another fingerprint is the server's
+        // BATCH_REQUEST_HASH_MISMATCH, never an answer.
+        if let Some(expected) = expected_request_hash
+            && batch.status != "abandoned"
+            && batch.request_hash.as_deref() != Some(expected.as_slice())
+        {
+            let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            return Err(crate::errors::Error::response_contract(
+                "GetInternalTransferBatch",
+                format!(
+                    "checked read answered request_hash {}, not the expected {}",
+                    hex(batch.request_hash.as_deref().unwrap_or_default()),
+                    hex(&expected)
+                ),
+            ));
+        }
+        Ok(batch)
     }
 
     /// [`Self::abandon_batch`] that acts only on the batch `params` created:

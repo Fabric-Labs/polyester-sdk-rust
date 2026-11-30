@@ -646,3 +646,29 @@ async fn get_batch_by_key_checks_the_reply_and_the_input() {
     }
     assert!(seen.lock().unwrap().is_empty());
 }
+
+/// A checked read whose reply carries another 32-byte `request_hash` breaks
+/// the contract: it never answers another batch's outcome. An unchecked read
+/// returns the stored hash as sent.
+#[tokio::test]
+async fn a_checked_read_refuses_another_requests_fingerprint() {
+    let other = vec![0xab; 32];
+    let (client, _) = server(vec![
+        connect_proto_ok(&processing_read(other.clone())),
+        connect_proto_ok(&processing_read(other.clone())),
+    ])
+    .await;
+    let err = client
+        .internal_transfers
+        .get_batch_by_key("rebalance-1", Some(batch_params("rebalance-1").legs))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+    assert!(!err.is_batch_request_hash_mismatch());
+    let unchecked = client
+        .internal_transfers
+        .get_batch_by_key("rebalance-1", None)
+        .await
+        .unwrap();
+    assert_eq!(unchecked.request_hash, Some(other));
+}
