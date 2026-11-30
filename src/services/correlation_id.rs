@@ -35,15 +35,23 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
 
 /// Trim and validate an optional client order id. Blank/whitespace becomes `None`.
 pub(crate) fn optional_client_order_id(value: Option<&str>) -> Result<Option<String>> {
-    let Some(raw) = value else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
+    Ok(value
+        .map(client_order_id_if_any)
+        .transpose()?
+        .flatten()
+        .map(str::to_owned))
+}
+
+/// [`optional_client_order_id`] without allocating: the trimmed ID borrowed
+/// from `value`, or `None` when it is empty or blank. The trade session's
+/// create takes its optional client order ID with this rule.
+pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
+    let trimmed = value.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
     validate_correlation_id(trimmed, "client_order_id", CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(Some(trimmed.to_owned()))
+    Ok(Some(trimmed))
 }
 
 /// The code the Triggers API answers for a client OCO ID that breaks its
@@ -74,6 +82,13 @@ pub(crate) fn require_client_list_id(value: &str, field: &str) -> Result<String>
 
 /// Trim and validate a required client-style id (client order / trigger id).
 pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String> {
+    client_style_id(value, field).map(str::to_owned)
+}
+
+/// [`require_client_style_id`] without allocating: the trimmed ID, borrowed
+/// from `value`. The trade session sends a client order ID with this rule, so
+/// one ID gives one outcome on every transport.
+pub(crate) fn client_style_id<'a>(value: &'a str, field: &str) -> Result<&'a str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Err(Error::validation(format!(
@@ -81,7 +96,7 @@ pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String
         )));
     }
     validate_correlation_id(trimmed, field, CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(trimmed.to_owned())
+    Ok(trimmed)
 }
 
 /// Trim and validate an optional request id. Blank/whitespace becomes `None`.

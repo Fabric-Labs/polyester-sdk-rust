@@ -97,6 +97,8 @@ mod profit_and_loss;
 mod public_id_strings;
 #[path = "public_reads_keyless/mod.rs"]
 mod public_reads_keyless;
+#[path = "raw_cancel_client_order_id/mod.rs"]
+mod raw_cancel_client_order_id;
 #[path = "read_by_id_echo/mod.rs"]
 mod read_by_id_echo;
 #[path = "read_model_retention/mod.rs"]

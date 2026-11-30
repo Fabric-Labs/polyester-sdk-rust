@@ -1,3 +1,4 @@
+mod client_order_id;
 mod codec;
 mod pin;
 mod reconnect_limit;

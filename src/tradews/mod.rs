@@ -191,7 +191,8 @@ pub enum Side {
     Sell,
 }
 
-/// An order named by its order ID or its client order ID.
+/// An order named by its order ID or its client order ID. A client order ID
+/// is trimmed and checked as [`PostOnlyOrder::client_order_id`] is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OrderRef {
     Id(u64),
@@ -213,6 +214,10 @@ pub struct PostOnlyOrder {
     pub qty: Quantity,
     /// 1 to 36 of `A-Z a-z 0-9 . _ : / -`, unique in the account while the
     /// server retains it. It is how an order of an unknown outcome is found.
+    /// Surrounding whitespace is trimmed before the check and not sent, and
+    /// an empty or blank one sends the order without a client order ID, as
+    /// the Orders API's create does; such an order cannot be found by one
+    /// after an unknown outcome.
     pub client_order_id: String,
 }
 
@@ -319,7 +324,11 @@ impl CancelAllAfterOptions {
 }
 
 /// Up to [`MAX_BATCH_CREATE`] post-only orders, each admitted or refused on
-/// its own.
+/// its own. A client order ID repeated within the batch, or one the account
+/// still retains, is not refused before sending: the server rejects only
+/// that item, with [`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`], and
+/// admits the others. (The Orders API's `orders.batch_create` refuses a
+/// repeated one locally, before sending.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchCreateOrders {
     /// The batch's idempotency identity for 15 minutes: resending the same
@@ -1234,22 +1243,18 @@ fn not_sent(command: Command, reason: NotSent) -> Error {
     Error::TradeSession(TradeError::NotSent { command, reason })
 }
 
-/// Checks a client order ID: 1 to 36 of `A-Z a-z 0-9 . _ : / -`.
-fn check_client_order_id(id: &str) -> Result<()> {
-    if id.is_empty() || id.len() > MAX_CLIENT_ORDER_ID_LEN {
-        return Err(Error::validation(format!(
-            "tradews client order ID {id:?} is not 1 to {MAX_CLIENT_ORDER_ID_LEN} characters"
-        )));
-    }
-    if !id
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b".-_:/".contains(&b))
-    {
-        return Err(Error::validation(format!(
-            "tradews client order ID {id:?} has a character outside A-Z a-z 0-9 . _ : / -"
-        )));
-    }
-    Ok(())
+/// A client order ID naming an order, as the Orders API takes a client order
+/// ID key: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank
+/// is refused. The trimmed ID is what is sent.
+pub(crate) fn client_order_id(id: &str) -> Result<&str> {
+    crate::services::correlation_id::client_style_id(id, "client_order_id")
+}
+
+/// A new order's optional client order ID, as the Orders API's create takes
+/// it: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank is no
+/// ID, sent as the schema's empty `clientOrderId`.
+pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
+    Ok(crate::services::correlation_id::client_order_id_if_any(id)?.unwrap_or_default())
 }
 
 fn check_symbol(symbol_id: u32) -> Result<()> {
@@ -1270,7 +1275,7 @@ fn check_ref(order: &OrderRef) -> Result<()> {
     match order {
         OrderRef::Id(0) => Err(Error::validation("tradews order ID must be nonzero")),
         OrderRef::Id(_) => Ok(()),
-        OrderRef::Client(id) => check_client_order_id(id),
+        OrderRef::Client(id) => client_order_id(id).map(drop),
     }
 }
 
@@ -1374,7 +1379,7 @@ impl Pair {
 impl PostOnlyOrder {
     pub(crate) fn check(&self, pairs: &dyn Pairs) -> Result<(i64, i64)> {
         check_symbol(self.symbol_id)?;
-        check_client_order_id(&self.client_order_id)?;
+        new_client_order_id(&self.client_order_id)?;
         let pair = Pair::of(pairs, self.symbol_id)?;
         Ok((pair.price_ticks(&self.price)?, pair.qty_scaled(&self.qty)?))
     }
