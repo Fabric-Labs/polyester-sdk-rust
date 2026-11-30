@@ -18608,7 +18608,26 @@ pub const __ORDER_CHANGE_PREVIEW_JSON_ANY: ::buffa::type_registry::JsonAnyEntry 
 #[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct TriggerSettings {
-    /// The trigger's status: PAUSED after a pause; ARMED after a resume.
+    /// The trigger's status: PAUSED after a pause. After a resume, the status it
+    /// resumes to, set only when it is certain:
+    /// - a standalone stop-loss or take-profit: ARMED;
+    /// - a standalone trailing stop: ARMED once its activation price was
+    ///   reached;
+    /// - a leg of an OCO: RUNNING;
+    /// - a take-profit, stop-loss or trailing stop attached to an order: RUNNING
+    ///   once a fill of that order has settled; CREATED while nothing of the
+    ///   order has filled.
+    /// Unset when the outcome depends on what is not known yet:
+    /// - a standalone trailing stop not activated yet: ARMED if the market price
+    ///   when it resumes has reached its activation price (with no activation
+    ///   price, once a current market price is available), else CREATED. That is
+    ///   the latest last-trade or index price it watches received since it was
+    ///   created, an index price only while it is still valid: a price that
+    ///   reached the activation price during the pause and came back does not
+    ///   count;
+    /// - an attached one whose order has filled: CREATED until that fill
+    ///   settles, then RUNNING.
+    /// The approval's description then says so.
     ///
     /// Field 1: `status`
     #[serde(
@@ -55026,7 +55045,26 @@ pub mod __buffa {
         /// stop that a change can touch, with its status.
         #[derive(Clone, Debug, Default)]
         pub struct TriggerSettingsView<'a> {
-            /// The trigger's status: PAUSED after a pause; ARMED after a resume.
+            /// The trigger's status: PAUSED after a pause. After a resume, the status it
+            /// resumes to, set only when it is certain:
+            /// - a standalone stop-loss or take-profit: ARMED;
+            /// - a standalone trailing stop: ARMED once its activation price was
+            ///   reached;
+            /// - a leg of an OCO: RUNNING;
+            /// - a take-profit, stop-loss or trailing stop attached to an order: RUNNING
+            ///   once a fill of that order has settled; CREATED while nothing of the
+            ///   order has filled.
+            /// Unset when the outcome depends on what is not known yet:
+            /// - a standalone trailing stop not activated yet: ARMED if the market price
+            ///   when it resumes has reached its activation price (with no activation
+            ///   price, once a current market price is available), else CREATED. That is
+            ///   the latest last-trade or index price it watches received since it was
+            ///   created, an index price only while it is still valid: a price that
+            ///   reached the activation price during the pause and came back does not
+            ///   count;
+            /// - an attached one whose order has filled: CREATED until that fill
+            ///   settles, then RUNNING.
+            /// The approval's description then says so.
             ///
             /// Field 1: `status`
             pub status: ::buffa::EnumValue<
@@ -55512,7 +55550,26 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The trigger's status: PAUSED after a pause; ARMED after a resume.
+            /// The trigger's status: PAUSED after a pause. After a resume, the status it
+            /// resumes to, set only when it is certain:
+            /// - a standalone stop-loss or take-profit: ARMED;
+            /// - a standalone trailing stop: ARMED once its activation price was
+            ///   reached;
+            /// - a leg of an OCO: RUNNING;
+            /// - a take-profit, stop-loss or trailing stop attached to an order: RUNNING
+            ///   once a fill of that order has settled; CREATED while nothing of the
+            ///   order has filled.
+            /// Unset when the outcome depends on what is not known yet:
+            /// - a standalone trailing stop not activated yet: ARMED if the market price
+            ///   when it resumes has reached its activation price (with no activation
+            ///   price, once a current market price is available), else CREATED. That is
+            ///   the latest last-trade or index price it watches received since it was
+            ///   created, an index price only while it is still valid: a price that
+            ///   reached the activation price during the pause and came back does not
+            ///   count;
+            /// - an attached one whose order has filled: CREATED until that fill
+            ///   settles, then RUNNING.
+            /// The approval's description then says so.
             ///
             /// Field 1: `status`
             #[must_use]

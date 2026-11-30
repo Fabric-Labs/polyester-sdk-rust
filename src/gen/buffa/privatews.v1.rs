@@ -5479,8 +5479,9 @@ pub mod resync_required {
         REASON_UNSPECIFIED = 0i32,
         /// The resume cursor is not from this connection's server or history.
         CURSOR_UNKNOWN = 1i32,
-        /// The resume cursor is older than the server's replay window (about the
-        /// last 1,024 changes or 30 seconds).
+        /// The cursor is outside the replay window: up to the last 1,024 changes
+        /// for 30 seconds, subject to byte retention. Install the replacement
+        /// snapshot atomically when its end frame arrives.
         CURSOR_EXPIRED = 2i32,
         /// The account's history restarted.
         HISTORY_RESET = 3i32,

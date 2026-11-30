@@ -90,6 +90,8 @@ pub enum ErrorCode {
     /// before any batch was submitted under it. Nothing moved under the key,
     /// and nothing ever will: submit the batch under a new idempotency key.
     ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED = 38i32,
+    /// The stored batch under the key has a different request fingerprint.
+    ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH = 39i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -209,6 +211,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IdempotencyKeyAbandoned: Self = Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BatchRequestHashMismatch: Self = Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -365,6 +370,11 @@ impl ::buffa::Enumeration for ErrorCode {
             38i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED)
             }
+            39i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -431,6 +441,9 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED => {
                 "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED"
+            }
+            Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH => {
+                "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH"
             }
         }
     }
@@ -555,6 +568,11 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED)
             }
+            "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -599,6 +617,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_DUST_CONVERSION_FAILED,
             Self::ERROR_CODE_BATCH_TOO_MANY_SOURCES,
             Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED,
+            Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
         ]
     }
 }
@@ -3593,6 +3612,28 @@ pub struct GetInternalTransferBatchRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub idempotency_key: ::buffa::alloc::string::String,
+    /// Optional SHA-256 fingerprint of the intended create request, used only
+    /// with idempotency_key. A different stored request is refused with
+    /// BATCH_REQUEST_HASH_MISMATCH. An abandoned key has no request to compare.
+    /// To compute the 32 bytes before sending, hash the ASCII prefix
+    /// "internal-transfer-atomic-batch:v1" followed by each leg in order.
+    /// Encode all integers unsigned, 64-bit, big-endian. Append subaccount_id
+    /// (0 if omitted), then the destination tag and value: 1 and the account
+    /// ID, 2 and the subaccount ID, or 3, the UTF-8 byte length, and the
+    /// address bytes. An unset destination contributes only tag 0. Trim
+    /// surrounding Unicode whitespace from addresses; lowercase those matching
+    /// ^0x\[0-9a-fA-F\]{40}$ and preserve other trimmed text. Finally append
+    /// asset_id, amount_e18.hi and amount_e18.lo for that leg. Add no leg
+    /// count, key, separators or other bytes.
+    ///
+    /// Field 3: `expected_request_hash`
+    #[serde(
+        rename = "expectedRequestHash",
+        alias = "expected_request_hash",
+        with = "::buffa::json_helpers::opt_bytes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected_request_hash: ::core::option::Option<::buffa::alloc::vec::Vec<u8>>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3602,6 +3643,7 @@ impl ::core::fmt::Debug for GetInternalTransferBatchRequest {
         f.debug_struct("GetInternalTransferBatchRequest")
             .field("request_id", &self.request_id)
             .field("idempotency_key", &self.idempotency_key)
+            .field("expected_request_hash", &self.expected_request_hash)
             .finish()
     }
 }
@@ -3611,6 +3653,18 @@ impl GetInternalTransferBatchRequest {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.GetInternalTransferBatchRequest";
+}
+impl GetInternalTransferBatchRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::expected_request_hash`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_expected_request_hash(
+        mut self,
+        value: impl Into<::buffa::alloc::vec::Vec<u8>>,
+    ) -> Self {
+        self.expected_request_hash = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(GetInternalTransferBatchRequest);
 impl ::buffa::MessageName for GetInternalTransferBatchRequest {
@@ -3638,6 +3692,9 @@ impl ::buffa::Message for GetInternalTransferBatchRequest {
                 += 1u32
                     + ::buffa::types::string_encoded_len(&self.idempotency_key) as u32;
         }
+        if let Some(ref v) = self.expected_request_hash {
+            size += 1u32 + ::buffa::types::bytes_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3653,6 +3710,9 @@ impl ::buffa::Message for GetInternalTransferBatchRequest {
         }
         if !self.idempotency_key.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.idempotency_key, buf);
+        }
+        if let Some(ref v) = self.expected_request_hash {
+            ::buffa::types::put_bytes_field(3u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3681,6 +3741,18 @@ impl ::buffa::Message for GetInternalTransferBatchRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.idempotency_key, buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_bytes(
+                    self
+                        .expected_request_hash
+                        .get_or_insert_with(::buffa::alloc::vec::Vec::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3691,6 +3763,7 @@ impl ::buffa::Message for GetInternalTransferBatchRequest {
     fn clear(&mut self) {
         self.request_id.clear();
         self.idempotency_key.clear();
+        self.expected_request_hash = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3757,6 +3830,17 @@ pub struct GetInternalTransferBatchResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub legs: ::buffa::alloc::vec::Vec<InternalTransferBatchLegResult>,
+    /// The stored create fingerprint, 32 bytes, for a batch read by key.
+    /// Absent when reading by request ID or when the key is abandoned.
+    ///
+    /// Field 4: `request_hash`
+    #[serde(
+        rename = "requestHash",
+        alias = "request_hash",
+        with = "::buffa::json_helpers::bytes",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_bytes"
+    )]
+    pub request_hash: ::buffa::alloc::vec::Vec<u8>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3767,6 +3851,7 @@ impl ::core::fmt::Debug for GetInternalTransferBatchResponse {
             .field("request_id", &self.request_id)
             .field("status", &self.status)
             .field("legs", &self.legs)
+            .field("request_hash", &self.request_hash)
             .finish()
     }
 }
@@ -3812,6 +3897,9 @@ impl ::buffa::Message for GetInternalTransferBatchResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.request_hash.is_empty() {
+            size += 1u32 + ::buffa::types::bytes_encoded_len(&self.request_hash) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3834,6 +3922,9 @@ impl ::buffa::Message for GetInternalTransferBatchResponse {
         for v in &self.legs {
             ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
+        }
+        if !self.request_hash.is_empty() {
+            ::buffa::types::put_bytes_field(4u32, &self.request_hash, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3873,6 +3964,13 @@ impl ::buffa::Message for GetInternalTransferBatchResponse {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.legs.push(elem);
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_bytes(&mut self.request_hash, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3884,6 +3982,7 @@ impl ::buffa::Message for GetInternalTransferBatchResponse {
         self.request_id.clear();
         self.status = ::buffa::EnumValue::from(0);
         self.legs.clear();
+        self.request_hash.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3933,6 +4032,19 @@ pub struct AbandonInternalTransferBatchRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub idempotency_key: ::buffa::alloc::string::String,
+    /// Optional 32-byte create fingerprint, computed as documented for
+    /// GetInternalTransferBatchRequest.expected_request_hash. A different
+    /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
+    /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+    ///
+    /// Field 2: `expected_request_hash`
+    #[serde(
+        rename = "expectedRequestHash",
+        alias = "expected_request_hash",
+        with = "::buffa::json_helpers::opt_bytes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected_request_hash: ::core::option::Option<::buffa::alloc::vec::Vec<u8>>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3941,6 +4053,7 @@ impl ::core::fmt::Debug for AbandonInternalTransferBatchRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("AbandonInternalTransferBatchRequest")
             .field("idempotency_key", &self.idempotency_key)
+            .field("expected_request_hash", &self.expected_request_hash)
             .finish()
     }
 }
@@ -3950,6 +4063,18 @@ impl AbandonInternalTransferBatchRequest {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.AbandonInternalTransferBatchRequest";
+}
+impl AbandonInternalTransferBatchRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::expected_request_hash`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_expected_request_hash(
+        mut self,
+        value: impl Into<::buffa::alloc::vec::Vec<u8>>,
+    ) -> Self {
+        self.expected_request_hash = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(AbandonInternalTransferBatchRequest);
 impl ::buffa::MessageName for AbandonInternalTransferBatchRequest {
@@ -3974,6 +4099,9 @@ impl ::buffa::Message for AbandonInternalTransferBatchRequest {
                 += 1u32
                     + ::buffa::types::string_encoded_len(&self.idempotency_key) as u32;
         }
+        if let Some(ref v) = self.expected_request_hash {
+            size += 1u32 + ::buffa::types::bytes_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3986,6 +4114,9 @@ impl ::buffa::Message for AbandonInternalTransferBatchRequest {
         use ::buffa::Enumeration as _;
         if !self.idempotency_key.is_empty() {
             ::buffa::types::put_string_field(1u32, &self.idempotency_key, buf);
+        }
+        if let Some(ref v) = self.expected_request_hash {
+            ::buffa::types::put_bytes_field(2u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4007,6 +4138,18 @@ impl ::buffa::Message for AbandonInternalTransferBatchRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.idempotency_key, buf)?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_bytes(
+                    self
+                        .expected_request_hash
+                        .get_or_insert_with(::buffa::alloc::vec::Vec::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4016,6 +4159,7 @@ impl ::buffa::Message for AbandonInternalTransferBatchRequest {
     }
     fn clear(&mut self) {
         self.idempotency_key.clear();
+        self.expected_request_hash = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12119,6 +12263,22 @@ pub mod __buffa {
             ///
             /// Field 2: `idempotency_key`
             pub idempotency_key: &'a str,
+            /// Optional SHA-256 fingerprint of the intended create request, used only
+            /// with idempotency_key. A different stored request is refused with
+            /// BATCH_REQUEST_HASH_MISMATCH. An abandoned key has no request to compare.
+            /// To compute the 32 bytes before sending, hash the ASCII prefix
+            /// "internal-transfer-atomic-batch:v1" followed by each leg in order.
+            /// Encode all integers unsigned, 64-bit, big-endian. Append subaccount_id
+            /// (0 if omitted), then the destination tag and value: 1 and the account
+            /// ID, 2 and the subaccount ID, or 3, the UTF-8 byte length, and the
+            /// address bytes. An unset destination contributes only tag 0. Trim
+            /// surrounding Unicode whitespace from addresses; lowercase those matching
+            /// ^0x\[0-9a-fA-F\]{40}$ and preserve other trimmed text. Finally append
+            /// asset_id, amount_e18.hi and amount_e18.lo for that leg. Add no leg
+            /// count, key, separators or other bytes.
+            ///
+            /// Field 3: `expected_request_hash`
+            pub expected_request_hash: ::core::option::Option<&'a [u8]>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetInternalTransferBatchRequestView<'a> {
@@ -12166,6 +12326,15 @@ pub mod __buffa {
                         )?;
                         view.idempotency_key = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.expected_request_hash = Some(
+                            ::buffa::types::borrow_bytes(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -12197,6 +12366,9 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::GetInternalTransferBatchRequest {
                     request_id: self.request_id.to_string(),
                     idempotency_key: self.idempotency_key.to_string(),
+                    expected_request_hash: self
+                        .expected_request_hash
+                        .map(|b| (b).to_vec()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -12223,6 +12395,9 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.idempotency_key)
                                 as u32;
                 }
+                if let Some(ref v) = self.expected_request_hash {
+                    size += 1u32 + ::buffa::types::bytes_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -12239,6 +12414,9 @@ pub mod __buffa {
                 }
                 if !self.idempotency_key.is_empty() {
                     ::buffa::types::put_string_field(2u32, &self.idempotency_key, buf);
+                }
+                if let Some(ref v) = self.expected_request_hash {
+                    ::buffa::types::put_bytes_field(3u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -12266,6 +12444,13 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.idempotency_key) {
                     __map.serialize_entry("idempotencyKey", self.idempotency_key)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.expected_request_hash {
+                    __map
+                        .serialize_entry(
+                            "expectedRequestHash",
+                            &::buffa::json_helpers::BytesJson(__v),
+                        )?;
                 }
                 __map.end()
             }
@@ -12384,6 +12569,25 @@ pub mod __buffa {
             pub fn idempotency_key(&self) -> &'_ str {
                 self.0.reborrow().idempotency_key
             }
+            /// Optional SHA-256 fingerprint of the intended create request, used only
+            /// with idempotency_key. A different stored request is refused with
+            /// BATCH_REQUEST_HASH_MISMATCH. An abandoned key has no request to compare.
+            /// To compute the 32 bytes before sending, hash the ASCII prefix
+            /// "internal-transfer-atomic-batch:v1" followed by each leg in order.
+            /// Encode all integers unsigned, 64-bit, big-endian. Append subaccount_id
+            /// (0 if omitted), then the destination tag and value: 1 and the account
+            /// ID, 2 and the subaccount ID, or 3, the UTF-8 byte length, and the
+            /// address bytes. An unset destination contributes only tag 0. Trim
+            /// surrounding Unicode whitespace from addresses; lowercase those matching
+            /// ^0x\[0-9a-fA-F\]{40}$ and preserve other trimmed text. Finally append
+            /// asset_id, amount_e18.hi and amount_e18.lo for that leg. Add no leg
+            /// count, key, separators or other bytes.
+            ///
+            /// Field 3: `expected_request_hash`
+            #[must_use]
+            pub fn expected_request_hash(&self) -> ::core::option::Option<&'_ [u8]> {
+                self.0.reborrow().expected_request_hash
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetInternalTransferBatchRequestView<'static>>,
@@ -12440,6 +12644,11 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::InternalTransferBatchLegResultView<'a>,
             >,
+            /// The stored create fingerprint, 32 bytes, for a batch read by key.
+            /// Absent when reading by request ID or when the key is abandoned.
+            ///
+            /// Field 4: `request_hash`
+            pub request_hash: &'a [u8],
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetInternalTransferBatchResponseView<'a> {
@@ -12488,6 +12697,13 @@ pub mod __buffa {
                         view.status = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.request_hash = ::buffa::types::borrow_bytes(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -12540,6 +12756,7 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    request_hash: (self.request_hash).to_vec(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -12574,6 +12791,12 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.request_hash.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::bytes_encoded_len(&self.request_hash)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -12601,6 +12824,9 @@ pub mod __buffa {
                         buf,
                     );
                     v.write_to(__cache, buf);
+                }
+                if !self.request_hash.is_empty() {
+                    ::buffa::types::put_bytes_field(4u32, &self.request_hash, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -12631,6 +12857,13 @@ pub mod __buffa {
                 }
                 if !self.legs.is_empty() {
                     __map.serialize_entry("legs", &*self.legs)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_bytes(self.request_hash) {
+                    __map
+                        .serialize_entry(
+                            "requestHash",
+                            &::buffa::json_helpers::BytesJson(self.request_hash),
+                        )?;
                 }
                 __map.end()
             }
@@ -12760,6 +12993,14 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().legs
             }
+            /// The stored create fingerprint, 32 bytes, for a batch read by key.
+            /// Absent when reading by request ID or when the key is abandoned.
+            ///
+            /// Field 4: `request_hash`
+            #[must_use]
+            pub fn request_hash(&self) -> &'_ [u8] {
+                self.0.reborrow().request_hash
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetInternalTransferBatchResponseView<'static>>,
@@ -12806,6 +13047,13 @@ pub mod __buffa {
             ///
             /// Field 1: `idempotency_key`
             pub idempotency_key: &'a str,
+            /// Optional 32-byte create fingerprint, computed as documented for
+            /// GetInternalTransferBatchRequest.expected_request_hash. A different
+            /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
+            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+            ///
+            /// Field 2: `expected_request_hash`
+            pub expected_request_hash: ::core::option::Option<&'a [u8]>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a>
@@ -12847,6 +13095,15 @@ pub mod __buffa {
                         )?;
                         view.idempotency_key = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.expected_request_hash = Some(
+                            ::buffa::types::borrow_bytes(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -12877,6 +13134,9 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::AbandonInternalTransferBatchRequest {
                     idempotency_key: self.idempotency_key.to_string(),
+                    expected_request_hash: self
+                        .expected_request_hash
+                        .map(|b| (b).to_vec()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -12898,6 +13158,9 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.idempotency_key)
                                 as u32;
                 }
+                if let Some(ref v) = self.expected_request_hash {
+                    size += 1u32 + ::buffa::types::bytes_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -12911,6 +13174,9 @@ pub mod __buffa {
                 use ::buffa::Enumeration as _;
                 if !self.idempotency_key.is_empty() {
                     ::buffa::types::put_string_field(1u32, &self.idempotency_key, buf);
+                }
+                if let Some(ref v) = self.expected_request_hash {
+                    ::buffa::types::put_bytes_field(2u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -12935,6 +13201,13 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.idempotency_key) {
                     __map.serialize_entry("idempotencyKey", self.idempotency_key)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.expected_request_hash {
+                    __map
+                        .serialize_entry(
+                            "expectedRequestHash",
+                            &::buffa::json_helpers::BytesJson(__v),
+                        )?;
                 }
                 __map.end()
             }
@@ -13044,6 +13317,16 @@ pub mod __buffa {
             #[must_use]
             pub fn idempotency_key(&self) -> &'_ str {
                 self.0.reborrow().idempotency_key
+            }
+            /// Optional 32-byte create fingerprint, computed as documented for
+            /// GetInternalTransferBatchRequest.expected_request_hash. A different
+            /// existing batch is refused with BATCH_REQUEST_HASH_MISMATCH and stays
+            /// unchanged. An unused or already abandoned key answers BATCH_ABANDONED.
+            ///
+            /// Field 2: `expected_request_hash`
+            #[must_use]
+            pub fn expected_request_hash(&self) -> ::core::option::Option<&'_ [u8]> {
+                self.0.reborrow().expected_request_hash
             }
         }
         impl ::core::convert::From<

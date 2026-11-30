@@ -1717,12 +1717,20 @@ pub struct BalanceUpdate {
     )]
     pub balances: ::buffa::alloc::vec::Vec<AssetBalance>,
     /// TRADING only. The Trading transfer legs this update applied, oldest
-    /// first. Each sets asset_id, amount_e18, transfer_code, account_code,
-    /// ts_us, ts_ns, balance_after_e18, is_debit and transfer_id; link_id,
-    /// flow_id, source and destination are unset here and are published on the
-    /// transfer stream and by ListTransfers. After a move, a transfer's legs
-    /// can arrive again in the new epoch: (transfer_id, is_debit) identifies a
-    /// leg.
+    /// first, each once: in the update whose balances first count it. A trade's
+    /// settlement changes trading only in an update that carries its legs, by
+    /// exactly their amounts: credits add, debits subtract. An update can also
+    /// restate balances as absolute values that count transfers without their
+    /// legs, for example when service of the account resumes or a balance is
+    /// corrected, so apply balances as absolute values. A leg this update
+    /// counts before the balance after it is final has no balance_after_e18;
+    /// the transfer stream and ListTransfers publish that balance. After a
+    /// move, a transfer's legs can arrive again in the new epoch: (transfer_id,
+    /// is_debit) identifies a leg.
+    /// Each leg sets asset_id, amount_e18, transfer_code, account_code, ts_us,
+    /// ts_ns, is_debit and transfer_id; link_id, flow_id, source and
+    /// destination are unset here and are published on the transfer stream and
+    /// by ListTransfers.
     ///
     /// Field 6: `transfers`
     #[serde(
@@ -6121,7 +6129,9 @@ pub struct TransferRow {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub ts_us: u64,
-    /// Post-transfer balance at fixed 18-decimal ledger scale.
+    /// Post-transfer balance at fixed 18-decimal ledger scale. On the balance
+    /// stream it is unset on a leg an update counts before that balance is
+    /// final.
     ///
     /// Field 9: `balance_after_e18`
     #[serde(
@@ -7199,6 +7209,160 @@ impl ::buffa::Enumeration for StatementExportType {
         ]
     }
 }
+/// StatementExportFormat is the file format a statement export produces.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum StatementExportFormat {
+    /// CSV in a request; never returned.
+    STATEMENT_EXPORT_FORMAT_UNSPECIFIED = 0i32,
+    /// RFC 4180 CSV, for every type; see StatementExport.
+    CSV = 1i32,
+    /// PDF, a printable account statement of at most 20,000 rows, for
+    /// ACCOUNT_STATEMENT only; see StatementExport.
+    PDF = 2i32,
+}
+impl StatementExportFormat {
+    ///Idiomatic alias for [`Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const StatementExportFormatUnspecified: Self = Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::CSV`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Csv: Self = Self::CSV;
+    ///Idiomatic alias for [`Self::PDF`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Pdf: Self = Self::PDF;
+}
+impl ::core::default::Default for StatementExportFormat {
+    fn default() -> Self {
+        Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for StatementExportFormat {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for StatementExportFormat {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = StatementExportFormat;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(StatementExportFormat)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<StatementExportFormat, E> {
+                <StatementExportFormat as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<StatementExportFormat, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <StatementExportFormat as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<StatementExportFormat, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <StatementExportFormat as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<StatementExportFormat, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for StatementExportFormat {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for StatementExportFormat {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => {
+                ::core::option::Option::Some(Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED)
+            }
+            1i32 => ::core::option::Option::Some(Self::CSV),
+            2i32 => ::core::option::Option::Some(Self::PDF),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED => {
+                "STATEMENT_EXPORT_FORMAT_UNSPECIFIED"
+            }
+            Self::CSV => "CSV",
+            Self::PDF => "PDF",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "STATEMENT_EXPORT_FORMAT_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED)
+            }
+            "CSV" => ::core::option::Option::Some(Self::CSV),
+            "PDF" => ::core::option::Option::Some(Self::PDF),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED, Self::CSV, Self::PDF]
+    }
+}
 /// StatementExportStatus is where a statement export is.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
@@ -7420,13 +7584,15 @@ pub enum StatementExportFailureReason {
     /// the most one export reads. Every asset's movements count, even for an
     /// export limited to one asset: an entry is built from all of its ledger
     /// operation's movements before the asset's rows are selected. Split the
-    /// period into shorter exports.
+    /// period into shorter exports. A PDF export also fails so when its file
+    /// would hold more than 20,000 rows, or more than a PDF can print: create
+    /// a CSV export, or split the period.
     STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE = 1i32,
     /// The file could not be produced in time. Create a new export.
     STATEMENT_EXPORT_FAILURE_REASON_UNAVAILABLE = 2i32,
-    /// A BALANCES export's period starts before the earliest instant whose
-    /// balances the account history holds, which moved later after the export
-    /// was created. history_available_from is that instant: create a new
+    /// A BALANCES or PDF export's period starts before the earliest instant
+    /// whose balances the account history holds, which moved later after the
+    /// export was created. history_available_from is that instant: create a new
     /// export that starts at or after it.
     STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE = 3i32,
 }
@@ -7620,7 +7786,8 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
     }
 }
 /// StatementExport is a whole-period account statement, ledger or balances
-/// file produced in the background as one CSV file.
+/// file produced in the background as one CSV file, or an account statement
+/// as one PDF file (format).
 ///
 /// The file is RFC 4180 CSV in UTF-8 with CRLF line endings: the header row,
 /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
@@ -7721,15 +7888,49 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// Amounts are exact decimal strings with up to 18 fractional digits and no
 /// trailing zeros.
 ///
+/// An export created with reporting_currency also values every row in that
+/// currency, with columns appended after the type's own, in order:
+/// - ACCOUNT_STATEMENT: `reporting_currency`, `price`, `value`, `fee_value`,
+///   `price_time`. `value` is `amount` and `fee_value` is `fee` at `price`,
+///   the asset's price at the entry's time.
+/// - LEDGER: `reporting_currency`, `price`, `value`, `price_time`. `value` is
+///   `amount` at `price`, the asset's price at the movement's time.
+/// - BALANCES: `reporting_currency`, `opening_price`, `opening_value`,
+///   `credits_value`, `debits_value`, `closing_price`, `closing_value`,
+///   `revaluation`, `opening_price_time`, `closing_price_time`.
+///   `opening_value` is `opening_balance` at `opening_price`, the asset's
+///   price at start_time, and `closing_value` is `closing_balance` at
+///   `closing_price`, its price at complete_through. `credits_value` and
+///   `debits_value` are the sums of `value` over the LEDGER file's credit and
+///   debit rows of that bucket and asset, `debits_value` as a positive
+///   amount. `revaluation` is the change in value from price moves, so every
+///   row reconciles: `closing_value` equals `opening_value` plus
+///   `credits_value` minus `debits_value` plus `revaluation`.
+///
+/// `reporting_currency` is the currency, `USD`, on every row. A price is the
+/// asset's index price in that currency for the minute holding the instant:
+/// the close of the latest index price minute ending at or before the
+/// instant, at most 24 hours old, as an exact decimal. Its time, in
+/// `price_time`, `opening_price_time` or `closing_price_time`, is the end of
+/// that minute, RFC 3339 in UTC with microseconds; for a price made of two
+/// index prices, such as an asset's USDT price times the USDT price in USD,
+/// it is the older one's. A value is the amount times the price rounded once
+/// to 18 fractional digits: down, or away from zero for a negative amount.
+/// When the asset has no price at the instant, its price, value and time are
+/// empty, never zero, and so are the sums and the revaluation that include
+/// it; a zero amount still values at `0`.
+///
 /// A READY file downloads in one of two ways:
 /// - StatementExportService.GetStatementExportDownloadUrl returns a URL valid
 ///   for 60 seconds from signing that needs no credentials, so a browser can
 ///   save the file straight to disk.
 /// - An authenticated `GET /v1/statements/exports/{exportId}/file` returns the
-///   file as `text/csv` and supports HTTP `Range` requests.
+///   file as `text/csv`, or `application/pdf` for a PDF, and supports HTTP
+///   `Range` requests.
 ///
 /// Both save the file as `account-statement-<exportId>.csv`,
-/// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. Before the file is READY
+/// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type, or
+/// `account-statement-<exportId>.pdf` for a PDF. Before the file is READY
 /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
 /// `409 Conflict`; a FAILED export answers STATEMENT_EXPORT_FAILED, REST `409`;
 /// an EXPIRED export, or a file already deleted, answers
@@ -7741,6 +7942,23 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// PERMISSION_DENIED` for an API key without READ_STATEMENTS, `404 NOT_FOUND`
 /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
 /// `Retry-After`, when the request can be retried.
+///
+/// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement.
+/// Its movements are the rows of the CSV file of the same export, in the same
+/// order: each row's time to the second, type, account bucket, asset, amount,
+/// fee and balance, with `entry_id` as its reference, and with the row's price
+/// and value when the export has a reporting_currency. A balance summary comes
+/// first: the BALANCES rows of the same period, each account bucket and asset
+/// with its opening balance, its closing balance and the change between them,
+/// and with their prices and values when the export has a reporting_currency.
+/// The summary's totals are empty when an asset has no price, never a sum of
+/// the priced assets only. The statement names the account by its public
+/// account ID, and its subaccount by its public subaccount ID. A PDF period
+/// must start inside the account history, as a BALANCES period must. A PDF
+/// file holds at most 20,000 rows: an export with more fails with
+/// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE, and a CSV export, or a shorter
+/// period, gets its rows. An export's PDF file is the same bytes whenever it is
+/// produced.
 ///
 /// An export belongs to the root account whose session or API key created it.
 /// Any session or API key of that root that may read the export's account can
@@ -7890,6 +8108,16 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub failure_reason: ::buffa::EnumValue<StatementExportFailureReason>,
+    /// File format the export produces, as requested: CSV or PDF; CSV for an
+    /// export created without one.
+    ///
+    /// Field 18: `format`
+    #[serde(
+        rename = "format",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub format: ::buffa::EnumValue<StatementExportFormat>,
     /// Kind of file the export produces, as requested.
     ///
     /// Field 15: `type`
@@ -7900,7 +8128,7 @@ pub struct StatementExport {
     )]
     pub r#type: ::buffa::EnumValue<StatementExportType>,
     /// Earliest instant whose balances the account history holds, which a
-    /// BALANCES export's period must start at or after. Set only when
+    /// BALANCES or PDF export's period must start at or after. Set only when
     /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
     ///
     /// Field 16: `history_available_from`
@@ -7912,6 +8140,17 @@ pub struct StatementExport {
     pub history_available_from: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
+    /// Reporting currency the file's rows are valued in, as requested: `USD`,
+    /// or empty for none.
+    ///
+    /// Field 17: `reporting_currency`
+    #[serde(
+        rename = "reportingCurrency",
+        alias = "reporting_currency",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub reporting_currency: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7933,8 +8172,10 @@ impl ::core::fmt::Debug for StatementExport {
             .field("ready_at", &self.ready_at)
             .field("expires_at", &self.expires_at)
             .field("failure_reason", &self.failure_reason)
+            .field("format", &self.format)
             .field("type", &self.r#type)
             .field("history_available_from", &self.history_available_from)
+            .field("reporting_currency", &self.reporting_currency)
             .finish()
     }
 }
@@ -8066,6 +8307,18 @@ impl ::buffa::Message for StatementExport {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.reporting_currency.is_empty() {
+            size
+                += 2u32
+                    + ::buffa::types::string_encoded_len(&self.reporting_currency)
+                        as u32;
+        }
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -8139,6 +8392,15 @@ impl ::buffa::Message for StatementExport {
         if self.history_available_from.is_set() {
             ::buffa::types::put_len_delimited_header(16u32, __cache.consume_next(), buf);
             self.history_available_from.write_to(__cache, buf);
+        }
+        if !self.reporting_currency.is_empty() {
+            ::buffa::types::put_string_field(17u32, &self.reporting_currency, buf);
+        }
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(18u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -8301,6 +8563,22 @@ impl ::buffa::Message for StatementExport {
                     ctx,
                 )?;
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.reporting_currency, buf)?;
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.format = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -8325,6 +8603,8 @@ impl ::buffa::Message for StatementExport {
         self.failure_reason = ::buffa::EnumValue::from(0);
         self.r#type = ::buffa::EnumValue::from(0);
         self.history_available_from = ::buffa::MessageField::none();
+        self.reporting_currency.clear();
+        self.format = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -8421,6 +8701,19 @@ pub struct CreateStatementExportRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub idempotency_key: ::buffa::alloc::string::String,
+    /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+    /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
+    /// 20,000 rows, and an export with more fails with
+    /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
+    /// the account history, as a BALANCES period must. See StatementExport.
+    ///
+    /// Field 8: `format`
+    #[serde(
+        rename = "format",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub format: ::buffa::EnumValue<StatementExportFormat>,
     /// Kind of file to produce; required. Every type has the same period,
     /// asset filter, limits and lifecycle; a BALANCES period must also start
     /// inside the account history.
@@ -8432,6 +8725,18 @@ pub struct CreateStatementExportRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub r#type: ::buffa::EnumValue<StatementExportType>,
+    /// Optional reporting currency to value every row in: `USD`, or empty for
+    /// none. With it, the file also shows each row's prices and values in that
+    /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.
+    ///
+    /// Field 7: `reporting_currency`
+    #[serde(
+        rename = "reportingCurrency",
+        alias = "reporting_currency",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub reporting_currency: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -8444,7 +8749,9 @@ impl ::core::fmt::Debug for CreateStatementExportRequest {
             .field("end_time", &self.end_time)
             .field("asset_id", &self.asset_id)
             .field("idempotency_key", &self.idempotency_key)
+            .field("format", &self.format)
             .field("type", &self.r#type)
+            .field("reporting_currency", &self.reporting_currency)
             .finish()
     }
 }
@@ -8515,6 +8822,18 @@ impl ::buffa::Message for CreateStatementExportRequest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if !self.reporting_currency.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.reporting_currency)
+                        as u32;
+        }
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -8546,6 +8865,15 @@ impl ::buffa::Message for CreateStatementExportRequest {
             let val = self.r#type.to_i32();
             if val != 0 {
                 ::buffa::types::put_int32_field(6u32, val, buf);
+            }
+        }
+        if !self.reporting_currency.is_empty() {
+            ::buffa::types::put_string_field(7u32, &self.reporting_currency, buf);
+        }
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(8u32, val, buf);
             }
         }
         self.__buffa_unknown_fields.write_to(buf);
@@ -8615,6 +8943,22 @@ impl ::buffa::Message for CreateStatementExportRequest {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.reporting_currency, buf)?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.format = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -8629,6 +8973,8 @@ impl ::buffa::Message for CreateStatementExportRequest {
         self.asset_id = 0u32;
         self.idempotency_key.clear();
         self.r#type = ::buffa::EnumValue::from(0);
+        self.reporting_currency.clear();
+        self.format = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -9223,7 +9569,7 @@ pub struct GetStatementExportDownloadUrlResponse {
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Name the download saves the file as, `account-statement-<exportId>.csv`,
     /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-    /// type.
+    /// type, or `account-statement-<exportId>.pdf` for a PDF.
     ///
     /// Field 3: `filename`
     #[serde(
@@ -11520,12 +11866,20 @@ pub mod __buffa {
                 super::super::__buffa::view::AssetBalanceView<'a>,
             >,
             /// TRADING only. The Trading transfer legs this update applied, oldest
-            /// first. Each sets asset_id, amount_e18, transfer_code, account_code,
-            /// ts_us, ts_ns, balance_after_e18, is_debit and transfer_id; link_id,
-            /// flow_id, source and destination are unset here and are published on the
-            /// transfer stream and by ListTransfers. After a move, a transfer's legs
-            /// can arrive again in the new epoch: (transfer_id, is_debit) identifies a
-            /// leg.
+            /// first, each once: in the update whose balances first count it. A trade's
+            /// settlement changes trading only in an update that carries its legs, by
+            /// exactly their amounts: credits add, debits subtract. An update can also
+            /// restate balances as absolute values that count transfers without their
+            /// legs, for example when service of the account resumes or a balance is
+            /// corrected, so apply balances as absolute values. A leg this update
+            /// counts before the balance after it is final has no balance_after_e18;
+            /// the transfer stream and ListTransfers publish that balance. After a
+            /// move, a transfer's legs can arrive again in the new epoch: (transfer_id,
+            /// is_debit) identifies a leg.
+            /// Each leg sets asset_id, amount_e18, transfer_code, account_code, ts_us,
+            /// ts_ns, is_debit and transfer_id; link_id, flow_id, source and
+            /// destination are unset here and are published on the transfer stream and
+            /// by ListTransfers.
             ///
             /// Field 6: `transfers`
             pub transfers: ::buffa::RepeatedView<
@@ -12000,12 +12354,20 @@ pub mod __buffa {
                 &self.0.reborrow().balances
             }
             /// TRADING only. The Trading transfer legs this update applied, oldest
-            /// first. Each sets asset_id, amount_e18, transfer_code, account_code,
-            /// ts_us, ts_ns, balance_after_e18, is_debit and transfer_id; link_id,
-            /// flow_id, source and destination are unset here and are published on the
-            /// transfer stream and by ListTransfers. After a move, a transfer's legs
-            /// can arrive again in the new epoch: (transfer_id, is_debit) identifies a
-            /// leg.
+            /// first, each once: in the update whose balances first count it. A trade's
+            /// settlement changes trading only in an update that carries its legs, by
+            /// exactly their amounts: credits add, debits subtract. An update can also
+            /// restate balances as absolute values that count transfers without their
+            /// legs, for example when service of the account resumes or a balance is
+            /// corrected, so apply balances as absolute values. A leg this update
+            /// counts before the balance after it is final has no balance_after_e18;
+            /// the transfer stream and ListTransfers publish that balance. After a
+            /// move, a transfer's legs can arrive again in the new epoch: (transfer_id,
+            /// is_debit) identifies a leg.
+            /// Each leg sets asset_id, amount_e18, transfer_code, account_code, ts_us,
+            /// ts_ns, is_debit and transfer_id; link_id, flow_id, source and
+            /// destination are unset here and are published on the transfer stream and
+            /// by ListTransfers.
             ///
             /// Field 6: `transfers`
             #[must_use]
@@ -19091,7 +19453,9 @@ pub mod __buffa {
             ///
             /// Field 5: `ts_us`
             pub ts_us: u64,
-            /// Post-transfer balance at fixed 18-decimal ledger scale.
+            /// Post-transfer balance at fixed 18-decimal ledger scale. On the balance
+            /// stream it is unset on a leg an update counts before that balance is
+            /// final.
             ///
             /// Field 9: `balance_after_e18`
             pub balance_after_e18: ::buffa::MessageFieldView<
@@ -19808,7 +20172,9 @@ pub mod __buffa {
             pub fn ts_us(&self) -> u64 {
                 self.0.reborrow().ts_us
             }
-            /// Post-transfer balance at fixed 18-decimal ledger scale.
+            /// Post-transfer balance at fixed 18-decimal ledger scale. On the balance
+            /// stream it is unset on a leg an update counts before that balance is
+            /// final.
             ///
             /// Field 9: `balance_after_e18`
             #[must_use]
@@ -20905,7 +21271,8 @@ pub mod __buffa {
             }
         }
         /// StatementExport is a whole-period account statement, ledger or balances
-        /// file produced in the background as one CSV file.
+        /// file produced in the background as one CSV file, or an account statement
+        /// as one PDF file (format).
         ///
         /// The file is RFC 4180 CSV in UTF-8 with CRLF line endings: the header row,
         /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
@@ -21006,15 +21373,49 @@ pub mod __buffa {
         /// Amounts are exact decimal strings with up to 18 fractional digits and no
         /// trailing zeros.
         ///
+        /// An export created with reporting_currency also values every row in that
+        /// currency, with columns appended after the type's own, in order:
+        /// - ACCOUNT_STATEMENT: `reporting_currency`, `price`, `value`, `fee_value`,
+        ///   `price_time`. `value` is `amount` and `fee_value` is `fee` at `price`,
+        ///   the asset's price at the entry's time.
+        /// - LEDGER: `reporting_currency`, `price`, `value`, `price_time`. `value` is
+        ///   `amount` at `price`, the asset's price at the movement's time.
+        /// - BALANCES: `reporting_currency`, `opening_price`, `opening_value`,
+        ///   `credits_value`, `debits_value`, `closing_price`, `closing_value`,
+        ///   `revaluation`, `opening_price_time`, `closing_price_time`.
+        ///   `opening_value` is `opening_balance` at `opening_price`, the asset's
+        ///   price at start_time, and `closing_value` is `closing_balance` at
+        ///   `closing_price`, its price at complete_through. `credits_value` and
+        ///   `debits_value` are the sums of `value` over the LEDGER file's credit and
+        ///   debit rows of that bucket and asset, `debits_value` as a positive
+        ///   amount. `revaluation` is the change in value from price moves, so every
+        ///   row reconciles: `closing_value` equals `opening_value` plus
+        ///   `credits_value` minus `debits_value` plus `revaluation`.
+        ///
+        /// `reporting_currency` is the currency, `USD`, on every row. A price is the
+        /// asset's index price in that currency for the minute holding the instant:
+        /// the close of the latest index price minute ending at or before the
+        /// instant, at most 24 hours old, as an exact decimal. Its time, in
+        /// `price_time`, `opening_price_time` or `closing_price_time`, is the end of
+        /// that minute, RFC 3339 in UTC with microseconds; for a price made of two
+        /// index prices, such as an asset's USDT price times the USDT price in USD,
+        /// it is the older one's. A value is the amount times the price rounded once
+        /// to 18 fractional digits: down, or away from zero for a negative amount.
+        /// When the asset has no price at the instant, its price, value and time are
+        /// empty, never zero, and so are the sums and the revaluation that include
+        /// it; a zero amount still values at `0`.
+        ///
         /// A READY file downloads in one of two ways:
         /// - StatementExportService.GetStatementExportDownloadUrl returns a URL valid
         ///   for 60 seconds from signing that needs no credentials, so a browser can
         ///   save the file straight to disk.
         /// - An authenticated `GET /v1/statements/exports/{exportId}/file` returns the
-        ///   file as `text/csv` and supports HTTP `Range` requests.
+        ///   file as `text/csv`, or `application/pdf` for a PDF, and supports HTTP
+        ///   `Range` requests.
         ///
         /// Both save the file as `account-statement-<exportId>.csv`,
-        /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. Before the file is READY
+        /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type, or
+        /// `account-statement-<exportId>.pdf` for a PDF. Before the file is READY
         /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
         /// `409 Conflict`; a FAILED export answers STATEMENT_EXPORT_FAILED, REST `409`;
         /// an EXPIRED export, or a file already deleted, answers
@@ -21026,6 +21427,23 @@ pub mod __buffa {
         /// PERMISSION_DENIED` for an API key without READ_STATEMENTS, `404 NOT_FOUND`
         /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
         /// `Retry-After`, when the request can be retried.
+        ///
+        /// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement.
+        /// Its movements are the rows of the CSV file of the same export, in the same
+        /// order: each row's time to the second, type, account bucket, asset, amount,
+        /// fee and balance, with `entry_id` as its reference, and with the row's price
+        /// and value when the export has a reporting_currency. A balance summary comes
+        /// first: the BALANCES rows of the same period, each account bucket and asset
+        /// with its opening balance, its closing balance and the change between them,
+        /// and with their prices and values when the export has a reporting_currency.
+        /// The summary's totals are empty when an asset has no price, never a sum of
+        /// the priced assets only. The statement names the account by its public
+        /// account ID, and its subaccount by its public subaccount ID. A PDF period
+        /// must start inside the account history, as a BALANCES period must. A PDF
+        /// file holds at most 20,000 rows: an export with more fails with
+        /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE, and a CSV export, or a shorter
+        /// period, gets its rows. An export's PDF file is the same bytes whenever it is
+        /// produced.
         ///
         /// An export belongs to the root account whose session or API key created it.
         /// Any session or API key of that root that may read the export's account can
@@ -21110,18 +21528,28 @@ pub mod __buffa {
             pub failure_reason: ::buffa::EnumValue<
                 super::super::StatementExportFailureReason,
             >,
+            /// File format the export produces, as requested: CSV or PDF; CSV for an
+            /// export created without one.
+            ///
+            /// Field 18: `format`
+            pub format: ::buffa::EnumValue<super::super::StatementExportFormat>,
             /// Kind of file the export produces, as requested.
             ///
             /// Field 15: `type`
             pub r#type: ::buffa::EnumValue<super::super::StatementExportType>,
             /// Earliest instant whose balances the account history holds, which a
-            /// BALANCES export's period must start at or after. Set only when
+            /// BALANCES or PDF export's period must start at or after. Set only when
             /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
             ///
             /// Field 16: `history_available_from`
             pub history_available_from: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// Reporting currency the file's rows are valued in, as requested: `USD`,
+            /// or empty for none.
+            ///
+            /// Field 17: `reporting_currency`
+            pub reporting_currency: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for StatementExportView<'a> {
@@ -21367,6 +21795,15 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.format = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     15u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -21400,6 +21837,13 @@ pub mod __buffa {
                                 );
                             }
                         }
+                    }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.reporting_currency = ::buffa::types::borrow_str(&mut cur)?;
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -21486,6 +21930,7 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     failure_reason: self.failure_reason,
+                    format: self.format,
                     r#type: self.r#type,
                     history_available_from: match self.history_available_from.as_option()
                     {
@@ -21496,6 +21941,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    reporting_currency: self.reporting_currency.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -21609,6 +22055,19 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.reporting_currency.is_empty() {
+                    size
+                        += 2u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.reporting_currency,
+                            ) as u32;
+                }
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -21711,6 +22170,19 @@ pub mod __buffa {
                         buf,
                     );
                     self.history_available_from.write_to(__cache, buf);
+                }
+                if !self.reporting_currency.is_empty() {
+                    ::buffa::types::put_string_field(
+                        17u32,
+                        &self.reporting_currency,
+                        buf,
+                    );
+                }
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(18u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -21823,6 +22295,9 @@ pub mod __buffa {
                 ) {
                     __map.serialize_entry("failureReason", &self.failure_reason)?;
                 }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.format) {
+                    __map.serialize_entry("format", &self.format)?;
+                }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.r#type) {
                     __map.serialize_entry("type", &self.r#type)?;
                 }
@@ -21833,6 +22308,11 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("historyAvailableFrom", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.reporting_currency,
+                ) {
+                    __map.serialize_entry("reportingCurrency", self.reporting_currency)?;
                 }
                 __map.end()
             }
@@ -22053,6 +22533,16 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::StatementExportFailureReason> {
                 self.0.reborrow().failure_reason
             }
+            /// File format the export produces, as requested: CSV or PDF; CSV for an
+            /// export created without one.
+            ///
+            /// Field 18: `format`
+            #[must_use]
+            pub fn format(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::StatementExportFormat> {
+                self.0.reborrow().format
+            }
             /// Kind of file the export produces, as requested.
             ///
             /// Field 15: `type`
@@ -22063,7 +22553,7 @@ pub mod __buffa {
                 self.0.reborrow().r#type
             }
             /// Earliest instant whose balances the account history holds, which a
-            /// BALANCES export's period must start at or after. Set only when
+            /// BALANCES or PDF export's period must start at or after. Set only when
             /// failure_reason is STATEMENT_EXPORT_FAILURE_REASON_HISTORY_UNAVAILABLE.
             ///
             /// Field 16: `history_available_from`
@@ -22074,6 +22564,14 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().history_available_from
+            }
+            /// Reporting currency the file's rows are valued in, as requested: `USD`,
+            /// or empty for none.
+            ///
+            /// Field 17: `reporting_currency`
+            #[must_use]
+            pub fn reporting_currency(&self) -> &'_ str {
+                self.0.reborrow().reporting_currency
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<StatementExportView<'static>>>
@@ -22144,12 +22642,26 @@ pub mod __buffa {
             ///
             /// Field 5: `idempotency_key`
             pub idempotency_key: &'a str,
+            /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+            /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
+            /// 20,000 rows, and an export with more fails with
+            /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
+            /// the account history, as a BALANCES period must. See StatementExport.
+            ///
+            /// Field 8: `format`
+            pub format: ::buffa::EnumValue<super::super::StatementExportFormat>,
             /// Kind of file to produce; required. Every type has the same period,
             /// asset filter, limits and lifecycle; a BALANCES period must also start
             /// inside the account history.
             ///
             /// Field 6: `type`
             pub r#type: ::buffa::EnumValue<super::super::StatementExportType>,
+            /// Optional reporting currency to value every row in: `USD`, or empty for
+            /// none. With it, the file also shows each row's prices and values in that
+            /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.
+            ///
+            /// Field 7: `reporting_currency`
+            pub reporting_currency: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CreateStatementExportRequestView<'a> {
@@ -22256,6 +22768,15 @@ pub mod __buffa {
                         )?;
                         view.idempotency_key = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.format = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     6u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -22264,6 +22785,13 @@ pub mod __buffa {
                         view.r#type = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.reporting_currency = ::buffa::types::borrow_str(&mut cur)?;
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -22313,7 +22841,9 @@ pub mod __buffa {
                     },
                     asset_id: self.asset_id,
                     idempotency_key: self.idempotency_key.to_string(),
+                    format: self.format,
                     r#type: self.r#type,
+                    reporting_currency: self.reporting_currency.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -22364,6 +22894,19 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if !self.reporting_currency.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.reporting_currency,
+                            ) as u32;
+                }
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -22404,6 +22947,19 @@ pub mod __buffa {
                     let val = self.r#type.to_i32();
                     if val != 0 {
                         ::buffa::types::put_int32_field(6u32, val, buf);
+                    }
+                }
+                if !self.reporting_currency.is_empty() {
+                    ::buffa::types::put_string_field(
+                        7u32,
+                        &self.reporting_currency,
+                        buf,
+                    );
+                }
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(8u32, val, buf);
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -22458,8 +23014,16 @@ pub mod __buffa {
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.idempotency_key) {
                     __map.serialize_entry("idempotencyKey", self.idempotency_key)?;
                 }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.format) {
+                    __map.serialize_entry("format", &self.format)?;
+                }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.r#type) {
                     __map.serialize_entry("type", &self.r#type)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.reporting_currency,
+                ) {
+                    __map.serialize_entry("reportingCurrency", self.reporting_currency)?;
                 }
                 __map.end()
             }
@@ -22613,6 +23177,19 @@ pub mod __buffa {
             pub fn idempotency_key(&self) -> &'_ str {
                 self.0.reborrow().idempotency_key
             }
+            /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+            /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
+            /// 20,000 rows, and an export with more fails with
+            /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
+            /// the account history, as a BALANCES period must. See StatementExport.
+            ///
+            /// Field 8: `format`
+            #[must_use]
+            pub fn format(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::StatementExportFormat> {
+                self.0.reborrow().format
+            }
             /// Kind of file to produce; required. Every type has the same period,
             /// asset filter, limits and lifecycle; a BALANCES period must also start
             /// inside the account history.
@@ -22623,6 +23200,15 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::StatementExportType> {
                 self.0.reborrow().r#type
+            }
+            /// Optional reporting currency to value every row in: `USD`, or empty for
+            /// none. With it, the file also shows each row's prices and values in that
+            /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.
+            ///
+            /// Field 7: `reporting_currency`
+            #[must_use]
+            pub fn reporting_currency(&self) -> &'_ str {
+                self.0.reborrow().reporting_currency
             }
         }
         impl ::core::convert::From<
@@ -23887,7 +24473,7 @@ pub mod __buffa {
             >,
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
             /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-            /// type.
+            /// type, or `account-statement-<exportId>.pdf` for a PDF.
             ///
             /// Field 3: `filename`
             pub filename: &'a str,
@@ -24220,7 +24806,7 @@ pub mod __buffa {
             }
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
             /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-            /// type.
+            /// type, or `account-statement-<exportId>.pdf` for a PDF.
             ///
             /// Field 3: `filename`
             #[must_use]

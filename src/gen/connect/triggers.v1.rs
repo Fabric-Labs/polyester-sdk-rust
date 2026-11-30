@@ -568,6 +568,10 @@ pub trait TriggersService: Send + Sync + 'static {
         >,
     > + Send;
     /// Get a trigger by ID. Costs one unit of the account's trading read limit.
+    /// A trigger that has ended stays readable with no expiry: its history keeps
+    /// it. NOT_FOUND means the account has no trigger of that ID;
+    /// while neither an ended trigger's state nor proof that the account has
+    /// none is ready, the read answers a retryable UNAVAILABLE.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -591,16 +595,17 @@ pub trait TriggersService: Send + Sync + 'static {
         >,
     > + Send;
     /// List triggers for a sub-account with optional filters. A list shows every
-    /// trigger request acknowledged before it, including a trigger that ended
-    /// right after its create. While one of them is temporarily unreadable, the
-    /// call fails with a retryable UNAVAILABLE rather than omitting the trigger
-    /// or returning a stale state; retry the same request. An ended trigger
-    /// stays listable for at least 24 hours after it ends. A list whose status
+    /// live trigger (CREATED, ARMED, RUNNING or PAUSED) acknowledged before it.
+    /// An ended trigger, including one that ended right after its create, can
+    /// usually still be listed; a list that leaves it out does not prove the
+    /// trigger was never created: retry the request. While a trigger is
+    /// temporarily unreadable, the call fails with a retryable UNAVAILABLE rather
+    /// than returning a stale state; retry the same request. A list whose status
     /// filter names live statuses only (CREATED, ARMED, RUNNING, PAUSED) never
     /// reads ended-trigger history and is the cheapest to serve. To track
-    /// triggers, follow realtime trigger updates and use ListTriggers to
-    /// recover and reconcile, not to poll. Costs one unit of the account's
-    /// trading read limit per 100 rows the limit asks for, rounded up.
+    /// triggers, follow realtime trigger updates and use ListTriggers to recover
+    /// and reconcile, not to poll. Costs one unit of the account's trading read
+    /// limit per 100 rows the limit asks for, rounded up.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -818,7 +823,12 @@ pub trait TriggersService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// Resume a paused trigger (sets status back to ARMED/RUNNING as appropriate).
+    /// Resume a paused trigger. A standalone stop-loss or take-profit resumes
+    /// STATUS_ARMED, and a trailing stop STATUS_ARMED, or STATUS_CREATED while
+    /// its activation price has not activated it. An attached leg resumes
+    /// STATUS_RUNNING once its parent order has a settled fill, else
+    /// STATUS_CREATED; an OCO leg resumes STATUS_RUNNING. A TWAP or ladder cannot be paused or
+    /// resumed.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

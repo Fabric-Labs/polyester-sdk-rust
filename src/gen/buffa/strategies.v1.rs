@@ -155,12 +155,10 @@ pub enum ErrorCode {
     FUNDING_SOURCE_IS_BOT = 44i32,
     /// The bot may still trade, so its funds can't be returned yet: it is
     /// deploying, running, paused or stopping, or its stop isn't complete.
-    /// Retry once the bot reads STOPPED. If the bot reads STOPPED but an API-key
-    /// call still gets BOT_NOT_STOPPED because the bot's access is still live,
-    /// its owner must first call ReturnBotFunds from their own interactive
-    /// session to end that access; retrying with the API key alone cannot.
-    /// Afterwards a root-scoped API key with RETURN_STRATEGY_BOT_FUNDS can return
-    /// the funds. Retry a recorded return with the same idempotency key.
+    /// Retry once the bot reads STOPPED. Shortly after the bot reads STOPPED,
+    /// while its access is still being ended, an API-key call can still get
+    /// BOT_NOT_STOPPED: retry with the same key and the same idempotency key
+    /// after a short backoff.
     BOT_NOT_STOPPED = 45i32,
     /// The bot's subaccount has no available balance to return, or the return
     /// under the idempotency key ended with nothing moved.
@@ -689,6 +687,10 @@ pub enum NotBacktestableReason {
     /// indicator, which the price history a backtest replays does
     /// not include.
     READS_VOLUME = 6i32,
+    /// It places conditional orders, such as a stop-loss, a take-profit or a
+    /// trailing stop, which are not backtested yet. A backtest ends with it at
+    /// the bot's first conditional order.
+    PLACES_TRIGGERS = 7i32,
 }
 impl NotBacktestableReason {
     ///Idiomatic alias for [`Self::NOT_BACKTESTABLE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -712,6 +714,9 @@ impl NotBacktestableReason {
     ///Idiomatic alias for [`Self::READS_VOLUME`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadsVolume: Self = Self::READS_VOLUME;
+    ///Idiomatic alias for [`Self::PLACES_TRIGGERS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PlacesTriggers: Self = Self::PLACES_TRIGGERS;
 }
 impl ::core::default::Default for NotBacktestableReason {
     fn default() -> Self {
@@ -819,6 +824,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             4i32 => ::core::option::Option::Some(Self::NO_REFERENCE_CANDLES),
             5i32 => ::core::option::Option::Some(Self::PLACES_LIMIT_ORDERS),
             6i32 => ::core::option::Option::Some(Self::READS_VOLUME),
+            7i32 => ::core::option::Option::Some(Self::PLACES_TRIGGERS),
             _ => ::core::option::Option::None,
         }
     }
@@ -836,6 +842,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             Self::NO_REFERENCE_CANDLES => "NO_REFERENCE_CANDLES",
             Self::PLACES_LIMIT_ORDERS => "PLACES_LIMIT_ORDERS",
             Self::READS_VOLUME => "READS_VOLUME",
+            Self::PLACES_TRIGGERS => "PLACES_TRIGGERS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -859,6 +866,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
                 ::core::option::Option::Some(Self::PLACES_LIMIT_ORDERS)
             }
             "READS_VOLUME" => ::core::option::Option::Some(Self::READS_VOLUME),
+            "PLACES_TRIGGERS" => ::core::option::Option::Some(Self::PLACES_TRIGGERS),
             _ => ::core::option::Option::None,
         }
     }
@@ -871,6 +879,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             Self::NO_REFERENCE_CANDLES,
             Self::PLACES_LIMIT_ORDERS,
             Self::READS_VOLUME,
+            Self::PLACES_TRIGGERS,
         ]
     }
 }
@@ -15916,7 +15925,9 @@ pub struct Bot {
     )]
     pub status: ::buffa::EnumValue<bot::Status>,
     /// Why the bot paused, in words: the bot's own message when it decided
-    /// to pause, else a sentence for pause_reason. Set only with PAUSED.
+    /// to pause, else a sentence for pause_reason. Set only with PAUSED, and
+    /// with STOPPING while the stop waits for a trigger or OCO the bot created
+    /// to be confirmed (UNCONFIRMED_TRIGGER).
     ///
     /// Field 5: `status_reason`
     #[serde(
@@ -16011,7 +16022,9 @@ pub struct Bot {
     )]
     pub running_since: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Why the bot paused. Set only with PAUSED, which is read only once the
-    /// bot's pause has been reported to the service.
+    /// bot's pause has been reported to the service, and with STOPPING while
+    /// the stop waits for a trigger or OCO the bot created to be confirmed
+    /// (UNCONFIRMED_TRIGGER).
     ///
     /// Field 15: `pause_reason`
     #[serde(
@@ -16499,9 +16512,11 @@ pub mod bot {
         /// STOPPING.
         STOPPED = 4i32,
         /// Paused, by itself, after an environment reset, after its calls
-        /// failed too many times in a row, or because it found one of its own
-        /// orders whose placement it hadn't recorded: status_reason says why.
-        /// Its orders stay.
+        /// failed too many times in a row, because it found one of its own
+        /// orders whose placement it hadn't recorded, because a trigger or OCO it
+        /// created couldn't be confirmed, or because an order of its was changed
+        /// outside it and the replacement couldn't be followed: status_reason
+        /// says why. Its orders stay.
         /// Read only once the bot's pause has been reported to the service;
         /// until then a paused bot reads RUNNING. A paused bot that is being
         /// stopped reads STOPPING.
@@ -16668,6 +16683,8 @@ pub mod bot {
         }
     }
     /// PauseReason is why a PAUSED bot paused, beside the status_reason text.
+    /// A STOPPING bot has one too while its stop waits for a trigger or OCO it
+    /// created to be confirmed (UNCONFIRMED_TRIGGER).
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
     #[repr(i32)]
     pub enum PauseReason {
@@ -16684,6 +16701,18 @@ pub mod bot {
         /// recorded, for example after a restart, and paused so you can check its
         /// state; status_reason says so.
         UNRECORDED_ORDER = 4i32,
+        /// The bot created a trigger or an OCO whose result the exchange could
+        /// not confirm, so the bot paused rather than act without knowing whether
+        /// it exists; status_reason says so. A stop that keeps the bot's orders
+        /// completes, handing it to the subaccount as it may be; a stop that
+        /// cancels them waits until its result is known, and the bot reads
+        /// STOPPING with this reason meanwhile.
+        UNCONFIRMED_TRIGGER = 5i32,
+        /// An order of the bot was changed outside the bot, and its replacement
+        /// ended where the bot couldn't follow it, so the bot paused rather than
+        /// trade on orders and positions it can't account for; status_reason
+        /// says so.
+        REPLACED_ORDER_UNTRACKED = 6i32,
     }
     impl PauseReason {
         ///Idiomatic alias for [`Self::PAUSE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -16701,6 +16730,12 @@ pub mod bot {
         ///Idiomatic alias for [`Self::UNRECORDED_ORDER`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const UnrecordedOrder: Self = Self::UNRECORDED_ORDER;
+        ///Idiomatic alias for [`Self::UNCONFIRMED_TRIGGER`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const UnconfirmedTrigger: Self = Self::UNCONFIRMED_TRIGGER;
+        ///Idiomatic alias for [`Self::REPLACED_ORDER_UNTRACKED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const ReplacedOrderUntracked: Self = Self::REPLACED_ORDER_UNTRACKED;
     }
     impl ::core::default::Default for PauseReason {
         fn default() -> Self {
@@ -16803,6 +16838,8 @@ pub mod bot {
                 2i32 => ::core::option::Option::Some(Self::FAILURES_IN_A_ROW),
                 3i32 => ::core::option::Option::Some(Self::ENVIRONMENT_RESET),
                 4i32 => ::core::option::Option::Some(Self::UNRECORDED_ORDER),
+                5i32 => ::core::option::Option::Some(Self::UNCONFIRMED_TRIGGER),
+                6i32 => ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED),
                 _ => ::core::option::Option::None,
             }
         }
@@ -16816,6 +16853,8 @@ pub mod bot {
                 Self::FAILURES_IN_A_ROW => "FAILURES_IN_A_ROW",
                 Self::ENVIRONMENT_RESET => "ENVIRONMENT_RESET",
                 Self::UNRECORDED_ORDER => "UNRECORDED_ORDER",
+                Self::UNCONFIRMED_TRIGGER => "UNCONFIRMED_TRIGGER",
+                Self::REPLACED_ORDER_UNTRACKED => "REPLACED_ORDER_UNTRACKED",
             }
         }
         fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -16833,6 +16872,12 @@ pub mod bot {
                 "UNRECORDED_ORDER" => {
                     ::core::option::Option::Some(Self::UNRECORDED_ORDER)
                 }
+                "UNCONFIRMED_TRIGGER" => {
+                    ::core::option::Option::Some(Self::UNCONFIRMED_TRIGGER)
+                }
+                "REPLACED_ORDER_UNTRACKED" => {
+                    ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED)
+                }
                 _ => ::core::option::Option::None,
             }
         }
@@ -16843,6 +16888,8 @@ pub mod bot {
                 Self::FAILURES_IN_A_ROW,
                 Self::ENVIRONMENT_RESET,
                 Self::UNRECORDED_ORDER,
+                Self::UNCONFIRMED_TRIGGER,
+                Self::REPLACED_ORDER_UNTRACKED,
             ]
         }
     }
@@ -18509,7 +18556,9 @@ pub struct StopBotResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub bot: ::buffa::MessageField<Bot>,
-    /// The stop mode the bot is being stopped with.
+    /// The stop mode the bot is being stopped with: the mode in effect. A
+    /// KEEP_ORDERS call that asks to take a CANCEL_ORDERS stop over reads
+    /// CANCEL_ORDERS until the take-over happens.
     ///
     /// Field 2: `mode`
     #[serde(
@@ -19283,7 +19332,8 @@ pub const __RETURN_BOT_FUNDS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyE
     from_json: ::buffa::type_registry::any_from_json::<ReturnBotFundsResponse>,
     is_wkt: false,
 };
-/// GetBotFundsReturnRequest reads one return of the caller's.
+/// GetBotFundsReturnRequest reads one return of the caller's: by its return
+/// ID, or the latest of a bot's.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -19298,6 +19348,17 @@ pub struct GetBotFundsReturnRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub return_id: u64,
+    /// Public bot ID: reads the bot's latest return, the one requested last,
+    /// such as to show it again after a page reload.
+    ///
+    /// Field 2: `bot_id`
+    #[serde(
+        rename = "botId",
+        alias = "bot_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub bot_id: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -19306,6 +19367,7 @@ impl ::core::fmt::Debug for GetBotFundsReturnRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("GetBotFundsReturnRequest")
             .field("return_id", &self.return_id)
+            .field("bot_id", &self.bot_id)
             .finish()
     }
 }
@@ -19337,6 +19399,9 @@ impl ::buffa::Message for GetBotFundsReturnRequest {
         if self.return_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.bot_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -19349,6 +19414,9 @@ impl ::buffa::Message for GetBotFundsReturnRequest {
         use ::buffa::Enumeration as _;
         if self.return_id != 0u64 {
             ::buffa::types::put_fixed64_field(1u32, self.return_id, buf);
+        }
+        if self.bot_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.bot_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -19370,6 +19438,13 @@ impl ::buffa::Message for GetBotFundsReturnRequest {
                 )?;
                 self.return_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.bot_id = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -19379,6 +19454,7 @@ impl ::buffa::Message for GetBotFundsReturnRequest {
     }
     fn clear(&mut self) {
         self.return_id = 0u64;
+        self.bot_id = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -29426,6 +29502,19 @@ pub struct CommunityBacktest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub failure: ::buffa::alloc::string::String,
+    /// A short equity curve for previews such as a listing card: at most 64
+    /// points of the report's equity curve, oldest first, each exactly as the
+    /// report holds it. It always holds the curve's first and last points and
+    /// the peaks and troughs of every largest fall the report states. Set only
+    /// when status is DONE.
+    ///
+    /// Field 7: `sparkline`
+    #[serde(
+        rename = "sparkline",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub sparkline: ::buffa::alloc::vec::Vec<EquityPoint>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -29439,6 +29528,7 @@ impl ::core::fmt::Debug for CommunityBacktest {
             .field("metrics", &self.metrics)
             .field("report", &self.report)
             .field("failure", &self.failure)
+            .field("sparkline", &self.sparkline)
             .finish()
     }
 }
@@ -29506,6 +29596,14 @@ impl ::buffa::Message for CommunityBacktest {
         if !self.failure.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.failure) as u32;
         }
+        for v in &self.sparkline {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -29542,6 +29640,10 @@ impl ::buffa::Message for CommunityBacktest {
         }
         if !self.failure.is_empty() {
             ::buffa::types::put_string_field(6u32, &self.failure, buf);
+        }
+        for v in &self.sparkline {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -29614,6 +29716,15 @@ impl ::buffa::Message for CommunityBacktest {
                 )?;
                 ::buffa::types::merge_string(&mut self.failure, buf)?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.sparkline.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -29628,6 +29739,7 @@ impl ::buffa::Message for CommunityBacktest {
         self.metrics = ::buffa::MessageField::none();
         self.report = ::buffa::MessageField::none();
         self.failure.clear();
+        self.sparkline.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -58306,7 +58418,9 @@ pub mod __buffa {
             /// Field 4: `status`
             pub status: ::buffa::EnumValue<super::super::bot::Status>,
             /// Why the bot paused, in words: the bot's own message when it decided
-            /// to pause, else a sentence for pause_reason. Set only with PAUSED.
+            /// to pause, else a sentence for pause_reason. Set only with PAUSED, and
+            /// with STOPPING while the stop waits for a trigger or OCO the bot created
+            /// to be confirmed (UNCONFIRMED_TRIGGER).
             ///
             /// Field 5: `status_reason`
             pub status_reason: &'a str,
@@ -58359,7 +58473,9 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Why the bot paused. Set only with PAUSED, which is read only once the
-            /// bot's pause has been reported to the service.
+            /// bot's pause has been reported to the service, and with STOPPING while
+            /// the stop waits for a trigger or OCO the bot created to be confirmed
+            /// (UNCONFIRMED_TRIGGER).
             ///
             /// Field 15: `pause_reason`
             pub pause_reason: ::buffa::EnumValue<super::super::bot::PauseReason>,
@@ -59123,7 +59239,9 @@ pub mod __buffa {
                 self.0.reborrow().status
             }
             /// Why the bot paused, in words: the bot's own message when it decided
-            /// to pause, else a sentence for pause_reason. Set only with PAUSED.
+            /// to pause, else a sentence for pause_reason. Set only with PAUSED, and
+            /// with STOPPING while the stop waits for a trigger or OCO the bot created
+            /// to be confirmed (UNCONFIRMED_TRIGGER).
             ///
             /// Field 5: `status_reason`
             #[must_use]
@@ -59211,7 +59329,9 @@ pub mod __buffa {
                 &self.0.reborrow().running_since
             }
             /// Why the bot paused. Set only with PAUSED, which is read only once the
-            /// bot's pause has been reported to the service.
+            /// bot's pause has been reported to the service, and with STOPPING while
+            /// the stop waits for a trigger or OCO the bot created to be confirmed
+            /// (UNCONFIRMED_TRIGGER).
             ///
             /// Field 15: `pause_reason`
             #[must_use]
@@ -62489,7 +62609,9 @@ pub mod __buffa {
             ///
             /// Field 1: `bot`
             pub bot: ::buffa::MessageFieldView<super::super::__buffa::view::BotView<'a>>,
-            /// The stop mode the bot is being stopped with.
+            /// The stop mode the bot is being stopped with: the mode in effect. A
+            /// KEEP_ORDERS call that asks to take a CANCEL_ORDERS stop over reads
+            /// CANCEL_ORDERS until the take-over happens.
             ///
             /// Field 2: `mode`
             pub mode: ::buffa::EnumValue<super::super::StopMode>,
@@ -62788,7 +62910,9 @@ pub mod __buffa {
             ) -> &::buffa::MessageFieldView<super::super::__buffa::view::BotView<'_>> {
                 &self.0.reborrow().bot
             }
-            /// The stop mode the bot is being stopped with.
+            /// The stop mode the bot is being stopped with: the mode in effect. A
+            /// KEEP_ORDERS call that asks to take a CANCEL_ORDERS stop over reads
+            /// CANCEL_ORDERS until the take-over happens.
             ///
             /// Field 2: `mode`
             #[must_use]
@@ -64069,13 +64193,19 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// GetBotFundsReturnRequest reads one return of the caller's.
+        /// GetBotFundsReturnRequest reads one return of the caller's: by its return
+        /// ID, or the latest of a bot's.
         #[derive(Clone, Debug, Default)]
         pub struct GetBotFundsReturnRequestView<'a> {
             /// Public return ID, as ReturnBotFunds answered it.
             ///
             /// Field 1: `return_id`
             pub return_id: u64,
+            /// Public bot ID: reads the bot's latest return, the one requested last,
+            /// such as to show it again after a page reload.
+            ///
+            /// Field 2: `bot_id`
+            pub bot_id: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetBotFundsReturnRequestView<'a> {
@@ -64116,6 +64246,13 @@ pub mod __buffa {
                         )?;
                         view.return_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.bot_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -64146,6 +64283,7 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::GetBotFundsReturnRequest {
                     return_id: self.return_id,
+                    bot_id: self.bot_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -64163,6 +64301,9 @@ pub mod __buffa {
                 if self.return_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if self.bot_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -64176,6 +64317,9 @@ pub mod __buffa {
                 use ::buffa::Enumeration as _;
                 if self.return_id != 0u64 {
                     ::buffa::types::put_fixed64_field(1u32, self.return_id, buf);
+                }
+                if self.bot_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.bot_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -64203,6 +64347,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "returnId",
                             &::buffa::json_helpers::ProtoJson(&self.return_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.bot_id) {
+                    __map
+                        .serialize_entry(
+                            "botId",
+                            &::buffa::json_helpers::ProtoJson(&self.bot_id),
                         )?;
                 }
                 __map.end()
@@ -64309,6 +64460,14 @@ pub mod __buffa {
             #[must_use]
             pub fn return_id(&self) -> u64 {
                 self.0.reborrow().return_id
+            }
+            /// Public bot ID: reads the bot's latest return, the one requested last,
+            /// such as to show it again after a page reload.
+            ///
+            /// Field 2: `bot_id`
+            #[must_use]
+            pub fn bot_id(&self) -> u64 {
+                self.0.reborrow().bot_id
             }
         }
         impl ::core::convert::From<
@@ -82145,6 +82304,17 @@ pub mod __buffa {
             ///
             /// Field 6: `failure`
             pub failure: &'a str,
+            /// A short equity curve for previews such as a listing card: at most 64
+            /// points of the report's equity curve, oldest first, each exactly as the
+            /// report holds it. It always holds the curve's first and last points and
+            /// the peaks and troughs of every largest fall the report states. Set only
+            /// when status is DONE.
+            ///
+            /// Field 7: `sparkline`
+            pub sparkline: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::EquityPointView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CommunityBacktestView<'a> {
@@ -82278,6 +82448,21 @@ pub mod __buffa {
                         )?;
                         view.failure = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.sparkline
+                            .push(
+                                <super::super::__buffa::view::EquityPointView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -82334,6 +82519,11 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     failure: self.failure.to_string(),
+                    sparkline: self
+                        .sparkline
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -82389,6 +82579,14 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::string_encoded_len(&self.failure) as u32;
                 }
+                for v in &self.sparkline {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -82438,6 +82636,14 @@ pub mod __buffa {
                 }
                 if !self.failure.is_empty() {
                     ::buffa::types::put_string_field(6u32, &self.failure, buf);
+                }
+                for v in &self.sparkline {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -82489,6 +82695,9 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.failure) {
                     __map.serialize_entry("failure", self.failure)?;
+                }
+                if !self.sparkline.is_empty() {
+                    __map.serialize_entry("sparkline", &*self.sparkline)?;
                 }
                 __map.end()
             }
@@ -82649,6 +82858,22 @@ pub mod __buffa {
             #[must_use]
             pub fn failure(&self) -> &'_ str {
                 self.0.reborrow().failure
+            }
+            /// A short equity curve for previews such as a listing card: at most 64
+            /// points of the report's equity curve, oldest first, each exactly as the
+            /// report holds it. It always holds the curve's first and last points and
+            /// the peaks and troughs of every largest fall the report states. Set only
+            /// when status is DONE.
+            ///
+            /// Field 7: `sparkline`
+            #[must_use]
+            pub fn sparkline(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::EquityPointView<'_>,
+            > {
+                &self.0.reborrow().sparkline
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<CommunityBacktestView<'static>>>

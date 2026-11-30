@@ -1527,7 +1527,8 @@ pub const STATEMENT_EXPORT_SERVICE_LIST_STATEMENT_EXPORTS_SPEC: ::connectrpc::Sp
 /// StatementExportService is the account statement API. A statement covers
 /// one account, optionally one asset, for a period of at most 366 days, and is
 /// produced in the background as one CSV file, an account statement, a ledger
-/// or the account's balances: create an export, poll it with
+/// or the account's balances, or as one PDF account statement: create an
+/// export, poll it with
 /// GetStatementExport until it is READY, then download its file (see
 /// StatementExport). API keys need the READ_STATEMENTS policy action. A root
 /// account has at most 5 exports QUEUED or PROCESSING at a time, one account
@@ -1587,12 +1588,12 @@ pub trait StatementExportService: Send + Sync + 'static {
     /// Create a statement export, or return the existing one for the same
     /// idempotency key.
     /// Errors:
-    /// - INVALID_ARGUMENT: the period, asset, type or idempotency key is
-    /// invalid.
+    /// - INVALID_ARGUMENT: the period, asset, type, format or idempotency key
+    /// is invalid, or PDF is asked for another type than ACCOUNT_STATEMENT.
     /// - FAILED_PRECONDITION (IDEMPOTENCY_KEY_REUSED): the key was used for a
     /// request with other fields.
-    /// - FAILED_PRECONDITION (STATEMENT_HISTORY_UNAVAILABLE): a BALANCES
-    /// period starts before the earliest instant whose balances the account
+    /// - FAILED_PRECONDITION (STATEMENT_HISTORY_UNAVAILABLE): a BALANCES or
+    /// PDF period starts before the earliest instant whose balances the account
     /// history holds. The error detail's history_available_from is that
     /// instant; REST answers `409` with it as `historyAvailableFrom`. Create
     /// the export again with a start at or after it.

@@ -387,7 +387,12 @@ pub const ORDERS_SERVICE_BATCH_CANCEL_ORDERS_SPEC: ::connectrpc::Spec = ::connec
 #[allow(clippy::type_complexity)]
 pub trait OrdersService: Send + Sync + 'static {
     /// Check whether an order is currently admissible without creating an order,
-    /// claiming its client order ID, or reserving funds.
+    /// claiming its client order ID, or reserving funds. A post-only limit is
+    /// checked against a recent best opposite price, at its limit price or, for
+    /// a pegged order, at the price its peg sets, never its cap. The check is
+    /// skipped when no recent price is available or a pegged order's price
+    /// cannot be set from it, and the market can move, so CreateOrder may still
+    /// return POST_ONLY_CROSS: placement decides.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1843,6 +1848,14 @@ pub type OwnedGetBatchReplaceStatusRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetBatchReplaceStatusResponseView = ::buffa::view::OwnedView<
     crate::proto::orders::v1::__buffa::view::GetBatchReplaceStatusResponseView<'static>,
 >;
+///Shorthand for `OwnedView<GetModifyOrderResultRequestView<'static>>`.
+pub type OwnedGetModifyOrderResultRequestView = ::buffa::view::OwnedView<
+    crate::proto::orders::v1::__buffa::view::GetModifyOrderResultRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetModifyOrderResultResponseView<'static>>`.
+pub type OwnedGetModifyOrderResultResponseView = ::buffa::view::OwnedView<
+    crate::proto::orders::v1::__buffa::view::GetModifyOrderResultResponseView<'static>,
+>;
 impl ::connectrpc::Encodable<crate::proto::orders::v1::GetOpenOrdersResponse>
 for crate::proto::orders::v1::__buffa::view::GetOpenOrdersResponseView<'_> {
     fn encode(
@@ -1943,6 +1956,26 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::orders::v1::GetModifyOrderResultResponse>
+for crate::proto::orders::v1::__buffa::view::GetModifyOrderResultResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::orders::v1::GetModifyOrderResultResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::orders::v1::__buffa::view::GetModifyOrderResultResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const ORDERS_READ_SERVICE_SERVICE_NAME: &str = "orders.v1.OrdersReadService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `GetOpenOrders` RPC.
@@ -1987,6 +2020,15 @@ pub const ORDERS_READ_SERVICE_GET_ORDER_SPEC: ::connectrpc::Spec = ::connectrpc:
 /// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
 pub const ORDERS_READ_SERVICE_GET_BATCH_REPLACE_STATUS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/orders.v1.OrdersReadService/GetBatchReplaceStatus",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetModifyOrderResult` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const ORDERS_READ_SERVICE_GET_MODIFY_ORDER_RESULT_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/orders.v1.OrdersReadService/GetModifyOrderResult",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
@@ -2042,7 +2084,7 @@ pub const ORDERS_READ_SERVICE_GET_BATCH_REPLACE_STATUS_SPEC: ::connectrpc::Spec 
 #[allow(clippy::type_complexity)]
 pub trait OrdersReadService: Send + Sync + 'static {
     /// Retrieve non-terminal orders for an account.
-    /// Supports optional subaccount, trigger, symbol, and side filters with cursor pagination.
+    /// Supports optional subaccount, trigger, logical-order, symbol, and side filters with cursor pagination.
     /// While the current state of an order in scope is temporarily unavailable, the call
     /// fails with a retryable UNAVAILABLE rather than omitting the order or returning a
     /// stale state; retry the same request.
@@ -2071,7 +2113,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
         >,
     > + Send;
     /// Retrieve terminal order history for an account.
-    /// Supports optional subaccount, trigger, symbol, side, status, and time-range filters with cursor pagination.
+    /// Supports optional subaccount, trigger, logical-order, symbol, side, status, and time-range filters with cursor pagination.
     /// While the current state of an order on the page is temporarily unavailable, the call
     /// fails with a retryable UNAVAILABLE rather than returning a stale state; retry the
     /// same request.
@@ -2138,6 +2180,10 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// carries no order terms: its pair, side, type, time in force, self-trade
     /// prevention mode and fee asset are unset, and its price and quantities read
     /// 0 as placeholders. The client takes its terms from the batch it sent.
+    /// When the item named a new client order ID, a read by that ID returns the
+    /// same order for the same 60 seconds, with client_order_id set to it; a
+    /// read by its order ID leaves client_order_id unset. A cancel by that ID
+    /// answers ERROR_CODE_ORDER_ALREADY_TERMINAL.
     /// After that window it is not found: see BatchReplaceOrdersRequest.
     /// Costs one unit of the account's trading read limit.
     ///
@@ -2185,6 +2231,33 @@ pub trait OrdersReadService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::orders::v1::GetBatchReplaceStatusResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Retrieve the result of one modification by the request_id ModifyOrder
+    /// was sent with, retained for 5 minutes after its answer. Retry
+    /// UNAVAILABLE with the same request; NOT_FOUND means no modification in
+    /// flight or retained, never a rejected one. Costs one unit of the
+    /// account's trading read limit.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_modify_order_result<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::orders::v1::GetModifyOrderResultRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::orders::v1::GetModifyOrderResultResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -2365,6 +2438,35 @@ impl<S: OrdersReadService> OrdersReadServiceExt for S {
                 },
             )
             .with_spec(ORDERS_READ_SERVICE_GET_BATCH_REPLACE_STATUS_SPEC)
+            .route_view(
+                ORDERS_READ_SERVICE_SERVICE_NAME,
+                "GetModifyOrderResult",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::orders::v1::__buffa::view::GetModifyOrderResultRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::orders::v1::GetModifyOrderResultRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_modify_order_result(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::orders::v1::GetModifyOrderResultResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(ORDERS_READ_SERVICE_GET_MODIFY_ORDER_RESULT_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -2447,6 +2549,12 @@ impl<T: OrdersReadService> ::connectrpc::Dispatcher for OrdersReadServiceServer<
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(ORDERS_READ_SERVICE_GET_BATCH_REPLACE_STATUS_SPEC),
+                )
+            }
+            "GetModifyOrderResult" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(ORDERS_READ_SERVICE_GET_MODIFY_ORDER_RESULT_SPEC),
                 )
             }
             _ => None,
@@ -2564,6 +2672,27 @@ impl<T: OrdersReadService> ::connectrpc::Dispatcher for OrdersReadServiceServer<
                         .await?
                         .encode::<
                             crate::proto::orders::v1::GetBatchReplaceStatusResponse,
+                        >(format)
+                })
+            }
+            "GetModifyOrderResult" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::orders::v1::GetModifyOrderResultRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::orders::v1::__buffa::view::GetModifyOrderResultRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::orders::v1::GetModifyOrderResultRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_modify_order_result(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::orders::v1::GetModifyOrderResultResponse,
                         >(format)
                 })
             }
@@ -2885,6 +3014,51 @@ where
                 &self.config,
                 ORDERS_READ_SERVICE_SERVICE_NAME,
                 "GetBatchReplaceStatus",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetModifyOrderResult RPC. Sends a request to /orders.v1.OrdersReadService/GetModifyOrderResult.
+    pub async fn get_modify_order_result(
+        &self,
+        request: crate::proto::orders::v1::GetModifyOrderResultRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::orders::v1::__buffa::view::GetModifyOrderResultResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_modify_order_result_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetModifyOrderResult RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_modify_order_result_with_options(
+        &self,
+        request: crate::proto::orders::v1::GetModifyOrderResultRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::orders::v1::__buffa::view::GetModifyOrderResultResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                ORDERS_READ_SERVICE_SERVICE_NAME,
+                "GetModifyOrderResult",
                 request,
                 options,
             )

@@ -787,6 +787,150 @@ impl ::buffa::Enumeration for AutoWithdrawStepState {
         ]
     }
 }
+/// AutoWithdrawConversionWaitReason explains a conversion waiting to proceed.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum AutoWithdrawConversionWaitReason {
+    /// No wait reason is reported.
+    WAIT_REASON_UNSPECIFIED = 0i32,
+    /// The funding account has reached its open Swap limit. Conversion retries
+    /// automatically as capacity becomes available.
+    OPEN_SWAP_LIMIT = 1i32,
+}
+impl AutoWithdrawConversionWaitReason {
+    ///Idiomatic alias for [`Self::WAIT_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WaitReasonUnspecified: Self = Self::WAIT_REASON_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::OPEN_SWAP_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OpenSwapLimit: Self = Self::OPEN_SWAP_LIMIT;
+}
+impl ::core::default::Default for AutoWithdrawConversionWaitReason {
+    fn default() -> Self {
+        Self::WAIT_REASON_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for AutoWithdrawConversionWaitReason {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for AutoWithdrawConversionWaitReason {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = AutoWithdrawConversionWaitReason;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(AutoWithdrawConversionWaitReason)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<AutoWithdrawConversionWaitReason, E> {
+                <AutoWithdrawConversionWaitReason as ::buffa::Enumeration>::from_proto_name(
+                        v,
+                    )
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<AutoWithdrawConversionWaitReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <AutoWithdrawConversionWaitReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<AutoWithdrawConversionWaitReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <AutoWithdrawConversionWaitReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<AutoWithdrawConversionWaitReason, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for AutoWithdrawConversionWaitReason {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for AutoWithdrawConversionWaitReason {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::WAIT_REASON_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::WAIT_REASON_UNSPECIFIED => "WAIT_REASON_UNSPECIFIED",
+            Self::OPEN_SWAP_LIMIT => "OPEN_SWAP_LIMIT",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "WAIT_REASON_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::WAIT_REASON_UNSPECIFIED)
+            }
+            "OPEN_SWAP_LIMIT" => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::WAIT_REASON_UNSPECIFIED, Self::OPEN_SWAP_LIMIT]
+    }
+}
 /// AutoWithdrawPreviewStatus is whether the next run would pay, judged from
 /// the account's balances now.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -4213,6 +4357,16 @@ pub struct AutoWithdrawConversion {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub skip_reason: ::buffa::alloc::string::String,
+    /// Why the conversion is waiting to place its Swap. Cleared after progress.
+    ///
+    /// Field 13: `wait_reason`
+    #[serde(
+        rename = "waitReason",
+        alias = "wait_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub wait_reason: ::buffa::EnumValue<AutoWithdrawConversionWaitReason>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4232,6 +4386,7 @@ impl ::core::fmt::Debug for AutoWithdrawConversion {
             .field("received_amount_e18", &self.received_amount_e18)
             .field("legs", &self.legs)
             .field("skip_reason", &self.skip_reason)
+            .field("wait_reason", &self.wait_reason)
             .finish()
     }
 }
@@ -4334,6 +4489,12 @@ impl ::buffa::Message for AutoWithdrawConversion {
         if !self.skip_reason.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.skip_reason) as u32;
         }
+        {
+            let val = self.wait_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -4391,6 +4552,12 @@ impl ::buffa::Message for AutoWithdrawConversion {
         }
         if !self.skip_reason.is_empty() {
             ::buffa::types::put_string_field(12u32, &self.skip_reason, buf);
+        }
+        {
+            let val = self.wait_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(13u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4515,6 +4682,15 @@ impl ::buffa::Message for AutoWithdrawConversion {
                 )?;
                 ::buffa::types::merge_string(&mut self.skip_reason, buf)?;
             }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.wait_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4535,6 +4711,7 @@ impl ::buffa::Message for AutoWithdrawConversion {
         self.received_amount_e18 = ::buffa::MessageField::none();
         self.legs.clear();
         self.skip_reason.clear();
+        self.wait_reason = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -17278,6 +17455,12 @@ pub mod __buffa {
             ///
             /// Field 12: `skip_reason`
             pub skip_reason: &'a str,
+            /// Why the conversion is waiting to place its Swap. Cleared after progress.
+            ///
+            /// Field 13: `wait_reason`
+            pub wait_reason: ::buffa::EnumValue<
+                super::super::AutoWithdrawConversionWaitReason,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for AutoWithdrawConversionView<'a> {
@@ -17482,6 +17665,15 @@ pub mod __buffa {
                         )?;
                         view.skip_reason = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.wait_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     11u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -17577,6 +17769,7 @@ pub mod __buffa {
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     skip_reason: self.skip_reason.to_string(),
+                    wait_reason: self.wait_reason,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -17669,6 +17862,12 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.skip_reason)
                                 as u32;
                 }
+                {
+                    let val = self.wait_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -17751,6 +17950,12 @@ pub mod __buffa {
                 }
                 if !self.skip_reason.is_empty() {
                     ::buffa::types::put_string_field(12u32, &self.skip_reason, buf);
+                }
+                {
+                    let val = self.wait_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(13u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17839,6 +18044,11 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.skip_reason) {
                     __map.serialize_entry("skipReason", self.skip_reason)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.wait_reason,
+                ) {
+                    __map.serialize_entry("waitReason", &self.wait_reason)?;
                 }
                 __map.end()
             }
@@ -18068,6 +18278,15 @@ pub mod __buffa {
             #[must_use]
             pub fn skip_reason(&self) -> &'_ str {
                 self.0.reborrow().skip_reason
+            }
+            /// Why the conversion is waiting to place its Swap. Cleared after progress.
+            ///
+            /// Field 13: `wait_reason`
+            #[must_use]
+            pub fn wait_reason(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::AutoWithdrawConversionWaitReason> {
+                self.0.reborrow().wait_reason
             }
         }
         impl ::core::convert::From<
