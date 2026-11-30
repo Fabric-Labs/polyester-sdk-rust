@@ -362,8 +362,12 @@ pub struct OrderLineage {
     pub generation: u32,
 }
 
-/// Settlement leg linked to a match. Identify a match by `(symbol_id, match_id)`
-/// and deduplicate repeated legs across pages by `tx_id`.
+/// Settlement leg linked to a match. Identify a match by `(symbol_id, match_id)`.
+/// `tx_id` is the ledger `transfer_id`: join a leg to `balances.list_transfers`
+/// and the transfer stream on `OrderTransfer::tx_id` =
+/// `LedgerTransfer::transfer_id`. A leg is identified by
+/// `(tx_id, account_code, is_debit)`: deduplicate legs that several pages
+/// repeat by that key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderTransfer {
     pub match_id: String,

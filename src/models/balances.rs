@@ -256,7 +256,8 @@ pub struct LedgerTransfer {
     pub destination: Option<TransferSide>,
     /// Transfer ID, an unsigned 128-bit integer as a decimal string. Both
     /// legs of a transfer share it; with `account_code` and `is_debit` it
-    /// identifies this leg. Empty when the server did not send one.
+    /// identifies this leg. An order's settlement legs carry it as
+    /// `OrderTransfer::tx_id`. Empty when the server did not send one.
     pub transfer_id: String,
     /// The account bucket's balance after this transfer, an exact decimal
     /// integer at the fixed 18-decimal ledger scale, like `amount`. `None`

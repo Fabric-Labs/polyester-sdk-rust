@@ -190,6 +190,11 @@ pub struct OrdersService {
     ctx: ServiceContext,
 }
 
+/// A settlement leg's identity: `(tx_id, account_code, is_debit)`.
+fn leg_key(leg: &crate::models::OrderTransfer) -> (String, i32, bool) {
+    (leg.tx_id.clone(), leg.account_code, leg.is_debit)
+}
+
 impl OrdersService {
     // Items each batch operation accepts: the `max_items` validation rule the
     // public contract sets on the request's `items` field.
@@ -456,12 +461,14 @@ impl OrdersService {
         let mut requested = std::collections::HashSet::new();
         let mut trades = Vec::new();
         let mut transfers: Vec<crate::models::OrderTransfer> = Vec::new();
-        // The `tx_id`s of the legs earlier pages carried. The contract repeats
-        // a match's settlement legs on every page that holds one of its fills
-        // and identifies a leg by `tx_id`: a leg an earlier page carried is
-        // the same leg and is kept once, where it first appeared. Legs within
-        // one page are all kept, and a leg without a `tx_id` is never merged.
-        let mut earlier_tx_ids = std::collections::HashSet::new();
+        // The leg keys `(tx_id, account_code, is_debit)` of the legs earlier
+        // pages carried. The contract repeats a match's settlement legs on
+        // every page that holds one of its fills: a leg an earlier page carried
+        // is the same leg and is kept once, where it first appeared. Legs that
+        // share a `tx_id` but differ in `account_code` or `is_debit` are
+        // different legs and are all kept. Legs within one page are all kept,
+        // and a leg without a `tx_id` is never merged.
+        let mut earlier_legs = std::collections::HashSet::new();
         let mut order = None;
         loop {
             let page = self
@@ -486,13 +493,13 @@ impl OrdersService {
             transfers.extend(
                 page.transfers
                     .into_iter()
-                    .filter(|leg| leg.tx_id.is_empty() || !earlier_tx_ids.contains(&leg.tx_id)),
+                    .filter(|leg| leg.tx_id.is_empty() || !earlier_legs.contains(&leg_key(leg))),
             );
-            earlier_tx_ids.extend(
+            earlier_legs.extend(
                 transfers[first_new..]
                     .iter()
                     .filter(|leg| !leg.tx_id.is_empty())
-                    .map(|leg| leg.tx_id.clone()),
+                    .map(leg_key),
             );
             if page.next_page_token.is_empty() {
                 return Ok(GetOrderResult {

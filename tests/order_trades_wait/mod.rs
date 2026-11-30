@@ -24,12 +24,30 @@ const TIMEOUT_MESSAGE: &str = "timed out waiting for order trades";
 #[derive(Clone, Debug, Default)]
 struct Page {
     trades: Vec<i64>,
-    /// The page's settlement legs by `tx_id`, each one a leg of match 77.
-    transfers: Vec<&'static str>,
+    /// The page's settlement legs, each one a leg of match 77.
+    transfers: Vec<Leg>,
     next: String,
     complete: bool,
     delay: Duration,
     hang: bool,
+}
+
+/// A settlement leg by its leg key: `(tx_id, account_code, is_debit)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Leg {
+    tx_id: &'static str,
+    account_code: i32,
+    is_debit: bool,
+}
+
+/// A leg of the Trading account, its side read from its name: a `-quote`
+/// leg debits, any other credits.
+fn trading_leg(tx_id: &'static str) -> Leg {
+    Leg {
+        tx_id,
+        account_code: 301,
+        is_debit: tx_id.ends_with("-quote"),
+    }
 }
 
 fn page(trades: &[i64], next: &str, complete: bool) -> Page {
@@ -129,12 +147,13 @@ impl TradesServer {
                     .transfers
                     .iter()
                     .enumerate()
-                    .map(|(i, tx_id)| OrderTransfer {
+                    .map(|(i, leg)| OrderTransfer {
                         match_id: 77,
                         symbol_id: 1,
                         asset_id: i as u32 + 1,
-                        is_debit: i % 2 == 1,
-                        tx_id: (*tx_id).into(),
+                        is_debit: leg.is_debit,
+                        account_code: leg.account_code.into(),
+                        tx_id: leg.tx_id.into(),
                         ..Default::default()
                     })
                     .collect(),
@@ -338,9 +357,61 @@ fn transfer_tx_ids(result: &GetOrderResult) -> Vec<&str> {
 
 fn legs(trades: &[i64], transfers: &[&'static str], next: &str, complete: bool) -> Page {
     Page {
-        transfers: transfers.to_vec(),
+        transfers: transfers.iter().copied().map(trading_leg).collect(),
         ..page(trades, next, complete)
     }
+}
+
+fn leg_keys(result: &GetOrderResult) -> Vec<(&str, i32, bool)> {
+    result
+        .transfers
+        .iter()
+        .map(|leg| (leg.tx_id.as_str(), leg.account_code, leg.is_debit))
+        .collect()
+}
+
+/// A leg is identified by `(tx_id, account_code, is_debit)`: legs that share a
+/// `tx_id` but differ in `is_debit` or `account_code` are different legs, all
+/// kept, while a later page's copy of the same leg is kept once.
+#[tokio::test]
+async fn l2_wait_keys_each_settlement_leg_by_tx_id_account_and_side() {
+    let leg = |tx_id, account_code, is_debit| Leg {
+        tx_id,
+        account_code,
+        is_debit,
+    };
+    let pages = vec![
+        Page {
+            transfers: vec![leg("tx-7", 301, true)],
+            ..page(&[60], "t1", true)
+        },
+        Page {
+            transfers: vec![
+                // The same leg again: kept once.
+                leg("tx-7", 301, true),
+                // Same tx_id, the other side: a different leg.
+                leg("tx-7", 301, false),
+                // Same tx_id and side, another account bucket: a different leg.
+                leg("tx-7", 300, true),
+                // No tx_id: never merged.
+                leg("", 301, true),
+            ],
+            ..page(&[40], "", true)
+        },
+    ];
+    let server = TradesServer::spawn(100, vec![pages]).await;
+    let result = wait_trades(&server.client(), Duration::from_secs(2))
+        .await
+        .expect("wait");
+    assert_eq!(
+        leg_keys(&result),
+        vec![
+            ("tx-7", 301, true),
+            ("tx-7", 301, false),
+            ("tx-7", 300, true),
+            ("", 301, true),
+        ]
+    );
 }
 
 /// The contract repeats a match's settlement legs on every execution page
