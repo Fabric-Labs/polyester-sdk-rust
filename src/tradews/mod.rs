@@ -324,7 +324,11 @@ impl CancelAllAfterOptions {
 }
 
 /// Up to [`MAX_BATCH_CREATE`] post-only orders, each admitted or refused on
-/// its own.
+/// its own. A client order ID repeated within the batch, or one the account
+/// still retains, is not refused before sending: the server rejects only
+/// that item, with [`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`], and
+/// admits the others. (The Orders API's `orders.batch_create` refuses a
+/// repeated one locally, before sending.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchCreateOrders {
     /// The batch's idempotency identity for 15 minutes: resending the same

@@ -780,7 +780,10 @@ impl TradeSender {
     /// Places up to 20 post-only orders. A lost answer is
     /// [`TradeError::OutcomeUnknown`], and a refusal with `UNAVAILABLE` or
     /// `ORDER_CREATE_OUTCOME_UNKNOWN` may follow the admission of some items:
-    /// resend the same [`BatchCreateOrders`] to replay their results.
+    /// resend the same [`BatchCreateOrders`] to replay their results. A
+    /// client order ID repeated within the batch, or still retained, is
+    /// rejected by the server for that item only, with
+    /// `CONFLICT_DUPLICATE_CLIENT_ORDER_ID`.
     pub async fn batch_create_orders(
         &self,
         batch: &BatchCreateOrders,
