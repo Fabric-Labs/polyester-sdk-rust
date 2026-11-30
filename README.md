@@ -1767,6 +1767,13 @@ SDK notes:
   for which `is_batch_request_hash_mismatch()` is true
   (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`); the key and the funds are
   unchanged.
+- **Looking without abandoning:** `get_batch_by_key(key, Some(legs))` reads
+  the batch stored under the key as `batch_create` answered it, with the
+  stored request's fingerprint in `request_hash`, and changes nothing. With the
+  legs given to `batch_create`, a batch from another request is refused
+  (`is_batch_request_hash_mismatch()`); `None` reads without the check. A key
+  no batch was submitted under answers `ERROR_CODE_NOT_FOUND` and stays free,
+  and an abandoned key reads `abandoned`.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

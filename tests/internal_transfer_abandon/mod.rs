@@ -10,8 +10,9 @@ use polyester::models::{
 };
 use polyester::proto::transfer::v1::{
     AbandonInternalTransferBatchRequest, AbandonInternalTransferBatchResponse,
-    BatchCreateInternalTransfersResponse, ErrorCode, ErrorDetail, GetInternalTransferBatchResponse,
-    InternalTransferBatchLegResult, InternalTransferBatchLegStatus, InternalTransferBatchStatus,
+    BatchCreateInternalTransfersResponse, ErrorCode, ErrorDetail, GetInternalTransferBatchRequest,
+    GetInternalTransferBatchResponse, InternalTransferBatchLegResult,
+    InternalTransferBatchLegStatus, InternalTransferBatchStatus,
 };
 use polyester::{AssetAmount, Client, Config, Error, QuantityDomain};
 use serde_json::json;
@@ -476,4 +477,172 @@ async fn abandon_batch_matching_refusals() {
         assert!(matches!(err, Error::Validation { .. }), "{err:?}");
     }
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+// --- reading a batch by its idempotency key ---------------------------------
+
+const GET: &str = "/transfer.v1.InternalTransferService/GetInternalTransferBatch";
+
+fn processing_read(request_hash: Vec<u8>) -> GetInternalTransferBatchResponse {
+    GetInternalTransferBatchResponse {
+        request_id: "1234".into(),
+        status: InternalTransferBatchStatus::BATCH_PROCESSING.into(),
+        legs: vec![InternalTransferBatchLegResult {
+            leg_index: 0,
+            status: InternalTransferBatchLegStatus::LEG_PROCESSING.into(),
+            transfer_id: "t0".into(),
+            ..Default::default()
+        }],
+        request_hash,
+        ..Default::default()
+    }
+}
+
+/// `get_batch_by_key` sends the key and the fingerprint of the legs
+/// `batch_create` sends, returns the stored fingerprint, and writes nothing;
+/// without legs it reads unchecked.
+#[tokio::test]
+async fn get_batch_by_key_reads_the_stored_batch_and_its_fingerprint() {
+    let params = batch_params("rebalance-1");
+    let (probe, probe_seen) = server(vec![HttpScript::NotFound]).await;
+    let _ = probe.internal_transfers.batch_create(params.clone()).await;
+    let created =
+        polyester::proto::transfer::v1::BatchCreateInternalTransfersRequest::decode_from_slice(
+            &probe_seen.lock().unwrap()[0].2,
+        )
+        .unwrap();
+    let want = polyester::codecs::internal_transfer_batch_request_hash(&created.legs).to_vec();
+
+    let (client, seen) = server(vec![
+        connect_proto_ok(&processing_read(want.clone())),
+        connect_proto_ok(&processing_read(want.clone())),
+    ])
+    .await;
+    let batch = client
+        .internal_transfers
+        .get_batch_by_key("rebalance-1", Some(params.legs))
+        .await
+        .unwrap();
+    let unchecked = client
+        .internal_transfers
+        .get_batch_by_key("rebalance-1", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (batch.status.as_str(), batch.request_hash.as_deref()),
+        ("processing", Some(&want[..]))
+    );
+    assert_eq!(unchecked.request_hash.as_deref(), Some(&want[..]));
+    let sent = seen.lock().unwrap().clone();
+    assert!(sent.iter().all(|(path, signed, _)| path == GET && *signed));
+    let checked = GetInternalTransferBatchRequest::decode_from_slice(&sent[0].2).unwrap();
+    assert_eq!(
+        (
+            checked.idempotency_key.as_str(),
+            checked.request_id.as_str()
+        ),
+        ("rebalance-1", "")
+    );
+    assert_eq!(checked.expected_request_hash.as_deref(), Some(&want[..]));
+    let plain = GetInternalTransferBatchRequest::decode_from_slice(&sent[1].2).unwrap();
+    assert_eq!(plain.expected_request_hash, None);
+}
+
+/// Another request's batch is refused with
+/// `ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`; a key no batch was submitted
+/// under answers `ERROR_CODE_NOT_FOUND`; an abandoned key reads `abandoned`
+/// with no fingerprint. None is retryable.
+#[tokio::test]
+async fn get_batch_by_key_refusals_and_an_abandoned_key() {
+    let (client, _) = server(vec![
+        transfer_error(
+            "failed_precondition",
+            400,
+            ErrorCode::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
+        ),
+        transfer_error("not_found", 404, ErrorCode::ERROR_CODE_NOT_FOUND),
+        connect_proto_ok(&GetInternalTransferBatchResponse {
+            status: InternalTransferBatchStatus::BATCH_ABANDONED.into(),
+            ..Default::default()
+        }),
+    ])
+    .await;
+    let mismatch = client
+        .internal_transfers
+        .get_batch_by_key("k", Some(batch_params("k").legs))
+        .await
+        .unwrap_err();
+    assert!(mismatch.is_batch_request_hash_mismatch(), "{mismatch:?}");
+    assert!(!mismatch.is_retryable(), "{mismatch:?}");
+    let missing = client
+        .internal_transfers
+        .get_batch_by_key("unused", None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&missing, Error::Api { code, .. } if code == "ERROR_CODE_NOT_FOUND"),
+        "{missing:?}"
+    );
+    assert!(!missing.is_retryable() && !missing.is_batch_request_hash_mismatch());
+    let abandoned = client
+        .internal_transfers
+        .get_batch_by_key("abandoned-1", Some(batch_params("k").legs))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            abandoned.status.as_str(),
+            abandoned.request_id.as_str(),
+            abandoned.legs.len(),
+            abandoned.request_hash
+        ),
+        ("abandoned", "", 0, None)
+    );
+}
+
+/// A reply by key without a 32-byte fingerprint, or an abandoned one with a
+/// fingerprint or a request ID, breaks the contract; a bad key or bad legs are
+/// refused before sending.
+#[tokio::test]
+async fn get_batch_by_key_checks_the_reply_and_the_input() {
+    let replies = [
+        processing_read(Vec::new()),
+        processing_read(vec![0; 31]),
+        GetInternalTransferBatchResponse {
+            status: InternalTransferBatchStatus::BATCH_ABANDONED.into(),
+            request_hash: vec![0; 32],
+            ..Default::default()
+        },
+        GetInternalTransferBatchResponse {
+            status: InternalTransferBatchStatus::BATCH_ABANDONED.into(),
+            request_id: "1".into(),
+            ..Default::default()
+        },
+    ];
+    for reply in replies {
+        let (client, _) = server(vec![connect_proto_ok(&reply)]).await;
+        let err = client
+            .internal_transfers
+            .get_batch_by_key("k", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+    }
+    let (client, seen) = server(Vec::new()).await;
+    let mut no_asset = batch_params("k").legs;
+    no_asset[0].asset_id = 0;
+    for (key, legs) in [
+        ("", None),
+        ("k", Some(Vec::new())),
+        ("k", Some(no_asset)),
+        (&*"k".repeat(129), None),
+    ] {
+        let err = client
+            .internal_transfers
+            .get_batch_by_key(key, legs)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation { .. }), "{err:?}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
 }

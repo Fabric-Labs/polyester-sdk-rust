@@ -1789,12 +1789,17 @@ pub struct InternalTransferBatchResult {
     /// key and legs answers `refused` again, even once the leg would pass,
     /// and one with other legs is refused `IDEMPOTENCY_CONFLICT`. Fix the
     /// cause and submit under a new key. `abandoned`, which only
-    /// `abandon_batch` answers, means no batch was ever submitted under the
+    /// `abandon_batch` and `get_batch_by_key` answer, means no batch was ever submitted under the
     /// idempotency key and none ever will be: nothing moved, `request_id` is
     /// empty and `legs` is empty.
     pub status: String,
     /// One result per leg, in request order.
     pub legs: Vec<InternalTransferBatchLegResult>,
+    /// The 32-byte fingerprint of the create request stored with the batch
+    /// ([`crate::codecs::internal_transfer_batch_request_hash`] of its legs).
+    /// Only [`crate::services::InternalTransfersService::get_batch_by_key`]
+    /// sets it, and not for an abandoned key; `None` otherwise.
+    pub request_hash: Option<Vec<u8>>,
 }
 
 /// The destination the server resolved for a transfer leg

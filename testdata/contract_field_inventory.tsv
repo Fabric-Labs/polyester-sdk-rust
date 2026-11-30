@@ -248,10 +248,10 @@ transfer.v1.AbandonInternalTransferBatchResponse.legs	covered	InternalTransferBa
 transfer.v1.AbandonInternalTransferBatchResponse.request_id	covered	InternalTransferBatchResult.request_id (abandon_batch result)
 transfer.v1.AbandonInternalTransferBatchResponse.status	covered	InternalTransferBatchResult.status (abandon_batch result)
 transfer.v1.GetInternalTransferBatchRequest.request_id	covered	get_batch(request_id)
-transfer.v1.GetInternalTransferBatchRequest.idempotency_key	omitted	reading a batch by the key batch_create sent is not wrapped: get_batch reads it by request ID. Sending the same key and legs to batch_create again recovers the batch's stored outcome only while the caller may still move funds from every source account of the batch; a read by key needs instead the read permission on every source account
+transfer.v1.GetInternalTransferBatchRequest.idempotency_key	covered	get_batch_by_key(idempotency_key)
 transfer.v1.GetInternalTransferBatchResponse.legs	covered	InternalTransferBatchResult.legs (get_batch result)
-transfer.v1.GetInternalTransferBatchRequest.expected_request_hash	omitted	it needs the key selector, and reading a batch by key is not wrapped: get_batch reads by request ID. abandon_batch_matching sends the fingerprint with the key
-transfer.v1.GetInternalTransferBatchResponse.request_hash	omitted	set only on a read by idempotency key, which is not wrapped; a read by request ID, the one get_batch makes, omits it
+transfer.v1.GetInternalTransferBatchRequest.expected_request_hash	covered	get_batch_by_key(legs) (codecs::internal_transfer_batch_request_hash of the encoded legs)
+transfer.v1.GetInternalTransferBatchResponse.request_hash	covered	InternalTransferBatchResult.request_hash (get_batch_by_key result)
 transfer.v1.GetInternalTransferBatchResponse.request_id	covered	InternalTransferBatchResult.request_id (get_batch result)
 transfer.v1.GetInternalTransferBatchResponse.status	covered	InternalTransferBatchResult.status (get_batch result)
 transfer.v1.InternalTransferBatchLeg.amount_e18	covered	InternalTransferBatchLeg.quantity (+ quantity_scale)
