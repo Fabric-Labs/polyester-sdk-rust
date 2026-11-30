@@ -2041,6 +2041,17 @@ async fn statement_export_reporting_currency_and_format_are_sent_and_echoed() {
         );
     }
     assert!(requests(&seen).is_empty(), "a refused PDF was sent");
+    // The contract lists only `USD`, spelled so: another code, letter case or
+    // padding is refused before sending.
+    for currency in ["EUR", "usd", "Usd", " USD", "USD "] {
+        let err = client
+            .statements
+            .create_export(opts(StatementExportType::Ledger, None, Some(currency)))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{currency:?}: {err:?}");
+    }
+    assert!(requests(&seen).is_empty(), "a refused currency was sent");
     assert_eq!(StatementExportFormat::Pdf.as_str(), "pdf");
     assert_eq!(StatementExportFormat::Csv.as_str(), "csv");
 }

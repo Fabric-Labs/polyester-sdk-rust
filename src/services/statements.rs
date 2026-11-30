@@ -5,8 +5,8 @@
 use super::changelog::timestamp_field;
 use super::limits::{
     LIST_STATEMENT_EXPORTS_LIMIT_MAX, STATEMENT_EXPORT_IDEMPOTENCY_KEY_MAX_LEN,
-    STATEMENT_EXPORT_PAGE_TOKEN_MAX_LEN, STATEMENT_EXPORT_PERIOD_MAX_SECS, check_len, check_limit,
-    check_page_token,
+    STATEMENT_EXPORT_PAGE_TOKEN_MAX_LEN, STATEMENT_EXPORT_PERIOD_MAX_SECS,
+    STATEMENT_EXPORT_REPORTING_CURRENCIES, check_len, check_limit, check_page_token,
 };
 use super::{ServiceContext, scope, unary};
 use crate::codecs::decode::{
@@ -73,8 +73,10 @@ pub struct CreateStatementExportOptions {
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`).
     pub idempotency_key: String,
     /// Value every row in this reporting currency: `USD`. `None` or empty
-    /// sends none, and the file is unvalued, as before. The server refuses
-    /// another currency; it is part of the request, so the same
+    /// sends none, and the file is unvalued, as before. It is sent as given:
+    /// a currency the contract does not list (another code, another letter
+    /// case, or padding) is refused with [`Error::Validation`] before
+    /// sending. It is part of the request, so the same
     /// idempotency key with another currency is refused
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`). A valued export stays queued
     /// until the prices of its whole period are final.
@@ -171,6 +173,15 @@ impl StatementsService {
         {
             return Err(Error::validation(format!(
                 "{OP} idempotency_key may hold only letters, digits, '.', '_', ':' and '-'"
+            )));
+        }
+        if let Some(currency) = opts.reporting_currency.as_deref()
+            && !currency.is_empty()
+            && !STATEMENT_EXPORT_REPORTING_CURRENCIES.contains(&currency)
+        {
+            return Err(Error::validation(format!(
+                "{OP} reporting_currency must be {} or empty, not {currency:?}",
+                STATEMENT_EXPORT_REPORTING_CURRENCIES.join(" or ")
             )));
         }
         let format = match opts.format {
