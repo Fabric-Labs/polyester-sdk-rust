@@ -438,9 +438,11 @@ impl OrdersService {
     ///
     /// Each poll reads every execution page; the result holds the last poll's
     /// order, trades and transfers with that read's `executions_complete`. A
-    /// settlement leg a later page repeats (the same `tx_id`, as the contract
-    /// repeats a match's legs on each page holding one of its fills) is kept
-    /// once, where it first appeared.
+    /// settlement leg a later page repeats (the same leg key
+    /// `(tx_id, account_code, is_debit)`, as the contract repeats a match's
+    /// legs on each page holding one of its fills) is kept once, where it
+    /// first appeared. Legs that share a `tx_id` but differ in `account_code`
+    /// or `is_debit` are different legs and are all kept.
     /// `timeout` (15 s when zero) bounds the whole wait, page reads included;
     /// a read that finishes after it is no success.
     /// A `next_page_token` that repeats a page token of the same poll returns
