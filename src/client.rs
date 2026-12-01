@@ -13,12 +13,12 @@ use crate::models::{
 };
 use crate::services::{
     AddressBookService, AlertsService, ApiKeysService, AuthService, BalancesService,
-    ChainAnalyticsService, ChangelogService, DepositService, DustConversionService, FeeService,
-    GuardSignerService, HeatmapService, InternalTransfersService, LifecycleService,
-    MarketDataService, MarketOverviewService, OrderbookService, OrdersService, PoliciesService,
-    ProfitAndLossService, RateLimitService, ServiceContext, SocialVerificationService,
-    StatementsService, SubAccountsService, TradesService, TransfersService, TriggersService,
-    VipService, WithdrawService, ZipperService,
+    ChainAnalyticsService, ChangelogService, DailyClaimsService, DepositService,
+    DustConversionService, FeeService, GuardSignerService, HeatmapService,
+    InternalTransfersService, LifecycleService, MarketDataService, MarketOverviewService,
+    OrderbookService, OrdersService, PoliciesService, ProfitAndLossService, RateLimitService,
+    ServiceContext, SocialVerificationService, StatementsService, SubAccountsService,
+    TradesService, TransfersService, TriggersService, VipService, WithdrawService, ZipperService,
 };
 use crate::transport::{
     Config as TransportConfig, DEFAULT_API_URL, DEFAULT_WS_URL, Factory, WireFormat,
@@ -173,6 +173,10 @@ pub struct Client {
     /// testnet. An API key needs `READ_PRICE_ALERTS` to list and
     /// `MANAGE_PRICE_ALERTS` to create, update or cancel.
     pub alerts: AlertsService,
+    /// Daily rewards of the main account: today's status and claim. Signed;
+    /// an API key scoped to the main account needs `READ_DAILY_CLAIMS` to
+    /// read the status and `CLAIM_DAILY_REWARD` to claim.
+    pub daily_claims: DailyClaimsService,
     /// Outcome of the spot config's load.
     catalog_ready: Arc<OnceCell<Result<()>>>,
     catalog_hydrate_lock: Arc<tokio::sync::Mutex<()>>,
@@ -335,6 +339,7 @@ impl Client {
             statements: StatementsService::new(ctx.clone()),
             pnl: ProfitAndLossService::new(ctx.clone()),
             alerts: AlertsService::new(ctx.clone()),
+            daily_claims: DailyClaimsService::new(ctx.clone()),
             factory: ctx.factory.clone(),
             withdraw: WithdrawService::new(ctx),
             catalog_ready,
@@ -456,6 +461,7 @@ impl Client {
             statements: StatementsService::new(ctx.clone()),
             pnl: ProfitAndLossService::new(ctx.clone()),
             alerts: AlertsService::new(ctx.clone()),
+            daily_claims: DailyClaimsService::new(ctx.clone()),
             factory: ctx.factory.clone(),
             withdraw: WithdrawService::new(ctx),
             catalog_ready,
@@ -1156,6 +1162,7 @@ mod tests {
             &client.fees,
             &client.rate_limits,
             &client.changelog,
+            &client.daily_claims,
         );
     }
 

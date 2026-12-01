@@ -36,6 +36,7 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | Spot fee rates | Yes |
 | Trading rate limits | Yes |
 | Profit and loss + trading statistics | Yes |
+| Daily rewards (status + claim) | Yes |
 | Product changelog (posts + changes) | Yes |
 | Server build version | Yes |
 | Price alerts (devnet) | Yes |
@@ -87,6 +88,8 @@ the key's API-key policy: `READ_API_KEYS` for `api_keys.list` and
 `expires_at`, and its `icon`, `color` and `created_by_actor`, as sent and
 empty when unset), `READ_VIP_STATUS` for `vip.get_vip_status`,
 `READ_SOCIAL_VERIFICATION` for `social_verification.get` (link status only),
+`READ_DAILY_CLAIMS` for `daily_claims.get_status`, `CLAIM_DAILY_REWARD` for
+`daily_claims.claim`,
 `READ_WITHDRAW_VALIDATION` for `withdraw.validate_destination`,
 `READ_DEPOSIT_ADDRESSES` for `deposit.list_addresses`, `CREATE_DEPOSIT_ADDRESS`
 for `deposit.create_address`, `READ_SUBACCOUNTS` for `sub_accounts.list` and
@@ -107,8 +110,8 @@ than failing), `READ_GUARD_SIGNER_STATUS` for `guard_signer.get_status`, and
 and `READ_FUNDING_FLOWS` for `lifecycle.list_account_flows` and
 `lifecycle.get_account_flow`. A key scoped to the main
 account also needs `READ_ADDRESS_BOOK` (or `MANAGE_ADDRESS_BOOK`) for the main
-account's address-book reads, as a sub-account's book already did. VIP status
-and social verification need a key scoped to the main account. A key scoped to
+account's address-book reads, as a sub-account's book already did. VIP status,
+social verification and daily rewards need a key scoped to the main account. A key scoped to
 a sub-account reaches only that sub-account, and `guard_signer.get_status`
 refuses a key for a sub-account another main account owns, even a shared one.
 A key without the permission is refused with `permission_denied` and
@@ -1128,6 +1131,83 @@ let catalog = client.rate_limits.get_rate_limit_config().await?;
 let limits = client.rate_limits.get_trading_rate_limits(SubAccountScope::Default).await?;
 # Ok(())
 # }
+```
+
+## Daily rewards
+
+`client.daily_claims` reads and claims the daily campaign reward of the main
+account: one claim per UTC calendar day, every reward asset transferred
+together. Both calls need an API key scoped to the main account; a key scoped
+to a sub-account is refused with `permission_denied`. `get_status` needs
+`READ_DAILY_CLAIMS` and `claim` needs `CLAIM_DAILY_REWARD` on the key's
+policy; a key without the permission is refused with
+`AUTH_API_KEY_ACCESS_DENIED` (`Error::auth_error_code`), naming the
+permission.
+
+- `get_status()` returns `DailyClaimStatus`: `state` (`DailyClaimState`:
+  `Available`, `Processing`, `Claimed`, `Unavailable` (no reward today) or
+  `PayoutDelayed`), `rewards` (asset ID, code and exact 18-decimal
+  `AssetAmount`), `reset_at` (the start of the next UTC day), `claim_id` and
+  `subaccount_id` once today's claim exists, the `campaign`, and
+  `payout_delay_reason` while the payout is delayed. Future rewards are never
+  listed.
+- `claim(destination)` returns `DailyClaim`: `claim_id`, `state`,
+  `claimed_at`, `rewards`, `transfers` (one transfer ID per asset; empty while
+  processing), `reset_at`, `campaign` and `subaccount_id`.
+  `SubAccountScope::Main` pays the main account, `SubAccountScope::Id` a
+  sub-account the main account owns, and `SubAccountScope::Default` the
+  configured default sub-account (the main account when none is configured).
+  The destination is fixed when the day's claim is created.
+
+The contract says a claim's "retries return the same claim": claiming again
+the same UTC day, with any destination, returns today's claim and its first
+destination and pays nothing more. The SDK never sends a claim again by
+itself, since one sent after the day's reset claims the next day's reward.
+When the outcome is unknown (a timeout, `Error::mutation_outcome_unknown`, or
+`errors::claim_codes::CLAIM_OUTCOME_UNKNOWN` with the claim in
+`Error::claim_id`), read `get_status` or claim again. Other refusals keep
+their `claims.v1.ErrorCode` in `Error::Api`'s `code`, listed in
+`errors::claim_codes`: `CLAIM_UNAVAILABLE` (no reward today),
+`SOCIAL_VERIFICATION_REQUIRED` (verify an X or Discord account first),
+`SUBACCOUNT_NOT_FOUND` and `SUBACCOUNT_INACTIVE` (the destination),
+`CLAIM_PAYOUT_UNAVAILABLE` and `CLAIM_TEMPORARILY_UNAVAILABLE` (the claim is
+kept and paid automatically) and `CONFLICT` (retryable).
+
+A daily claim, run once a day:
+
+```rust,no_run
+use polyester::models::{DailyClaimState, SubAccountScope};
+use polyester::{Client, Config};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Client::new(Config {
+        api_key_id: Some(std::env::var("POLYESTER_API_KEY_ID")?),
+        api_private_key: Some(std::env::var("POLYESTER_API_PRIVATE_KEY")?),
+        ..Default::default()
+    })?;
+
+    let status = client.daily_claims.get_status().await?;
+    if status.state != Some(DailyClaimState::Available) {
+        println!("nothing to claim today: {:?}", status.state);
+        return Ok(());
+    }
+    match client.daily_claims.claim(SubAccountScope::Main).await {
+        Ok(claim) => {
+            for reward in &claim.rewards {
+                println!("{}: {} (1e-18 units)", reward.asset_code, reward.amount.as_scaled());
+            }
+            println!("claim {} is {:?}", claim.claim_id, claim.state);
+        }
+        // The same day, a claim sent again returns the same claim.
+        Err(err) if err.mutation_outcome_unknown() => {
+            let status = client.daily_claims.get_status().await?;
+            println!("claim {:?} is {:?}", status.claim_id, status.state);
+        }
+        Err(err) => return Err(err.into()),
+    }
+    Ok(())
+}
 ```
 
 ## Product changelog

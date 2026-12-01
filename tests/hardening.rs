@@ -38,6 +38,8 @@ mod contract_ebbbeac;
 mod contract_page_limits;
 #[path = "contract_request_ranges/mod.rs"]
 mod contract_request_ranges;
+#[path = "daily_claims/mod.rs"]
+mod daily_claims;
 #[path = "enum_input_validation/mod.rs"]
 mod enum_input_validation;
 #[path = "error_chain_redaction/mod.rs"]

@@ -90,6 +90,11 @@
       "supported": true
     },
     {
+      "id": "daily_rewards",
+      "label": "Daily rewards (status + claim)",
+      "supported": true
+    },
+    {
       "id": "changelog",
       "label": "Product changelog (posts + changes)",
       "supported": true

@@ -6,6 +6,7 @@ mod auth;
 mod balances;
 mod changelog;
 pub(crate) mod correlation_id;
+mod daily_claims;
 mod deposit_withdraw;
 mod dust;
 mod limits;
@@ -29,6 +30,7 @@ pub use changelog::{
     ChangelogService, ListChangelogChangesOptions, ListChangelogDeploymentGroupsOptions,
     ListChangelogPostsOptions,
 };
+pub use daily_claims::DailyClaimsService;
 pub use deposit_withdraw::{
     DepositService, PreparedTradingWithdraw, WithdrawService, ZipperService,
     new_trading_withdraw_idempotency_key, new_trading_withdraw_nonce,

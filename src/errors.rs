@@ -13,6 +13,7 @@ use crate::proto::auth::v1::{AuthErrorCode, AuthErrorDetail};
 use crate::proto::chain::withdraw::v1::{
     ErrorCode as WithdrawErrorCode, ErrorDetail as WithdrawErrorDetail,
 };
+use crate::proto::claims::v1::{ErrorCode as ClaimErrorCode, ErrorDetail as ClaimErrorDetail};
 use crate::proto::ledger::read::v1::{
     ErrorCode as LedgerErrorCode, ErrorDetail as LedgerErrorDetail,
 };
@@ -661,6 +662,45 @@ pub mod alert_codes {
     pub const TELEGRAM_UNAVAILABLE: &str = "TELEGRAM_UNAVAILABLE";
 }
 
+/// `claims.v1.ErrorCode` names of daily reward refusals, read from
+/// [`Error::Api`]'s `code` (a missing grant is an [`Error::PermissionDenied`]
+/// with [`PERMISSION_DENIED`](claim_codes::PERMISSION_DENIED)). An API key
+/// without `READ_DAILY_CLAIMS` or `CLAIM_DAILY_REWARD` is refused with
+/// `AUTH_API_KEY_ACCESS_DENIED` instead
+/// ([`Error::auth_error_code`]).
+pub mod claim_codes {
+    /// Today's claim is recorded but its payout is delayed for now; it is
+    /// paid automatically. Also a [`crate::models::DailyClaimStatus`]
+    /// `payout_delay_reason`. Not retryable: read the status later.
+    pub const CLAIM_TEMPORARILY_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE";
+    /// No reward is available for the current UTC day. Final for the day.
+    pub const CLAIM_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_UNAVAILABLE";
+    /// The claim met concurrent claim activity; nothing changed. Retryable.
+    pub const CONFLICT: &str = "ERROR_CODE_CONFLICT";
+    /// The claim request was not permitted (an [`super::Error::PermissionDenied`]).
+    pub const PERMISSION_DENIED: &str = "ERROR_CODE_PERMISSION_DENIED";
+    /// A required condition for completing the claim was not satisfied.
+    pub const FAILED_PRECONDITION: &str = "ERROR_CODE_FAILED_PRECONDITION";
+    /// Verify an X or Discord account before claiming. Final until verified.
+    pub const SOCIAL_VERIFICATION_REQUIRED: &str = "ERROR_CODE_SOCIAL_VERIFICATION_REQUIRED";
+    /// The destination sub-account does not exist or is not owned by the
+    /// main account. Final.
+    pub const SUBACCOUNT_NOT_FOUND: &str = "ERROR_CODE_SUBACCOUNT_NOT_FOUND";
+    /// The destination sub-account is owned by the main account but is not
+    /// active. Final.
+    pub const SUBACCOUNT_INACTIVE: &str = "ERROR_CODE_SUBACCOUNT_INACTIVE";
+    /// Reward payouts of the campaign are paused. Today's claim is kept and
+    /// paid automatically once payouts resume. Not retryable: read the
+    /// status later.
+    pub const CLAIM_PAYOUT_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE";
+    /// Today's claim is recorded and its payout was submitted, but its
+    /// result could not be confirmed. The claim is never paid twice: read
+    /// the status, or claim again to get its current state.
+    /// [`super::Error::claim_id`] names the claim, and
+    /// [`super::Error::mutation_outcome_unknown`] is true.
+    pub const CLAIM_OUTCOME_UNKNOWN: &str = "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN";
+}
+
 /// Stable REST problem codes that every service answers alike.
 pub mod problem_codes {
     /// A request body over the endpoint's size limit (HTTP 413). The API
@@ -863,6 +903,8 @@ pub(crate) fn is_credential_refusal_code(code: &str) -> bool {
 
 /// [`Error::Api`] metadata key holding [`Error::existing_order_id`].
 const EXISTING_ORDER_ID_METADATA: &str = "existing_order_id";
+/// [`Error::Api`] metadata key holding [`Error::claim_id`].
+const CLAIM_ID_METADATA: &str = "claim_id";
 /// [`Error::Api`] metadata key holding [`Error::cause_code`].
 const CAUSE_CODE_METADATA: &str = "cause_code";
 /// [`Error::Api`] metadata key holding [`Error::level_index`].
@@ -1055,6 +1097,9 @@ fn is_placeholder_detail(detail: &ErrorDetail) -> bool {
     if let Some(alert) = decode_alert_error_detail(detail) {
         return alert.code.to_i32() == 0;
     }
+    if let Some(claim) = decode_claim_error_detail(detail) {
+        return claim.code.to_i32() == 0;
+    }
     false
 }
 
@@ -1091,6 +1136,8 @@ fn future_code_label(detail: &ErrorDetail) -> Option<String> {
             .then(|| transfer.code.to_i32())
     } else if let Some(alert) = decode_alert_error_detail(detail) {
         alert.code.as_known().is_none().then(|| alert.code.to_i32())
+    } else if let Some(claim) = decode_claim_error_detail(detail) {
+        claim.code.as_known().is_none().then(|| claim.code.to_i32())
     } else {
         None
     };
@@ -1114,7 +1161,8 @@ pub(crate) fn carries_contract_code(detail: &ErrorDetail) -> bool {
         || decode_withdraw_error_detail(detail).is_some()
         || decode_ledger_error_detail(detail).is_some()
         || decode_transfer_error_detail(detail).is_some()
-        || decode_alert_error_detail(detail).is_some();
+        || decode_alert_error_detail(detail).is_some()
+        || decode_claim_error_detail(detail).is_some();
     decodes && !is_placeholder_detail(detail) && !has_future_code(detail)
 }
 
@@ -1512,6 +1560,7 @@ impl Error {
                     || code == order_codes::REQUEST_DEADLINE_EXCEEDED
                     || code == alert_codes::PRICE_UNAVAILABLE
                     || code == transfer_codes::DUST_BUSY
+                    || code == claim_codes::CONFLICT
             }
             _ => false,
         }
@@ -1862,6 +1911,13 @@ impl Error {
         }
     }
 
+    /// With [`claim_codes::CLAIM_OUTCOME_UNKNOWN`]: the ID of today's claim
+    /// whose payout result could not be confirmed, from
+    /// `claims.v1.ErrorDetail.claim_id`. `None` for every other error.
+    pub fn claim_id(&self) -> Option<&str> {
+        self.api_metadata(CLAIM_ID_METADATA)
+    }
+
     fn api_metadata(&self, key: &str) -> Option<&str> {
         match self {
             Self::Api { metadata, .. } => metadata
@@ -2083,6 +2139,89 @@ fn decode_alert_error_detail(detail: &ErrorDetail) -> Option<AlertErrorDetail> {
     AlertErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+/// A daily reward refusal (`claims.v1.ErrorDetail`), keeping its code:
+/// a rate limit is [`Error::RateLimit`], a missing grant
+/// [`Error::PermissionDenied`], an unknown payout result an [`Error::Api`]
+/// naming the claim ([`Error::claim_id`]; an unknown outcome), the service
+/// failing [`Error::Server`], and every other code an [`Error::Api`].
+fn claim_error(
+    detail: ClaimErrorDetail,
+    connect: ErrorCode,
+    status: u16,
+    raw_message: &str,
+    fallback_message: String,
+    header_retry: Option<f64>,
+) -> Error {
+    let code = known_or_unknown_code(
+        detail.code.as_known().map(|c| c.proto_name()),
+        detail.code.to_i32(),
+    );
+    match detail.code.as_known() {
+        Some(ClaimErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED) => {
+            rate_limit_error(fallback_message, None, header_retry, Some(code))
+        }
+        Some(ClaimErrorCode::ERROR_CODE_PERMISSION_DENIED)
+            if connect == ErrorCode::PermissionDenied =>
+        {
+            Error::PermissionDenied {
+                message: if raw_message.is_empty() {
+                    fallback_message
+                } else {
+                    raw_message.to_owned()
+                },
+                status,
+                code,
+                context: "claims.v1.ClaimsService".to_owned(),
+                endpoint: String::new(),
+                problem: None,
+                answer: None,
+            }
+        }
+        Some(ClaimErrorCode::ERROR_CODE_UNAUTHENTICATED) => Error::auth(fallback_message),
+        Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN) => Error::Api {
+            message: fallback_message,
+            code,
+            metadata: if detail.claim_id.is_empty() {
+                Vec::new()
+            } else {
+                vec![(CLAIM_ID_METADATA.to_owned(), detail.claim_id)]
+            },
+            violations: Vec::new(),
+            answer: None,
+        },
+        // The claim is recorded and paid automatically: a known outcome.
+        Some(
+            ClaimErrorCode::ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
+            | ClaimErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
+        ) => Error::Api {
+            message: fallback_message,
+            code,
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        },
+        _ if matches!(connect, ErrorCode::Unavailable | ErrorCode::Internal) => Error::Server {
+            message: fallback_message,
+            code: Some(code),
+            answer: None,
+        },
+        _ => Error::Api {
+            message: fallback_message,
+            code,
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        },
+    }
+}
+
+fn decode_claim_error_detail(detail: &ErrorDetail) -> Option<ClaimErrorDetail> {
+    if !detail.type_url.ends_with("claims.v1.ErrorDetail") {
+        return None;
+    }
+    ClaimErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
+}
+
 /// The HTTP answer behind `err`: its real status, as the transport recorded
 /// it, and the delay it asked for. `None` when the transport saw no answer.
 pub(crate) fn answer_meta(err: &ConnectError) -> Option<AnswerMeta> {
@@ -2096,7 +2235,7 @@ pub(crate) fn answer_meta(err: &ConnectError) -> Option<AnswerMeta> {
 }
 
 /// The structured code a failed answer names: the first typed detail's code
-/// (auth, orders, transfer, withdraw, ledger, alerts or the request-size
+/// (auth, orders, transfer, withdraw, ledger, alerts, claims or the request-size
 /// detail, read as given even when the detail is otherwise malformed), else
 /// a REST problem's own `code`. `None` when it names none. Diagnostic only:
 /// it never makes a refusal of the code it names.
@@ -2120,7 +2259,7 @@ pub(crate) fn answer_error_code(err: &ConnectError) -> Option<String> {
 }
 
 /// The code one typed detail names (auth, orders, transfer, withdraw,
-/// ledger, alerts or the request-size detail), as its proto name; `None` for
+/// ledger, alerts, claims or the request-size detail), as its proto name; `None` for
 /// another detail or an unset code.
 pub(crate) fn typed_detail_code(detail: &ErrorDetail) -> Option<String> {
     fn label<T: Enumeration>(code: &buffa::EnumValue<T>) -> Option<String> {
@@ -2137,6 +2276,7 @@ pub(crate) fn typed_detail_code(detail: &ErrorDetail) -> Option<String> {
         .or_else(|| decode_withdraw_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_ledger_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_alert_error_detail(detail).and_then(|d| label(&d.code)))
+        .or_else(|| decode_claim_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_request_error_detail(detail).and_then(|d| label(&d.code)))
 }
 
@@ -2894,6 +3034,16 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 violations: Vec::new(),
                 answer: None,
             };
+        }
+        if let Some(claim_detail) = decode_claim_error_detail(detail) {
+            return claim_error(
+                claim_detail,
+                err.code,
+                status,
+                raw_message,
+                fallback_message.clone(),
+                header_retry,
+            );
         }
         if let Some(ledger_detail) = decode_ledger_error_detail(detail) {
             let code = known_or_unknown_code(
