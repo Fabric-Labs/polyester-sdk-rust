@@ -99,10 +99,6 @@ procedure = "/auth.v1.AuthService/AcceptTerms"
 reason = "Terms acceptance requires an interactive JWT session; API keys are not supported."
 
 [[allowlist]]
-service = "claims.v1.ClaimsService"
-reason = "Daily claims accept main-account API keys (GetDailyClaimStatus with READ_DAILY_CLAIMS, ClaimDailyReward with CLAIM_DAILY_REWARD) but are not wrapped in this SDK yet."
-
-[[allowlist]]
 service = "rewards.v1.RewardCampaignService"
 reason = "AcknowledgeMyRewardAward and SetMyRewardDestination are session-only. ListMyRewardAwards accepts main-account API keys with READ_REWARDS but is not wrapped in this SDK yet."
 

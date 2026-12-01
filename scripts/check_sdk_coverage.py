@@ -687,6 +687,11 @@ CAPABILITY_DEFS: list[dict[str, Any]] = [
         "any_services": ["pnl.v1.ProfitAndLossService"],
     },
     {
+        "id": "daily_rewards",
+        "label": "Daily rewards (status + claim)",
+        "any_services": ["claims.v1.ClaimsService"],
+    },
+    {
         "id": "changelog",
         "label": "Product changelog (posts + changes)",
         "any_services": ["changelog.v1.ChangelogService"],
