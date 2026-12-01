@@ -46,9 +46,9 @@ pub struct TradingRateLimits {
     pub rules: Vec<TradingRateLimitRule>,
     /// The rules resolved for the calling API key, in the same order; empty
     /// for a session. The key's read rule is enforced on top of the
-    /// account's: a read is refused when either is exhausted, so pace reads
-    /// per API key too when the key has its own read rule. Its placement and
-    /// cancellation rules are informational: trading requests are not
-    /// limited per API key.
+    /// account's: a read or preview is refused when either is exhausted, so
+    /// pace reads per API key too when the key has its own read rule. Its
+    /// placement and cancellation rules are informational: orders are limited
+    /// per account only.
     pub api_key_rules: Vec<TradingRateLimitRule>,
 }

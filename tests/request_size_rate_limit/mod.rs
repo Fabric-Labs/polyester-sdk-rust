@@ -523,7 +523,7 @@ async fn resource_exhausted_without_the_size_detail_stays_a_rate_limit() {
     }
 }
 
-/// Trading reads share the root account's `TRADING_READ` limit: a refusal is
+/// Trading reads draw on the account's `TRADING_READ` limit: a refusal is
 /// the same `Error::RateLimit` an order placement raises, with its detail and
 /// delay, and the SDK sends the read once, leaving the wait to the caller.
 #[tokio::test]
