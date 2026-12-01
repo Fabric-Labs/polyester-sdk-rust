@@ -57,7 +57,8 @@ impl DailyClaimsService {
             GetDailyClaimStatusRequest::default(),
             |req, opts| client.get_daily_claim_status_with_options(req, opts),
         )
-        .await?
+        .await
+        .map_err(crate::Error::with_claims_origin)?
         .into_owned();
         daily_claim_status_from_proto(&resp)
     }
@@ -66,13 +67,14 @@ impl DailyClaimsService {
     /// transferred together, once per UTC day. Needs `CLAIM_DAILY_REWARD` on
     /// a main-account key.
     ///
-    /// `destination` names who is paid: [`SubAccountScope::Main`] the main
-    /// account, [`SubAccountScope::Id`] a sub-account the main account owns
-    /// (a shared sub-account another main account owns is refused with
-    /// [`crate::errors::claim_codes::SUBACCOUNT_NOT_FOUND`]), and
-    /// [`SubAccountScope::Default`] the configured default sub-account, or
-    /// the main account when none is configured. The destination is fixed
-    /// when today's claim is created.
+    /// `destination` names who is paid: `None` the main account, and
+    /// `Some(id)` a sub-account the main account owns (a shared sub-account
+    /// another main account owns is refused with
+    /// [`crate::errors::claim_codes::SUBACCOUNT_NOT_FOUND`]; `Some(0)` with
+    /// [`crate::Error::Validation`] before anything is sent). The client's
+    /// [`crate::Config::default_sub_account_id`] is never applied: this is a
+    /// main-account operation. The destination is fixed when today's claim
+    /// is created.
     ///
     /// The contract reads: "retries return the same claim". A claim sent
     /// again the same UTC day, with any destination, returns today's claim
@@ -81,17 +83,25 @@ impl DailyClaimsService {
     /// reset claims the next day's reward. When the outcome is unknown, a
     /// timeout or [`crate::errors::claim_codes::CLAIM_OUTCOME_UNKNOWN`]
     /// ([`crate::Error::claim_id`] names the claim) included, read
-    /// [`Self::get_status`] or claim again.
-    pub async fn claim(&self, destination: SubAccountScope) -> Result<DailyClaim> {
+    /// [`Self::get_status`] first. Claiming again is safe only on the same
+    /// UTC day: after the reset it claims the next day's reward.
+    pub async fn claim(&self, destination: Option<u64>) -> Result<DailyClaim> {
+        // Only a named sub-account is resolved (and 0 refused); omitted is
+        // always the main account, never the configured default.
+        let subaccount_id = match destination {
+            None => 0,
+            Some(id) => scope::resolve_subaccount(&self.ctx, SubAccountScope::Id(id))?.unwrap_or(0),
+        };
         let req = ClaimDailyRewardRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, destination)?.unwrap_or(0),
+            subaccount_id,
             ..Default::default()
         };
         let client = self.client();
         let resp = unary::await_auth(&self.ctx.factory, CLAIM_DAILY_REWARD, req, |req, opts| {
             client.claim_daily_reward_with_options(req, opts)
         })
-        .await?
+        .await
+        .map_err(crate::Error::with_claims_origin)?
         .into_owned();
         daily_claim_from_proto(&resp)
     }

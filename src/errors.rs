@@ -669,13 +669,19 @@ pub mod alert_codes {
 /// `AUTH_API_KEY_ACCESS_DENIED` instead
 /// ([`Error::auth_error_code`]).
 pub mod claim_codes {
-    /// Today's claim is recorded but its payout is delayed for now; it is
-    /// paid automatically. Also a [`crate::models::DailyClaimStatus`]
-    /// `payout_delay_reason`. Not retryable: read the status later.
+    /// "The claim reward is temporarily unavailable. Please try again
+    /// later." Answered `unavailable`, but nothing was paid: an
+    /// [`super::Error::Api`] with a known outcome
+    /// ([`super::Error::mutation_outcome_unknown`] is false), over ConnectRPC
+    /// and REST. Not retryable. Also a [`crate::models::DailyClaimStatus`]
+    /// `payout_delay_reason`: the recorded claim is paid automatically.
     pub const CLAIM_TEMPORARILY_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE";
     /// No reward is available for the current UTC day. Final for the day.
     pub const CLAIM_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_UNAVAILABLE";
-    /// The claim met concurrent claim activity; nothing changed. Retryable.
+    /// "The request encountered concurrent claim activity. Retry the
+    /// request." Retryable ([`super::Error::is_retryable`]) only when the
+    /// daily claims service answered it: withdraw and internal transfers use
+    /// the same code for a conflict with existing state.
     pub const CONFLICT: &str = "ERROR_CODE_CONFLICT";
     /// The claim request was not permitted (an [`super::Error::PermissionDenied`]).
     pub const PERMISSION_DENIED: &str = "ERROR_CODE_PERMISSION_DENIED";
@@ -689,14 +695,17 @@ pub mod claim_codes {
     /// The destination sub-account is owned by the main account but is not
     /// active. Final.
     pub const SUBACCOUNT_INACTIVE: &str = "ERROR_CODE_SUBACCOUNT_INACTIVE";
-    /// Reward payouts of the campaign are paused. Today's claim is kept and
-    /// paid automatically once payouts resume. Not retryable: read the
-    /// status later.
+    /// "Reward payouts for this campaign are paused. Today's claim is kept
+    /// and paid automatically once payouts resume." Answered `unavailable`,
+    /// but nothing was paid now: an [`super::Error::Api`] with a known
+    /// outcome, over ConnectRPC and REST. Not retryable: read the status
+    /// later.
     pub const CLAIM_PAYOUT_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE";
     /// Today's claim is recorded and its payout was submitted, but its
     /// result could not be confirmed. The claim is never paid twice: read
-    /// the status, or claim again to get its current state.
-    /// [`super::Error::claim_id`] names the claim, and
+    /// the status first. Claiming again is safe only on the same UTC day:
+    /// after the reset it claims the next day's reward.
+    /// [`super::Error::claim_id`] names the claim, on every transport, and
     /// [`super::Error::mutation_outcome_unknown`] is true.
     pub const CLAIM_OUTCOME_UNKNOWN: &str = "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN";
 }
@@ -905,6 +914,10 @@ pub(crate) fn is_credential_refusal_code(code: &str) -> bool {
 const EXISTING_ORDER_ID_METADATA: &str = "existing_order_id";
 /// [`Error::Api`] metadata key holding [`Error::claim_id`].
 const CLAIM_ID_METADATA: &str = "claim_id";
+/// Metadata naming the service an [`Error::Api`] came from, where a code's
+/// meaning depends on it.
+const SERVICE_METADATA: &str = "service";
+const CLAIMS_SERVICE: &str = "claims.v1.ClaimsService";
 /// [`Error::Api`] metadata key holding [`Error::cause_code`].
 const CAUSE_CODE_METADATA: &str = "cause_code";
 /// [`Error::Api`] metadata key holding [`Error::level_index`].
@@ -1560,7 +1573,11 @@ impl Error {
                     || code == order_codes::REQUEST_DEADLINE_EXCEEDED
                     || code == alert_codes::PRICE_UNAVAILABLE
                     || code == transfer_codes::DUST_BUSY
-                    || code == claim_codes::CONFLICT
+                    // "Retry the request." only as the claims service's
+                    // refusal: withdraw and internal transfers use the same
+                    // code for a conflict with existing state.
+                    || (code == claim_codes::CONFLICT
+                        && self.api_metadata(SERVICE_METADATA) == Some(CLAIMS_SERVICE))
             }
             _ => false,
         }
@@ -1918,6 +1935,16 @@ impl Error {
         self.api_metadata(CLAIM_ID_METADATA)
     }
 
+    /// Marks an [`Error::Api`] as the claims service's refusal (metadata
+    /// `service` = `claims.v1.ClaimsService`), whatever transport carried
+    /// it, so its [`claim_codes::CONFLICT`] keeps the claims meaning.
+    pub(crate) fn with_claims_origin(mut self) -> Self {
+        if let Self::Api { metadata, .. } = &mut self {
+            metadata.push((SERVICE_METADATA.to_owned(), CLAIMS_SERVICE.to_owned()));
+        }
+        self
+    }
+
     fn api_metadata(&self, key: &str) -> Option<&str> {
         match self {
             Self::Api { metadata, .. } => metadata
@@ -2189,7 +2216,8 @@ fn claim_error(
             violations: Vec::new(),
             answer: None,
         },
-        // The claim is recorded and paid automatically: a known outcome.
+        // The contract states the outcome: nothing is paid now, and a
+        // recorded claim is paid automatically. A known refusal.
         Some(
             ClaimErrorCode::ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
             | ClaimErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
@@ -2213,6 +2241,37 @@ fn claim_error(
             answer: None,
         },
     }
+}
+
+/// Whether `code`, with or without its `ERROR_CODE_` prefix, is
+/// [`claim_codes::CLAIM_OUTCOME_UNKNOWN`].
+fn is_claim_outcome_code(code: &str) -> bool {
+    format!(
+        "ERROR_CODE_{}",
+        code.trim().trim_start_matches("ERROR_CODE_")
+    ) == claim_codes::CLAIM_OUTCOME_UNKNOWN
+}
+
+/// The claim ID metadata of a REST problem that names one (a
+/// CLAIM_OUTCOME_UNKNOWN), or none.
+fn problem_claim_id_metadata(err: &ConnectError) -> Vec<(String, String)> {
+    err.details
+        .iter()
+        .find(|d| d.type_url == crate::transport::PROBLEM_CLAIM_ID_TYPE)
+        .and_then(|d| d.debug.as_ref())
+        .and_then(|d| d.get("claim_id"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(|id| vec![(CLAIM_ID_METADATA.to_owned(), id.to_owned())])
+        .unwrap_or_default()
+}
+
+/// Whether `detail` is a typed `claims.v1.ErrorDetail` naming
+/// `ERROR_CODE_CLAIM_OUTCOME_UNKNOWN`.
+pub(crate) fn is_claim_outcome_unknown(detail: &ErrorDetail) -> bool {
+    decode_claim_error_detail(detail).is_some_and(|claim| {
+        claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
+    })
 }
 
 fn decode_claim_error_detail(detail: &ErrorDetail) -> Option<ClaimErrorDetail> {
@@ -2752,7 +2811,15 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             }
         })
     });
+    // A typed claims outcome-unknown detail is read by claim_error, which
+    // keeps the claim it names, whatever the message says.
+    let claim_outcome = err.details.iter().any(|detail| {
+        decode_claim_error_detail(detail).is_some_and(|claim| {
+            claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
+        })
+    });
     if is_outcome_unknown_code(raw_message)
+        && !claim_outcome
         && !details.first().is_some_and(|detail| {
             decode_order_error_detail(detail).is_some_and(|order| {
                 is_outcome_unknown_code(&known_or_unknown_code(
@@ -2762,10 +2829,21 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             })
         })
     {
+        // A claims outcome named by its code alone (a REST problem read
+        // back, or a code-only message) keeps the REST problem's claim.
+        let claim_code = is_claim_outcome_code(raw_message);
         return Error::Api {
             message: fallback_message,
-            code: error_code_from_name(raw_message),
-            metadata: Vec::new(),
+            code: if claim_code {
+                claim_codes::CLAIM_OUTCOME_UNKNOWN.to_owned()
+            } else {
+                error_code_from_name(raw_message)
+            },
+            metadata: if claim_code {
+                problem_claim_id_metadata(&err)
+            } else {
+                Vec::new()
+            },
             violations: Vec::new(),
             answer: None,
         };
@@ -3123,11 +3201,12 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             };
         }
     }
-    let problem_code = err
+    let problem = err
         .details
         .iter()
         .find(|d| d.type_url == crate::transport::HTTP_PROBLEM_TYPE)
-        .and_then(|d| d.debug.as_ref())
+        .and_then(|d| d.debug.as_ref());
+    let problem_code = problem
         .and_then(|d| d.get("code"))
         .and_then(serde_json::Value::as_str);
     let named_code = problem_code.unwrap_or(raw_message);
@@ -3141,6 +3220,24 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
         named_code
     };
     let normalized_code = error_code_from_name(named_code);
+    // A daily reward payout delay named by a REST problem reads as its
+    // ConnectRPC detail does (claim_error): a known outcome, nothing paid.
+    let claim_code = format!(
+        "ERROR_CODE_{}",
+        named_code.trim_start_matches("ERROR_CODE_")
+    );
+    if !named_code.is_empty()
+        && (claim_code == claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
+            || claim_code == claim_codes::CLAIM_PAYOUT_UNAVAILABLE)
+    {
+        return Error::Api {
+            message: fallback_message,
+            code: claim_code,
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        };
+    }
     if err.code == ErrorCode::Unavailable
         && status == 503
         && normalized_code != "ERROR_CODE_UNAVAILABLE"
@@ -3162,10 +3259,19 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 || is_service_code_message(named_code))
             && !retryable_resource_code(&normalized_code))
     {
+        let claim_outcome = is_claim_outcome_code(named_code);
         return Error::Api {
             message: fallback_message,
-            code: error_code_from_name(named_code),
-            metadata: Vec::new(),
+            code: if claim_outcome {
+                claim_codes::CLAIM_OUTCOME_UNKNOWN.to_owned()
+            } else {
+                error_code_from_name(named_code)
+            },
+            metadata: if claim_outcome {
+                problem_claim_id_metadata(&err)
+            } else {
+                Vec::new()
+            },
             violations: Vec::new(),
             answer: None,
         };
@@ -3531,6 +3637,46 @@ mod tests {
             assert!(!matches!(mapped, Error::Auth { .. }));
             assert!(!mapped.is_retryable(), "{name}: {mapped:?}");
             assert!(mapped.mutation_outcome_unknown());
+        }
+    }
+
+    /// `ERROR_CODE_CONFLICT` is retryable only as the claims service's
+    /// refusal ("Retry the request."): withdraw and internal-transfer use the
+    /// same code for a conflict with existing state, which a retry repeats.
+    #[test]
+    fn only_a_claims_conflict_is_retryable() {
+        let transfer = TransferErrorDetail {
+            code: buffa::EnumValue::Known(TransferErrorCode::ERROR_CODE_CONFLICT),
+            ..Default::default()
+        };
+        let withdraw = WithdrawErrorDetail {
+            code: buffa::EnumValue::Known(WithdrawErrorCode::ERROR_CODE_CONFLICT),
+            ..Default::default()
+        };
+        for err in [
+            map_connect_error(
+                ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
+                    ErrorDetail::from_message("transfer.v1.ErrorDetail", &transfer),
+                ),
+            ),
+            map_connect_error(
+                ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(
+                    ErrorDetail::from_message("chain.withdraw.v1.ErrorDetail", &withdraw),
+                ),
+            ),
+            map_connect_error(
+                ConnectError::new(ErrorCode::Aborted, "conflict").with_detail(ErrorDetail {
+                    type_url: crate::transport::HTTP_PROBLEM_TYPE.into(),
+                    value: None,
+                    debug: Some(serde_json::json!({"status": 409, "code": "CONFLICT"})),
+                }),
+            ),
+        ] {
+            assert!(
+                matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_CONFLICT"),
+                "{err:?}"
+            );
+            assert!(!err.is_retryable(), "{err:?}");
         }
     }
 

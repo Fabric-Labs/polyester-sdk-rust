@@ -10,7 +10,7 @@ use buffa_types::google::protobuf::Timestamp;
 use polyester::codecs::scalars::format_uint64_id;
 use polyester::errors::claim_codes;
 use polyester::models::{
-    DailyClaimCampaign, DailyClaimPolicy, DailyClaimState, DailyClaimTransfer, SubAccountScope,
+    DailyClaimCampaign, DailyClaimPolicy, DailyClaimState, DailyClaimTransfer,
 };
 use polyester::proto::auth::v1::{AuthErrorCode, AuthErrorDetail};
 use polyester::proto::claims::v1::{
@@ -251,12 +251,7 @@ async fn status_returns_todays_reward_and_claim() {
 async fn claim_pays_the_named_destination() {
     for wire in WIRES {
         let s = server(wire, None).await;
-        let claim = s
-            .client
-            .daily_claims
-            .claim(SubAccountScope::Id(42))
-            .await
-            .expect("claim");
+        let claim = s.client.daily_claims.claim(Some(42)).await.expect("claim");
         assert_eq!(claim.claim_id, "claim-1", "{wire:?}");
         assert_eq!(claim.state, Some(DailyClaimState::Claimed), "{wire:?}");
         assert_eq!(claim.claimed_at.unwrap().seconds, RESET - 3_600, "{wire:?}");
@@ -279,36 +274,26 @@ async fn claim_pays_the_named_destination() {
     }
 }
 
-/// [`SubAccountScope::Main`] pays the main account, whatever default is
-/// configured; [`SubAccountScope::Default`] the configured default; and
+/// An omitted destination pays the main account even when the client has a
+/// default sub-account configured; a named sub-account is sent as given, and
 /// sub-account 0 is refused before anything is sent.
 #[tokio::test]
-async fn claim_destinations_follow_the_account_scope() {
+async fn an_omitted_destination_pays_the_main_account_whatever_the_default() {
     for wire in WIRES {
         let s = server(wire, Some(format_uint64_id(7))).await;
-        let main = s
-            .client
-            .daily_claims
-            .claim(SubAccountScope::Main)
-            .await
-            .expect("main");
+        let main = s.client.daily_claims.claim(None).await.expect("main");
         assert_eq!(main.subaccount_id, None, "{wire:?}");
-        s.client
-            .daily_claims
-            .claim(SubAccountScope::Default)
-            .await
-            .expect("default");
         let err = s
             .client
             .daily_claims
-            .claim(SubAccountScope::Id(0))
+            .claim(Some(0))
             .await
             .expect_err("zero");
         assert!(matches!(err, Error::Validation(_)), "{err:?}");
         let sent = s.claims.lock().unwrap();
         assert_eq!(
             sent.iter().map(|r| r.subaccount_id).collect::<Vec<_>>(),
-            vec![0, 7],
+            vec![0],
             "{wire:?}"
         );
     }
@@ -320,18 +305,8 @@ async fn claim_destinations_follow_the_account_scope() {
 async fn a_repeated_claim_returns_the_same_claim() {
     for wire in WIRES {
         let s = server(wire, None).await;
-        let first = s
-            .client
-            .daily_claims
-            .claim(SubAccountScope::Id(42))
-            .await
-            .expect("first");
-        let again = s
-            .client
-            .daily_claims
-            .claim(SubAccountScope::Main)
-            .await
-            .expect("again");
+        let first = s.client.daily_claims.claim(Some(42)).await.expect("first");
+        let again = s.client.daily_claims.claim(None).await.expect("again");
         assert_eq!(again, first, "{wire:?}");
         assert_eq!(again.subaccount_id, Some(format_uint64_id(42)), "{wire:?}");
         assert_eq!(s.http.requests.load(Ordering::SeqCst), 2, "{wire:?}");
@@ -360,11 +335,7 @@ async fn a_key_without_the_permission_is_refused() {
         })
         .await;
         let client = api_key_client(&http, wire, None);
-        let err = client
-            .daily_claims
-            .claim(SubAccountScope::Main)
-            .await
-            .expect_err("refused");
+        let err = client.daily_claims.claim(None).await.expect_err("refused");
         assert_eq!(
             err.auth_error_code(),
             Some("AUTH_API_KEY_ACCESS_DENIED"),
@@ -397,11 +368,7 @@ async fn an_unknown_claim_outcome_names_the_claim_and_is_not_retried() {
     })
     .await;
     let client = api_key_client(&http, WireFormat::Binary, None);
-    let err = client
-        .daily_claims
-        .claim(SubAccountScope::Main)
-        .await
-        .expect_err("unknown");
+    let err = client.daily_claims.claim(None).await.expect_err("unknown");
     assert!(
         matches!(&err, Error::Api { code, .. } if code == claim_codes::CLAIM_OUTCOME_UNKNOWN),
         "{err:?}"
@@ -451,11 +418,7 @@ async fn claim_refusals_keep_their_codes() {
     ] {
         let http = MockHttpServer::spawn(move |_| claim_error(status, connect, code, "")).await;
         let client = api_key_client(&http, WireFormat::Json, None);
-        let err = client
-            .daily_claims
-            .claim(SubAccountScope::Main)
-            .await
-            .expect_err("refused");
+        let err = client.daily_claims.claim(None).await.expect_err("refused");
         let name = buffa::Enumeration::proto_name(&code);
         assert!(
             matches!(&err, Error::Api { code, .. } if code == name),
@@ -480,7 +443,7 @@ async fn claim_refusals_keep_their_codes() {
     .await;
     let err = api_key_client(&http, WireFormat::Json, None)
         .daily_claims
-        .claim(SubAccountScope::Main)
+        .claim(None)
         .await
         .expect_err("denied");
     assert!(
@@ -498,7 +461,7 @@ async fn claim_refusals_keep_their_codes() {
     .await;
     let err = api_key_client(&http, WireFormat::Json, None)
         .daily_claims
-        .claim(SubAccountScope::Main)
+        .claim(None)
         .await
         .expect_err("unavailable");
     assert!(
@@ -507,4 +470,120 @@ async fn claim_refusals_keep_their_codes() {
     );
     assert!(err.mutation_outcome_unknown(), "{err:?}");
     assert_eq!(http.requests.load(Ordering::SeqCst), 1);
+}
+
+/// `CLAIM_OUTCOME_UNKNOWN` keeps its claim whatever shape the answer takes:
+/// a typed detail under a code-only ConnectRPC message, or a REST problem at
+/// 503 or 504.
+#[tokio::test]
+async fn an_unknown_claim_outcome_keeps_its_claim_on_every_shape() {
+    let check = |err: Error, shape: &str| {
+        assert!(
+            matches!(&err, Error::Api { code, .. } if code == claim_codes::CLAIM_OUTCOME_UNKNOWN),
+            "{shape}: {err:?}"
+        );
+        assert_eq!(err.claim_id(), Some("claim-1"), "{shape}: {err:?}");
+        assert!(err.mutation_outcome_unknown(), "{shape}: {err:?}");
+        assert!(!err.is_retryable(), "{shape}: {err:?}");
+    };
+    for (status, message) in [
+        (503u16, "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"),
+        (503, "CLAIM_OUTCOME_UNKNOWN"),
+        (504, "claim payout result is not confirmed yet"),
+        (504, "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN"),
+    ] {
+        let detail = ErrorDetail {
+            code: ErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN.into(),
+            claim_id: "claim-1".into(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let http = MockHttpServer::spawn(move |_| {
+            let body = json!({
+                "code": "unavailable",
+                "message": message,
+                "details": [{
+                    "type": "claims.v1.ErrorDetail",
+                    "value": base64::engine::general_purpose::STANDARD_NO_PAD.encode(&detail),
+                }],
+            })
+            .to_string();
+            HttpScript::Raw {
+                status,
+                headers: vec![("Content-Type".into(), "application/json".into())],
+                body: body.into_bytes(),
+            }
+        })
+        .await;
+        let err = api_key_client(&http, WireFormat::Binary, None)
+            .daily_claims
+            .claim(None)
+            .await
+            .expect_err("unknown");
+        check(err, &format!("{status} {message}"));
+        assert_eq!(
+            http.requests.load(Ordering::SeqCst),
+            1,
+            "{status} {message}"
+        );
+    }
+    for status in [503u16, 504] {
+        let http = MockHttpServer::spawn(move |_| {
+            let body = json!({
+                "status": 503,
+                "detail": "claim payout result is not confirmed yet",
+                "code": "CLAIM_OUTCOME_UNKNOWN",
+                "claim_id": "claim-1",
+            })
+            .to_string();
+            HttpScript::Raw {
+                status,
+                headers: vec![("Content-Type".into(), "application/problem+json".into())],
+                body: body.into_bytes(),
+            }
+        })
+        .await;
+        let err = api_key_client(&http, WireFormat::Json, None)
+            .daily_claims
+            .claim(None)
+            .await
+            .expect_err("unknown");
+        check(err, &format!("REST {status}"));
+        assert_eq!(http.requests.load(Ordering::SeqCst), 1, "{status}");
+    }
+}
+
+/// The payout delay refusals read the same from a REST problem: an
+/// `Error::Api` with a known outcome, not retryable. A REST `CONFLICT` from
+/// the claims service stays its retryable refusal.
+#[tokio::test]
+async fn rest_claim_refusals_keep_their_meaning() {
+    for (status, code, retryable) in [
+        (503u16, "CLAIM_TEMPORARILY_UNAVAILABLE", false),
+        (503, "CLAIM_PAYOUT_UNAVAILABLE", false),
+        (409, "CONFLICT", true),
+    ] {
+        let http = MockHttpServer::spawn(move |_| {
+            let body = json!({"status": status, "detail": "refused", "code": code}).to_string();
+            HttpScript::Raw {
+                status,
+                headers: vec![("Content-Type".into(), "application/problem+json".into())],
+                body: body.into_bytes(),
+            }
+        })
+        .await;
+        let err = api_key_client(&http, WireFormat::Json, None)
+            .daily_claims
+            .claim(None)
+            .await
+            .expect_err("refused");
+        let want = format!("ERROR_CODE_{code}");
+        assert!(
+            matches!(&err, Error::Api { code, .. } if *code == want),
+            "{code}: {err:?}"
+        );
+        assert!(!err.mutation_outcome_unknown(), "{code}: {err:?}");
+        assert_eq!(err.is_retryable(), retryable, "{code}: {err:?}");
+        assert_eq!(http.requests.load(Ordering::SeqCst), 1, "{code}");
+    }
 }

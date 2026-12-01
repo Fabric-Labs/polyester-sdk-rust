@@ -1154,10 +1154,10 @@ permission.
 - `claim(destination)` returns `DailyClaim`: `claim_id`, `state`,
   `claimed_at`, `rewards`, `transfers` (one transfer ID per asset; empty while
   processing), `reset_at`, `campaign` and `subaccount_id`.
-  `SubAccountScope::Main` pays the main account, `SubAccountScope::Id` a
-  sub-account the main account owns, and `SubAccountScope::Default` the
-  configured default sub-account (the main account when none is configured).
-  The destination is fixed when the day's claim is created.
+  `claim(None)` pays the main account and `claim(Some(id))` a sub-account the
+  main account owns. `Config::default_sub_account_id` is never applied: this is
+  a main-account operation. The destination is fixed when the day's claim is
+  created.
 
 The contract says a claim's "retries return the same claim": claiming again
 the same UTC day, with any destination, returns today's claim and its first
@@ -1165,18 +1165,23 @@ destination and pays nothing more. The SDK never sends a claim again by
 itself, since one sent after the day's reset claims the next day's reward.
 When the outcome is unknown (a timeout, `Error::mutation_outcome_unknown`, or
 `errors::claim_codes::CLAIM_OUTCOME_UNKNOWN` with the claim in
-`Error::claim_id`), read `get_status` or claim again. Other refusals keep
+`Error::claim_id`, on every transport), read `get_status` first, as the example
+below does. Claiming again is safe only on the same UTC day: after the reset it
+claims the next day's reward. Other refusals keep
 their `claims.v1.ErrorCode` in `Error::Api`'s `code`, listed in
 `errors::claim_codes`: `CLAIM_UNAVAILABLE` (no reward today),
 `SOCIAL_VERIFICATION_REQUIRED` (verify an X or Discord account first),
-`SUBACCOUNT_NOT_FOUND` and `SUBACCOUNT_INACTIVE` (the destination),
-`CLAIM_PAYOUT_UNAVAILABLE` and `CLAIM_TEMPORARILY_UNAVAILABLE` (the claim is
-kept and paid automatically) and `CONFLICT` (retryable).
+`SUBACCOUNT_NOT_FOUND` and `SUBACCOUNT_INACTIVE` (the destination) and
+`CONFLICT` (retryable). `CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is
+temporarily unavailable. Please try again later.") and
+`CLAIM_PAYOUT_UNAVAILABLE` ("Today's claim is kept and paid automatically once
+payouts resume.") are `Error::Api` refusals with a known outcome: nothing was
+paid, `Error::mutation_outcome_unknown` is false, and neither is retryable.
 
 A daily claim, run once a day:
 
 ```rust,no_run
-use polyester::models::{DailyClaimState, SubAccountScope};
+use polyester::models::DailyClaimState;
 use polyester::{Client, Config};
 
 #[tokio::main]
@@ -1192,7 +1197,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("nothing to claim today: {:?}", status.state);
         return Ok(());
     }
-    match client.daily_claims.claim(SubAccountScope::Main).await {
+    match client.daily_claims.claim(None).await {
         Ok(claim) => {
             for reward in &claim.rewards {
                 println!("{}: {} (1e-18 units)", reward.asset_code, reward.amount.as_scaled());

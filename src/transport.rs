@@ -610,6 +610,20 @@ fn classify_failed_response(
             debug: serde_json::to_value(problem).ok(),
         });
     }
+    // The claim a REST CLAIM_OUTCOME_UNKNOWN problem names, for
+    // crate::Error::claim_id.
+    if let Some(claim_id) = is_json
+        .then(|| serde_json::from_slice::<serde_json::Value>(body).ok())
+        .flatten()
+        .and_then(|value| value.get("claim_id")?.as_str().map(str::to_owned))
+        .filter(|claim_id| !claim_id.is_empty())
+    {
+        err = err.with_detail(ErrorDetail {
+            type_url: PROBLEM_CLAIM_ID_TYPE.into(),
+            value: None,
+            debug: Some(serde_json::json!({ "claim_id": claim_id })),
+        });
+    }
     Some(err)
 }
 
@@ -722,6 +736,18 @@ fn classify_failed_response_inner(
             })
             .or_else(|| outcome.clone())
             .unwrap_or_else(|| bare_http_message(status, body));
+        // A typed claims outcome-unknown detail travels as it is, so its
+        // claim ID survives the 504 (see crate::errors::claim_error).
+        if let Some(claim) = body_details
+            .iter()
+            .find(|detail| crate::errors::is_claim_outcome_unknown(detail))
+        {
+            return Some(
+                ConnectError::new(ErrorCode::DeadlineExceeded, message)
+                    .with_http_status(status)
+                    .with_detail(claim.clone()),
+            );
+        }
         if let Some(outcome) = outcome {
             use crate::proto::orders::v1::{
                 ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail,
@@ -1316,6 +1342,9 @@ fn build_http_client(api_url: &str) -> Result<GatewayTransport> {
 }
 
 pub(crate) const HTTP_PROBLEM_TYPE: &str = "polyester.sdk.http_problem";
+/// Marks the `claim_id` of a REST problem (a CLAIM_OUTCOME_UNKNOWN), in
+/// `debug.claim_id`.
+pub(crate) const PROBLEM_CLAIM_ID_TYPE: &str = "polyester.sdk.problem_claim_id";
 
 #[cfg(test)]
 mod tests {
