@@ -5736,6 +5736,119 @@ async fn l2_stop_all_trading_cancels_live_triggers_before_the_orders() {
     assert_eq!(cancel_all.request_id, "stop-all-1");
 }
 
+// A retried stop_all_trading, say after a timeout, cancels the orders and
+// triggers placed since the first call, as a fresh call would. The server
+// replays a cancel-all request id it has seen, as the API does: the first
+// answer, covering no order admitted since. So the retry's cancel-all must
+// carry a fresh request id.
+#[tokio::test]
+async fn l2_a_retried_stop_all_trading_cancels_what_was_placed_since_the_first_call() {
+    use polyester::models::StopAllTradingScope;
+    use polyester::proto::orders::v1::{CancelAllOrdersRequest, CancelAllOrdersResponse};
+    use polyester::proto::triggers::v1::{
+        CancelTriggerRequest, CancelTriggerResponse, ListTriggersResponse, Trigger, TriggerStatus,
+    };
+    use std::collections::{BTreeSet, HashMap};
+
+    #[derive(Default)]
+    struct Exchange {
+        open_orders: BTreeSet<u64>,
+        live: BTreeSet<u64>,
+        request_ids: Vec<String>,
+        replies: HashMap<String, u32>,
+    }
+    let exchange = Arc::new(std::sync::Mutex::new(Exchange {
+        open_orders: [1, 2].into(),
+        live: [11].into(),
+        ..Default::default()
+    }));
+    let state = exchange.clone();
+    let http = MockHttpServer::spawn(move |request| {
+        let mut exchange = state.lock().unwrap();
+        match request.path.as_str() {
+            LIST_TRIGGERS_PATH => connect_proto_ok(&ListTriggersResponse {
+                triggers: exchange
+                    .live
+                    .iter()
+                    .map(|&id| Trigger {
+                        trigger_id: id,
+                        status: TriggerStatus::STATUS_ARMED.into(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            "/triggers.v1.TriggersService/CancelTrigger" => {
+                let req = CancelTriggerRequest::decode_from_slice(&request.body).unwrap();
+                exchange.live.remove(&req.trigger_id);
+                connect_proto_ok(&CancelTriggerResponse {
+                    trigger_id: req.trigger_id,
+                    status: TriggerStatus::STATUS_CANCELED.into(),
+                    ..Default::default()
+                })
+            }
+            "/orders.v1.OrdersService/CancelAllOrders" => {
+                let req = CancelAllOrdersRequest::decode_from_slice(&request.body).unwrap();
+                exchange.request_ids.push(req.request_id.clone());
+                let canceled = match exchange.replies.get(&req.request_id) {
+                    Some(&replayed) => replayed,
+                    None => {
+                        let canceled = exchange.open_orders.len() as u32;
+                        exchange.open_orders.clear();
+                        exchange.replies.insert(req.request_id.clone(), canceled);
+                        canceled
+                    }
+                };
+                connect_proto_ok(&CancelAllOrdersResponse {
+                    status:
+                        polyester::proto::orders::v1::cancel_all_orders_response::Status::SUBMITTED
+                            .into(),
+                    matched_orders: canceled,
+                    submitted_cancels: canceled,
+                    ..Default::default()
+                })
+            }
+            _ => hardening_support::HttpScript::NotFound,
+        }
+    })
+    .await;
+    let client = api_key_client(&http);
+
+    client
+        .stop_all_trading(StopAllTradingScope::default())
+        .await
+        .expect("first stop");
+    {
+        let mut exchange = exchange.lock().unwrap();
+        exchange.open_orders.insert(3);
+        exchange.live.insert(12);
+    }
+    let retry = client
+        .stop_all_trading(StopAllTradingScope::default())
+        .await
+        .expect("retried stop");
+
+    let exchange = exchange.lock().unwrap();
+    assert!(
+        exchange.open_orders.is_empty(),
+        "the retry left orders {:?} working",
+        exchange.open_orders
+    );
+    assert!(
+        exchange.live.is_empty(),
+        "the retry left triggers {:?}",
+        exchange.live
+    );
+    assert_eq!(retry.canceled_trigger_ids.len(), 1);
+    assert_eq!(retry.orders.matched_orders, 1);
+    let ids = &exchange.request_ids;
+    assert_eq!(ids.len(), 2);
+    assert!(
+        !ids[0].is_empty() && !ids[1].is_empty() && ids[0] != ids[1],
+        "{ids:?}"
+    );
+}
+
 // A page token seen earlier in the run, not only the one just sent, is a
 // pagination cycle: stop_all_trading stops listing and cancels nothing.
 #[tokio::test]
