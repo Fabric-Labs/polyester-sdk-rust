@@ -1306,6 +1306,12 @@ pub struct CancelAllOpts {
 
 /// Scope of [`crate::Client::stop_all_trading`]: one account (or sub-account)
 /// and optionally one market.
+///
+/// It takes no request id: every `stop_all_trading` call, a retry included,
+/// cancels fresh. The trigger cancels carry no request id, and the cancel-all
+/// is sent with a request id generated for that call alone. A reused
+/// cancel-all request id would replay the first answer and leave working
+/// every order admitted since.
 #[derive(Debug, Clone, Default)]
 pub struct StopAllTradingScope {
     /// Sub-account to stop (see [`SubAccountScope`]).
@@ -1313,11 +1319,6 @@ pub struct StopAllTradingScope {
     /// Market to stop, such as `BTC-USDT`; `None` stops every market. A
     /// blank one is refused before anything is canceled.
     pub symbol: Option<String>,
-    /// Request id of the final cancel-all; generated when omitted. Reuse it
-    /// when retrying the same stop after an ambiguous failure. It is sent
-    /// exactly as given: a blank or padded one is refused before anything is
-    /// canceled.
-    pub request_id: Option<String>,
 }
 
 /// One live trigger [`crate::Client::stop_all_trading`] could not cancel.

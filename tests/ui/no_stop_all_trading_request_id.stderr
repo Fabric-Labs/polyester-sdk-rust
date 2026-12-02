@@ -1,0 +1,7 @@
+error[E0560]: struct `StopAllTradingScope` has no field named `request_id`
+ --> tests/ui/no_stop_all_trading_request_id.rs:9:9
+  |
+9 |         request_id: Some("stop-1".into()),
+  |         ^^^^^^^^^^ `StopAllTradingScope` does not have this field
+  |
+  = note: available fields are: `subaccount_id`, `symbol`
