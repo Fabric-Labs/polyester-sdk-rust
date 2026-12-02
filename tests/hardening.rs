@@ -5690,10 +5690,7 @@ async fn l2_stop_all_trading_cancels_live_triggers_before_the_orders() {
     .await;
     let client = api_key_client(&http);
     let result = client
-        .stop_all_trading(StopAllTradingScope {
-            request_id: Some("stop-all-1".into()),
-            ..Default::default()
-        })
+        .stop_all_trading(StopAllTradingScope::default())
         .await
         .expect("stop all trading");
 
@@ -5733,7 +5730,10 @@ async fn l2_stop_all_trading_cancels_live_triggers_before_the_orders() {
         assert_eq!(req.page_token, if n == 0 { "" } else { "page-2" });
     }
     let cancel_all = CancelAllOrdersRequest::decode_from_slice(&calls[5].1).unwrap();
-    assert_eq!(cancel_all.request_id, "stop-all-1");
+    assert!(
+        !cancel_all.request_id.is_empty(),
+        "the cancel-all gets a generated request id"
+    );
 }
 
 // A retried stop_all_trading, say after a timeout, cancels the orders and

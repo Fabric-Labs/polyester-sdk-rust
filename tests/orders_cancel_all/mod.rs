@@ -291,32 +291,14 @@ async fn cancel_all_without_filters_still_sends() {
     }
 }
 
-/// `stop_all_trading` refuses a blank symbol, or a request ID its cancel-all
-/// would refuse, before it lists or cancels any trigger.
+/// `stop_all_trading` refuses a blank symbol before it lists or cancels any
+/// trigger.
 #[tokio::test]
 async fn stop_all_trading_refuses_blank_filters_before_sending() {
-    for scope in [
-        StopAllTradingScope {
-            symbol: Some(" ".into()),
-            ..Default::default()
-        },
-        StopAllTradingScope {
-            request_id: Some("stop-1 ".into()),
-            ..Default::default()
-        },
-        StopAllTradingScope {
-            request_id: Some(String::new()),
-            ..Default::default()
-        },
-        StopAllTradingScope {
-            request_id: Some("bad!key".into()),
-            ..Default::default()
-        },
-        StopAllTradingScope {
-            request_id: Some("r".repeat(65)),
-            ..Default::default()
-        },
-    ] {
+    for scope in [StopAllTradingScope {
+        symbol: Some(" ".into()),
+        ..Default::default()
+    }] {
         let s = server_with(WireFormat::Binary, Catalogs::Pending).await;
         let label = format!("{scope:?}");
         let err = tokio::time::timeout(Duration::from_secs(5), s.client.stop_all_trading(scope))

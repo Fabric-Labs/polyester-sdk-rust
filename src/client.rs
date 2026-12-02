@@ -728,20 +728,25 @@ impl Client {
     /// [`StopAllTradingResult::trigger_failures`] (each listed leg of an OCO
     /// whose cancel failed). An error listing the triggers returns before
     /// anything is canceled; an error of the final cancel-all is returned as
-    /// is. A blank `symbol`, or a `request_id` the cancel-all would refuse,
-    /// is refused before anything is listed or canceled.
+    /// is. A blank `symbol` is refused before anything is listed or canceled.
+    ///
+    /// Every call, a retry included, cancels every trigger and open order
+    /// live when it runs: its cancel-all gets a fresh request id (see
+    /// [`StopAllTradingScope`]). After a timeout or an unknown outcome, call
+    /// it again.
     pub async fn stop_all_trading(
         &self,
         scope: StopAllTradingScope,
     ) -> Result<StopAllTradingResult> {
+        // No request_id: the cancel-all generates a fresh one, so a retried
+        // stop never replays an earlier cancel-all.
         let cancel_all = CancelAllOpts {
             symbol: scope.symbol.clone(),
             subaccount_id: scope.subaccount_id,
-            request_id: scope.request_id.clone(),
             ..Default::default()
         };
-        // The final cancel-all refuses a blank symbol or a request ID it would
-        // not send as given: refuse it here, before any trigger is canceled.
+        // The final cancel-all refuses a blank symbol: refuse it here, before
+        // any trigger is canceled.
         crate::services::OrdersService::check_cancel_all(&cancel_all)?;
         // Each cancel to send, in listing order: a trigger (no OCO ID), or an
         // OCO with the legs listed.
