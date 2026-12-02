@@ -5736,6 +5736,147 @@ async fn l2_stop_all_trading_cancels_live_triggers_before_the_orders() {
     );
 }
 
+/// Open orders and live triggers for the stop_all_trading kill-switch tests.
+/// CancelAllOrders cancels the orders, and with include_triggers the triggers
+/// too, as the API does.
+#[derive(Default)]
+struct KillSwitchExchange {
+    open_orders: std::collections::BTreeSet<u64>,
+    live: std::collections::BTreeSet<u64>,
+    /// Fail every ListTriggers.
+    list_refused: bool,
+    /// A trigger the account creates once a listing has answered.
+    created_after_listing: Option<u64>,
+    include_triggers: Vec<bool>,
+}
+
+async fn kill_switch_server(exchange: Arc<std::sync::Mutex<KillSwitchExchange>>) -> MockHttpServer {
+    use polyester::proto::orders::v1::{CancelAllOrdersRequest, CancelAllOrdersResponse};
+    use polyester::proto::triggers::v1::{
+        CancelTriggerRequest, CancelTriggerResponse, ListTriggersResponse, Trigger, TriggerStatus,
+    };
+    MockHttpServer::spawn(move |request| {
+        let mut exchange = exchange.lock().unwrap();
+        match request.path.as_str() {
+            LIST_TRIGGERS_PATH if exchange.list_refused => json_body(
+                503,
+                "application/json",
+                r#"{"code":"unavailable","message":"listing unavailable"}"#,
+            ),
+            LIST_TRIGGERS_PATH => {
+                let page = ListTriggersResponse {
+                    triggers: exchange
+                        .live
+                        .iter()
+                        .map(|&id| Trigger {
+                            trigger_id: id,
+                            status: TriggerStatus::STATUS_ARMED.into(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                };
+                if let Some(id) = exchange.created_after_listing {
+                    exchange.live.insert(id);
+                }
+                connect_proto_ok(&page)
+            }
+            "/triggers.v1.TriggersService/CancelTrigger" => {
+                let req = CancelTriggerRequest::decode_from_slice(&request.body).unwrap();
+                exchange.live.remove(&req.trigger_id);
+                connect_proto_ok(&CancelTriggerResponse {
+                    trigger_id: req.trigger_id,
+                    status: TriggerStatus::STATUS_CANCELED.into(),
+                    ..Default::default()
+                })
+            }
+            "/orders.v1.OrdersService/CancelAllOrders" => {
+                let req = CancelAllOrdersRequest::decode_from_slice(&request.body).unwrap();
+                exchange.include_triggers.push(req.include_triggers);
+                let canceled = exchange.open_orders.len() as u32;
+                exchange.open_orders.clear();
+                let mut stopped = 0;
+                if req.include_triggers {
+                    stopped = exchange.live.len() as u32;
+                    exchange.live.clear();
+                }
+                connect_proto_ok(&CancelAllOrdersResponse {
+                    status:
+                        polyester::proto::orders::v1::cancel_all_orders_response::Status::SUBMITTED
+                            .into(),
+                    matched_orders: canceled,
+                    submitted_cancels: canceled,
+                    matched_triggers: stopped,
+                    ..Default::default()
+                })
+            }
+            _ => hardening_support::HttpScript::NotFound,
+        }
+    })
+    .await
+}
+
+// stop_all_trading is a kill switch: when the triggers cannot be listed, the
+// open orders are still canceled.
+#[tokio::test]
+async fn l2_stop_all_trading_cancels_the_orders_when_the_triggers_cannot_be_listed() {
+    use polyester::models::StopAllTradingScope;
+    let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+        open_orders: [1, 2].into(),
+        live: [11].into(),
+        list_refused: true,
+        ..Default::default()
+    }));
+    let http = kill_switch_server(exchange.clone()).await;
+    let client = api_key_client(&http);
+
+    let _ = client
+        .stop_all_trading(StopAllTradingScope::default())
+        .await;
+
+    let exchange = exchange.lock().unwrap();
+    assert!(
+        exchange.open_orders.is_empty() && exchange.live.is_empty(),
+        "a refused listing left orders {:?} and triggers {:?} working",
+        exchange.open_orders,
+        exchange.live
+    );
+}
+
+// A trigger created while stop_all_trading runs is stopped too: the cancel-all
+// sets include_triggers, which stops every matching trigger created before the
+// request is accepted.
+#[tokio::test]
+async fn l2_stop_all_trading_stops_a_trigger_created_while_it_runs() {
+    use polyester::models::StopAllTradingScope;
+    let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+        open_orders: [1, 2].into(),
+        live: [11].into(),
+        created_after_listing: Some(99),
+        ..Default::default()
+    }));
+    let http = kill_switch_server(exchange.clone()).await;
+    let client = api_key_client(&http);
+
+    client
+        .stop_all_trading(StopAllTradingScope::default())
+        .await
+        .expect("stop all trading");
+
+    let exchange = exchange.lock().unwrap();
+    assert!(
+        exchange.live.is_empty() && exchange.open_orders.is_empty(),
+        "triggers {:?} and orders {:?} were left working",
+        exchange.live,
+        exchange.open_orders
+    );
+    assert_eq!(
+        exchange.include_triggers,
+        [true],
+        "one cancel-all with include_triggers"
+    );
+}
+
 // A retried stop_all_trading, say after a timeout, cancels the orders and
 // triggers placed since the first call, as a fresh call would. The server
 // replays a cancel-all request id it has seen, as the API does: the first
