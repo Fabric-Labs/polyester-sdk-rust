@@ -1706,18 +1706,18 @@ event carries `fire_refusal_reason` `trigger_stopping`, and it then ends
 canceled `cancel_all`. Without `include_triggers`, an attached stop-loss, take-profit or
 trailing leg whose working exit order a cancel-all cancels ends, and with
 `oco` so do its siblings, so the position loses that protection.
-`stop_all_trading` pages through the live
-triggers (`created`, `armed`, `running`, `paused`), cancels each, then cancels
-all open orders, so an order a trigger places before its cancel is still
-canceled. The two legs of an OCO are canceled once, together, by their
-`order_list_id`. A trigger or OCO that has ended since the listing (its cancel
-is refused `ERROR_CODE_TRIGGER_STATUS_INVALID` or
-`ERROR_CODE_TRIGGER_NOT_FOUND`) is stopped, not failed. Triggers it could not
-cancel for any other reason are listed in `trigger_failures`. It takes no
-request id: every call, a retry included, cancels the triggers and orders live
-when it runs, with a cancel-all request id generated for that call, so a retry
-never replays an earlier cancel-all and leaves an order placed since working.
-After a timeout or an unknown outcome, call it again.
+`stop_all_trading` is one such cancel-all with `include_triggers: true`: it
+stops every trigger created before the request is accepted (attached legs and
+both legs of an OCO included) and cancels every open order, those triggers
+placed included; none of those triggers places an order after the response.
+It lists no triggers first, so no listing can fail before the orders are
+canceled, and a trigger created while it runs is stopped too.
+`StopAllTradingResult::orders` counts the stopped triggers in
+`matched_triggers` and the orders in `matched_orders`. It takes no request id:
+every call, a retry included, cancels the triggers and orders live when it
+runs, with a cancel-all request id generated for that call, so a retry never
+replays an earlier cancel-all and leaves an order placed since working. After
+a timeout or an unknown outcome, call it again.
 
 `triggers.get` / `get_by_id` and `triggers.list` / `list_with` read your own
 writes: once a create, modify, pause or resume has answered, they return the

@@ -7,10 +7,7 @@ use crate::environment::{
     parse_polyester_environment,
 };
 use crate::errors::{Error, Result};
-use crate::models::{
-    CancelAllOpts, ListTriggersOpts, StopAllTradingFailure, StopAllTradingResult,
-    StopAllTradingScope,
-};
+use crate::models::{CancelAllOpts, StopAllTradingResult, StopAllTradingScope};
 use crate::services::{
     AddressBookService, AlertsService, ApiKeysService, AuthService, BalancesService,
     ChainAnalyticsService, ChangelogService, DailyClaimsService, DepositService,
@@ -29,10 +26,6 @@ use std::time::Duration;
 use tokio::sync::OnceCell;
 
 use crate::realtime::Client as RealtimeClient;
-
-/// Triggers per `ListTriggers` page in [`Client::stop_all_trading`]: the
-/// server's maximum.
-const STOP_ALL_TRADING_PAGE_LIMIT: u32 = 1000;
 
 /// Client configuration.
 #[derive(Clone)]
@@ -706,29 +699,20 @@ impl Client {
         crate::realtime::lock_unpoisoned(&self.catalog_last_error).clone()
     }
 
-    /// Stop all automated and resting trading of `scope`: cancel every live
-    /// trigger, then every open order.
+    /// Stop all automated and resting trading of `scope`: one
+    /// [`OrdersService::cancel_all_with`] with `include_triggers`.
     ///
-    /// Cancel-all and the dead-man switch cancel open orders, never
-    /// triggers: a stop-loss, take-profit or trailing stop that has not fired
-    /// stays armed, a TWAP keeps running, and a paused trigger stays paused.
-    /// This pages through the triggers in the live statuses (`created`,
-    /// `armed`, `running`, `paused`, attached legs included, up to 1000 per
-    /// page), cancels each one, and only then cancels all open orders, so an
-    /// order a trigger places before its cancel is still canceled. The two
-    /// legs of an OCO are canceled together, once, with
-    /// [`TriggersService::cancel_oco_by_id`] by their `order_list_id`, since
-    /// canceling one leg ends the other.
+    /// It stops every matching trigger created before the request is
+    /// accepted, attached legs and both legs of an OCO included, and cancels
+    /// every matching open order, those triggers placed included. None of
+    /// those triggers places an order after the answer.
+    /// [`StopAllTradingResult::orders`] counts the stopped triggers in
+    /// `matched_triggers` and the orders in `matched_orders`; it confirms
+    /// admission, not completion. A blank `symbol` is refused before anything
+    /// is sent.
     ///
-    /// A trigger or OCO whose cancel is refused because it has ended since
-    /// the listing ([`Error::is_trigger_already_ended`], or
-    /// `ERROR_CODE_TRIGGER_NOT_FOUND`), after a fill or an expiry for
-    /// example, is stopped, not failed. A trigger whose cancel fails
-    /// otherwise does not stop the run; it is listed in
-    /// [`StopAllTradingResult::trigger_failures`] (each listed leg of an OCO
-    /// whose cancel failed). An error listing the triggers returns before
-    /// anything is canceled; an error of the final cancel-all is returned as
-    /// is. A blank `symbol` is refused before anything is listed or canceled.
+    /// It lists no triggers first, so no listing can fail before the orders
+    /// are canceled, and a trigger created while it runs is stopped too.
     ///
     /// Every call, a retry included, cancels every trigger and open order
     /// live when it runs: its cancel-all gets a fresh request id (see
@@ -740,103 +724,17 @@ impl Client {
     ) -> Result<StopAllTradingResult> {
         // No request_id: the cancel-all generates a fresh one, so a retried
         // stop never replays an earlier cancel-all.
-        let cancel_all = CancelAllOpts {
-            symbol: scope.symbol.clone(),
-            subaccount_id: scope.subaccount_id,
-            ..Default::default()
-        };
-        // The final cancel-all refuses a blank symbol: refuse it here, before
-        // any trigger is canceled.
-        crate::services::OrdersService::check_cancel_all(&cancel_all)?;
-        // Each cancel to send, in listing order: a trigger (no OCO ID), or an
-        // OCO with the legs listed.
-        let mut targets: Vec<(Option<String>, Vec<String>)> = Vec::new();
-        let mut oco_targets = std::collections::HashMap::<String, usize>::new();
-        let mut seen_triggers = std::collections::HashSet::new();
-        let mut seen_tokens = std::collections::HashSet::new();
-        let mut page_token = None;
-        loop {
-            let page = self
-                .triggers
-                .list_with(ListTriggersOpts {
-                    symbol: scope.symbol.clone(),
-                    status: ["created", "armed", "running", "paused"]
-                        .map(str::to_owned)
-                        .to_vec(),
-                    limit: Some(STOP_ALL_TRADING_PAGE_LIMIT),
-                    page_token: page_token.clone(),
-                    subaccount_id: scope.subaccount_id,
-                    ..Default::default()
-                })
-                .await?;
-            for trigger in page.triggers {
-                if !seen_triggers.insert(trigger.trigger_id.clone()) {
-                    continue;
-                }
-                match trigger.order_list_id {
-                    Some(oco) => match oco_targets.get(&oco) {
-                        Some(&i) => targets[i].1.push(trigger.trigger_id),
-                        None => {
-                            oco_targets.insert(oco.clone(), targets.len());
-                            targets.push((Some(oco), vec![trigger.trigger_id]));
-                        }
-                    },
-                    None => targets.push((None, vec![trigger.trigger_id])),
-                }
-            }
-            if page.next_page_token.is_empty() {
-                break;
-            }
-            if !seen_tokens.insert(page.next_page_token.clone()) {
-                return Err(Error::response_contract(
-                    "ListTriggers pagination",
-                    "next_page_token repeats an earlier page_token",
-                ));
-            }
-            page_token = Some(page.next_page_token);
-        }
-
-        let mut canceled_trigger_ids = Vec::new();
-        let mut trigger_failures = Vec::new();
-        for (oco, legs) in targets {
-            let canceled = match &oco {
-                Some(oco) => self
-                    .triggers
-                    .cancel_oco_by_id(oco, scope.subaccount_id)
-                    .await
-                    .map(drop),
-                None => self
-                    .triggers
-                    .cancel_by_id(&legs[0], scope.subaccount_id)
-                    .await
-                    .map(drop),
-            };
-            match canceled {
-                Ok(()) => canceled_trigger_ids.extend(legs),
-                Err(error) if stop_all_already_ended(&error) => {}
-                Err(error) => trigger_failures.extend(legs.into_iter().map(|trigger_id| {
-                    StopAllTradingFailure {
-                        trigger_id,
-                        error: error.clone(),
-                    }
-                })),
-            }
-        }
-
-        let orders = self.orders.cancel_all_with(cancel_all).await?;
-        Ok(StopAllTradingResult {
-            canceled_trigger_ids,
-            trigger_failures,
-            orders,
-        })
+        let orders = self
+            .orders
+            .cancel_all_with(CancelAllOpts {
+                symbol: scope.symbol,
+                subaccount_id: scope.subaccount_id,
+                include_triggers: true,
+                ..Default::default()
+            })
+            .await?;
+        Ok(StopAllTradingResult { orders })
     }
-}
-
-/// A cancel refused because the trigger or OCO, listed as live, has ended
-/// since: [`Client::stop_all_trading`] counts it as stopped.
-fn stop_all_already_ended(error: &Error) -> bool {
-    error.is_trigger_already_ended()
-        || error.auth_error_code() == Some(crate::errors::order_codes::TRIGGER_NOT_FOUND)
 }
 
 /// One of the two catalogs the client loads when it is created.
