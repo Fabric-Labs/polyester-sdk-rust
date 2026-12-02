@@ -5622,118 +5622,213 @@ async fn l2_session_only_refusal_is_session_required_on_connect_and_rest() {
     }
 }
 
-// Cancel-all cancels open orders, never triggers. stop_all_trading pages
-// through the live triggers, cancels each, and only then cancels all orders.
-#[tokio::test]
-async fn l2_stop_all_trading_cancels_live_triggers_before_the_orders() {
-    use polyester::models::StopAllTradingScope;
+/// Open orders and live triggers for the stop_all_trading kill-switch tests.
+/// CancelAllOrders cancels the orders, and with include_triggers the triggers
+/// too, as the API does.
+#[derive(Default)]
+struct KillSwitchExchange {
+    open_orders: std::collections::BTreeSet<u64>,
+    live: std::collections::BTreeSet<u64>,
+    /// Fail every ListTriggers.
+    list_refused: bool,
+    /// A trigger the account creates once a listing has answered.
+    created_after_listing: Option<u64>,
+    /// When set, the CancelAllOrders answer, whatever was matched.
+    answer: Option<polyester::proto::orders::v1::CancelAllOrdersResponse>,
+    include_triggers: Vec<bool>,
+}
+
+async fn kill_switch_server(exchange: Arc<std::sync::Mutex<KillSwitchExchange>>) -> MockHttpServer {
     use polyester::proto::orders::v1::{CancelAllOrdersRequest, CancelAllOrdersResponse};
     use polyester::proto::triggers::v1::{
-        CancelTriggerRequest, CancelTriggerResponse, ListTriggersRequest, ListTriggersResponse,
-        Trigger, TriggerStatus,
+        CancelTriggerRequest, CancelTriggerResponse, ListTriggersResponse, Trigger, TriggerStatus,
     };
-
-    const CANCEL_TRIGGER: &str = "/triggers.v1.TriggersService/CancelTrigger";
-    const CANCEL_ALL: &str = "/orders.v1.OrdersService/CancelAllOrders";
-    let calls = Arc::new(std::sync::Mutex::new(Vec::<(String, Vec<u8>)>::new()));
-    let seen = calls.clone();
-    let http = MockHttpServer::spawn(move |request| {
-        seen.lock()
-            .unwrap()
-            .push((request.path.clone(), request.body.clone()));
-        let trigger = |id| Trigger {
-            trigger_id: id,
-            status: TriggerStatus::STATUS_ARMED.into(),
-            ..Default::default()
-        };
+    MockHttpServer::spawn(move |request| {
+        let mut exchange = exchange.lock().unwrap();
         match request.path.as_str() {
+            LIST_TRIGGERS_PATH if exchange.list_refused => json_body(
+                503,
+                "application/json",
+                r#"{"code":"unavailable","message":"listing unavailable"}"#,
+            ),
             LIST_TRIGGERS_PATH => {
-                let req = ListTriggersRequest::decode_from_slice(&request.body).unwrap();
-                if req.page_token.is_empty() {
-                    connect_proto_ok(&ListTriggersResponse {
-                        triggers: vec![trigger(11), trigger(12)],
-                        next_page_token: "page-2".into(),
-                        ..Default::default()
-                    })
-                } else {
-                    connect_proto_ok(&ListTriggersResponse {
-                        triggers: vec![trigger(13)],
-                        ..Default::default()
-                    })
+                let page = ListTriggersResponse {
+                    triggers: exchange
+                        .live
+                        .iter()
+                        .map(|&id| Trigger {
+                            trigger_id: id,
+                            status: TriggerStatus::STATUS_ARMED.into(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                };
+                if let Some(id) = exchange.created_after_listing {
+                    exchange.live.insert(id);
                 }
+                connect_proto_ok(&page)
             }
-            CANCEL_TRIGGER => {
+            "/triggers.v1.TriggersService/CancelTrigger" => {
                 let req = CancelTriggerRequest::decode_from_slice(&request.body).unwrap();
-                if req.trigger_id == 12 {
-                    return json_body(
-                        403,
-                        "application/json",
-                        r#"{"code":"permission_denied","message":"permission denied"}"#,
-                    );
-                }
+                exchange.live.remove(&req.trigger_id);
                 connect_proto_ok(&CancelTriggerResponse {
                     trigger_id: req.trigger_id,
                     status: TriggerStatus::STATUS_CANCELED.into(),
                     ..Default::default()
                 })
             }
-            CANCEL_ALL => connect_proto_ok(&CancelAllOrdersResponse {
-                status: polyester::proto::orders::v1::cancel_all_orders_response::Status::SUBMITTED
-                    .into(),
-                matched_orders: 2,
-                submitted_cancels: 2,
-                ..Default::default()
-            }),
+            "/orders.v1.OrdersService/CancelAllOrders" => {
+                let req = CancelAllOrdersRequest::decode_from_slice(&request.body).unwrap();
+                exchange.include_triggers.push(req.include_triggers);
+                if let Some(answer) = &exchange.answer {
+                    return connect_proto_ok(answer);
+                }
+                let canceled = exchange.open_orders.len() as u32;
+                exchange.open_orders.clear();
+                let mut stopped = 0;
+                if req.include_triggers {
+                    stopped = exchange.live.len() as u32;
+                    exchange.live.clear();
+                }
+                connect_proto_ok(&CancelAllOrdersResponse {
+                    status:
+                        polyester::proto::orders::v1::cancel_all_orders_response::Status::SUBMITTED
+                            .into(),
+                    matched_orders: canceled,
+                    submitted_cancels: canceled,
+                    matched_triggers: stopped,
+                    ..Default::default()
+                })
+            }
             _ => hardening_support::HttpScript::NotFound,
         }
     })
-    .await;
+    .await
+}
+
+// stop_all_trading is a kill switch: when the triggers cannot be listed, the
+// open orders are still canceled.
+#[tokio::test]
+async fn l2_stop_all_trading_cancels_the_orders_when_the_triggers_cannot_be_listed() {
+    use polyester::models::StopAllTradingScope;
+    let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+        open_orders: [1, 2].into(),
+        live: [11].into(),
+        list_refused: true,
+        ..Default::default()
+    }));
+    let http = kill_switch_server(exchange.clone()).await;
     let client = api_key_client(&http);
-    let result = client
+
+    let _ = client
+        .stop_all_trading(StopAllTradingScope::default())
+        .await;
+
+    let exchange = exchange.lock().unwrap();
+    assert!(
+        exchange.open_orders.is_empty() && exchange.live.is_empty(),
+        "a refused listing left orders {:?} and triggers {:?} working",
+        exchange.open_orders,
+        exchange.live
+    );
+}
+
+// A trigger created while stop_all_trading runs is stopped too: the cancel-all
+// sets include_triggers, which stops every matching trigger created before the
+// request is accepted.
+#[tokio::test]
+async fn l2_stop_all_trading_stops_a_trigger_created_while_it_runs() {
+    use polyester::models::StopAllTradingScope;
+    let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+        open_orders: [1, 2].into(),
+        live: [11].into(),
+        created_after_listing: Some(99),
+        ..Default::default()
+    }));
+    let http = kill_switch_server(exchange.clone()).await;
+    let client = api_key_client(&http);
+
+    client
         .stop_all_trading(StopAllTradingScope::default())
         .await
         .expect("stop all trading");
 
-    let id = polyester::codecs::format_uint64_id;
-    assert_eq!(result.canceled_trigger_ids, vec![id(11), id(13)]);
-    assert_eq!(result.trigger_failures.len(), 1);
-    assert_eq!(result.trigger_failures[0].trigger_id, id(12));
-    assert_eq!(result.orders.matched_orders, 2);
-
-    let calls = calls.lock().unwrap();
-    let paths: Vec<&str> = calls.iter().map(|(path, _)| path.as_str()).collect();
-    assert_eq!(
-        paths,
-        [
-            LIST_TRIGGERS_PATH,
-            LIST_TRIGGERS_PATH,
-            CANCEL_TRIGGER,
-            CANCEL_TRIGGER,
-            CANCEL_TRIGGER,
-            CANCEL_ALL
-        ],
-        "every trigger is canceled before the orders"
-    );
-    for (n, (_, body)) in calls.iter().take(2).enumerate() {
-        let req = ListTriggersRequest::decode_from_slice(body).unwrap();
-        let statuses: Vec<_> = req.status.iter().map(|s| s.to_i32()).collect();
-        assert_eq!(
-            statuses,
-            [
-                TriggerStatus::STATUS_CREATED as i32,
-                TriggerStatus::STATUS_ARMED as i32,
-                TriggerStatus::STATUS_RUNNING as i32,
-                TriggerStatus::STATUS_PAUSED as i32
-            ]
-        );
-        assert_eq!(req.limit, 1000);
-        assert_eq!(req.page_token, if n == 0 { "" } else { "page-2" });
-    }
-    let cancel_all = CancelAllOrdersRequest::decode_from_slice(&calls[5].1).unwrap();
+    let exchange = exchange.lock().unwrap();
     assert!(
-        !cancel_all.request_id.is_empty(),
-        "the cancel-all gets a generated request id"
+        exchange.live.is_empty() && exchange.open_orders.is_empty(),
+        "triggers {:?} and orders {:?} were left working",
+        exchange.live,
+        exchange.open_orders
     );
+    assert_eq!(
+        exchange.include_triggers,
+        [true],
+        "one cancel-all with include_triggers"
+    );
+}
+
+// A cancel-all that could not submit every matched order for cancellation, or
+// that was not submitted at all, is not a successful stop: stop_all_trading
+// returns an error naming what was left and saying to call it again.
+#[tokio::test]
+async fn l2_stop_all_trading_reports_an_incomplete_cancel_all() {
+    use polyester::models::StopAllTradingScope;
+    use polyester::proto::orders::v1::CancelAllOrdersResponse;
+    use polyester::proto::orders::v1::cancel_all_orders_response::Status;
+    for (name, answer, named) in [
+        (
+            "failed cancels",
+            CancelAllOrdersResponse {
+                status: Status::SUBMITTED.into(),
+                matched_orders: 3,
+                submitted_cancels: 1,
+                failed_cancels: 2,
+                matched_triggers: 4,
+                ..Default::default()
+            },
+            "2",
+        ),
+        (
+            "dry run",
+            CancelAllOrdersResponse {
+                status: Status::DRY_RUN.into(),
+                matched_orders: 3,
+                ..Default::default()
+            },
+            "dry_run",
+        ),
+    ] {
+        let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+            answer: Some(answer),
+            ..Default::default()
+        }));
+        let http = kill_switch_server(exchange.clone()).await;
+        let client = api_key_client(&http);
+
+        let result = client
+            .stop_all_trading(StopAllTradingScope::default())
+            .await;
+        let err = match result {
+            Ok(result) => panic!("{name}: {result:?} reported as a successful stop"),
+            Err(err) => err,
+        };
+        let message = err.to_string();
+        assert!(
+            message.contains(named) && message.contains("call it again"),
+            "{name}: {message}"
+        );
+        assert!(
+            !err.mutation_outcome_unknown(),
+            "{name}: the outcome is known"
+        );
+        match err {
+            Error::StopAllTradingIncomplete { result } => {
+                assert_eq!(result.orders.matched_orders, 3, "{name}")
+            }
+            other => panic!("{name}: {other:?}, want StopAllTradingIncomplete"),
+        }
+    }
 }
 
 // A retried stop_all_trading, say after a timeout, cancels the orders and
@@ -5795,6 +5890,9 @@ async fn l2_a_retried_stop_all_trading_cancels_what_was_placed_since_the_first_c
                     None => {
                         let canceled = exchange.open_orders.len() as u32;
                         exchange.open_orders.clear();
+                        if req.include_triggers {
+                            exchange.live.clear();
+                        }
                         exchange.replies.insert(req.request_id.clone(), canceled);
                         canceled
                     }
@@ -5839,345 +5937,12 @@ async fn l2_a_retried_stop_all_trading_cancels_what_was_placed_since_the_first_c
         "the retry left triggers {:?}",
         exchange.live
     );
-    assert_eq!(retry.canceled_trigger_ids.len(), 1);
     assert_eq!(retry.orders.matched_orders, 1);
     let ids = &exchange.request_ids;
     assert_eq!(ids.len(), 2);
     assert!(
         !ids[0].is_empty() && !ids[1].is_empty() && ids[0] != ids[1],
         "{ids:?}"
-    );
-}
-
-// A page token seen earlier in the run, not only the one just sent, is a
-// pagination cycle: stop_all_trading stops listing and cancels nothing.
-#[tokio::test]
-async fn l2_stop_all_trading_refuses_a_page_token_cycle_before_canceling() {
-    use polyester::models::StopAllTradingScope;
-    use polyester::proto::triggers::v1::{ListTriggersResponse, Trigger, TriggerStatus};
-
-    for (name, cycle) in [
-        ("A,A", vec!["A", "A"]),
-        ("A,B,A", vec!["A", "B", "A"]),
-        ("A,B,C,A", vec!["A", "B", "C", "A"]),
-        ("A,B,C,D,B", vec!["A", "B", "C", "D", "B"]),
-    ] {
-        // The server keeps answering the cycle; a twelfth listing fails so a
-        // missed cycle cannot hang the test.
-        let first = cycle
-            .iter()
-            .position(|t| *t == cycle[cycle.len() - 1])
-            .unwrap();
-        let mut tokens: Vec<String> = cycle.iter().map(|t| (*t).to_owned()).collect();
-        while tokens.len() < 24 {
-            tokens.extend(cycle[first + 1..].iter().map(|t| (*t).to_owned()));
-        }
-        let paths = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        let seen = paths.clone();
-        let http = MockHttpServer::spawn(move |request| {
-            let mut paths = seen.lock().unwrap();
-            paths.push(request.path.clone());
-            if request.path != LIST_TRIGGERS_PATH {
-                return hardening_support::HttpScript::NotFound;
-            }
-            let listed = paths.len();
-            if listed > 11 {
-                return json_body(
-                    409,
-                    "application/json",
-                    r#"{"code":"aborted","message":"loop"}"#,
-                );
-            }
-            connect_proto_ok(&ListTriggersResponse {
-                triggers: vec![Trigger {
-                    trigger_id: listed as u64,
-                    status: TriggerStatus::STATUS_ARMED.into(),
-                    ..Default::default()
-                }],
-                next_page_token: tokens[listed - 1].clone(),
-                ..Default::default()
-            })
-        })
-        .await;
-        let client = api_key_client(&http);
-        let result = client
-            .stop_all_trading(StopAllTradingScope::default())
-            .await;
-        assert!(
-            matches!(result, Err(Error::ResponseContract { ref message, .. }) if message.contains("repeats an earlier page_token")),
-            "{name}: {result:?}"
-        );
-        let paths = paths.lock().unwrap();
-        assert_eq!(
-            *paths,
-            vec![LIST_TRIGGERS_PATH.to_owned(); cycle.len()],
-            "{name}: a cancel began, or the cycle was read past its first repeat"
-        );
-    }
-}
-
-/// A scripted refusal of a trigger or OCO cancel.
-#[derive(Clone, Copy)]
-enum StopAllRefusal {
-    /// A ConnectRPC refusal carrying this `orders.v1.ErrorDetail` code.
-    Coded(&'static str),
-    PermissionDenied,
-}
-
-fn stop_all_refusal(refusal: StopAllRefusal) -> hardening_support::HttpScript {
-    use base64::Engine as _;
-    use polyester::proto::orders::v1::{ErrorCode, ErrorDetail};
-    match refusal {
-        StopAllRefusal::Coded(code) => {
-            let detail = ErrorDetail {
-                code: buffa::Enumeration::from_proto_name(code)
-                    .map(|c: ErrorCode| c.into())
-                    .unwrap(),
-                ..Default::default()
-            };
-            let value =
-                base64::engine::general_purpose::STANDARD_NO_PAD.encode(detail.encode_to_vec());
-            let body = json!({
-                "code": "failed_precondition",
-                "message": "refused",
-                "details": [{"type": "orders.v1.ErrorDetail", "value": value}],
-            });
-            json_body(400, "application/json", &body.to_string())
-        }
-        StopAllRefusal::PermissionDenied => json_body(
-            403,
-            "application/json",
-            r#"{"code":"permission_denied","message":"permission denied"}"#,
-        ),
-    }
-}
-
-/// A trigger server for stop_all_trading listing one page of live triggers,
-/// `(trigger ID, OCO ID or 0)`. As on the server, canceling one leg of an
-/// OCO ends both, and a cancel of a trigger or OCO that has ended is refused
-/// as already ended. `ended` names triggers that ended after the listing;
-/// `refusals` scripts a refusal per trigger ID and `oco_refusals` per OCO
-/// ID. Returns the server and the cancels it received, in order.
-async fn stop_all_oco_server(
-    live: Vec<(u64, u64)>,
-    ended: Vec<u64>,
-    refusals: Vec<(u64, StopAllRefusal)>,
-    oco_refusals: Vec<(u64, StopAllRefusal)>,
-) -> (MockHttpServer, Arc<std::sync::Mutex<Vec<String>>>) {
-    use polyester::proto::orders::v1::CancelAllOrdersResponse;
-    use polyester::proto::triggers::v1::{
-        CancelOcoRequest, CancelOcoResponse, CancelTriggerRequest, CancelTriggerResponse,
-        ListTriggersResponse, Trigger, TriggerStatus,
-    };
-
-    let calls = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let seen = calls.clone();
-    let ended = std::sync::Mutex::new(ended.into_iter().collect::<std::collections::HashSet<_>>());
-    // Ends a trigger and its OCO sibling; false when both had ended.
-    let end = {
-        let live = live.clone();
-        move |ended: &mut std::collections::HashSet<u64>, trigger_id: u64, oco: u64| {
-            let mut was_live = false;
-            for &(id, list) in &live {
-                if (id == trigger_id || (oco != 0 && list == oco)) && ended.insert(id) {
-                    was_live = true;
-                }
-            }
-            was_live
-        }
-    };
-    let http = MockHttpServer::spawn(move |request| match request.path.as_str() {
-        LIST_TRIGGERS_PATH => connect_proto_ok(&ListTriggersResponse {
-            triggers: live
-                .iter()
-                .map(|&(id, oco)| Trigger {
-                    trigger_id: id,
-                    status: TriggerStatus::STATUS_ARMED.into(),
-                    order_list_id: (oco != 0).then_some(oco),
-                    ..Default::default()
-                })
-                .collect(),
-            ..Default::default()
-        }),
-        "/triggers.v1.TriggersService/CancelTrigger" => {
-            let req = CancelTriggerRequest::decode_from_slice(&request.body).unwrap();
-            seen.lock()
-                .unwrap()
-                .push(format!("cancel_trigger:{}", req.trigger_id));
-            if let Some(&(_, refusal)) = refusals.iter().find(|(id, _)| *id == req.trigger_id) {
-                return stop_all_refusal(refusal);
-            }
-            let oco = live
-                .iter()
-                .find(|(id, _)| *id == req.trigger_id)
-                .map_or(0, |&(_, oco)| oco);
-            if !end(&mut ended.lock().unwrap(), req.trigger_id, oco) {
-                return stop_all_refusal(StopAllRefusal::Coded(
-                    "ERROR_CODE_TRIGGER_STATUS_INVALID",
-                ));
-            }
-            connect_proto_ok(&CancelTriggerResponse {
-                trigger_id: req.trigger_id,
-                status: TriggerStatus::STATUS_CANCELED.into(),
-                ..Default::default()
-            })
-        }
-        "/triggers.v1.TriggersService/CancelOco" => {
-            let req = CancelOcoRequest::decode_from_slice(&request.body).unwrap();
-            seen.lock()
-                .unwrap()
-                .push(format!("cancel_oco:{}", req.order_list_id));
-            if let Some(&(_, refusal)) =
-                oco_refusals.iter().find(|(id, _)| *id == req.order_list_id)
-            {
-                return stop_all_refusal(refusal);
-            }
-            if !end(&mut ended.lock().unwrap(), 0, req.order_list_id) {
-                return stop_all_refusal(StopAllRefusal::Coded(
-                    "ERROR_CODE_TRIGGER_STATUS_INVALID",
-                ));
-            }
-            connect_proto_ok(&CancelOcoResponse {
-                order_list_id: req.order_list_id,
-                status: TriggerStatus::STATUS_CANCELED.into(),
-                ..Default::default()
-            })
-        }
-        "/orders.v1.OrdersService/CancelAllOrders" => {
-            seen.lock().unwrap().push("cancel_all".into());
-            connect_proto_ok(&CancelAllOrdersResponse {
-                status: polyester::proto::orders::v1::cancel_all_orders_response::Status::SUBMITTED
-                    .into(),
-                ..Default::default()
-            })
-        }
-        _ => hardening_support::HttpScript::NotFound,
-    })
-    .await;
-    (http, calls)
-}
-
-// An OCO is canceled once, by its OCO ID: its second leg, which that cancel
-// ended, is never canceled on its own, so a stop with an OCO active reports
-// no failure. The plain trigger is canceled as before.
-#[tokio::test]
-async fn l2_stop_all_trading_cancels_an_oco_once_by_its_oco_id() {
-    use polyester::models::StopAllTradingScope;
-
-    let (http, calls) =
-        stop_all_oco_server(vec![(21, 90), (11, 0), (22, 90)], vec![], vec![], vec![]).await;
-    let result = api_key_client(&http)
-        .stop_all_trading(StopAllTradingScope::default())
-        .await
-        .expect("stop all trading");
-
-    let id = polyester::codecs::format_uint64_id;
-    assert!(
-        result.trigger_failures.is_empty(),
-        "{:?}",
-        result.trigger_failures
-    );
-    assert_eq!(result.canceled_trigger_ids, vec![id(21), id(22), id(11)]);
-    assert_eq!(
-        *calls.lock().unwrap(),
-        ["cancel_oco:90", "cancel_trigger:11", "cancel_all"]
-    );
-}
-
-// A trigger or OCO listed as live that has ended by its cancel (refused as
-// already ended or not found) is stopped, not failed: it is in neither list.
-#[tokio::test]
-async fn l2_stop_all_trading_counts_already_ended_triggers_as_stopped() {
-    use polyester::models::StopAllTradingScope;
-
-    let not_found = StopAllRefusal::Coded("ERROR_CODE_TRIGGER_NOT_FOUND");
-    // 12 and OCO 90 ended (filled or expired) after the listing; 13 and OCO
-    // 91 are refused not found.
-    let (http, calls) = stop_all_oco_server(
-        vec![
-            (11, 0),
-            (12, 0),
-            (13, 0),
-            (21, 90),
-            (22, 90),
-            (31, 91),
-            (32, 91),
-        ],
-        vec![12, 21, 22],
-        vec![(13, not_found)],
-        vec![(91, not_found)],
-    )
-    .await;
-    let result = api_key_client(&http)
-        .stop_all_trading(StopAllTradingScope::default())
-        .await
-        .expect("stop all trading");
-
-    assert!(
-        result.trigger_failures.is_empty(),
-        "{:?}",
-        result.trigger_failures
-    );
-    assert_eq!(
-        result.canceled_trigger_ids,
-        vec![polyester::codecs::format_uint64_id(11)]
-    );
-    assert_eq!(
-        *calls.lock().unwrap(),
-        [
-            "cancel_trigger:11",
-            "cancel_trigger:12",
-            "cancel_trigger:13",
-            "cancel_oco:90",
-            "cancel_oco:91",
-            "cancel_all"
-        ]
-    );
-}
-
-// A real refusal, here a permission refusal, is still a failure: a refused
-// OCO cancel is reported for each listed leg, a refused trigger cancel for
-// the trigger, and the other cancels and the cancel-all still run.
-#[tokio::test]
-async fn l2_stop_all_trading_reports_refused_trigger_and_oco_cancels() {
-    use polyester::models::StopAllTradingScope;
-
-    let (http, calls) = stop_all_oco_server(
-        vec![(21, 90), (22, 90), (11, 0), (12, 0)],
-        vec![],
-        vec![(12, StopAllRefusal::PermissionDenied)],
-        vec![(90, StopAllRefusal::PermissionDenied)],
-    )
-    .await;
-    let result = api_key_client(&http)
-        .stop_all_trading(StopAllTradingScope::default())
-        .await
-        .expect("stop all trading");
-
-    let id = polyester::codecs::format_uint64_id;
-    let failed: Vec<&str> = result
-        .trigger_failures
-        .iter()
-        .map(|f| f.trigger_id.as_str())
-        .collect();
-    assert_eq!(failed, [id(21), id(22), id(12)]);
-    for failure in &result.trigger_failures {
-        assert!(
-            matches!(failure.error, Error::Auth { .. })
-                && !failure.error.is_trigger_already_ended(),
-            "{:?}",
-            failure.error
-        );
-    }
-    assert_eq!(result.canceled_trigger_ids, vec![id(11)]);
-    assert_eq!(
-        *calls.lock().unwrap(),
-        [
-            "cancel_oco:90",
-            "cancel_trigger:11",
-            "cancel_trigger:12",
-            "cancel_all"
-        ]
     );
 }
 
@@ -10028,7 +9793,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
         );
         captures!(
             "stop_all_trading",
-            ["ListTriggers", "CancelTrigger", "CancelAllOrders"],
+            ["CancelAllOrders"],
             client.stop_all_trading(StopAllTradingScope {
                 subaccount_id: sub.map_or(SubAccountScope::Default, SubAccountScope::Id),
                 ..Default::default()

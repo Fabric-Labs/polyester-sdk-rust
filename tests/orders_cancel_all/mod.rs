@@ -291,8 +291,7 @@ async fn cancel_all_without_filters_still_sends() {
     }
 }
 
-/// `stop_all_trading` refuses a blank symbol before it lists or cancels any
-/// trigger.
+/// `stop_all_trading` refuses a blank symbol before anything is sent.
 #[tokio::test]
 async fn stop_all_trading_refuses_blank_filters_before_sending() {
     for scope in [StopAllTradingScope {

@@ -1308,8 +1308,7 @@ pub struct CancelAllOpts {
 /// and optionally one market.
 ///
 /// It takes no request id: every `stop_all_trading` call, a retry included,
-/// cancels fresh. The trigger cancels carry no request id, and the cancel-all
-/// is sent with a request id generated for that call alone. A reused
+/// cancels fresh, with a request id generated for that call alone. A reused
 /// cancel-all request id would replay the first answer and leave working
 /// every order admitted since.
 #[derive(Debug, Clone, Default)]
@@ -1321,27 +1320,13 @@ pub struct StopAllTradingScope {
     pub symbol: Option<String>,
 }
 
-/// One live trigger [`crate::Client::stop_all_trading`] could not cancel.
-#[derive(Debug, Clone)]
-pub struct StopAllTradingFailure {
-    pub trigger_id: String,
-    pub error: crate::Error,
-}
-
-/// What [`crate::Client::stop_all_trading`] canceled. A listed trigger that
-/// had already ended when its cancel arrived is in neither list: it is
-/// stopped.
+/// What [`crate::Client::stop_all_trading`] stopped: its one cancel-all, sent
+/// with `include_triggers`.
 #[derive(Debug, Clone)]
 pub struct StopAllTradingResult {
-    /// Live triggers canceled, in the order they were canceled, both legs of
-    /// a canceled OCO included.
-    pub canceled_trigger_ids: Vec<String>,
-    /// Live triggers whose cancel failed, each listed leg of an OCO whose
-    /// cancel failed included. They may still be live. The open orders were
-    /// still canceled after them; cancel these triggers again, then the
-    /// orders.
-    pub trigger_failures: Vec<StopAllTradingFailure>,
-    /// The final cancel-all of the open orders, those triggers placed included.
+    /// The cancel-all: `matched_triggers` counts the triggers it stopped and
+    /// `matched_orders` the open orders it covered, those triggers placed
+    /// included.
     pub orders: CancelAllOrdersResult,
 }
 
