@@ -138,6 +138,21 @@ pub(crate) fn is_jsonrpc_refusal_code(method: &str, code: i64) -> bool {
         || (method == "eth_sendUserOperation" && matches!(code, -32505..=-32500 | -32507 | -32508))
 }
 
+fn stop_all_incomplete_message(result: &crate::models::StopAllTradingResult) -> String {
+    let orders = &result.orders;
+    if orders.status != "submitted" {
+        format!(
+            "stop all trading was answered {}, not submitted, and canceled nothing; call it again",
+            orders.status
+        )
+    } else {
+        format!(
+            "stop all trading could not submit {} matched orders for cancellation, which may still be open; call it again",
+            orders.failed_cancels
+        )
+    }
+}
+
 /// Polyester SDK error.
 #[derive(Debug, Clone, Error)]
 pub enum Error {
@@ -241,6 +256,18 @@ pub enum Error {
     /// reconcile when [`Self::mutation_outcome_unknown`] returns true.
     #[error("{context}: response contract violation: {message}")]
     ResponseContract { context: String, message: String },
+    /// [`crate::Client::stop_all_trading`]'s cancel-all was accepted but did
+    /// not cancel every matched order: `failed_cancels` of them could not be
+    /// submitted for cancellation and may still be open, or the answer's
+    /// `status` was not `submitted` (a `dry_run` canceled nothing). `result`
+    /// is the stop's result. The outcome is known, so
+    /// [`Self::mutation_outcome_unknown`] is false. Call `stop_all_trading`
+    /// again: each call cancels fresh, so a second call covers the orders this
+    /// one left.
+    #[error("{}", stop_all_incomplete_message(.result))]
+    StopAllTradingIncomplete {
+        result: Box<crate::models::StopAllTradingResult>,
+    },
     #[error("{message}")]
     RateLimit {
         /// The HTTP answer behind the error, when there was one: its status
@@ -1344,6 +1371,8 @@ impl Error {
                 context: text(context),
                 message: text(message),
             },
+            // Counts, a status and order IDs: nothing to redact.
+            incomplete @ Self::StopAllTradingIncomplete { .. } => incomplete,
             Self::RateLimit {
                 code,
                 message,

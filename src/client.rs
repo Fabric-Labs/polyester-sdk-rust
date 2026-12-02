@@ -703,13 +703,21 @@ impl Client {
     /// [`OrdersService::cancel_all_with`] with `include_triggers`.
     ///
     /// It stops every matching trigger created before the request is
-    /// accepted, attached legs and both legs of an OCO included, and cancels
-    /// every matching open order, those triggers placed included. None of
-    /// those triggers places an order after the answer.
+    /// accepted, attached legs and both legs of an OCO included, and requests
+    /// the cancellation of every matching open order, those triggers placed
+    /// included. None of those triggers places an order after the answer.
     /// [`StopAllTradingResult::orders`] counts the stopped triggers in
     /// `matched_triggers` and the orders in `matched_orders`; it confirms
     /// admission, not completion. A blank `symbol` is refused before anything
     /// is sent.
+    ///
+    /// A matched order the server could not submit for cancellation is not
+    /// canceled: when `failed_cancels` is above 0, or the answer is not
+    /// `submitted`, it returns [`Error::StopAllTradingIncomplete`], which
+    /// carries the result and says to call it again. Per the public contract,
+    /// every matched trigger is still stopped whenever the request is
+    /// accepted and is not a dry run, even when some order cancels fail:
+    /// `failed_cancels` counts orders only.
     ///
     /// It lists no triggers first, so no listing can fail before the orders
     /// are canceled, and a trigger created while it runs is stopped too.
@@ -733,7 +741,13 @@ impl Client {
                 ..Default::default()
             })
             .await?;
-        Ok(StopAllTradingResult { orders })
+        let result = StopAllTradingResult { orders };
+        if result.orders.status != "submitted" || result.orders.failed_cancels > 0 {
+            return Err(Error::StopAllTradingIncomplete {
+                result: Box::new(result),
+            });
+        }
+        Ok(result)
     }
 }
 

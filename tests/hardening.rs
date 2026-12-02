@@ -5818,6 +5818,16 @@ async fn l2_stop_all_trading_reports_an_incomplete_cancel_all() {
             message.contains(named) && message.contains("call it again"),
             "{name}: {message}"
         );
+        assert!(
+            !err.mutation_outcome_unknown(),
+            "{name}: the outcome is known"
+        );
+        match err {
+            Error::StopAllTradingIncomplete { result } => {
+                assert_eq!(result.orders.matched_orders, 3, "{name}")
+            }
+            other => panic!("{name}: {other:?}, want StopAllTradingIncomplete"),
+        }
     }
 }
 

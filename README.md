@@ -1708,8 +1708,13 @@ trailing leg whose working exit order a cancel-all cancels ends, and with
 `oco` so do its siblings, so the position loses that protection.
 `stop_all_trading` is one such cancel-all with `include_triggers: true`: it
 stops every trigger created before the request is accepted (attached legs and
-both legs of an OCO included) and cancels every open order, those triggers
-placed included; none of those triggers places an order after the response.
+both legs of an OCO included) and requests the cancellation of every open
+order, those triggers placed included; none of those triggers places an order
+after the response. A matched order the server could not submit for
+cancellation (`failed_cancels` above 0), or an answer other than `submitted`,
+returns `Error::StopAllTradingIncomplete`, which carries the result and says
+to call it again; the triggers are still stopped whenever the request is
+accepted and is not a dry run, as `failed_cancels` counts orders only.
 It lists no triggers first, so no listing can fail before the orders are
 canceled, and a trigger created while it runs is stopped too.
 `StopAllTradingResult::orders` counts the stopped triggers in
