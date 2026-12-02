@@ -5633,6 +5633,8 @@ struct KillSwitchExchange {
     list_refused: bool,
     /// A trigger the account creates once a listing has answered.
     created_after_listing: Option<u64>,
+    /// When set, the CancelAllOrders answer, whatever was matched.
+    answer: Option<polyester::proto::orders::v1::CancelAllOrdersResponse>,
     include_triggers: Vec<bool>,
 }
 
@@ -5679,6 +5681,9 @@ async fn kill_switch_server(exchange: Arc<std::sync::Mutex<KillSwitchExchange>>)
             "/orders.v1.OrdersService/CancelAllOrders" => {
                 let req = CancelAllOrdersRequest::decode_from_slice(&request.body).unwrap();
                 exchange.include_triggers.push(req.include_triggers);
+                if let Some(answer) = &exchange.answer {
+                    return connect_proto_ok(answer);
+                }
                 let canceled = exchange.open_orders.len() as u32;
                 exchange.open_orders.clear();
                 let mut stopped = 0;
@@ -5761,6 +5766,59 @@ async fn l2_stop_all_trading_stops_a_trigger_created_while_it_runs() {
         [true],
         "one cancel-all with include_triggers"
     );
+}
+
+// A cancel-all that could not submit every matched order for cancellation, or
+// that was not submitted at all, is not a successful stop: stop_all_trading
+// returns an error naming what was left and saying to call it again.
+#[tokio::test]
+async fn l2_stop_all_trading_reports_an_incomplete_cancel_all() {
+    use polyester::models::StopAllTradingScope;
+    use polyester::proto::orders::v1::CancelAllOrdersResponse;
+    use polyester::proto::orders::v1::cancel_all_orders_response::Status;
+    for (name, answer, named) in [
+        (
+            "failed cancels",
+            CancelAllOrdersResponse {
+                status: Status::SUBMITTED.into(),
+                matched_orders: 3,
+                submitted_cancels: 1,
+                failed_cancels: 2,
+                matched_triggers: 4,
+                ..Default::default()
+            },
+            "2",
+        ),
+        (
+            "dry run",
+            CancelAllOrdersResponse {
+                status: Status::DRY_RUN.into(),
+                matched_orders: 3,
+                ..Default::default()
+            },
+            "dry_run",
+        ),
+    ] {
+        let exchange = Arc::new(std::sync::Mutex::new(KillSwitchExchange {
+            answer: Some(answer),
+            ..Default::default()
+        }));
+        let http = kill_switch_server(exchange.clone()).await;
+        let client = api_key_client(&http);
+
+        let result = client
+            .stop_all_trading(StopAllTradingScope::default())
+            .await;
+        let err = match result {
+            Ok(result) => panic!("{name}: {result:?} reported as a successful stop"),
+            Err(err) => err,
+        };
+        let message = err.to_string();
+        assert!(
+            message.contains(named) && message.contains("call it again"),
+            "{name}: {message}"
+        );
+    }
 }
 
 // A retried stop_all_trading, say after a timeout, cancels the orders and
