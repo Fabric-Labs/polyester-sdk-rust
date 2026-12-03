@@ -5030,128 +5030,145 @@ fn catching_up(rest: bool) -> hardening_support::HttpScript {
 // is readable. The SDK retries them with the same request.
 #[tokio::test]
 async fn l2_trigger_reads_retry_unavailable_with_the_same_request() {
-    use polyester::proto::triggers::v1::{
-        GetTriggerRequest, GetTriggerResponse, ListTriggerEventsRequest, ListTriggerEventsResponse,
-        ListTriggersRequest, ListTriggersResponse, Trigger,
-    };
+    hardening_support::on_backoff_clock(async {
+        use polyester::proto::triggers::v1::{
+            GetTriggerRequest, GetTriggerResponse, ListTriggerEventsRequest,
+            ListTriggerEventsResponse, ListTriggersRequest, ListTriggersResponse, Trigger,
+        };
 
-    for rest in [0, 1, 2] {
-        let bodies = Arc::new(std::sync::Mutex::new(Vec::<(String, Vec<u8>)>::new()));
-        let seen = bodies.clone();
-        let http = MockHttpServer::spawn(move |request| {
-            let mut seen = seen.lock().unwrap();
-            seen.push((request.path.clone(), request.body.clone()));
-            let attempts = seen.iter().filter(|(p, _)| *p == request.path).count();
-            if attempts == 1 {
-                return if rest == 2 {
-                    json_body(504, "text/html", "<html>Gateway Timeout</html>")
-                } else {
-                    catching_up(rest == 1)
-                };
-            }
-            match request.path.as_str() {
-                GET_TRIGGER_PATH => connect_proto_ok(&GetTriggerResponse {
-                    trigger: Trigger {
-                        trigger_id: 77,
-                        ..Default::default()
-                    }
-                    .into(),
-                    ..Default::default()
-                }),
-                LIST_TRIGGERS_PATH => connect_proto_ok(&ListTriggersResponse {
-                    triggers: vec![Trigger {
-                        trigger_id: 77,
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                }),
-                "/triggers.v1.TriggersService/ListTriggerEvents" => {
-                    connect_proto_ok(&ListTriggerEventsResponse::default())
+        for rest in [0, 1, 2] {
+            let bodies = Arc::new(std::sync::Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+            let seen = bodies.clone();
+            let http = MockHttpServer::spawn(move |request| {
+                let mut seen = seen.lock().unwrap();
+                seen.push((request.path.clone(), request.body.clone()));
+                let attempts = seen.iter().filter(|(p, _)| *p == request.path).count();
+                if attempts == 1 {
+                    return if rest == 2 {
+                        json_body(504, "text/html", "<html>Gateway Timeout</html>")
+                    } else {
+                        catching_up(rest == 1)
+                    };
                 }
-                _ => hardening_support::HttpScript::NotFound,
+                match request.path.as_str() {
+                    GET_TRIGGER_PATH => connect_proto_ok(&GetTriggerResponse {
+                        trigger: Trigger {
+                            trigger_id: 77,
+                            ..Default::default()
+                        }
+                        .into(),
+                        ..Default::default()
+                    }),
+                    LIST_TRIGGERS_PATH => connect_proto_ok(&ListTriggersResponse {
+                        triggers: vec![Trigger {
+                            trigger_id: 77,
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }),
+                    "/triggers.v1.TriggersService/ListTriggerEvents" => {
+                        connect_proto_ok(&ListTriggerEventsResponse::default())
+                    }
+                    _ => hardening_support::HttpScript::NotFound,
+                }
+            })
+            .await;
+            let client = api_key_client(&http);
+            let trigger = client
+                .triggers
+                .get(GetTriggerRequest {
+                    trigger_id: 77,
+                    ..Default::default()
+                })
+                .await
+                .expect("the retry succeeds")
+                .expect("trigger");
+            assert_eq!(trigger.trigger_id, polyester::codecs::format_uint64_id(77));
+            let list = client
+                .triggers
+                .list(ListTriggersRequest {
+                    limit: 5,
+                    ..Default::default()
+                })
+                .await
+                .expect("the retried list succeeds");
+            assert_eq!(list.triggers.len(), 1);
+
+            let events = client
+                .triggers
+                .list_events(ListTriggerEventsRequest {
+                    trigger_id: 77,
+                    subaccount_id: Some(12),
+                    limit: 17,
+                    page_token: "next-page".into(),
+                    event_type: polyester::proto::triggers::v1::TriggerEventType::EventFired.into(),
+                    ..Default::default()
+                })
+                .await
+                .expect("events retry succeeds");
+            assert!(events.events.is_empty());
+            let seen = bodies.lock().unwrap();
+            for path in [
+                GET_TRIGGER_PATH,
+                LIST_TRIGGERS_PATH,
+                "/triggers.v1.TriggersService/ListTriggerEvents",
+            ] {
+                let attempts: Vec<_> = seen.iter().filter(|(p, _)| p == path).collect();
+                assert_eq!(attempts.len(), 2, "{path} rest={rest}");
+                assert!(
+                    attempts.iter().all(|(_, body)| *body == attempts[0].1),
+                    "{path}: every retry sends the same request"
+                );
             }
-        })
-        .await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn l2_trigger_reads_give_up_after_about_two_seconds() {
+    hardening_support::on_backoff_clock(async {
+        use polyester::proto::triggers::v1::GetTriggerRequest;
+
+        let http = MockHttpServer::spawn(|_| catching_up(false)).await;
         let client = api_key_client(&http);
-        let trigger = client
+        let started = Instant::now();
+        let err = client
             .triggers
             .get(GetTriggerRequest {
                 trigger_id: 77,
                 ..Default::default()
             })
             .await
-            .expect("the retry succeeds")
-            .expect("trigger");
-        assert_eq!(trigger.trigger_id, polyester::codecs::format_uint64_id(77));
-        let list = client
-            .triggers
-            .list(ListTriggersRequest {
-                limit: 5,
-                ..Default::default()
-            })
-            .await
-            .expect("the retried list succeeds");
-        assert_eq!(list.triggers.len(), 1);
-
-        let events = client
-            .triggers
-            .list_events(ListTriggerEventsRequest {
-                trigger_id: 77,
-                subaccount_id: Some(12),
-                limit: 17,
-                page_token: "next-page".into(),
-                event_type: polyester::proto::triggers::v1::TriggerEventType::EventFired.into(),
-                ..Default::default()
-            })
-            .await
-            .expect("events retry succeeds");
-        assert!(events.events.is_empty());
-        let seen = bodies.lock().unwrap();
-        for path in [
-            GET_TRIGGER_PATH,
-            LIST_TRIGGERS_PATH,
-            "/triggers.v1.TriggersService/ListTriggerEvents",
-        ] {
-            let attempts: Vec<_> = seen.iter().filter(|(p, _)| p == path).collect();
-            assert_eq!(attempts.len(), 2, "{path} rest={rest}");
-            assert!(
-                attempts.iter().all(|(_, body)| *body == attempts[0].1),
-                "{path}: every retry sends the same request"
-            );
+            .expect_err("still unavailable");
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(err, Error::Server { .. }) && !err.is_retryable(),
+            "{err:?}"
+        );
+        // 25, 50, 100, 200, 400, 500, 500 ms of backoff: no retry starts past
+        // the 2 s budget, and the last delay is at most 500 ms.
+        let attempts = http.requests.load(Ordering::SeqCst);
+        match hardening_support::backoff_waited() {
+            // On the backoff clock the budget counts the waits alone: all seven,
+            // eight attempts, however slow the runner. The waits are slept.
+            Some(waited) => {
+                assert_eq!(attempts, 8, "{attempts} attempts");
+                assert_eq!(waited, Duration::from_millis(1_775));
+                assert!(elapsed >= Duration::from_millis(1_500), "{elapsed:?}");
+            }
+            // On the real clock a slow host stretches the requests: fewer
+            // attempts, stopping between 1.5 s and 2 s plus one request.
+            None => {
+                assert!((2..=8).contains(&attempts), "{attempts} attempts");
+                assert!(
+                    elapsed >= Duration::from_millis(1_500) && elapsed < Duration::from_secs(10),
+                    "{elapsed:?}"
+                );
+            }
         }
-    }
-}
-
-#[tokio::test]
-async fn l2_trigger_reads_give_up_after_about_two_seconds() {
-    use polyester::proto::triggers::v1::GetTriggerRequest;
-
-    let http = MockHttpServer::spawn(|_| catching_up(false)).await;
-    let client = api_key_client(&http);
-    let started = Instant::now();
-    let err = client
-        .triggers
-        .get(GetTriggerRequest {
-            trigger_id: 77,
-            ..Default::default()
-        })
-        .await
-        .expect_err("still unavailable");
-    let elapsed = started.elapsed();
-    assert!(
-        matches!(err, Error::Server { .. }) && !err.is_retryable(),
-        "{err:?}"
-    );
-    // 25, 50, 100, 200, 400, 500, 500 ms of backoff: at most eight attempts
-    // (fewer when a slow host stretches the requests). No retry starts
-    // past the 2 s budget, and the last delay is at most 500 ms, so it stops
-    // between 1.5 s and 2 s plus one request.
-    let attempts = http.requests.load(Ordering::SeqCst);
-    assert!((2..=8).contains(&attempts), "{attempts} attempts");
-    assert!(
-        elapsed >= Duration::from_millis(1_500) && elapsed < Duration::from_secs(10),
-        "{elapsed:?}"
-    );
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -8222,117 +8239,120 @@ async fn l2_retry_contract_ambiguous() {
 
 #[tokio::test]
 async fn l2_retry_contract_read_recovery() {
-    use polyester::proto::orders::v1::BatchReplacePhase;
-    for (status, kind, body) in [
-        (0, "timeout", "timeout"),
-        (502, "text/plain", ""),
-        (503, "text/html", "<html>Unavailable</html>"),
-        (504, "application/json", r#"{"code":"deadline_exceeded"}"#),
-        (503, "application/json", r#"{"code":"unavailable"}"#),
-    ] {
-        for operation in ["trigger", "wait", "snapshot"] {
-            let calls = Arc::new(AtomicUsize::new(0));
-            let counter = calls.clone();
-            let http = MockHttpServer::spawn(move |_| {
-                if counter.fetch_add(1, Ordering::SeqCst) == 0 {
-                    if status == 0 {
-                        hardening_support::HttpScript::NeverRespond {
-                            stall: Duration::from_secs(1),
+    hardening_support::on_backoff_clock(async {
+        use polyester::proto::orders::v1::BatchReplacePhase;
+        for (status, kind, body) in [
+            (0, "timeout", "timeout"),
+            (502, "text/plain", ""),
+            (503, "text/html", "<html>Unavailable</html>"),
+            (504, "application/json", r#"{"code":"deadline_exceeded"}"#),
+            (503, "application/json", r#"{"code":"unavailable"}"#),
+        ] {
+            for operation in ["trigger", "wait", "snapshot"] {
+                let calls = Arc::new(AtomicUsize::new(0));
+                let counter = calls.clone();
+                let http = MockHttpServer::spawn(move |_| {
+                    if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                        if status == 0 {
+                            hardening_support::HttpScript::NeverRespond {
+                                stall: Duration::from_secs(1),
+                            }
+                        } else {
+                            json_body(status, kind, body)
                         }
-                    } else {
-                        json_body(status, kind, body)
-                    }
-                } else if operation == "trigger" {
-                    connect_proto_ok(&polyester::proto::triggers::v1::GetTriggerResponse {
-                        trigger: Some(polyester::proto::triggers::v1::Trigger {
-                            trigger_id: 9,
+                    } else if operation == "trigger" {
+                        connect_proto_ok(&polyester::proto::triggers::v1::GetTriggerResponse {
+                            trigger: Some(polyester::proto::triggers::v1::Trigger {
+                                trigger_id: 9,
+                                ..Default::default()
+                            })
+                            .into(),
                             ..Default::default()
                         })
-                        .into(),
+                    } else {
+                        batch_status(BatchReplacePhase::Rejected, "POST_ONLY_CROSS")
+                    }
+                })
+                .await;
+                let client = Arc::new(
+                    Client::new(Config {
+                        api_url: http.base_url(),
+                        api_key_id: Some("ak_test".into()),
+                        api_private_key: Some(TEST_KEY.into()),
+                        hydrate_catalogs: false,
+                        timeout: if status == 0 {
+                            Duration::from_millis(50)
+                        } else {
+                            Duration::from_secs(10)
+                        },
                         ..Default::default()
                     })
-                } else {
-                    batch_status(BatchReplacePhase::Rejected, "POST_ONLY_CROSS")
-                }
-            })
-            .await;
-            let client = Arc::new(
-                Client::new(Config {
-                    api_url: http.base_url(),
-                    api_key_id: Some("ak_test".into()),
-                    api_private_key: Some(TEST_KEY.into()),
-                    hydrate_catalogs: false,
-                    timeout: if status == 0 {
-                        Duration::from_millis(50)
-                    } else {
-                        Duration::from_secs(10)
-                    },
-                    ..Default::default()
-                })
-                .unwrap(),
-            );
-            match operation {
-                "trigger" => {
-                    client
-                        .triggers
-                        .get(polyester::proto::triggers::v1::GetTriggerRequest {
-                            trigger_id: 9,
-                            ..Default::default()
-                        })
-                        .await
-                        .unwrap();
-                }
-                "wait" => {
-                    client
-                        .orders
-                        .wait_batch_replace(
-                            &polyester::codecs::format_uint64_id(4242),
-                            SubAccountScope::Default,
-                            Some(Duration::from_secs(2)),
+                    .unwrap(),
+                );
+                match operation {
+                    "trigger" => {
+                        client
+                            .triggers
+                            .get(polyester::proto::triggers::v1::GetTriggerRequest {
+                                trigger_id: 9,
+                                ..Default::default()
+                            })
+                            .await
+                            .unwrap();
+                    }
+                    "wait" => {
+                        client
+                            .orders
+                            .wait_batch_replace(
+                                &polyester::codecs::format_uint64_id(4242),
+                                SubAccountScope::Default,
+                                Some(Duration::from_secs(2)),
+                            )
+                            .await
+                            .unwrap();
+                    }
+                    _ => {
+                        let stream = SnapshotThenStream::new(SnapshotThenStreamConfig {
+                            client: RealtimeClient::new("ws://example.invalid", "", None, None),
+                            channel: "public:test".into(),
+                            decode: Arc::new(|_| Ok(1u8)),
+                            fetch_snapshot: Arc::new(move || {
+                                let client = client.clone();
+                                async move {
+                                    client
+                                        .orders
+                                        .get_batch_replace_status(
+                                            &polyester::codecs::format_uint64_id(4242),
+                                            SubAccountScope::Default,
+                                        )
+                                        .await
+                                }
+                                .boxed()
+                            }),
+                            read_publication: Arc::new(|p| vec![p]),
+                            apply_snapshot: Arc::new(|_, _| {}),
+                            apply_live_publications: Arc::new(|_| {}),
+                            apply_drained_publications: None,
+                            max_buffered: 8,
+                            on_reconnect: None,
+                            on_snapshot_refresh: None,
+                            on_error: None,
+                        });
+                        stream.request_refresh();
+                        wait_until(
+                            || stream.is_ready() || stream.is_disposed(),
+                            Duration::from_secs(2),
                         )
-                        .await
-                        .unwrap();
+                        .await;
+                        assert!(stream.is_ready(), "{:?}", stream.err());
+                        stream.close();
+                    }
                 }
-                _ => {
-                    let stream = SnapshotThenStream::new(SnapshotThenStreamConfig {
-                        client: RealtimeClient::new("ws://example.invalid", "", None, None),
-                        channel: "public:test".into(),
-                        decode: Arc::new(|_| Ok(1u8)),
-                        fetch_snapshot: Arc::new(move || {
-                            let client = client.clone();
-                            async move {
-                                client
-                                    .orders
-                                    .get_batch_replace_status(
-                                        &polyester::codecs::format_uint64_id(4242),
-                                        SubAccountScope::Default,
-                                    )
-                                    .await
-                            }
-                            .boxed()
-                        }),
-                        read_publication: Arc::new(|p| vec![p]),
-                        apply_snapshot: Arc::new(|_, _| {}),
-                        apply_live_publications: Arc::new(|_| {}),
-                        apply_drained_publications: None,
-                        max_buffered: 8,
-                        on_reconnect: None,
-                        on_snapshot_refresh: None,
-                        on_error: None,
-                    });
-                    stream.request_refresh();
-                    wait_until(
-                        || stream.is_ready() || stream.is_disposed(),
-                        Duration::from_secs(2),
-                    )
-                    .await;
-                    assert!(stream.is_ready(), "{:?}", stream.err());
-                    stream.close();
-                }
+                assert_eq!(calls.load(Ordering::SeqCst), 2, "{status}/{operation}");
             }
-            assert_eq!(calls.load(Ordering::SeqCst), 2, "{status}/{operation}");
         }
-    }
+    })
+    .await;
 }
 
 #[tokio::test]

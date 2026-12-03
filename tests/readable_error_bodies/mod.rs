@@ -4,7 +4,10 @@
 //! server. Only the requested procedure is counted and every expectation needs
 //! at least one request, so a case that never reached the server fails.
 
-use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
+use super::hardening_support::{
+    HttpScript, MockHttpServer, assert_returned_at_once, backoff_waited, connect_proto_ok,
+    on_backoff_clock,
+};
 use base64::Engine as _;
 use buffa::Message as _;
 use polyester::codecs::scalars::format_id;
@@ -502,26 +505,12 @@ async fn expect_auth(status: u16, content_type: &str, body: &str, case: &str) {
     assert_eq!(calls, 1, "{case}");
 }
 
-/// Runs a test's read retries on their own backoff clock: the retry budget
-/// counts the backoff waits alone, not how long the runner takes to answer
-/// (`polyester::test_util`, under the `test-util` feature CI enables). Without
-/// the feature the test runs on the real clock.
-async fn on_backoff_clock<F: std::future::Future>(fut: F) -> F::Output {
-    #[cfg(feature = "test-util")]
-    {
-        polyester::test_util::with_backoff_clock(Box::pin(fut)).await
-    }
-    #[cfg(not(feature = "test-util"))]
-    {
-        fut.await
-    }
-}
-
 /// Whether a read retries is what these tests check, not how fast the runner
 /// answers: a read that fails twice then succeeds does so even when each
 /// failed answer is a second late, as on a busy CI runner. The tests that
 /// expect a retried read to succeed run [`on_backoff_clock`]; those that
 /// measure real `Retry-After` waits keep the real clock.
+#[cfg(feature = "test-util")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retried_read_does_not_depend_on_the_runner_speed() {
     on_backoff_clock(async {
@@ -1141,62 +1130,65 @@ async fn trigger_already_ended_over_both_transports() {
 /// request before it was processed, so both are retryable and certain.
 #[tokio::test(flavor = "multi_thread")]
 async fn credential_refusals_read_the_same_on_every_rest_endpoint() {
-    use polyester::proto::auth::v1::AuthErrorCode as Auth;
-    let cases: [(u16, &str, Auth, bool); 10] = [
-        (
-            401,
-            "UNAUTHENTICATED",
-            Auth::AUTH_AUTHENTICATION_REQUIRED,
-            false,
-        ),
-        (401, "MISSING_HEADERS", Auth::AUTH_MISSING_HEADERS, false),
-        (
-            401,
-            "SIGNATURE_INVALID",
-            Auth::AUTH_SIGNATURE_INVALID,
-            false,
-        ),
-        (401, "TIMESTAMP_SKEW", Auth::AUTH_TIMESTAMP_SKEW, true),
-        (
-            401,
-            "RECV_WINDOW_INVALID",
-            Auth::AUTH_RECV_WINDOW_INVALID,
-            false,
-        ),
-        (401, "KEY_EXPIRED", Auth::AUTH_KEY_EXPIRED, false),
-        (401, "KEY_DISABLED", Auth::AUTH_KEY_DISABLED, false),
-        (401, "IP_NOT_ALLOWED", Auth::AUTH_IP_NOT_ALLOWED, false),
-        (
-            503,
-            "AUTH_TEMPORARILY_UNAVAILABLE",
-            Auth::AUTH_TEMPORARILY_UNAVAILABLE,
-            true,
-        ),
-        (
-            429,
-            "REPLAY_CAPACITY_EXHAUSTED",
-            Auth::AUTH_REPLAY_CAPACITY_EXHAUSTED,
-            true,
-        ),
-    ];
-    for (status, code, auth, retryable) in cases {
-        for op in OPS {
-            let case = format!("{op} {status}/{code}");
-            let body =
-                json!({"code": code, "title": "t", "detail": "d", "status": status}).to_string();
-            let (err, calls) = call(op, status, PROBLEM, &body, None).await;
-            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            // A trigger read retries an unavailable answer until its budget
-            // is spent; every other refusal, and any write, is sent once.
-            if op == "read" && code == "AUTH_TEMPORARILY_UNAVAILABLE" {
-                assert!(calls > 1, "{case}: calls={calls}");
-            } else {
-                assert_eq!(calls, 1, "{case}");
+    on_backoff_clock(async {
+        use polyester::proto::auth::v1::AuthErrorCode as Auth;
+        let cases: [(u16, &str, Auth, bool); 10] = [
+            (
+                401,
+                "UNAUTHENTICATED",
+                Auth::AUTH_AUTHENTICATION_REQUIRED,
+                false,
+            ),
+            (401, "MISSING_HEADERS", Auth::AUTH_MISSING_HEADERS, false),
+            (
+                401,
+                "SIGNATURE_INVALID",
+                Auth::AUTH_SIGNATURE_INVALID,
+                false,
+            ),
+            (401, "TIMESTAMP_SKEW", Auth::AUTH_TIMESTAMP_SKEW, true),
+            (
+                401,
+                "RECV_WINDOW_INVALID",
+                Auth::AUTH_RECV_WINDOW_INVALID,
+                false,
+            ),
+            (401, "KEY_EXPIRED", Auth::AUTH_KEY_EXPIRED, false),
+            (401, "KEY_DISABLED", Auth::AUTH_KEY_DISABLED, false),
+            (401, "IP_NOT_ALLOWED", Auth::AUTH_IP_NOT_ALLOWED, false),
+            (
+                503,
+                "AUTH_TEMPORARILY_UNAVAILABLE",
+                Auth::AUTH_TEMPORARILY_UNAVAILABLE,
+                true,
+            ),
+            (
+                429,
+                "REPLAY_CAPACITY_EXHAUSTED",
+                Auth::AUTH_REPLAY_CAPACITY_EXHAUSTED,
+                true,
+            ),
+        ];
+        for (status, code, auth, retryable) in cases {
+            for op in OPS {
+                let case = format!("{op} {status}/{code}");
+                let body = json!({"code": code, "title": "t", "detail": "d", "status": status})
+                    .to_string();
+                let (err, calls) = call(op, status, PROBLEM, &body, None).await;
+                let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+                // A trigger read retries an unavailable answer until its budget
+                // is spent; every other refusal, and any write, is sent once.
+                if op == "read" && code == "AUTH_TEMPORARILY_UNAVAILABLE" {
+                    assert!(calls > 1, "{case}: calls={calls}");
+                } else {
+                    assert_eq!(calls, 1, "{case}");
+                }
+                assert_eq!(err.auth_code(), Some(auth), "{case}: {err:?}");
+                assert_flags(&err, retryable, false, &case);
             }
-            assert_eq!(err.auth_code(), Some(auth), "{case}: {err:?}");
-            assert_flags(&err, retryable, false, &case);
         }
-    }
+    })
+    .await;
 }
 
 /// Authentication that was briefly unavailable refused a trigger read before
@@ -1448,33 +1440,36 @@ async fn service_unavailable_keeps_its_code_and_retry_after() {
 /// at once when that would end past its retry budget.
 #[tokio::test(flavor = "multi_thread")]
 async fn read_retry_honours_retry_after() {
-    let body = r#"{"code":"UPSTREAM_ERROR","status":503}"#;
-    let started = std::time::Instant::now();
-    let (err, calls) = call_with_headers(
-        "read",
-        503,
-        PROBLEM,
-        body,
-        Some(1),
-        &[("Retry-After", "30")],
-    )
+    on_backoff_clock(async {
+        let body = r#"{"code":"UPSTREAM_ERROR","status":503}"#;
+        let (before, started) = (backoff_waited(), std::time::Instant::now());
+        let (err, calls) = call_with_headers(
+            "read",
+            503,
+            PROBLEM,
+            body,
+            Some(1),
+            &[("Retry-After", "30")],
+        )
+        .await;
+        assert_returned_at_once(before, started, "30");
+        assert_eq!(calls, 1);
+        assert_eq!(err.expect("past the budget").retry_after(), Some(30.0));
+        let started = std::time::Instant::now();
+        let (err, calls) = call_with_headers(
+            "read",
+            503,
+            PROBLEM,
+            body,
+            Some(1),
+            &[("Retry-After", "0.4")],
+        )
+        .await;
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(calls, 2);
+        assert!(started.elapsed() >= std::time::Duration::from_millis(400));
+    })
     .await;
-    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
-    assert_eq!(calls, 1);
-    assert_eq!(err.expect("past the budget").retry_after(), Some(30.0));
-    let started = std::time::Instant::now();
-    let (err, calls) = call_with_headers(
-        "read",
-        503,
-        PROBLEM,
-        body,
-        Some(1),
-        &[("Retry-After", "0.4")],
-    )
-    .await;
-    assert!(err.is_none(), "{err:?}");
-    assert_eq!(calls, 2);
-    assert!(started.elapsed() >= std::time::Duration::from_millis(400));
 }
 
 /// The HTTP status decides outcome certainty first: a 504 is an unknown
@@ -1616,33 +1611,36 @@ async fn round3_retry_after_on_every_answer() {
 /// too, or gives up when that would end past the budget.
 #[tokio::test(flavor = "multi_thread")]
 async fn round3_auth_unavailable_read_retry_honours_retry_after() {
-    let body = r#"{"code":"AUTH_TEMPORARILY_UNAVAILABLE","status":503}"#;
-    let started = std::time::Instant::now();
-    let (err, calls) = call_with_headers(
-        "read",
-        503,
-        PROBLEM,
-        body,
-        Some(1),
-        &[("Retry-After", "30")],
-    )
+    on_backoff_clock(async {
+        let body = r#"{"code":"AUTH_TEMPORARILY_UNAVAILABLE","status":503}"#;
+        let (before, started) = (backoff_waited(), std::time::Instant::now());
+        let (err, calls) = call_with_headers(
+            "read",
+            503,
+            PROBLEM,
+            body,
+            Some(1),
+            &[("Retry-After", "30")],
+        )
+        .await;
+        assert_returned_at_once(before, started, "30");
+        assert_eq!(calls, 1);
+        assert_eq!(err.expect("past the budget").retry_after(), Some(30.0));
+        let started = std::time::Instant::now();
+        let (err, calls) = call_with_headers(
+            "read",
+            503,
+            PROBLEM,
+            body,
+            Some(1),
+            &[("Retry-After", "0.4")],
+        )
+        .await;
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(calls, 2);
+        assert!(started.elapsed() >= std::time::Duration::from_millis(400));
+    })
     .await;
-    assert!(started.elapsed() < std::time::Duration::from_millis(1500));
-    assert_eq!(calls, 1);
-    assert_eq!(err.expect("past the budget").retry_after(), Some(30.0));
-    let started = std::time::Instant::now();
-    let (err, calls) = call_with_headers(
-        "read",
-        503,
-        PROBLEM,
-        body,
-        Some(1),
-        &[("Retry-After", "0.4")],
-    )
-    .await;
-    assert!(err.is_none(), "{err:?}");
-    assert_eq!(calls, 2);
-    assert!(started.elapsed() >= std::time::Duration::from_millis(400));
 }
 
 /// ConnectRPC answers a server-side deadline_exceeded with HTTP 504: the
@@ -1742,41 +1740,41 @@ async fn round4_every_answer_carries_its_retry_after() {
 /// past the budget (30 s). A refusal is never retried.
 #[tokio::test(flavor = "multi_thread")]
 async fn round4_read_retry_honours_every_answers_delay() {
-    for (name, status, content_type, body, retried) in ROUND4_ANSWERS {
-        for delay in ["30", "0.4"] {
-            let started = std::time::Instant::now();
-            let (err, calls) = call_with_headers(
-                "read",
-                status,
-                content_type,
-                body,
-                Some(1),
-                &[("Retry-After", delay)],
-            )
-            .await;
-            let elapsed = started.elapsed();
-            if !retried || delay == "30" {
-                assert_eq!(calls, 1, "{name}/{delay}");
-                assert!(
-                    elapsed < std::time::Duration::from_millis(1500),
-                    "{name}/{delay}"
-                );
-                let err = err.unwrap_or_else(|| panic!("{name}/{delay}: expected an error"));
-                assert_eq!(
-                    err.retry_after(),
-                    Some(delay.parse().expect("delay")),
-                    "{name}/{delay}: {err:?}"
-                );
-            } else {
-                assert!(err.is_none(), "{name}/{delay}: {err:?}");
-                assert_eq!(calls, 2, "{name}/{delay}");
-                assert!(
-                    elapsed >= std::time::Duration::from_millis(400),
-                    "{name}/{delay}"
-                );
+    on_backoff_clock(async {
+        for (name, status, content_type, body, retried) in ROUND4_ANSWERS {
+            for delay in ["30", "0.4"] {
+                let (before, started) = (backoff_waited(), std::time::Instant::now());
+                let (err, calls) = call_with_headers(
+                    "read",
+                    status,
+                    content_type,
+                    body,
+                    Some(1),
+                    &[("Retry-After", delay)],
+                )
+                .await;
+                let elapsed = started.elapsed();
+                if !retried || delay == "30" {
+                    assert_eq!(calls, 1, "{name}/{delay}");
+                    assert_returned_at_once(before, started, &format!("{name}/{delay}"));
+                    let err = err.unwrap_or_else(|| panic!("{name}/{delay}: expected an error"));
+                    assert_eq!(
+                        err.retry_after(),
+                        Some(delay.parse().expect("delay")),
+                        "{name}/{delay}: {err:?}"
+                    );
+                } else {
+                    assert!(err.is_none(), "{name}/{delay}: {err:?}");
+                    assert_eq!(calls, 2, "{name}/{delay}");
+                    assert!(
+                        elapsed >= std::time::Duration::from_millis(400),
+                        "{name}/{delay}"
+                    );
+                }
             }
         }
-    }
+    })
+    .await;
 }
 
 /// Every error that came from an answer carries the answer's status too; an
