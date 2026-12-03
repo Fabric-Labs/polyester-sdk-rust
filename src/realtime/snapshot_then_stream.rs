@@ -657,7 +657,7 @@ where
             match event {
                 SubscriptionEvent::Publication(msg) => self.handle_publication(msg)?,
                 SubscriptionEvent::Disconnected => {
-                    if let Some(err) = sub.err() {
+                    if let Some(err) = sub.take_dropped() {
                         self.record_error(err);
                     }
                 }

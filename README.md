@@ -3364,8 +3364,11 @@ delivered. Then it yields one `Resumed { recovered }`:
 
 A resume is a gap when the server's history no longer covers the time away,
 when the stream restarted with a new epoch, or when the channel keeps no
-history. A
-publication is delivered once, even when the server sends it again.
+history. A publication is delivered once, even when the server sends it again,
+and a recovered set is delivered whole or not at all: one publication in it
+that does not decode makes the resume a gap, reported through `set_on_error`.
+A reconnect the token API or Centrifugo refuses for good (an error that is
+neither temporary nor an expired token) ends the subscription with that error.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

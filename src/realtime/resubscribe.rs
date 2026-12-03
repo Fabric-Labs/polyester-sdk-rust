@@ -109,10 +109,11 @@ pub(super) fn subaccount_channel_id(channel: &str) -> Option<u64> {
     id_to_u64(rest, "account_id").ok()
 }
 
-/// Whether a subscription to `channel` that the server ended may be resumed:
-/// a sub-account channel, on a client with credentials to read the list.
-pub(super) fn resumable(client: &Client, channel: &str) -> bool {
-    subaccount_channel_id(channel).is_some() && client.credentials.is_some()
+/// The sub-account whose access decides whether a subscription to `channel`
+/// that the server ended may be resumed, on a client with credentials to read
+/// the list; `None` when it may not.
+pub(super) fn resumable(client: &Client, channel: &str) -> Option<u64> {
+    subaccount_channel_id(channel).filter(|_| client.credentials.is_some())
 }
 
 /// One subscription's bounded budget for resuming.
@@ -224,7 +225,7 @@ impl SubaccountAccess {
         attempt: &mut ResubscribeAttempt,
         stop: &mut watch::Receiver<bool>,
     ) -> Option<Error> {
-        let Some(id) = subaccount_channel_id(channel).filter(|_| resumable(client, channel)) else {
+        let Some(id) = resumable(client, channel) else {
             return Some(attempt.ended.stop(
                 channel,
                 SubscriptionEndReason::NotResubscribable,

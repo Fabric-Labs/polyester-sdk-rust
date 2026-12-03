@@ -162,7 +162,13 @@ pub(crate) fn write_unpoisoned<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 
 #[derive(Default)]
 struct SubscriptionErrorState {
+    /// The error [`TypedSubscription::err`] reports: a terminal one, or a
+    /// delivery or renewal error of a live connection.
     last: Option<Error>,
+    /// Why the connection last dropped, when the subscription retried it: a
+    /// retried error is no error of the stream, so a close while it
+    /// reconnects ends cleanly.
+    dropped: Option<Error>,
     callback: Option<ErrorCallback>,
 }
 
@@ -175,6 +181,9 @@ struct SubscriptionAttempt<'a> {
     /// Whether the consumer was last told the subscription is up: by its
     /// first subscribe or a [`SubscriptionEvent::Resumed`].
     up: &'a mut bool,
+    /// Set when the server refused the connect or subscribe for good: an
+    /// error neither temporary nor an expired token.
+    refused: &'a mut bool,
     error_state: &'a Arc<Mutex<SubscriptionErrorState>>,
     connected: &'a mut Option<tokio::time::Instant>,
 }
@@ -188,6 +197,19 @@ fn record_subscription_error(state: &Arc<Mutex<SubscriptionErrorState>>, err: Er
     let callback = {
         let mut state = lock_unpoisoned(state);
         state.last = Some(err.clone());
+        state.callback.clone()
+    };
+    if let Some(callback) = callback {
+        invoke_error_callback(callback, err);
+    }
+}
+
+/// Reports the error a dropped connection the subscription retries ended
+/// with: to the callback, and as the drop's cause, but not as the stream's.
+fn report_dropped(state: &Arc<Mutex<SubscriptionErrorState>>, err: Error) {
+    let callback = {
+        let mut state = lock_unpoisoned(state);
+        state.dropped = Some(err.clone());
         state.callback.clone()
     };
     if let Some(callback) = callback {
@@ -555,11 +577,13 @@ impl Client {
             let mut up = false;
             while !*stop_rx.borrow() {
                 let mut connected_this_attempt = None;
+                let mut refused = false;
                 let mut attempt = SubscriptionAttempt {
                     stop: &mut stop_rx,
                     ready: &mut ready,
                     position: &mut position,
                     up: &mut up,
+                    refused: &mut refused,
                     error_state: &error_task,
                     connected: &mut connected_this_attempt,
                 };
@@ -606,7 +630,7 @@ impl Client {
                         }
                         // The consumer hears of the drop now, not after the
                         // access check that decides whether it resumes.
-                        if resubscribe::resumable(&this, &channel)
+                        if resubscribe::resumable(&this, &channel).is_some()
                             && std::mem::take(&mut up)
                             && !send_disconnected(&tx, &error_task)
                         {
@@ -626,18 +650,19 @@ impl Client {
                     // An attempt to resume failed: retry within its limit.
                     Err(err) if resume.as_ref().is_some_and(|resume| !resume.ready) => {
                         let resuming = resume.as_mut().expect("resume checked above");
-                        if auth::is_refusal(&err) {
+                        if auth::is_refusal(&err) || refused {
+                            let reason = if refused {
+                                SubscriptionEndReason::NotResubscribable
+                            } else {
+                                SubscriptionEndReason::TokenRefused
+                            };
                             record_subscription_error(
                                 &error_task,
-                                resuming.ended.stop(
-                                    &channel,
-                                    SubscriptionEndReason::TokenRefused,
-                                    Some(err),
-                                ),
+                                resuming.ended.stop(&channel, reason, Some(err)),
                             );
                             break;
                         }
-                        record_subscription_error(&error_task, err.clone());
+                        report_dropped(&error_task, err.clone());
                         resuming.last = Some(err);
                         if let Some(stop) = this
                             .access
@@ -652,14 +677,21 @@ impl Client {
                         if connected_this_attempt.is_some() {
                             backoff.reset();
                         }
-                        record_subscription_error(&error_task, err.clone());
                         if let Some(ready) = ready.take() {
+                            record_subscription_error(&error_task, err.clone());
                             let _ = ready.send(Err(err));
                             break;
                         }
-                        if *stop_rx.borrow() || !auto_reconnect {
+                        if *stop_rx.borrow() {
                             break;
                         }
+                        // A refused token, channel or connection does not
+                        // change by retrying: it ends the stream.
+                        if !auto_reconnect || refused || auth::is_refusal(&err) {
+                            record_subscription_error(&error_task, err);
+                            break;
+                        }
+                        report_dropped(&error_task, err);
                         if std::mem::take(&mut up) && !send_disconnected(&tx, &error_task) {
                             break;
                         }
@@ -709,7 +741,7 @@ impl Client {
         read: &mut R,
         channel: &str,
         recover: Option<&protocol::StreamPosition>,
-        pending: &mut VecDeque<protocol::Incoming>,
+        setup: &mut Setup,
     ) -> Result<Handshake>
     where
         W: SinkExt<Message> + Unpin,
@@ -723,7 +755,7 @@ impl Client {
             }
             let connection_token = transport.connect_token().await?;
             let connection_ttl =
-                centrifugo_connect(write, read, Some(&connection_token), pending).await?;
+                centrifugo_connect(write, read, Some(&connection_token), setup).await?;
             // The connection token's TTL runs from its reply, through the rest of setup.
             let connection_expiry = (tokio::time::Instant::now(), connection_ttl);
             let subscription_token = transport.subscribe_token(channel.to_owned()).await?;
@@ -733,7 +765,7 @@ impl Client {
                 channel,
                 Some(&subscription_token),
                 recover,
-                pending,
+                setup,
             )
             .await?;
             Ok(Handshake {
@@ -742,9 +774,9 @@ impl Client {
                 subscribed,
             })
         } else {
-            centrifugo_connect(write, read, None, pending).await?;
+            centrifugo_connect(write, read, None, setup).await?;
             let (_, subscribed) =
-                centrifugo_subscribe(write, read, channel, None, recover, pending).await?;
+                centrifugo_subscribe(write, read, channel, None, recover, setup).await?;
             let now = tokio::time::Instant::now();
             Ok(Handshake {
                 connection: (now, None),
@@ -767,9 +799,9 @@ impl Client {
         let transport = self.transport();
         // A resubscribe asks to recover from the last delivered position.
         let recover = attempt.position.clone();
-        let (mut write, mut read, mut pending, handshake) = timeout(self.setup_deadline, async {
+        let mut setup = Setup::default();
+        let connected = timeout(self.setup_deadline, async {
             let (mut write, mut read) = transport.open().await?;
-            let mut pending = VecDeque::new();
             let handshake = self
                 .handshake_channel(
                     &*transport,
@@ -777,16 +809,19 @@ impl Client {
                     &mut read,
                     channel,
                     recover.as_ref(),
-                    &mut pending,
+                    &mut setup,
                 )
                 .await?;
-            Ok::<_, Error>((write, read, pending, handshake))
+            Ok::<_, Error>((write, read, handshake))
         })
-        .await
-        .map_err(|_| Error::RealtimeSetupTimeout {
-            channel: channel.to_owned(),
-            deadline: self.setup_deadline,
-        })??;
+        .await;
+        *attempt.refused = setup.refused;
+        let (mut write, mut read, handshake) =
+            connected.map_err(|_| Error::RealtimeSetupTimeout {
+                channel: channel.to_owned(),
+                deadline: self.setup_deadline,
+            })??;
+        let mut pending = setup.pending;
         *attempt.connected = Some(tokio::time::Instant::now());
         clear_subscription_error(attempt.error_state);
         let subaccounts_channel = channel.starts_with(resubscribe::SUBACCOUNTS_CHANNEL_PREFIX);
@@ -803,27 +838,36 @@ impl Client {
             let _ = ready.send(Ok(()));
         } else {
             // Recovered only when the server returned every publication since
-            // the position asked for, in the same epoch.
-            let recovered = subscribed.recovered
+            // the position asked for, in the same epoch, and all of them
+            // decode: a recovered set is delivered whole or not at all.
+            let mut next = attempt.position.clone();
+            let recovered = (subscribed.recovered
                 && matches!(
                     (&recover, &subscribed.position),
                     (Some(asked), Some(now)) if asked.epoch == now.epoch
-                );
-            if recovered {
-                for publication in subscribed.publications {
-                    if !delivery.deliver(publication, attempt.position)? {
-                        return Ok(());
+                ))
+            .then(|| delivery.prepare_recovered(subscribed.publications, &mut next))
+            .flatten();
+            let recovered = match recovered {
+                Some(prepared) => {
+                    for publication in prepared {
+                        if !delivery.send_decoded(publication)? {
+                            return Ok(());
+                        }
                     }
+                    // The server's position covers what it filtered out.
+                    if let (Some(position), Some(now)) = (next.as_mut(), subscribed.position) {
+                        position.offset = position.offset.max(now.offset);
+                    }
+                    *attempt.position = next;
+                    true
                 }
-                if let (Some(position), Some(now)) =
-                    (attempt.position.as_mut(), subscribed.position)
-                {
-                    position.offset = position.offset.max(now.offset);
+                None => {
+                    // A gap: continue from the server's position, if any.
+                    *attempt.position = subscribed.position;
+                    false
                 }
-            } else {
-                // A gap: continue from the server's position, if any.
-                *attempt.position = subscribed.position;
-            }
+            };
             if !delivery.send(SubscriptionEvent::Resumed { recovered })? {
                 return Ok(());
             }
@@ -985,33 +1029,31 @@ where
         try_send_direct(self.tx, event, QUEUE_FULL)
     }
 
-    /// Delivers `publication` unless the stream delivered it already, and
-    /// moves `position` past it. False when the receiver is gone.
-    fn deliver(
-        &mut self,
+    /// Decodes `publication` unless the stream delivered it already, and
+    /// moves `position` past it; `None` for one delivered already.
+    fn prepare(
+        &self,
         publication: protocol::Publication,
         position: &mut Option<protocol::StreamPosition>,
-    ) -> Result<bool> {
+    ) -> Result<Option<(Vec<u8>, Publication<T>)>> {
         if let Some(position) = position.as_mut()
             && publication.offset != 0
         {
             if publication.offset <= position.offset {
-                return Ok(true);
+                return Ok(None);
             }
             position.offset = publication.offset;
         }
+        let decoded = (self.decode)(&publication.data)?;
+        Ok(Some((publication.data, decoded)))
+    }
+
+    /// Queues one decoded publication's items. False when the receiver is
+    /// gone.
+    fn send_decoded(&mut self, (data, decoded): (Vec<u8>, Publication<T>)) -> Result<bool> {
         if let Some(access) = self.subaccounts {
-            access.note_update(&publication.data);
+            access.note_update(&data);
         }
-        let decoded = match (self.decode)(&publication.data) {
-            Ok(decoded) => decoded,
-            Err(err) => {
-                // Not delivered: the next subscribe must not recover past it,
-                // so it reports the gap instead.
-                *position = None;
-                return Err(err);
-            }
-        };
         match decoded {
             Publication::One(item) => self.send(SubscriptionEvent::Publication(item)),
             Publication::Batch(items) => {
@@ -1029,6 +1071,46 @@ where
                 Ok(true)
             }
         }
+    }
+
+    /// Delivers a live `publication` unless the stream delivered it already,
+    /// and moves `position` past it. False when the receiver is gone.
+    fn deliver(
+        &mut self,
+        publication: protocol::Publication,
+        position: &mut Option<protocol::StreamPosition>,
+    ) -> Result<bool> {
+        match self.prepare(publication, position) {
+            Ok(Some(prepared)) => self.send_decoded(prepared),
+            Ok(None) => Ok(true),
+            Err(err) => {
+                // Not delivered: the next subscribe must not recover past it,
+                // so it reports the gap instead.
+                *position = None;
+                Err(err)
+            }
+        }
+    }
+
+    /// Decodes every recovered publication, or none: a set with one that does
+    /// not decode is not delivered at all, and the error is reported.
+    fn prepare_recovered(
+        &self,
+        publications: Vec<protocol::Publication>,
+        position: &mut Option<protocol::StreamPosition>,
+    ) -> Option<Vec<(Vec<u8>, Publication<T>)>> {
+        let mut prepared = Vec::with_capacity(publications.len());
+        for publication in publications {
+            match self.prepare(publication, position) {
+                Ok(Some(decoded)) => prepared.push(decoded),
+                Ok(None) => {}
+                Err(err) => {
+                    record_subscription_error(self.error_state, err);
+                    return None;
+                }
+            }
+        }
+        Some(prepared)
     }
 }
 
@@ -1061,6 +1143,8 @@ pub enum SubscriptionEvent<T> {
     Publication(T),
     /// The connection dropped. The subscription stays open and reconnects;
     /// the error callback ([`TypedSubscription::set_on_error`]) has the cause.
+    /// A refused token, channel or connection ends the subscription instead,
+    /// with that error.
     Disconnected,
     /// The subscription is back after a [`Self::Disconnected`] or a
     /// subscription the server ended and the SDK resumed.
@@ -1131,9 +1215,17 @@ impl<T> TypedSubscription<T> {
         self.alive.load(Ordering::SeqCst) && !self.task.is_finished()
     }
 
-    /// Most recent connection or terminal delivery error.
+    /// The error that ended the subscription, or the most recent delivery or
+    /// token renewal error. A lost connection the subscription retries is no
+    /// error here: it is [`SubscriptionEvent::Disconnected`], with its cause
+    /// passed to [`Self::set_on_error`].
     pub fn err(&self) -> Option<Error> {
         lock_unpoisoned(&self.error_state).last.clone()
+    }
+
+    /// Takes the cause of the last connection the subscription retried.
+    pub(crate) fn take_dropped(&self) -> Option<Error> {
+        lock_unpoisoned(&self.error_state).dropped.take()
     }
 
     /// Take and clear the most recent background error.
@@ -1181,7 +1273,7 @@ async fn centrifugo_connect<W, R>(
     write: &mut W,
     read: &mut R,
     token: Option<&str>,
-    pending: &mut VecDeque<protocol::Incoming>,
+    setup: &mut Setup,
 ) -> Result<Option<u32>>
 where
     W: SinkExt<Message> + Unpin,
@@ -1193,7 +1285,7 @@ where
         .send(Message::Binary(protocol::connect_command(1, token).into()))
         .await
         .map_err(|e| Error::realtime(format!("connect send: {e}")))?;
-    Ok(read_centrifugo_reply(write, read, 1, pending).await?.0)
+    Ok(read_centrifugo_reply(write, read, 1, setup).await?.0)
 }
 
 /// Subscribes to `channel`, recovering from `recover` when given; returns the
@@ -1204,7 +1296,7 @@ async fn centrifugo_subscribe<W, R>(
     channel: &str,
     token: Option<&str>,
     recover: Option<&protocol::StreamPosition>,
-    pending: &mut VecDeque<protocol::Incoming>,
+    setup: &mut Setup,
 ) -> Result<(Option<u32>, protocol::Subscribed)>
 where
     W: SinkExt<Message> + Unpin,
@@ -1218,17 +1310,18 @@ where
         ))
         .await
         .map_err(|e| Error::realtime(format!("subscribe send: {e}")))?;
-    let (expiry, subscribed) = read_centrifugo_reply(write, read, 2, pending).await?;
+    let (expiry, subscribed) = read_centrifugo_reply(write, read, 2, setup).await?;
     Ok((expiry, subscribed.unwrap_or_default()))
 }
 
 /// Waits for the reply to `expected_id`, holding back anything else that
-/// arrives first, and returns its token expiry and subscribe result.
+/// arrives first, and returns its token expiry and subscribe result. An error
+/// reply that retrying cannot change sets `setup.refused`.
 async fn read_centrifugo_reply<W, R>(
     write: &mut W,
     read: &mut R,
     expected_id: u32,
-    pending: &mut VecDeque<protocol::Incoming>,
+    setup: &mut Setup,
 ) -> Result<(Option<u32>, Option<protocol::Subscribed>)>
 where
     W: SinkExt<Message> + Unpin,
@@ -1251,7 +1344,10 @@ where
                             id,
                             error: Some(err),
                             ..
-                        } if id == expected_id => return Err(centrifugo_protocol_error(err)),
+                        } if id == expected_id => {
+                            setup.refused = is_refusal_reply(&err);
+                            return Err(centrifugo_protocol_error(err));
+                        }
                         protocol::Incoming::Reply {
                             id,
                             error: None,
@@ -1267,10 +1363,10 @@ where
                                 .map_err(|e| Error::realtime(format!("protobuf pong send: {e}")))?;
                         }
                         incoming => {
-                            if pending.len() >= 200 {
+                            if setup.pending.len() >= 200 {
                                 return Err(Error::queue_overflow("realtime setup buffer full"));
                             }
-                            pending.push_back(incoming);
+                            setup.pending.push_back(incoming);
                         }
                     }
                 }
@@ -1319,12 +1415,31 @@ fn centrifugo_protocol_error_message(error: &protocol::ProtoError) -> String {
     )
 }
 
+/// Centrifugo error 109: the token expired. A client fetches a new one and
+/// subscribes again.
+const CENTRIFUGO_TOKEN_EXPIRED: u32 = 109;
+
+/// Whether a connect or subscribe error reply refuses for good, as
+/// Centrifugo's clients treat one: neither temporary nor an expired token.
+fn is_refusal_reply(error: &protocol::ProtoError) -> bool {
+    !error.temporary && error.code != CENTRIFUGO_TOKEN_EXPIRED
+}
+
 fn centrifugo_protocol_error(error: protocol::ProtoError) -> Error {
     Error::realtime(centrifugo_protocol_error_message(&error))
 }
 
 /// When a reply carrying a token TTL arrived, and its TTL when the token expires.
 type TokenExpiry = (tokio::time::Instant, Option<u32>);
+
+/// What connecting and subscribing gathered besides their replies.
+#[derive(Default)]
+struct Setup {
+    /// What arrived before the replies, held back for the connection.
+    pending: VecDeque<protocol::Incoming>,
+    /// Set when the server refused the connect or subscribe for good.
+    refused: bool,
+}
 
 /// A completed connect and subscribe.
 struct Handshake {
