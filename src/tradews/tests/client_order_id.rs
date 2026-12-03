@@ -4,15 +4,18 @@
 //! one it leaves out is left out here, and one it refuses is refused here.
 //!
 //! A create (and each batch create item) takes an optional ID, as REST
-//! create does (`optional_client_order_id`): empty or blank is no ID, sent as
-//! the schema's empty `clientOrderId`. A modify, batch replace, cancel or
-//! batch cancel names an order by it, as the REST key does
-//! (`require_client_style_id`): empty or blank is refused.
+//! create does (`optional_new_order_client_order_id`): empty or blank is no
+//! ID, sent as the schema's empty `clientOrderId`, and a `trg:` name is
+//! refused. A modify, batch replace, cancel or batch cancel names an order by
+//! it, as the REST key does (`require_client_style_id`): empty or blank is
+//! refused.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::errors::{Error, Result};
-use crate::services::correlation_id::{optional_client_order_id, require_client_style_id};
+use crate::services::correlation_id::{
+    optional_new_order_client_order_id, require_client_style_id,
+};
 use crate::tradews::codec;
 use crate::tradews::sbe;
 use crate::tradews::{
@@ -91,7 +94,7 @@ fn encodings(id: &str) -> Vec<(&'static str, Result<Vec<u8>>)> {
 fn rest(command: &str, id: &str) -> Result<String> {
     match command {
         "create" | "batch create" => {
-            optional_client_order_id(Some(id)).map(Option::unwrap_or_default)
+            optional_new_order_client_order_id(Some(id)).map(Option::unwrap_or_default)
         }
         _ => require_client_style_id(id, "client_order_id"),
     }

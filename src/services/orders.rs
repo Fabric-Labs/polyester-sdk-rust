@@ -1,6 +1,7 @@
 use super::ServiceContext;
 use super::correlation_id::{
-    exact_request_id, optional_client_order_id, optional_request_id, require_client_style_id,
+    exact_request_id, optional_client_order_id, optional_new_order_client_order_id,
+    optional_request_id, require_client_style_id,
 };
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
@@ -597,7 +598,8 @@ impl OrdersService {
     fn validate_batch_client_order_ids(items: &[CreateOrderParams]) -> Result<()> {
         let mut seen = HashSet::with_capacity(items.len());
         for item in items {
-            let Some(id) = optional_client_order_id(item.client_order_id.as_deref())? else {
+            let Some(id) = optional_new_order_client_order_id(item.client_order_id.as_deref())?
+            else {
                 continue;
             };
             if !seen.insert(id.clone()) {
@@ -638,7 +640,8 @@ impl OrdersService {
             },
             ..Default::default()
         };
-        if let Some(client_order_id) = optional_client_order_id(params.client_order_id.as_deref())?
+        if let Some(client_order_id) =
+            optional_new_order_client_order_id(params.client_order_id.as_deref())?
         {
             intent.client_order_id = client_order_id;
         }
