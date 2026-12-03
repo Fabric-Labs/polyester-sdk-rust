@@ -494,8 +494,11 @@ impl Client {
         for kind in [CatalogKind::Spot, CatalogKind::Funding] {
             let load = self.load_state(kind);
             let factory = self.factory.clone();
-            let catalogs = self.catalogs.clone();
-            tokio::spawn(async move {
+            // Held weakly: once the client, its services and every
+            // `client.catalogs` handle are dropped, the catalogs are, and
+            // dropping them stops this load. Nothing could wait for it.
+            let catalogs = Arc::downgrade(&self.catalogs);
+            let task = tokio::spawn(async move {
                 load.ready
                     .get_or_init(|| async move {
                         let _guard = load.lock.lock().await;
@@ -505,6 +508,7 @@ impl Client {
                     })
                     .await;
             });
+            self.catalogs.stop_on_drop(task.abort_handle());
         }
     }
 
@@ -531,7 +535,9 @@ impl Client {
             return Ok(());
         }
         let deadline = tokio::time::Instant::now() + self.catalog_timeout;
-        let result = kind.load(&self.factory, &self.catalogs, deadline).await;
+        let result = kind
+            .load(&self.factory, &Arc::downgrade(&self.catalogs), deadline)
+            .await;
         *crate::realtime::lock_unpoisoned(&load.last_error) = result.clone().err();
         let _ = load.ready.set(result.clone());
         result
@@ -551,7 +557,9 @@ impl Client {
         let load = self.load_state(kind);
         let _guard = load.lock.lock().await;
         let deadline = tokio::time::Instant::now() + self.catalog_timeout;
-        let result = kind.load(&self.factory, &self.catalogs, deadline).await;
+        let result = kind
+            .load(&self.factory, &Arc::downgrade(&self.catalogs), deadline)
+            .await;
         *crate::realtime::lock_unpoisoned(&load.last_error) = result.clone().err();
         let _ = load.ready.set(result.clone());
         result
@@ -637,7 +645,9 @@ impl Client {
         ready
             .get_or_init(|| async move {
                 let _guard = lock.lock().await;
-                let result = kind.load(&factory, &catalogs, deadline).await;
+                let result = kind
+                    .load(&factory, &Arc::downgrade(&catalogs), deadline)
+                    .await;
                 *crate::realtime::lock_unpoisoned(&last_error) = result.clone().err();
                 result
             })
@@ -798,7 +808,7 @@ impl CatalogKind {
     async fn load(
         self,
         factory: &Factory,
-        catalogs: &CatalogManager,
+        catalogs: &std::sync::Weak<CatalogManager>,
         deadline: tokio::time::Instant,
     ) -> Result<()> {
         match self {

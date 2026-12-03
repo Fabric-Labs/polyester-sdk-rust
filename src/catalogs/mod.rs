@@ -15,7 +15,8 @@ use crate::models::{
 use crate::realtime::{read_unpoisoned, write_unpoisoned};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::RwLock;
+use std::sync::{Mutex, PoisonError, RwLock};
+use tokio::task::AbortHandle;
 
 fn parse_u32_id(value: Option<&Value>, field: &str) -> Result<u32> {
     let Some(value) = value else {
@@ -150,6 +151,21 @@ fn field<'a>(object: &'a Value, snake: &str, camel: &str) -> Option<&'a Value> {
 #[derive(Debug, Default)]
 pub struct Manager {
     inner: RwLock<Inner>,
+    /// A client's startup loads of these catalogs, stopped when the manager
+    /// is dropped (see [`Manager::stop_on_drop`]).
+    startup_loads: Mutex<Vec<AbortHandle>>,
+}
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        let loads = self
+            .startup_loads
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        for load in loads.drain(..) {
+            load.abort();
+        }
+    }
 }
 
 /// A catalog market and the scales a write encodes with, read together.
@@ -496,6 +512,16 @@ fn variant_supply(zipped_asset_id: u32, variant: &Value) -> Result<ZippedAssetSu
 impl Manager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stops `load`, a client's startup load of these catalogs, when the
+    /// manager is dropped: once the client, its services and every
+    /// `client.catalogs` handle are gone, nothing could wait for the load.
+    pub(crate) fn stop_on_drop(&self, load: AbortHandle) {
+        self.startup_loads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(load);
     }
 
     /// True once both the spot and the zipper (funding) snapshots are
