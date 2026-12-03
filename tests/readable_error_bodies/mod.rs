@@ -17,6 +17,7 @@ use polyester::{Client, Config, Error, Price, Quantity, QuantityDomain};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 const TEST_KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 const JSON: &str = "application/json";
@@ -84,6 +85,29 @@ async fn call_with_headers(
     fail_for: Option<usize>,
     extra_headers: &[(&str, &str)],
 ) -> (Option<Error>, usize) {
+    call_stalled(
+        op,
+        status,
+        content_type,
+        body,
+        fail_for,
+        extra_headers,
+        Duration::ZERO,
+    )
+    .await
+}
+
+/// [`call_with_headers`], holding each failed answer back for `stall` of
+/// real time, as a busy test runner can.
+async fn call_stalled(
+    op: &str,
+    status: u16,
+    content_type: &str,
+    body: &str,
+    fail_for: Option<usize>,
+    extra_headers: &[(&str, &str)],
+    stall: Duration,
+) -> (Option<Error>, usize) {
     let extra_headers: Vec<(String, String)> = extra_headers
         .iter()
         .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
@@ -106,6 +130,9 @@ async fn call_with_headers(
                 .into(),
                 ..Default::default()
             });
+        }
+        if !stall.is_zero() {
+            std::thread::sleep(stall);
         }
         let mut headers = vec![
             ("Content-Type".into(), content_type.clone()),
@@ -467,6 +494,18 @@ async fn expect_auth(status: u16, content_type: &str, body: &str, case: &str) {
     );
     assert_flags(&err, false, false, case);
     assert_eq!(calls, 1, "{case}");
+}
+
+/// Whether a read retries is what these tests check, not how fast the runner
+/// answers: a read that fails twice then succeeds does so even when each
+/// failed answer is a second late, as on a busy CI runner.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retried_read_does_not_depend_on_the_runner_speed() {
+    let body = json!({"code": "AUTH_UNSPECIFIED"}).to_string();
+    let stall = Duration::from_secs(1);
+    let (err, calls) = call_stalled("read", 429, PROBLEM, &body, Some(2), &[], stall).await;
+    assert!(err.is_none(), "{err:?}");
+    assert_eq!(calls, 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
