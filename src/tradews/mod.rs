@@ -277,8 +277,8 @@ pub struct CancelAllOrders {
     pub symbol_ids: Vec<u32>,
     pub side: Option<Side>,
     /// Also stop the account's waiting triggers in that scope (stop-loss,
-    /// take-profit, trailing stop, TWAP, ladder and attached legs created
-    /// before the request was accepted): each ends canceled with reason
+    /// take-profit, trailing stop, TWAP, ladder, POV and attached legs
+    /// created before the request was accepted): each ends canceled with reason
     /// `cancel_all` and places no order after the answer. `false`, the
     /// default, cancels only orders. It is part of the request's criteria:
     /// a retry under the same `correlation_id` must keep it.

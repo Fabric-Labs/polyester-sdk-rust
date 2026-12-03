@@ -29,7 +29,7 @@ use crate::proto::triggers::v1::{
     BatchCancelTriggersRequest, CancelAllTriggersRequest, CancelOcoRequest, CancelTriggerRequest,
     ConditionalChildExecution, ConditionalTrigger, CreateOcoRequest, CreateTriggerRequest,
     GetTriggerRequest, LadderTrigger, ListTriggerEventsRequest, ListTriggersRequest,
-    ModifyTriggerRequest, OcoIntent, OcoLeg, PauseTriggerRequest, ResumeTriggerRequest,
+    ModifyTriggerRequest, OcoIntent, OcoLeg, PauseTriggerRequest, PovTrigger, ResumeTriggerRequest,
     TrailingStopTrigger, TriggerIntent, TriggerLimitFok, TriggerLimitGtc, TriggerLimitIoc,
     TriggerMarketIoc, TriggerType, TwapLimitGtc, TwapMarketIoc, TwapTrigger,
     conditional_child_execution, modify_trigger_request, trailing_stop_trigger, trigger_intent,
@@ -57,6 +57,16 @@ const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
 /// state this range, so a test pins the literal values.
 const LADDER_LEVELS_MIN: i32 = 2;
 const LADDER_LEVELS_MAX: i32 = 100;
+/// POV participation rates the contract takes, in basis points: the
+/// `int32.gte`/`lte` rule on `PovTrigger.participation_rate_bps`. A test pins
+/// them to the generated field docs.
+const POV_RATE_BPS_MIN: i32 = 100;
+const POV_RATE_BPS_MAX: i32 = 5_000;
+/// POV durations the contract takes, in milliseconds: the `int64.gte`/`lte`
+/// rule on `PovTrigger.duration_ms`. A test pins them to the generated field
+/// docs.
+const POV_DURATION_MS_MIN: i64 = 60_000;
+const POV_DURATION_MS_MAX: i64 = 86_400_000;
 /// Longest client trigger ID the contract takes, in UTF-8 bytes: the
 /// `string.max_bytes` rule on `TriggerIntent.client_trigger_id`, whose
 /// `min_len` is 1 and which has no character set. A test pins it to the
@@ -86,6 +96,9 @@ mod refusal_codes {
     pub const FEE_ASSET_NOT_ALLOWED: &str = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED";
     pub const LADDER_LEVELS_INVALID: &str = "ERROR_CODE_LADDER_LEVELS_INVALID";
     pub const MAX_SLIPPAGE_INVALID: &str = "ERROR_CODE_MAX_SLIPPAGE_INVALID";
+    pub const POV_DURATION_INVALID: &str = "ERROR_CODE_POV_DURATION_INVALID";
+    pub const POV_LIMIT_PRICE_REQUIRED: &str = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED";
+    pub const POV_RATE_INVALID: &str = "ERROR_CODE_POV_RATE_INVALID";
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
@@ -189,7 +202,7 @@ fn coded_qty_scaled(
 // The flat public helper must not silently discard fields when it selects a
 // different strategy or one of the contract's fixed child executions.
 fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
-    use CreateTriggerType::{Ladder, StopLoss, TakeProfit, TrailingStop, Twap};
+    use CreateTriggerType::{Ladder, Pov, StopLoss, TakeProfit, TrailingStop, Twap};
     for (present, option, supported, label) in [
         (
             p.trailing_distance_ticks.is_some(),
@@ -240,6 +253,13 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             Ladder,
             "ladder",
         ),
+        (
+            p.pov_participation_rate_bps.is_some(),
+            "pov_participation_rate_bps",
+            Pov,
+            "pov",
+        ),
+        (p.pov_duration_ms.is_some(), "pov_duration_ms", Pov, "pov"),
     ] {
         if present && p.trigger_type != supported {
             return Err(Error::validation(format!(
@@ -254,12 +274,18 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             "order_type=market does not apply to a ladder: a ladder places limit GTC orders only",
         ));
     }
+    // Every POV slice is an IOC limit order at the POV's limit price.
+    if p.trigger_type == Pov && p.order_type == CreateOrderType::Market {
+        return Err(Error::validation(
+            "order_type=market does not apply to a pov: a pov places limit IOC orders only",
+        ));
+    }
     if p.trigger_price.is_some() && !matches!(p.trigger_type, StopLoss | TakeProfit) {
         return Err(Error::validation(
             "trigger_price applies only to stop_loss or take_profit",
         ));
     }
-    if p.post_only && matches!(p.trigger_type, TrailingStop | Twap) {
+    if p.post_only && matches!(p.trigger_type, TrailingStop | Twap | Pov) {
         return Err(Error::validation(
             "post_only applies only to limit GTC stops or ladder",
         ));
@@ -272,7 +298,7 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             "limit_price applies only to limit children or a buy trailing_stop",
         ));
     }
-    if (p.trigger_type == Ladder
+    if (matches!(p.trigger_type, Ladder | Pov)
         || (p.trigger_type == Twap && p.order_type == CreateOrderType::Limit))
         && (p.max_slippage_ticks.is_some() || p.max_slippage_bps.is_some())
     {
@@ -288,9 +314,19 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         ));
     }
     // None leaves execution unspecified. Ladder and twap limit slices are GTC.
-    // A market child and a trailing stop always execute IOC, so they accept
-    // only None or Ioc: another time in force is refused, never sent as IOC.
-    if p.trigger_type == Ladder
+    // A market child, a trailing stop and a POV slice always execute IOC, so
+    // they accept only None or Ioc: another time in force is refused, never
+    // sent as IOC.
+    if p.trigger_type == Pov {
+        if matches!(
+            p.time_in_force,
+            Some(CreateTimeInForce::Gtc | CreateTimeInForce::Fok)
+        ) {
+            return Err(Error::validation(
+                "time_in_force must be Ioc for pov slices",
+            ));
+        }
+    } else if p.trigger_type == Ladder
         || (p.trigger_type == Twap && p.order_type == CreateOrderType::Limit)
     {
         if matches!(
@@ -355,6 +391,7 @@ fn trigger_type_to_proto(trigger_type: CreateTriggerType) -> TriggerType {
         CreateTriggerType::TrailingStop => TriggerType::TRAILING_STOP,
         CreateTriggerType::Twap => TriggerType::TWAP,
         CreateTriggerType::Ladder => TriggerType::LADDER,
+        CreateTriggerType::Pov => TriggerType::POV,
     }
 }
 
@@ -590,7 +627,7 @@ impl TriggersService {
         if trigger_price_source != TriggerPriceSource::TriggerPriceSourceUnspecified
             && matches!(
                 params.trigger_type,
-                CreateTriggerType::Twap | CreateTriggerType::Ladder
+                CreateTriggerType::Twap | CreateTriggerType::Ladder | CreateTriggerType::Pov
             )
         {
             return Err(Error::validation(
@@ -911,6 +948,61 @@ impl TriggersService {
                     ..Default::default()
                 };
                 trigger_intent::Strategy::Ladder(Box::new(ladder))
+            }
+            CreateTriggerType::Pov => {
+                let limit_price_ticks = params
+                    .limit_price
+                    .as_ref()
+                    .ok_or_else(|| {
+                        field_refusal(
+                            codes::POV_LIMIT_PRICE_REQUIRED,
+                            "a pov requires limit_price: the price its slices never trade beyond",
+                        )
+                    })
+                    .and_then(|price| {
+                        coded_price_ticks(
+                            price,
+                            Some(&params.symbol),
+                            "limit_price",
+                            false,
+                            codes::POV_LIMIT_PRICE_REQUIRED,
+                        )
+                    })?;
+                let rate = params.pov_participation_rate_bps.ok_or_else(|| {
+                    field_refusal(
+                        codes::POV_RATE_INVALID,
+                        "pov_participation_rate_bps is required for a pov",
+                    )
+                })?;
+                if !(POV_RATE_BPS_MIN..=POV_RATE_BPS_MAX).contains(&rate) {
+                    return Err(field_refusal(
+                        codes::POV_RATE_INVALID,
+                        format!(
+                            "pov_participation_rate_bps {rate} is outside {POV_RATE_BPS_MIN}..={POV_RATE_BPS_MAX}"
+                        ),
+                    ));
+                }
+                let duration_ms = params.pov_duration_ms.ok_or_else(|| {
+                    field_refusal(
+                        codes::POV_DURATION_INVALID,
+                        "pov_duration_ms is required for a pov",
+                    )
+                })?;
+                if !(POV_DURATION_MS_MIN..=POV_DURATION_MS_MAX).contains(&duration_ms) {
+                    return Err(field_refusal(
+                        codes::POV_DURATION_INVALID,
+                        format!(
+                            "pov_duration_ms {duration_ms} is outside {POV_DURATION_MS_MIN}..={POV_DURATION_MS_MAX}"
+                        ),
+                    ));
+                }
+                trigger_intent::Strategy::Pov(Box::new(PovTrigger {
+                    side: side.into(),
+                    limit_price_ticks,
+                    participation_rate_bps: rate,
+                    duration_ms,
+                    ..Default::default()
+                }))
             }
         });
         let mut req = CreateTriggerRequest {
@@ -1537,8 +1629,8 @@ impl TriggersService {
     /// What it cancels is fixed when its `request_id` is first accepted:
     /// triggers created later keep running. Each matching trigger ends
     /// canceled with cancel reason `cancel_all` and releases its reserved
-    /// funds, and none places an order after the answer. A TWAP's working
-    /// slice, a ladder's open levels and an attached leg's working exit are
+    /// funds, and none places an order after the answer. A TWAP's or POV's
+    /// working slice, a ladder's open levels and an attached leg's working exit are
     /// canceled with their trigger; an order a stop already placed stays
     /// open. With [`CancelAllTriggersOpts::dry_run`] it only counts them. The
     /// answer lists no trigger IDs: read the triggers again afterwards.
@@ -1667,8 +1759,8 @@ impl TriggersService {
     /// `armed`: a standalone stop-loss or take-profit resumes `armed`; a
     /// trailing stop `armed`, or `created` while its activation price has not
     /// activated it; an attached leg `running` once its parent order has a
-    /// settled fill, else `created`; an OCO leg `running`. A TWAP or ladder
-    /// cannot be paused or resumed.
+    /// settled fill, else `created`; an OCO leg `running`. A TWAP, ladder or
+    /// POV cannot be paused or resumed.
     ///
     /// The trigger's own market is used: an API key limited to some markets
     /// is judged on that pair, and is refused `ERROR_CODE_API_KEY_MARKET_DENY`
@@ -1713,7 +1805,7 @@ impl TriggersService {
 
     /// Modify a trigger. Price fields must be `Price` wrappers. When `symbol`
     /// or `symbol_id` is given, a price bound to another market is refused.
-    /// A running ladder or TWAP is refused with
+    /// A running ladder, TWAP or POV is refused with
     /// `ERROR_CODE_TRIGGER_NOT_MODIFIABLE`; it supports only cancel.
     ///
     /// A trigger that has already ended (completed, canceled or failed) is

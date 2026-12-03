@@ -3,13 +3,14 @@
 use super::common::{paired_ts_ns, require_id};
 use super::enums::{enum_value_self_trade_prevention_mode, enum_value_side};
 use super::money::{attach_qty_scale, decode_price_ticks, decode_qty_scaled};
+use super::orders::u128_field;
 use crate::codecs::scalars::TsNs;
 use crate::codecs::scalars::format_uint64_id;
 use crate::models::{
     BatchCancelTriggersResult, BatchCancelTriggersResultItem, CancelAllTriggersResult,
     CancelOcoResult, CreateOcoResult, MaxSlippage, Trigger, TriggerDetails, TriggerEvent,
-    TriggerEventsList, TriggerLadderDetails, TriggerMutationResult, TriggerStopDetails,
-    TriggerTrailingDetails, TriggerTwapDetails, TriggersList,
+    TriggerEventsList, TriggerLadderDetails, TriggerMutationResult, TriggerPovDetails,
+    TriggerStopDetails, TriggerTrailingDetails, TriggerTwapDetails, TriggersList,
 };
 use crate::proto::orders::v1::{
     FeeAsset, Side as TrailingSide, TriggerDirection, TriggerPriceSource,
@@ -234,6 +235,22 @@ fn trigger_details_from_proto(
                 )?,
             }))
         }
+        Some(trigger::RuntimeDetails::PovState(pov)) => {
+            Some(TriggerDetails::Pov(TriggerPovDetails {
+                executed_qty: decode_qty_scaled(
+                    pov.executed_qty_scaled,
+                    None,
+                    symbol.clone(),
+                    symbol_id_opt,
+                    "Trigger.pov_state.executed_qty_scaled",
+                )?,
+                eligible_volume_scaled: u128_field(pov.eligible_volume_scaled.as_option()),
+                slices_placed: pov.slices_placed,
+                beyond_limit: pov.beyond_limit,
+                expires_at: clone_timestamp(pov.expires_at.as_option()),
+                ..pov_config_details(msg)
+            }))
+        }
         Some(trigger::RuntimeDetails::LadderState(ladder)) => {
             Some(TriggerDetails::Ladder(TriggerLadderDetails {
                 ladder_price_min: if ladder.ladder_price_min_ticks > 0 {
@@ -263,8 +280,32 @@ fn trigger_details_from_proto(
                 outcome: ladder_outcome_label(ladder.outcome),
             }))
         }
-        None => None,
+        // A POV read without its progress still names its settings.
+        None => match msg.configuration.as_ref() {
+            Some(trigger::Configuration::Pov(_)) => {
+                Some(TriggerDetails::Pov(pov_config_details(msg)))
+            }
+            _ => None,
+        },
     })
+}
+
+/// A POV's details with the settings its configuration carries and no
+/// progress; zero settings when the configuration is not a POV's.
+fn pov_config_details(msg: &ProtoTrigger) -> TriggerPovDetails {
+    let (rate, duration) = match msg.configuration.as_ref() {
+        Some(trigger::Configuration::Pov(pov)) => (pov.participation_rate_bps, pov.duration_ms),
+        _ => (0, 0),
+    };
+    TriggerPovDetails {
+        pov_participation_rate_bps: rate,
+        pov_duration_ms: duration,
+        executed_qty: None,
+        eligible_volume_scaled: "0".to_owned(),
+        slices_placed: 0,
+        beyond_limit: false,
+        expires_at: None,
+    }
 }
 
 fn trigger_price_from_details(details: &Option<TriggerDetails>) -> Option<Price> {
@@ -438,6 +479,14 @@ fn trigger_config_projection(
             proj.time_in_force = "gtc".to_owned();
             proj.post_only = ladder.post_only;
         }
+        Some(trigger::Configuration::Pov(pov)) => {
+            // Every slice is an IOC limit order at the POV's limit price.
+            proj.trigger_type = "pov".to_owned();
+            proj.side = enum_value_side(pov.side).to_owned();
+            proj.order_type = "limit".to_owned();
+            proj.time_in_force = "ioc".to_owned();
+            proj.limit_price = decode_price_ticks(pov.limit_price_ticks, symbol);
+        }
         None => {}
     }
     proj
@@ -523,7 +572,7 @@ pub fn trigger_from_proto(msg: &ProtoTrigger) -> crate::errors::Result<Trigger> 
     })
 }
 
-/// Gives a read trigger's quantities (`qty` and a TWAP's or ladder's
+/// Gives a read trigger's quantities (`qty` and a TWAP's, ladder's or POV's
 /// `executed_qty`) the pair's base quantity scale (`base_scale`, from the
 /// catalogs by `symbol_id`); the wire carries none.
 pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32>) {
@@ -533,6 +582,7 @@ pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32
         Some(TriggerDetails::Ladder(ladder)) => {
             attach_qty_scale(&mut ladder.executed_qty, base_scale)
         }
+        Some(TriggerDetails::Pov(pov)) => attach_qty_scale(&mut pov.executed_qty, base_scale),
         _ => {}
     }
 }

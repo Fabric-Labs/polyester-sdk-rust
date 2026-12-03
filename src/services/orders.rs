@@ -1840,10 +1840,10 @@ impl OrdersService {
     /// Schedules cancel-all-after for the account scope.
     ///
     /// When it fires, the dead-man switch cancels open orders, never
-    /// triggers: standalone stop-loss, take-profit and trailing triggers and
-    /// TWAPs stay live and can place new orders; a ladder stops once its
-    /// levels are canceled. An attached stop-loss, take-profit or trailing leg
-    /// whose working exit order is canceled ends, and with `oco` so do the
+    /// triggers: standalone stop-loss, take-profit and trailing triggers,
+    /// TWAPs and POVs stay live and can place new orders; a ladder stops once
+    /// its levels are canceled. An attached stop-loss, take-profit or trailing
+    /// leg whose working exit order is canceled ends, and with `oco` so do the
     /// parent's other legs, so the position loses that protection. To stop
     /// triggers on expiry too, arm it with
     /// [`CancelAllAfterOpts::include_triggers`] through
@@ -2036,7 +2036,7 @@ impl OrdersService {
     /// Cancels all matching open orders for the account scope (optional symbol / dry-run).
     ///
     /// Open orders only, never triggers: orders that triggers placed (a TWAP
-    /// slice, ladder levels, a fired stop's order, an attached leg's working
+    /// or POV slice, ladder levels, a fired stop's order, an attached leg's working
     /// exit) are canceled like any other, but the triggers stay live and keep
     /// their reserved funds. An attached stop-loss, take-profit or trailing
     /// leg whose working exit order is canceled ends, with its OCO siblings,

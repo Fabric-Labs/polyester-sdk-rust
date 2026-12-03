@@ -504,7 +504,7 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
     })
 }
 
-fn u128_field(msg: Option<&U128>) -> String {
+pub(super) fn u128_field(msg: Option<&U128>) -> String {
     match msg {
         Some(u) => u128_to_str(u.hi, u.lo),
         None => "0".to_owned(),
