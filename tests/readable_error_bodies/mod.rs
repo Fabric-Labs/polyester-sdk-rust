@@ -286,22 +286,25 @@ async fn status_401_and_403_stay_definite_auth_refusals() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unavailable_statuses_stay_unknown_send_a_create_once_and_let_reads_retry() {
-    for status in [429, 502, 503, 504] {
-        for (name, content_type, body) in NO_CODE_BODIES.iter().chain(&BARE_BODIES) {
-            let case = format!("{status}/{name}");
-            let (err, calls) = call("write", status, content_type, body, None).await;
-            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-            assert!(
-                matches!(err, Error::Server { .. } | Error::GatewayTimeout { .. }),
-                "{case}: {err:?}"
-            );
-            assert_flags(&err, false, true, &case);
-            assert_eq!(calls, 1, "{case}: a create is sent once");
-            let (err, calls) = call("read", status, content_type, body, Some(2)).await;
-            assert!(err.is_none(), "{case}: {err:?}");
-            assert_eq!(calls, 3, "{case}: a read succeeds on its third request");
+    on_backoff_clock(async {
+        for status in [429, 502, 503, 504] {
+            for (name, content_type, body) in NO_CODE_BODIES.iter().chain(&BARE_BODIES) {
+                let case = format!("{status}/{name}");
+                let (err, calls) = call("write", status, content_type, body, None).await;
+                let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+                assert!(
+                    matches!(err, Error::Server { .. } | Error::GatewayTimeout { .. }),
+                    "{case}: {err:?}"
+                );
+                assert_flags(&err, false, true, &case);
+                assert_eq!(calls, 1, "{case}: a create is sent once");
+                let (err, calls) = call("read", status, content_type, body, Some(2)).await;
+                assert!(err.is_none(), "{case}: {err:?}");
+                assert_eq!(calls, 3, "{case}: a read succeeds on its third request");
+            }
         }
-    }
+    })
+    .await;
 }
 
 /// A temporary failure answers REST 503 with its problem `code` (it was 502
@@ -311,52 +314,55 @@ async fn unavailable_statuses_stay_unknown_send_a_create_once_and_let_reads_retr
 /// is retried. A 504, whatever its body, stays an unknown outcome.
 #[tokio::test(flavor = "multi_thread")]
 async fn rest_503_problems_read_as_connect_unavailable_and_504_stays_unknown() {
-    let connect_unavailable = r#"{"code":"unavailable","message":"m"}"#;
-    let connect_deadline = r#"{"code":"deadline_exceeded","message":"m"}"#;
-    let cases = [
-        (503, "SERVICE_UNAVAILABLE", connect_unavailable),
-        (503, "UPSTREAM_ERROR", connect_unavailable),
-        (503, "WALLET_RESOLUTION_UNAVAILABLE", connect_unavailable),
-        (503, "DEADLINE_EXCEEDED", connect_deadline),
-        (503, "deadline_exceeded", connect_deadline),
-        (504, "SERVICE_UNAVAILABLE", connect_deadline),
-        (504, "UPSTREAM_ERROR", connect_deadline),
-    ];
-    for (status, code, connect_body) in cases {
-        let case = format!("{status}/{code}");
-        let body = json!({
-            "type": "https://polyester.dev/problems/service-unavailable",
-            "title": "Service Unavailable",
-            "status": status,
-            "code": code,
-            "detail": "request_deadline_exceeded: d",
-        })
-        .to_string();
-        let (err, calls) = call("write", status, PROBLEM, &body, None).await;
-        let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
-        assert!(
-            matches!(
-                err,
-                Error::Server { .. } | Error::Transport { .. } | Error::GatewayTimeout { .. }
-            ),
-            "{case}: {err:?}"
-        );
-        assert_flags(&err, false, true, &case);
-        assert_eq!(calls, 1, "{case}: a create is sent once");
-        let (connect_err, _) = call("write", status, JSON, connect_body, None).await;
-        let connect_err = connect_err.expect("connect error");
-        assert_eq!(
-            (err.is_retryable(), err.mutation_outcome_unknown()),
-            (
-                connect_err.is_retryable(),
-                connect_err.mutation_outcome_unknown()
-            ),
-            "{case}: reads as {connect_err:?}"
-        );
-        let (err, calls) = call("read", status, PROBLEM, &body, Some(2)).await;
-        assert!(err.is_none(), "{case}: {err:?}");
-        assert_eq!(calls, 3, "{case}: a read succeeds on its third request");
-    }
+    on_backoff_clock(async {
+        let connect_unavailable = r#"{"code":"unavailable","message":"m"}"#;
+        let connect_deadline = r#"{"code":"deadline_exceeded","message":"m"}"#;
+        let cases = [
+            (503, "SERVICE_UNAVAILABLE", connect_unavailable),
+            (503, "UPSTREAM_ERROR", connect_unavailable),
+            (503, "WALLET_RESOLUTION_UNAVAILABLE", connect_unavailable),
+            (503, "DEADLINE_EXCEEDED", connect_deadline),
+            (503, "deadline_exceeded", connect_deadline),
+            (504, "SERVICE_UNAVAILABLE", connect_deadline),
+            (504, "UPSTREAM_ERROR", connect_deadline),
+        ];
+        for (status, code, connect_body) in cases {
+            let case = format!("{status}/{code}");
+            let body = json!({
+                "type": "https://polyester.dev/problems/service-unavailable",
+                "title": "Service Unavailable",
+                "status": status,
+                "code": code,
+                "detail": "request_deadline_exceeded: d",
+            })
+            .to_string();
+            let (err, calls) = call("write", status, PROBLEM, &body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert!(
+                matches!(
+                    err,
+                    Error::Server { .. } | Error::Transport { .. } | Error::GatewayTimeout { .. }
+                ),
+                "{case}: {err:?}"
+            );
+            assert_flags(&err, false, true, &case);
+            assert_eq!(calls, 1, "{case}: a create is sent once");
+            let (connect_err, _) = call("write", status, JSON, connect_body, None).await;
+            let connect_err = connect_err.expect("connect error");
+            assert_eq!(
+                (err.is_retryable(), err.mutation_outcome_unknown()),
+                (
+                    connect_err.is_retryable(),
+                    connect_err.mutation_outcome_unknown()
+                ),
+                "{case}: reads as {connect_err:?}"
+            );
+            let (err, calls) = call("read", status, PROBLEM, &body, Some(2)).await;
+            assert!(err.is_none(), "{case}: {err:?}");
+            assert_eq!(calls, 3, "{case}: a read succeeds on its third request");
+        }
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -496,39 +502,62 @@ async fn expect_auth(status: u16, content_type: &str, body: &str, case: &str) {
     assert_eq!(calls, 1, "{case}");
 }
 
+/// Runs a test's read retries on their own backoff clock: the retry budget
+/// counts the backoff waits alone, not how long the runner takes to answer
+/// (`polyester::test_util`, under the `test-util` feature CI enables). Without
+/// the feature the test runs on the real clock.
+async fn on_backoff_clock<F: std::future::Future>(fut: F) -> F::Output {
+    #[cfg(feature = "test-util")]
+    {
+        polyester::test_util::with_backoff_clock(Box::pin(fut)).await
+    }
+    #[cfg(not(feature = "test-util"))]
+    {
+        fut.await
+    }
+}
+
 /// Whether a read retries is what these tests check, not how fast the runner
 /// answers: a read that fails twice then succeeds does so even when each
-/// failed answer is a second late, as on a busy CI runner.
+/// failed answer is a second late, as on a busy CI runner. The tests that
+/// expect a retried read to succeed run [`on_backoff_clock`]; those that
+/// measure real `Retry-After` waits keep the real clock.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retried_read_does_not_depend_on_the_runner_speed() {
-    let body = json!({"code": "AUTH_UNSPECIFIED"}).to_string();
-    let stall = Duration::from_secs(1);
-    let (err, calls) = call_stalled("read", 429, PROBLEM, &body, Some(2), &[], stall).await;
-    assert!(err.is_none(), "{err:?}");
-    assert_eq!(calls, 3);
+    on_backoff_clock(async {
+        let body = json!({"code": "AUTH_UNSPECIFIED"}).to_string();
+        let stall = Duration::from_secs(1);
+        let (err, calls) = call_stalled("read", 429, PROBLEM, &body, Some(2), &[], stall).await;
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(calls, 3);
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn placeholder_code_is_no_code() {
-    for code in PLACEHOLDER_CODES {
-        let body = json!({"code": code, "detail": "d"}).to_string();
-        for status in NO_CODE_STATUSES {
-            for op in OPS {
-                let case = format!("{code}/{status}/{op}");
-                expect_server(op, status, PROBLEM, &body, &case).await;
+    on_backoff_clock(async {
+        for code in PLACEHOLDER_CODES {
+            let body = json!({"code": code, "detail": "d"}).to_string();
+            for status in NO_CODE_STATUSES {
+                for op in OPS {
+                    let case = format!("{code}/{status}/{op}");
+                    expect_server(op, status, PROBLEM, &body, &case).await;
+                }
+            }
+            for status in [401, 403] {
+                expect_auth(status, PROBLEM, &body, &format!("{code}/{status}")).await;
+            }
+            for status in [429, 502, 503, 504] {
+                let case = format!("{code}/{status}");
+                expect_server("write", status, PROBLEM, &body, &case).await;
+                let (err, calls) = call("read", status, PROBLEM, &body, Some(2)).await;
+                assert!(err.is_none(), "{case}: {err:?}");
+                assert_eq!(calls, 3, "{case}");
             }
         }
-        for status in [401, 403] {
-            expect_auth(status, PROBLEM, &body, &format!("{code}/{status}")).await;
-        }
-        for status in [429, 502, 503, 504] {
-            let case = format!("{code}/{status}");
-            expect_server("write", status, PROBLEM, &body, &case).await;
-            let (err, calls) = call("read", status, PROBLEM, &body, Some(2)).await;
-            assert!(err.is_none(), "{case}: {err:?}");
-            assert_eq!(calls, 3, "{case}");
-        }
-    }
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -805,17 +834,20 @@ async fn future_typed_code_with_no_connect_code_proves_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn read_of_a_future_typed_code_on_a_server_failure() {
-    for detail_type in CODED_DETAIL_TYPES {
-        for code in ["internal", "unknown", "data_loss"] {
-            let body = detail_body(detail_type, &FUTURE_CODE, Some(code));
-            let case = format!("{detail_type}/{code}");
-            expect_server("read", 500, JSON, &body, &case).await;
+    on_backoff_clock(async {
+        for detail_type in CODED_DETAIL_TYPES {
+            for code in ["internal", "unknown", "data_loss"] {
+                let body = detail_body(detail_type, &FUTURE_CODE, Some(code));
+                let case = format!("{detail_type}/{code}");
+                expect_server("read", 500, JSON, &body, &case).await;
+            }
+            let body = detail_body(detail_type, &FUTURE_CODE, Some("unavailable"));
+            let (err, calls) = call("read", 503, JSON, &body, Some(2)).await;
+            assert!(err.is_none(), "{detail_type}: {err:?}");
+            assert_eq!(calls, 3, "{detail_type}");
         }
-        let body = detail_body(detail_type, &FUTURE_CODE, Some("unavailable"));
-        let (err, calls) = call("read", 503, JSON, &body, Some(2)).await;
-        assert!(err.is_none(), "{detail_type}: {err:?}");
-        assert_eq!(calls, 3, "{detail_type}");
-    }
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1173,40 +1205,43 @@ async fn credential_refusals_read_the_same_on_every_rest_endpoint() {
 /// request.
 #[tokio::test(flavor = "multi_thread")]
 async fn trigger_reads_recover_from_transient_auth_unavailability() {
-    use polyester::proto::auth::v1::{AuthErrorCode as Auth, AuthErrorDetail};
-    let rest =
+    on_backoff_clock(async {
+        use polyester::proto::auth::v1::{AuthErrorCode as Auth, AuthErrorDetail};
+        let rest =
         json!({"code": "AUTH_TEMPORARILY_UNAVAILABLE", "title": "t", "detail": "d", "status": 503})
             .to_string();
-    let detail = AuthErrorDetail {
-        code: Auth::AUTH_TEMPORARILY_UNAVAILABLE.into(),
-        ..Default::default()
-    };
-    let connect = json!({
-        "code": "unavailable",
-        "message": "authentication temporarily unavailable",
-        "details": [{
-            "type": "auth.v1.AuthErrorDetail",
-            "value": base64::engine::general_purpose::STANDARD.encode(detail.encode_to_bytes()),
-        }],
+        let detail = AuthErrorDetail {
+            code: Auth::AUTH_TEMPORARILY_UNAVAILABLE.into(),
+            ..Default::default()
+        };
+        let connect = json!({
+            "code": "unavailable",
+            "message": "authentication temporarily unavailable",
+            "details": [{
+                "type": "auth.v1.AuthErrorDetail",
+                "value": base64::engine::general_purpose::STANDARD.encode(detail.encode_to_bytes()),
+            }],
+        })
+        .to_string();
+        for (shape, content_type, body) in [
+            ("rest", PROBLEM, rest.as_str()),
+            ("connect", JSON, connect.as_str()),
+        ] {
+            let (err, calls) = call("read", 503, content_type, body, Some(1)).await;
+            assert!(err.is_none(), "{shape}: {err:?}");
+            assert_eq!(calls, 2, "{shape}");
+            let (err, calls) = call("write", 503, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{shape}: expected an error"));
+            assert_eq!(calls, 1, "{shape} write");
+            assert_eq!(
+                err.auth_code(),
+                Some(Auth::AUTH_TEMPORARILY_UNAVAILABLE),
+                "{shape}: {err:?}"
+            );
+            assert_flags(&err, true, false, shape);
+        }
     })
-    .to_string();
-    for (shape, content_type, body) in [
-        ("rest", PROBLEM, rest.as_str()),
-        ("connect", JSON, connect.as_str()),
-    ] {
-        let (err, calls) = call("read", 503, content_type, body, Some(1)).await;
-        assert!(err.is_none(), "{shape}: {err:?}");
-        assert_eq!(calls, 2, "{shape}");
-        let (err, calls) = call("write", 503, content_type, body, None).await;
-        let err = err.unwrap_or_else(|| panic!("{shape}: expected an error"));
-        assert_eq!(calls, 1, "{shape} write");
-        assert_eq!(
-            err.auth_code(),
-            Some(Auth::AUTH_TEMPORARILY_UNAVAILABLE),
-            "{shape}: {err:?}"
-        );
-        assert_flags(&err, true, false, shape);
-    }
+    .await;
 }
 
 /// A REST path the API does not serve answers a `NOT_FOUND` problem: the
@@ -1269,6 +1304,7 @@ async fn trigger_activation_price_not_modifiable_is_final_on_both_transports() {
 /// reads still retry it. At 429 the same codes stay retryable refusals.
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
+    on_backoff_clock(async {
     let bodies: [Body; 10] = [
         (
             "rate-limit",
@@ -1357,6 +1393,8 @@ async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
         "{err:?}"
     );
     assert!(err.mutation_outcome_unknown());
+    })
+    .await;
 }
 
 /// A 503 keeps its code and Retry-After, on a REST problem and a ConnectRPC
@@ -1445,6 +1483,7 @@ async fn read_retry_honours_retry_after() {
 /// refusal, and plain server failures.
 #[tokio::test(flavor = "multi_thread")]
 async fn round3_connect_bodies_at_504_are_unknown() {
+    on_backoff_clock(async {
     let rate = ErrorDetail {
         code: OrderErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED.into(),
         ..Default::default()
@@ -1523,6 +1562,8 @@ async fn round3_connect_bodies_at_504_are_unknown() {
         true,
         "outcome unknown beside a rate-limit detail",
     );
+    })
+    .await;
 }
 
 /// Retry-After is captured once for every answer and carried by whatever
@@ -1608,17 +1649,20 @@ async fn round3_auth_unavailable_read_retry_honours_retry_after() {
 /// request's deadline, whatever its message says, never a refusal.
 #[tokio::test(flavor = "multi_thread")]
 async fn round3_connect_deadline_at_504_is_the_deadline() {
-    for message in ["context deadline exceeded", "TIMESTAMP_SKEW"] {
-        let body = json!({"code": "deadline_exceeded", "message": message}).to_string();
-        let (err, calls) = call("write", 504, JSON, &body, None).await;
-        let err = err.unwrap_or_else(|| panic!("{message}: expected an error"));
-        assert!(matches!(err, Error::Transport { .. }), "{message}: {err:?}");
-        assert_flags(&err, false, true, message);
-        assert_eq!(calls, 1, "{message}");
-        let (err, calls) = call("read", 504, JSON, &body, Some(1)).await;
-        assert!(err.is_none(), "{message}: a safe read retries it: {err:?}");
-        assert_eq!(calls, 2, "{message}");
-    }
+    on_backoff_clock(async {
+        for message in ["context deadline exceeded", "TIMESTAMP_SKEW"] {
+            let body = json!({"code": "deadline_exceeded", "message": message}).to_string();
+            let (err, calls) = call("write", 504, JSON, &body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{message}: expected an error"));
+            assert!(matches!(err, Error::Transport { .. }), "{message}: {err:?}");
+            assert_flags(&err, false, true, message);
+            assert_eq!(calls, 1, "{message}");
+            let (err, calls) = call("read", 504, JSON, &body, Some(1)).await;
+            assert!(err.is_none(), "{message}: a safe read retries it: {err:?}");
+            assert_eq!(calls, 2, "{message}");
+        }
+    })
+    .await;
 }
 
 const ROUND4_ANSWERS: [(&str, u16, &str, &str, bool); 8] = [

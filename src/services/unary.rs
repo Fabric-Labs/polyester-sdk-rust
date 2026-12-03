@@ -160,7 +160,7 @@ where
     M: Message + Serialize + Clone,
     Fut: Future<Output = std::result::Result<UnaryResponse<R>, ConnectError>>,
 {
-    let start = tokio::time::Instant::now();
+    let start = super::retry_clock::start();
     let mut delay = policy.first_delay;
     loop {
         match try_auth(factory, procedure, request.clone(), &call).await? {
@@ -172,7 +172,7 @@ where
                 if start.elapsed() + wait > policy.budget {
                     return Err(Factory::map_error(err).for_procedure(procedure));
                 }
-                tokio::time::sleep(wait).await;
+                super::retry_clock::sleep(wait).await;
                 delay = policy.next_delay(delay);
             }
             Err(err) => return Err(Factory::map_error(err).for_procedure(procedure)),
