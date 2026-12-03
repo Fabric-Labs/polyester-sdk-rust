@@ -651,6 +651,45 @@ async fn an_unknown_frame_kind_is_skipped_but_counted() {
     assert_eq!(server.closed().await, 1000);
 }
 
+/// The SWAPS channel's frames leave the orders stream alone: a unit of a
+/// subscription this client did not open is skipped without touching the
+/// orders subscription's sequence, and swaps in a unit of the orders
+/// subscription are ignored while its orders are delivered.
+#[tokio::test(start_paused = true)]
+async fn swaps_frames_leave_the_orders_stream_alone() {
+    use crate::proto::swap::v1::Swap;
+    let mut harness = Harness::new();
+    let mut consumer = harness.connect(ACCOUNT);
+    let (mut server, _) = harness.accept("s1").await;
+    expect_connected(&mut consumer).await;
+    let seq = server.snapshot("s1", 1, "c1", &[1]).await;
+    expect_snapshot(&mut consumer).await;
+
+    // Another subscription's swaps, with its own sequence.
+    let swaps = Unit {
+        prev_cursor: "w0".into(),
+        next_cursor: "w1".into(),
+        swaps: vec![Swap::default(), Swap::default()],
+        removed_swap_ids: vec![7],
+        ..Default::default()
+    };
+    server.send("s-swaps", 1, swaps).await;
+    // The orders subscription's next unit, carrying swaps too.
+    let mut mixed = unit("c1", "c2", &[1]);
+    mixed.swaps = vec![Swap::default()];
+    mixed.removed_swap_ids = vec![8];
+    server.send("s1", seq, mixed).await;
+
+    assert_eq!(expect_unit(&mut consumer).await.orders, vec![order(1, 2)]);
+    // No resubscribe: the next client frame is the unsubscribe when the consumer leaves.
+    drop(consumer);
+    match server.recv().await {
+        client_message::Op::Unsubscribe(unsubscribe) => assert_eq!(unsubscribe.sub, "s1"),
+        other => panic!("expected the closing unsubscribe, got {other:?}"),
+    }
+    assert_eq!(server.closed().await, 1000);
+}
+
 #[tokio::test(start_paused = true)]
 async fn resync_required_replaces_the_state_with_the_next_snapshot() {
     let mut harness = Harness::new();
