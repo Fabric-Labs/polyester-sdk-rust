@@ -55,7 +55,10 @@ pub struct CreateTriggerParams {
     /// 0.5 USDT is `500_000_000` (`Price::from_decimal_str("0.5", None)?.as_ticks()`).
     /// It is not a count of the pair's tick size.
     pub trailing_distance_ticks: Option<i64>,
-    /// Trailing distance in basis points of the price, from 1 to 10000.
+    /// Trailing distance in basis points of the price: 1 to 9999 for a SELL
+    /// trailing stop (100% would put its trigger price at zero), 1 to 10000
+    /// for a BUY. Another value is refused before sending with
+    /// `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
     pub trailing_distance_bps: Option<i32>,
     /// Slippage cap (at most one of ticks or bps) for a trailing stop, a
     /// TWAP market slice, or a stop-loss / take-profit market child. Without
@@ -152,6 +155,10 @@ pub struct ModifyTriggerParams {
     /// New trailing distance as a price delta in 1e-9 quote-unit ticks, as on
     /// [`CreateTriggerParams::trailing_distance_ticks`].
     pub trailing_distance_ticks: Option<i64>,
+    /// New trailing distance in basis points of the price, 1 to 10000 here:
+    /// the patch carries no side, so the SDK does not check it against the
+    /// trigger's. A SELL trailing stop takes at most 9999, and the server
+    /// refuses 10000 for one with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
     pub trailing_distance_bps: Option<i32>,
     /// Slippage cap of a trailing stop, or of a stop-loss or take-profit with
     /// a market child. `max_slippage_bps` is 1 to 10000 here: a buy

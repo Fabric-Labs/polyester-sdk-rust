@@ -45,6 +45,11 @@ const MAX_BATCH_CANCEL_TRIGGERS: usize = 50;
 /// not say which trigger it changes, so it takes up to [`MAX_BPS`], as the
 /// contract does, and the server refuses 10000 where it does not apply.
 const MAX_SELLING_SLIPPAGE_BPS: i32 = MAX_BPS - 1;
+/// Largest trailing distance of a standalone SELL trailing stop: 100% would
+/// put its trigger price at zero. A BUY takes up to [`MAX_BPS`]. A modify does
+/// not say which side it changes, so it takes up to [`MAX_BPS`] and the
+/// server refuses 10000 for a SELL with `TRAILING_DISTANCE_INVALID`.
+const MAX_SELL_TRAILING_DISTANCE_BPS: i32 = MAX_BPS - 1;
 /// Shortest TWAP the contract takes, in milliseconds: the `int64.gte` rule on
 /// `TwapTrigger.duration_ms`. A test pins it to the generated field docs.
 const TWAP_DURATION_MS_MIN: i64 = 1_000;
@@ -736,12 +741,18 @@ impl TriggersService {
                     trailing.trailing_distance =
                         Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceTicks(ticks));
                 } else if let Some(bps) = params.trailing_distance_bps {
-                    validate_bps(
-                        "trailing_distance_bps",
-                        bps,
-                        false,
-                        codes::TRAILING_DISTANCE_INVALID,
-                    )?;
+                    // A SELL's distance of 100% would put its trigger price at
+                    // zero, so a SELL takes at most 9999.
+                    let max = match params.side {
+                        CreateSide::Sell => MAX_SELL_TRAILING_DISTANCE_BPS,
+                        CreateSide::Buy => MAX_BPS,
+                    };
+                    if !(1..=max).contains(&bps) {
+                        return Err(field_refusal(
+                            codes::TRAILING_DISTANCE_INVALID,
+                            format!("trailing_distance_bps must be between 1 and {max}"),
+                        ));
+                    }
                     trailing.trailing_distance =
                         Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceBps(bps));
                 } else {
