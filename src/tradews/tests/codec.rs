@@ -940,6 +940,32 @@ fn an_absent_side_is_the_schemas_null_not_the_generated_one() {
     assert_eq!(frame[HEADER + codec::CANCEL_ALL_SIDE], 2);
 }
 
+/// A POV refusal over the trade WebSocket has the number and name of the
+/// orders error code ConnectRPC and REST answer, as a TWAP refusal does.
+#[test]
+fn pov_reject_codes_are_the_order_error_codes() {
+    use crate::proto::orders::v1::ErrorCode;
+    use buffa::Enumeration as _;
+    for (raw, code) in [
+        (316, ErrorCode::ERROR_CODE_POV_RATE_INVALID),
+        (317, ErrorCode::ERROR_CODE_POV_DURATION_INVALID),
+        (320, ErrorCode::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED),
+        (266, ErrorCode::ERROR_CODE_TWAP_DURATION_INVALID),
+    ] {
+        let reject = RejectCode::from_raw(raw);
+        let name = code.proto_name().trim_start_matches("ERROR_CODE_");
+        assert_eq!(code.to_i32(), i32::from(raw), "{name}");
+        assert_eq!(reject.name().as_deref(), Some(name), "{raw}");
+        assert_eq!(reject.to_string(), name);
+        assert!(!reject.outcome_unknown(), "{name}");
+        assert_eq!(
+            u16::from(reject_code::RejectCode::from(raw)),
+            raw,
+            "{name} round trips"
+        );
+    }
+}
+
 #[test]
 fn named_codes_and_reasons_are_the_schemas() {
     for (code, name) in [

@@ -1901,6 +1901,8 @@ mod tests {
             ladder_price_max: None,
             ladder_levels: None,
             ladder_distribution: None,
+            pov_participation_rate_bps: None,
+            pov_duration_ms: None,
             fee_asset: None,
             self_trade_prevention_mode: None,
         }
@@ -2956,6 +2958,32 @@ mod tests {
         params
     }
 
+    /// A BUY POV of 0.5 BTC at most 65000, trading 10% of the volume for an
+    /// hour.
+    fn pov_create() -> CreateTriggerParams {
+        let mut params = create_params(
+            crate::Quantity::from_decimal_str("0.5", 8, Some("BTC-USDT".into()), Some(7)).unwrap(),
+            crate::Price::from_decimal_str("49000", Some("BTC-USDT".into())).unwrap(),
+            crate::Price::from_decimal_str("65000", Some("BTC-USDT".into())).unwrap(),
+        );
+        params.trigger_type = CreateTriggerType::Pov;
+        params.side = CreateSide::Buy;
+        params.order_type = CreateOrderType::Limit;
+        params.trigger_price = None;
+        params.time_in_force = None;
+        params.client_trigger_id = "pov-1".into();
+        params.pov_participation_rate_bps = Some(1_000);
+        params.pov_duration_ms = Some(3_600_000);
+        params
+    }
+
+    fn pov_strategy(req: &CreateTriggerRequest) -> &PovTrigger {
+        match req.trigger.as_option().and_then(|t| t.strategy.as_ref()) {
+            Some(trigger_intent::Strategy::Pov(pov)) => pov,
+            other => panic!("expected a pov strategy, got {other:?}"),
+        }
+    }
+
     /// A create refused before sending with the server's `code` for the same
     /// mistake, as [`Error::Api`] without violations.
     fn expect_refusal(
@@ -3004,6 +3032,220 @@ mod tests {
             (TWAP_DURATION_MS_MIN, TWAP_SLICE_INTERVAL_MS_MIN),
             (1_000, 100)
         );
+    }
+
+    /// The POV limits are the contract's: the generated field docs state the
+    /// same bounds, so a contract change that regenerates them breaks this.
+    #[test]
+    fn pov_limits_match_the_generated_contract_docs() {
+        let docs = include_str!("../gen/buffa/triggers.v1.rs");
+        let rate = format!(
+            "/// Target participation rate in basis points (1 bp = 0.01%), from {POV_RATE_BPS_MIN}\n    \
+             /// (1%) to {POV_RATE_BPS_MAX} (50%). Other values are rejected with\n"
+        );
+        assert!(docs.contains(&rate), "rate docs changed: {rate}");
+        let duration = format!(
+            "/// Duration in milliseconds from the POV's creation, from {POV_DURATION_MS_MIN} (1 minute)\n    \
+             /// to {POV_DURATION_MS_MAX} (24 hours). Other values are rejected with\n"
+        );
+        assert!(
+            docs.contains(&duration),
+            "duration docs changed: {duration}"
+        );
+        assert_eq!(
+            (
+                POV_RATE_BPS_MIN,
+                POV_RATE_BPS_MAX,
+                POV_DURATION_MS_MIN,
+                POV_DURATION_MS_MAX
+            ),
+            (100, 5_000, 60_000, 86_400_000)
+        );
+    }
+
+    /// A POV is sent as `TriggerIntent.pov`: its side, limit price, rate and
+    /// duration, with the intent's quantity, client trigger ID, fee asset
+    /// and self-trade prevention like any trigger. It has no execution of
+    /// its own: every slice is an IOC limit order at the limit price.
+    #[test]
+    fn pov_create_encodes_the_intent() {
+        let client = client();
+        let mut params = pov_create();
+        params.fee_asset = Some(FeeAsset::Base);
+        params.self_trade_prevention_mode = Some("expire_both".into());
+        let req = client.triggers.encode_create_params(&params).unwrap();
+        let intent = req.trigger.as_option().unwrap();
+        assert_eq!(intent.symbol_id, 7);
+        assert_eq!(intent.qty_scaled, 50_000_000);
+        assert_eq!(intent.client_trigger_id, "pov-1");
+        assert_eq!(intent.fee_asset, ProtoFeeAsset::Base);
+        assert_eq!(
+            intent.self_trade_prevention_mode,
+            SelfTradePreventionMode::ExpireBoth
+        );
+        let pov = pov_strategy(&req);
+        assert_eq!(pov.side, Side::Buy);
+        assert_eq!(pov.limit_price_ticks, 65_000_000_000_000);
+        assert_eq!(pov.participation_rate_bps, 1_000);
+        assert_eq!(pov.duration_ms, 3_600_000);
+
+        // An explicit IOC is the POV's own time in force.
+        params.time_in_force = Some(CreateTimeInForce::Ioc);
+        params.side = CreateSide::Sell;
+        params.fee_asset = None;
+        let req = client.triggers.encode_create_params(&params).unwrap();
+        assert_eq!(pov_strategy(&req).side, Side::Sell);
+        // The pov filters and the list filter send the contract's POV type.
+        assert_eq!(
+            trigger_type_to_proto(CreateTriggerType::Pov),
+            TriggerType::POV
+        );
+    }
+
+    /// The POV checks run in the contract's order: the limit price, then the
+    /// rate, then the duration, each refused with the code the server
+    /// answers. The bounds themselves are sent.
+    #[test]
+    fn pov_refuses_values_outside_the_contract() {
+        let client = client();
+        const LIMIT: &str = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED";
+        const RATE: &str = "ERROR_CODE_POV_RATE_INVALID";
+        const DURATION: &str = "ERROR_CODE_POV_DURATION_INVALID";
+        let zero = crate::Price::from_ticks(0, Some("BTC-USDT".into())).unwrap();
+
+        let mut params = pov_create();
+        params.limit_price = None;
+        // Missing everything: the limit price is named first.
+        params.pov_participation_rate_bps = None;
+        params.pov_duration_ms = None;
+        expect_refusal(&client, &params, LIMIT, "limit_price", "no limit price");
+        params.limit_price = Some(zero);
+        expect_refusal(&client, &params, LIMIT, "limit_price", "zero limit price");
+        // Then the rate, before the duration.
+        params.limit_price = pov_create().limit_price;
+        expect_refusal(&client, &params, RATE, "required", "no rate");
+        for rate in [i32::MIN, -1, 0, 99, 5_001, i32::MAX] {
+            params.pov_participation_rate_bps = Some(rate);
+            expect_refusal(
+                &client,
+                &params,
+                RATE,
+                "pov_participation_rate_bps",
+                &format!("rate {rate}"),
+            );
+        }
+        params.pov_participation_rate_bps = Some(1_000);
+        expect_refusal(&client, &params, DURATION, "required", "no duration");
+        for duration in [i64::MIN, 0, 59_999, 86_400_001, i64::MAX] {
+            params.pov_duration_ms = Some(duration);
+            expect_refusal(
+                &client,
+                &params,
+                DURATION,
+                "pov_duration_ms",
+                &format!("duration {duration}"),
+            );
+        }
+        for (rate, duration) in [
+            (100, 60_000),
+            (5_000, 86_400_000),
+            (100, 86_400_000),
+            (5_000, 60_000),
+        ] {
+            params.pov_participation_rate_bps = Some(rate);
+            params.pov_duration_ms = Some(duration);
+            let req = client.triggers.encode_create_params(&params).unwrap();
+            let pov = pov_strategy(&req);
+            assert_eq!(
+                (pov.participation_rate_bps, pov.duration_ms),
+                (rate, duration)
+            );
+        }
+        // A price for another market keeps its own refusal; a price that does
+        // not parse never becomes a `Price`.
+        params.limit_price =
+            Some(crate::Price::from_decimal_str("65000", Some("ETH-USDT".into())).unwrap());
+        assert!(
+            matches!(
+                client.triggers.encode_create_params(&params),
+                Err(Error::Validation(message)) if message.contains("ETH-USDT")
+            ),
+            "a price bound to another market"
+        );
+    }
+
+    /// Options a POV does not take are refused before sending, never
+    /// dropped: a POV places limit IOC slices at its limit price, so a
+    /// market order type, another time in force, post-only and a slippage
+    /// cap are refused, as are a trigger price and its source. The POV
+    /// settings apply to a POV only.
+    #[test]
+    fn pov_refuses_options_it_does_not_take() {
+        let client = client();
+        let btc = || crate::Price::from_decimal_str("64000", Some("BTC-USDT".into())).unwrap();
+        type Edit = fn(&mut CreateTriggerParams);
+        let cases: [(&str, Edit); 9] = [
+            ("order_type=market", |p| {
+                p.order_type = CreateOrderType::Market
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Gtc)
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Fok)
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Gtd)
+            }),
+            ("post_only", |p| p.post_only = true),
+            ("max_slippage_ticks", |p| p.max_slippage_ticks = Some(5)),
+            ("max_slippage_bps", |p| p.max_slippage_bps = Some(5)),
+            ("trigger_price_source", |p| {
+                p.trigger_price_source = Some("last".into())
+            }),
+            ("twap_duration_ms", |p| p.twap_duration_ms = Some(60_000)),
+        ];
+        for (mention, edit) in cases {
+            let mut params = pov_create();
+            edit(&mut params);
+            match client.triggers.encode_create_params(&params) {
+                Err(Error::Validation(message)) => {
+                    assert!(message.contains(mention), "{mention}: {message}")
+                }
+                other => panic!("{mention}: expected a validation error, got {other:?}"),
+            }
+        }
+        let mut params = pov_create();
+        params.trigger_price = Some(btc());
+        assert!(matches!(
+            client.triggers.encode_create_params(&params),
+            Err(Error::Validation(message)) if message.contains("trigger_price")
+        ));
+        for (kind, mut params) in [
+            ("twap", twap_create(CreateOrderType::Market)),
+            ("ladder", ladder_create()),
+            ("stop", market_stop(CreateSide::Sell)),
+        ] {
+            params.pov_participation_rate_bps = Some(1_000);
+            assert!(
+                matches!(
+                    client.triggers.encode_create_params(&params),
+                    Err(Error::Validation(message))
+                        if message == "pov_participation_rate_bps applies only to pov"
+                ),
+                "{kind}"
+            );
+            params.pov_participation_rate_bps = None;
+            params.pov_duration_ms = Some(3_600_000);
+            assert!(
+                matches!(
+                    client.triggers.encode_create_params(&params),
+                    Err(Error::Validation(message))
+                        if message == "pov_duration_ms applies only to pov"
+                ),
+                "{kind}"
+            );
+        }
     }
 
     /// A client trigger ID is 1 to 36 bytes of UTF-8, with no character set:
