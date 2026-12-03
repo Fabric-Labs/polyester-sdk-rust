@@ -1,7 +1,9 @@
 //! Snapshot-then-stream coordinator (Go `realtime.SnapshotThenStream` parity).
 
 use crate::errors::{Error, Result};
-use crate::realtime::{Client, ReconnectBackoff, TypedSubscription, lock_unpoisoned};
+use crate::realtime::{
+    Client, ReconnectBackoff, SubscriptionEvent, TypedSubscription, lock_unpoisoned,
+};
 use futures_util::future::BoxFuture;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,9 @@ pub struct SnapshotThenStreamConfig<TSnapshot, TPublication> {
     /// the snapshot merge. When `None`, they go to `apply_live_publications`.
     pub apply_drained_publications: Option<ApplyLiveFn<TPublication>>,
     pub max_buffered: usize,
+    /// Called each time the channel subscription resumes after a lost
+    /// connection, before the snapshot refresh a gap needs. A resume that
+    /// recovered every missed publication refreshes nothing.
     pub on_reconnect: Option<NotifyFn>,
     pub on_snapshot_refresh: Option<NotifyFn>,
     pub on_error: Option<SnapshotErrorFn>,
@@ -559,10 +564,9 @@ where
                     }
                     continue;
                 }
-                sub = self.client.subscribe_proto_with_options(
+                sub = self.client.subscribe_proto(
                     &self.channel,
                     move |bytes| decode(bytes),
-                    false,
                 ) => {
                     match sub {
                         Ok(sub) => {
@@ -596,28 +600,10 @@ where
                 sub.close();
                 break;
             }
-            if !first {
-                if let Some(cb) = &self.on_reconnect {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
-                }
-                let this = SnapshotThenStream {
-                    inner: self.clone(),
-                    counts_handle: false,
-                };
-                // One bounded retry, then fail-closed with err() set.
-                let mut refresh = this.refresh_snapshot().await;
-                if refresh.is_err() {
-                    refresh = this.refresh_snapshot().await;
-                }
-                if let Err(err) = refresh {
-                    // refresh_snapshot already preserved and reported the
-                    // underlying error. Stop without invoking the callback a
-                    // second time for the same terminal attempt.
-                    self.stop_after_recorded_error(err);
-                    self.ready.store(false, Ordering::SeqCst);
-                    sub.close();
-                    break;
-                }
+            // A new subscription after one that ended starts with a gap.
+            if !first && !self.reconnected(false).await {
+                sub.close();
+                break;
             }
             first = false;
             if let Err(err) = self.pump_subscription(sub, &mut stop_rx).await
@@ -645,26 +631,74 @@ where
         }
     }
 
+    /// Applies one subscription's events until it ends. The subscription
+    /// reconnects by itself: a resume that recovered every missed publication
+    /// continues as is, and only a gap refreshes the snapshot.
     async fn pump_subscription(
-        &self,
+        self: &Arc<Self>,
         mut sub: TypedSubscription<TPublication>,
         stop_rx: &mut watch::Receiver<bool>,
     ) -> Result<()> {
         loop {
-            tokio::select! {
+            let event = tokio::select! {
                 changed = stop_rx.changed() => {
                     if changed.is_err() || *stop_rx.borrow() {
                         sub.close();
                         return Ok(());
                     }
+                    continue;
                 }
-                item = sub.recv_result() => {
-                    match item {
-                        Ok(Some(msg)) => self.handle_publication(msg)?,
-                        Ok(None) => return Ok(()),
-                        Err(err) => return Err(err),
+                event = sub.recv_result() => match event {
+                    Ok(Some(event)) => event,
+                    Ok(None) => return Ok(()),
+                    Err(err) => return Err(err),
+                },
+            };
+            match event {
+                SubscriptionEvent::Publication(msg) => self.handle_publication(msg)?,
+                SubscriptionEvent::Disconnected => {
+                    if let Some(err) = sub.take_dropped() {
+                        self.record_error(err);
                     }
                 }
+                SubscriptionEvent::Resumed { recovered } => {
+                    if !self.reconnected(recovered).await {
+                        sub.close();
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Handles a resumed stream: a recovered one continues as is, a gap
+    /// refreshes the snapshot. False when the refresh failed and the stream
+    /// stopped.
+    async fn reconnected(self: &Arc<Self>, recovered: bool) -> bool {
+        if let Some(cb) = &self.on_reconnect {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
+        }
+        if recovered {
+            self.clear_error();
+            return true;
+        }
+        let this = SnapshotThenStream {
+            inner: self.clone(),
+            counts_handle: false,
+        };
+        // One bounded retry, then fail-closed with err() set.
+        let mut refresh = this.refresh_snapshot().await;
+        if refresh.is_err() {
+            refresh = this.refresh_snapshot().await;
+        }
+        match refresh {
+            Ok(()) => true,
+            Err(err) => {
+                // refresh_snapshot already preserved and reported the
+                // underlying error. Stop without invoking the callback a
+                // second time for the same terminal attempt.
+                self.stop_after_recorded_error(err);
+                false
             }
         }
     }

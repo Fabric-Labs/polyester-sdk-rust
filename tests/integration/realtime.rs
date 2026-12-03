@@ -42,7 +42,8 @@ async fn public_trades_subscription_survives_centrifugo_ping() {
             );
         }
         match tokio::time::timeout(Duration::from_secs(2), sub.recv()).await {
-            Ok(Some(_)) => publications += 1,
+            Ok(Some(polyester::realtime::SubscriptionEvent::Publication(_))) => publications += 1,
+            Ok(Some(_)) => {}
             Ok(None) => panic!("public trades subscription ended before the heartbeat window"),
             Err(_) => {}
         }

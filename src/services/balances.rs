@@ -127,9 +127,10 @@ impl BalancesService {
     /// Subscribe to the account's balance stream,
     /// `private:ledger:balances:{account}:proto`.
     ///
-    /// Each item is one publication, a `ledger.read.v1.BalanceUpdate`
-    /// decoded as it arrived: the SDK does not buffer, reorder, merge or
-    /// reconcile updates. A TRADING update is one numbered step of the
+    /// Each publication is a `ledger.read.v1.BalanceUpdate` decoded as it
+    /// arrived: the SDK does not buffer, reorder, merge or reconcile updates.
+    /// Between publications, the stream reports its connection's drops and
+    /// resumes ([`crate::realtime::SubscriptionEvent`]). A TRADING update is one numbered step of the
     /// account's Trading balances; a FUNDING update carries one asset's
     /// Funding balance (see [`BalanceUpdate`]). `account_id` defaults to the
     /// client's `default_account_id`.
@@ -157,14 +158,17 @@ impl BalancesService {
     ///      one buffered while the call ran: the numbering restarted;
     ///    - its sequence skips a number: an update was missed;
     ///    - after an update of `E` with `complete` false, `E`'s next sequence
-    ///      does not arrive within 2 seconds (FUNDING updates, repeats and
-    ///      updates of dropped epochs do not stop that timer);
-    ///    - the subscription reconnected, as
-    ///      [`crate::realtime::TypedSubscription::take_resubscribed`] (or a
-    ///      growing [`crate::realtime::TypedSubscription::resubscribes`])
-    ///      reports: publications missed meanwhile are not recovered. Check it
-    ///      on a timer of its own, not only when an update arrives: an idle
-    ///      account may publish nothing after the reconnect.
+    ///      does not arrive within 2 seconds of connected time (FUNDING
+    ///      updates, repeats and updates of dropped epochs do not stop that
+    ///      timer);
+    ///    - the stream yields
+    ///      [`SubscriptionEvent::Resumed`](crate::realtime::SubscriptionEvent::Resumed)
+    ///      with `recovered` false: updates were missed while the connection
+    ///      was down. After a
+    ///      [`SubscriptionEvent::Disconnected`](crate::realtime::SubscriptionEvent::Disconnected),
+    ///      hold the balances you show until the resume. With `recovered`
+    ///      true, every missed update came before it, in order, and you
+    ///      applied them as usual: no reload.
     /// 5. Apply a FUNDING update to an asset only when its
     ///    [`crate::models::BalanceUpdateAsset::funding_revision`] is higher
     ///    than the one you hold for it.
@@ -211,9 +215,9 @@ impl BalancesService {
     /// # async fn example(client: polyester::Client) -> polyester::Result<()> {
     /// use polyester::models::{BalanceUpdate, BalanceUpdateAccount, BalancesList};
     /// use polyester::proto::ledger::read::v1::GetBalancesRequest;
-    /// use polyester::realtime::TypedSubscription;
+    /// use polyester::realtime::{SubscriptionEvent, TypedSubscription};
     /// use std::time::Duration;
-    /// use tokio::time::{Instant, interval, sleep_until};
+    /// use tokio::time::{Instant, sleep_until};
     ///
     /// /// Why the stream stopped following a snapshot.
     /// enum Stop {
@@ -231,10 +235,10 @@ impl BalancesService {
     /// ) -> Stop {
     ///     let epoch = snapshot.trading_epoch;
     ///     let mut sequence = snapshot.trading_sequence;
+    ///     // Whether the last TRADING step is still incomplete.
+    ///     let mut incomplete = false;
     ///     // Set after an incomplete update: the next sequence is due by then.
     ///     let mut next_due: Option<Instant> = None;
-    ///     // A reconnect is checked on its own timer, not only with an update.
-    ///     let mut reconnect_check = interval(Duration::from_millis(500));
     ///     loop {
     ///         let stalled = async {
     ///             match next_due {
@@ -242,46 +246,57 @@ impl BalancesService {
     ///                 None => std::future::pending().await,
     ///             }
     ///         };
-    ///         tokio::select! {
-    ///             _ = reconnect_check.tick() => {
-    ///                 if stream.take_resubscribed() {
-    ///                     return Stop::Reload; // publications may have been missed
-    ///                 }
-    ///             }
+    ///         let event = tokio::select! {
     ///             _ = stalled => return Stop::Reload, // the step did not continue in 2 s
-    ///             next = stream.recv_result() => {
-    ///                 let update = match next {
-    ///                     Ok(Some(update)) => update,
-    ///                     Ok(None) => return Stop::Ended(None),
-    ///                     Err(err) => return Stop::Ended(Some(err)),
-    ///                 };
-    ///                 match update.account {
-    ///                     BalanceUpdateAccount::Trading => {
-    ///                         if update.trading_epoch != epoch {
-    ///                             return Stop::Reload; // the numbering restarted
-    ///                         }
-    ///                         if update.trading_sequence <= sequence {
-    ///                             continue; // in the snapshot already, or a repeat
-    ///                         }
-    ///                         if update.trading_sequence != sequence + 1 {
-    ///                             return Stop::Reload; // an update was missed
-    ///                         }
-    ///                         sequence = update.trading_sequence;
-    ///                         // Apply only the Trading fields of `update.balances`.
-    ///                         next_due = if update.complete {
-    ///                             // The Trading values are consistent: show them.
-    ///                             None
-    ///                         } else {
-    ///                             Some(Instant::now() + Duration::from_secs(2))
-    ///                         };
-    ///                     }
-    ///                     BalanceUpdateAccount::Funding => {
-    ///                         // Apply each asset's Funding fields when its
-    ///                         // `funding_revision` is higher than the one held.
-    ///                     }
-    ///                     BalanceUpdateAccount::Unknown(_) => {}
-    ///                 }
+    ///             next = stream.recv_result() => match next {
+    ///                 Ok(Some(event)) => event,
+    ///                 Ok(None) => return Stop::Ended(None),
+    ///                 Err(err) => return Stop::Ended(Some(err)),
+    ///             },
+    ///         };
+    ///         let update = match event {
+    ///             SubscriptionEvent::Publication(update) => update,
+    ///             // Hold the shown balances; the step timer waits for the resume.
+    ///             SubscriptionEvent::Disconnected => {
+    ///                 next_due = None;
+    ///                 continue;
     ///             }
+    ///             // Every missed update came before this, in order: no gap.
+    ///             SubscriptionEvent::Resumed { recovered: true } => {
+    ///                 if incomplete {
+    ///                     next_due = Some(Instant::now() + Duration::from_secs(2));
+    ///                 }
+    ///                 continue;
+    ///             }
+    ///             // Updates were missed while the connection was down.
+    ///             SubscriptionEvent::Resumed { recovered: false } => return Stop::Reload,
+    ///         };
+    ///         match update.account {
+    ///             BalanceUpdateAccount::Trading => {
+    ///                 if update.trading_epoch != epoch {
+    ///                     return Stop::Reload; // the numbering restarted
+    ///                 }
+    ///                 if update.trading_sequence <= sequence {
+    ///                     continue; // in the snapshot already, or a repeat
+    ///                 }
+    ///                 if update.trading_sequence != sequence + 1 {
+    ///                     return Stop::Reload; // an update was missed
+    ///                 }
+    ///                 sequence = update.trading_sequence;
+    ///                 // Apply only the Trading fields of `update.balances`.
+    ///                 incomplete = !update.complete;
+    ///                 next_due = if update.complete {
+    ///                     // The Trading values are consistent: show them.
+    ///                     None
+    ///                 } else {
+    ///                     Some(Instant::now() + Duration::from_secs(2))
+    ///                 };
+    ///             }
+    ///             BalanceUpdateAccount::Funding => {
+    ///                 // Apply each asset's Funding fields when its
+    ///                 // `funding_revision` is higher than the one held.
+    ///             }
+    ///             BalanceUpdateAccount::Unknown(_) => {}
     ///         }
     ///     }
     /// }

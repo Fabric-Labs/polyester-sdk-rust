@@ -176,10 +176,13 @@ async fn heatmap_subscribe_live_receives_published_buckets_for_every_interval() 
             ws.try_push(&published, centrifugo_publication(&bucket.encode_to_vec())),
             "{interval}: the SDK did not subscribe to {published}"
         );
-        let got = tokio::time::timeout(WAIT, sub.recv())
-            .await
-            .unwrap_or_else(|_| panic!("{interval}: no live bucket"))
-            .expect("subscription open");
+        let Some(polyester::realtime::SubscriptionEvent::Publication(got)) =
+            tokio::time::timeout(WAIT, sub.recv())
+                .await
+                .unwrap_or_else(|_| panic!("{interval}: no live bucket"))
+        else {
+            panic!("{interval}: no live bucket publication");
+        };
         assert_eq!(got.raw["symbolId"], 1, "{interval}: {:?}", got.raw);
     }
 }
@@ -435,10 +438,13 @@ async fn overview_subscribe_enriches_live_rows() {
         OVERVIEW_CHANNEL,
         centrifugo_publication(&live.encode_to_vec()),
     );
-    let batch = tokio::time::timeout(WAIT, sub.recv())
-        .await
-        .expect("live batch")
-        .unwrap();
+    let Some(polyester::realtime::SubscriptionEvent::Publication(batch)) =
+        tokio::time::timeout(WAIT, sub.recv())
+            .await
+            .expect("live batch")
+    else {
+        panic!("no live batch publication");
+    };
     assert_eq!(batch.markets[0].symbol, "BTC-USDT");
     assert_eq!(
         batch.markets[0].volume_24h_base.as_deref(),
@@ -637,10 +643,13 @@ async fn candle_stream_says_when_a_bucket_closes() {
             ws.try_push(channel, centrifugo_publication(&point.encode_to_vec())),
             "the SDK did not subscribe to {channel}"
         );
-        let got = tokio::time::timeout(WAIT, sub.recv())
-            .await
-            .expect("no live candle")
-            .expect("subscription open");
+        let Some(polyester::realtime::SubscriptionEvent::Publication(got)) =
+            tokio::time::timeout(WAIT, sub.recv())
+                .await
+                .expect("no live candle")
+        else {
+            panic!("no live candle publication");
+        };
         assert_eq!((got.ts_sec, got.is_closed), (120, is_closed));
     }
 }

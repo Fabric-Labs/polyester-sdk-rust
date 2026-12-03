@@ -547,6 +547,17 @@ pub(super) async fn subscribe_transfers(client: &Client) -> TypedSubscription<Le
         .expect("subscribe transfers")
 }
 
+/// Takes the events queued so far and counts the resumes among them.
+pub(super) fn resumes<T>(sub: &mut TypedSubscription<T>) -> usize {
+    let mut resumed = 0;
+    while let Ok(event) = sub.rx.try_recv() {
+        if matches!(event, SubscriptionEvent::Resumed { .. }) {
+            resumed += 1;
+        }
+    }
+    resumed
+}
+
 pub(super) fn record_errors(sub: &TypedSubscription<LedgerTransfer>) -> Arc<Mutex<Vec<Error>>> {
     let errors: Arc<Mutex<Vec<Error>>> = Arc::default();
     let sink = errors.clone();
@@ -573,15 +584,20 @@ async fn transfer_subscription_renews_short_lived_token_without_reconnect() {
 
     let started = Instant::now();
     let mut received_after = 0;
+    let mut resumed = 0;
     while started.elapsed() < Duration::from_millis(3600) {
-        if timeout(Duration::from_millis(200), sub.recv())
+        match timeout(Duration::from_millis(200), sub.recv())
             .await
             .ok()
             .flatten()
-            .is_some()
-            && started.elapsed() > Duration::from_secs(3)
         {
-            received_after += 1;
+            Some(SubscriptionEvent::Publication(_))
+                if started.elapsed() > Duration::from_secs(3) =>
+            {
+                received_after += 1;
+            }
+            Some(SubscriptionEvent::Resumed { .. }) => resumed += 1,
+            _ => {}
         }
     }
     let c = srv.counters();
@@ -610,8 +626,8 @@ async fn transfer_subscription_renews_short_lived_token_without_reconnect() {
     if reused != 0 {
         failures.push(format!("client presented {reused} used or unknown tokens"));
     }
-    if sub.resubscribes() != 0 {
-        failures.push(format!("resubscribes() = {}, want 0", sub.resubscribes()));
+    if resumed != 0 {
+        failures.push(format!("resumed {resumed} times, want 0"));
     }
     let reported = lock_unpoisoned(&errors).clone();
     if !reported.is_empty() {
@@ -676,7 +692,7 @@ fn subscription_refusal(err: &Error) -> bool {
 
 /// A renewal the token API or the server refuses is reported. The server then
 /// ends the subscription at expiry, the client resubscribes with a fresh token,
-/// says so through `resubscribes`, and renews on the new connection.
+/// says so with a resume, and renews on the new connection.
 #[tokio::test(start_paused = true)]
 async fn transfer_renewal_refused_reports_then_resubscribes() {
     let unit = Duration::from_millis(100);
@@ -713,13 +729,17 @@ async fn transfer_renewal_refused_reports_then_resubscribes() {
         }
         let mut client = srv.client();
         client.renewal_unit = unit;
-        let sub = subscribe_transfers(&client).await;
+        let mut sub = subscribe_transfers(&client).await;
         let errors = record_errors(&sub);
         let c = srv.counters();
 
+        let mut resumed = 0;
         wait_for(
             name,
-            || sub.resubscribes() == 1 && Counters::get(&c.sub_renewals) >= 2,
+            || {
+                resumed += resumes(&mut sub);
+                resumed == 1 && Counters::get(&c.sub_renewals) >= 2
+            },
             Duration::from_secs(5),
         )
         .await;
@@ -768,7 +788,7 @@ async fn connection_renewal_counts_from_connect_reply() {
     });
     let mut client = srv.client();
     client.renewal_unit = unit;
-    let sub = subscribe_transfers(&client).await;
+    let mut sub = subscribe_transfers(&client).await;
 
     tokio::time::sleep(unit * 8).await;
     let c = srv.counters();
@@ -789,8 +809,9 @@ async fn connection_renewal_counts_from_connect_reply() {
             "client renewed the connection token {refreshes} times, want at least 3"
         ));
     }
-    if sub.resubscribes() != 0 {
-        failures.push(format!("resubscribes() = {}, want 0", sub.resubscribes()));
+    let resumed = resumes(&mut sub);
+    if resumed != 0 {
+        failures.push(format!("resumed {resumed} times, want 0"));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -807,7 +828,7 @@ async fn transfer_renewal_continues_after_disconnect() {
     .await;
     let mut client = srv.client();
     client.renewal_unit = unit;
-    let sub = subscribe_transfers(&client).await;
+    let mut sub = subscribe_transfers(&client).await;
     let c = srv.counters();
 
     let within = Duration::from_secs(5);
@@ -826,7 +847,7 @@ async fn transfer_renewal_continues_after_disconnect() {
         within,
     )
     .await;
-    assert_eq!(sub.resubscribes(), 1);
+    assert_eq!(resumes(&mut sub), 1);
     assert_eq!(
         Counters::get(&c.sub_expiries) + Counters::get(&c.conn_expiries),
         0
@@ -903,7 +924,7 @@ async fn run_renewal_interleaving(seed: u64) {
     });
     let mut client = srv.client();
     client.renewal_unit = unit;
-    let sub = subscribe_transfers(&client).await;
+    let mut sub = subscribe_transfers(&client).await;
     let c = srv.counters();
     let within = Duration::from_secs(5);
 
@@ -950,7 +971,7 @@ async fn run_renewal_interleaving(seed: u64) {
         drops + 1,
         "connections ({context})"
     );
-    assert_eq!(sub.resubscribes(), drops as u64, "resubscribes ({context})");
+    assert_eq!(resumes(&mut sub), drops, "resumes ({context})");
     assert!(sub.is_alive(), "subscription ended ({context})");
 
     sub.close();

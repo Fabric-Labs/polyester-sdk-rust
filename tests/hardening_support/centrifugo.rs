@@ -1,5 +1,6 @@
 //! A real Centrifugo-shaped socket server and token/list API for tests. Counts
-//! only the operation each counter names.
+//! only the operation each counter names. A channel can keep a history with a
+//! stream position, as a Centrifugo namespace with history and recovery does.
 
 use futures_util::{SinkExt, StreamExt};
 use std::collections::HashMap;
@@ -24,11 +25,55 @@ pub struct Centrifugo {
     on_subscribed: Arc<Mutex<Option<Vec<u8>>>>,
     silent: Arc<std::sync::atomic::AtomicBool>,
     refuse: Refusals,
+    streams: Streams,
+    requests: Arc<Mutex<Vec<SubscribeRequest>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
 /// Picks the Centrifugo error code a subscribe to a channel is refused with.
 type Refusals = Arc<Mutex<Option<Box<dyn Fn(&str) -> Option<u32> + Send + Sync>>>>;
+
+/// How a channel with history answers a subscribe that asks to recover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    /// As Centrifugo does: recovered, with every publication after the asked
+    /// offset, when the epoch matches and the history still holds them all.
+    Normal,
+    /// The history expired: never recovered.
+    Expired,
+    /// Like `Normal`, but also returns this many publications at or before
+    /// the asked offset, ones the client delivered already.
+    Overlap(u64),
+    /// Like `Normal`, but leaves out the last this many missed publications,
+    /// as a publication filter does, while the result's offset still covers
+    /// them.
+    Filtered(u64),
+    /// Like `Normal`, but never compares epochs: it answers recovered from a
+    /// stream of another epoch.
+    IgnoreEpoch,
+    /// Not recovered, yet returns the publications it has after the asked
+    /// offset, as Centrifugo does when it cannot cover the whole gap.
+    ExpiredWithPublications,
+}
+
+/// One channel's stream: its epoch, top offset and history.
+struct Stream {
+    epoch: String,
+    top: u64,
+    history: Vec<(u64, Vec<u8>)>,
+    recovery: Recovery,
+}
+
+/// What one subscribe command asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubscribeRequest {
+    pub channel: String,
+    pub recover: bool,
+    pub epoch: String,
+    pub offset: u64,
+}
+
+type Streams = Arc<Mutex<HashMap<String, Stream>>>;
 
 impl Drop for Centrifugo {
     fn drop(&mut self) {
@@ -62,6 +107,10 @@ impl Centrifugo {
         let accept_silent = silent.clone();
         let refuse: Refusals = Arc::default();
         let accept_refuse = refuse.clone();
+        let streams: Streams = Arc::default();
+        let accept_streams = streams.clone();
+        let requests: Arc<Mutex<Vec<SubscribeRequest>>> = Arc::default();
+        let accept_requests = requests.clone();
         let task = tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let conns = accept_conns.clone();
@@ -70,6 +119,8 @@ impl Centrifugo {
                 let on_subscribed = accept_hook.clone();
                 let silent = accept_silent.clone();
                 let refuse = accept_refuse.clone();
+                let streams = accept_streams.clone();
+                let requests = accept_requests.clone();
                 tokio::spawn(async move {
                     let accepted = tokio_tungstenite::accept_hdr_async(
                         socket,
@@ -90,12 +141,15 @@ impl Centrifugo {
                         return;
                     }
                     let mut channel = String::new();
+                    let (tx, mut rx) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
                     for id in 1..=2u32 {
                         let Some(Ok(command)) = ws.next().await else {
                             return;
                         };
+                        let mut reply = centrifugo_ok_reply(id);
                         if id == 2 {
-                            channel = channel_in(&command.into_data());
+                            let command = command.into_data();
+                            channel = channel_in(&command);
                             let refused = refuse.lock().unwrap().as_ref().and_then(|f| f(&channel));
                             if let Some(code) = refused {
                                 let _ = ws
@@ -106,17 +160,20 @@ impl Centrifugo {
                                 while let Some(Ok(_)) = ws.next().await {}
                                 return;
                             }
+                            let request = subscribe_request(&command);
+                            requests.lock().unwrap().push(request.clone());
+                            // Answer from the history and go live in one step,
+                            // so a publication is either answered or pushed.
+                            let streams = streams.lock().unwrap();
+                            if let Some(stream) = streams.get(&channel) {
+                                reply = subscribe_reply(id, stream, &request);
+                            }
+                            conns.lock().unwrap().insert(channel.clone(), tx.clone());
                         }
-                        if ws
-                            .send(WsMessage::Binary(centrifugo_ok_reply(id).into()))
-                            .await
-                            .is_err()
-                        {
+                        if ws.send(WsMessage::Binary(reply.into())).await.is_err() {
                             return;
                         }
                     }
-                    let (tx, mut rx) = mpsc::unbounded_channel::<Option<Vec<u8>>>();
-                    conns.lock().unwrap().insert(channel.clone(), tx.clone());
                     if let Some(frame) = on_subscribed.lock().unwrap().clone() {
                         let _ = tx.send(Some(frame));
                     }
@@ -152,8 +209,68 @@ impl Centrifugo {
             on_subscribed,
             silent,
             refuse,
+            streams,
+            requests,
             task,
         }
+    }
+
+    /// `channel` keeps a history from now on, with a stream at `epoch`: its
+    /// subscribe results carry the stream position, and a subscribe asking
+    /// to recover is answered by `recovery`.
+    pub fn keep_history(&self, channel: &str, epoch: &str, recovery: Recovery) {
+        self.streams.lock().unwrap().insert(
+            channel.to_owned(),
+            Stream {
+                epoch: epoch.to_owned(),
+                top: 0,
+                history: Vec::new(),
+                recovery,
+            },
+        );
+    }
+
+    /// Restarts `channel`'s stream with a new epoch and an empty history, as
+    /// Centrifugo does when it loses the stream.
+    pub fn restart_stream(&self, channel: &str, epoch: &str) {
+        let mut streams = self.streams.lock().unwrap();
+        let stream = streams.get_mut(channel).expect("channel keeps history");
+        stream.epoch = epoch.to_owned();
+        stream.top = 0;
+        stream.history.clear();
+    }
+
+    /// Publishes `payload` on `channel`'s stream: it goes into the history at
+    /// the next offset and to the channel's live connection, if any. Returns
+    /// its offset.
+    pub fn publish(&self, channel: &str, payload: &[u8]) -> u64 {
+        let mut streams = self.streams.lock().unwrap();
+        let stream = streams.get_mut(channel).expect("channel keeps history");
+        stream.top += 1;
+        let offset = stream.top;
+        stream.history.push((offset, payload.to_vec()));
+        if let Some(conn) = self.conns.lock().unwrap().get(channel) {
+            let _ = conn.send(Some(centrifugo_publication_at(payload, offset)));
+        }
+        offset
+    }
+
+    /// Pushes the publication at `offset` of `channel`'s history to its live
+    /// connection again, as a duplicate.
+    pub fn republish(&self, channel: &str, offset: u64) {
+        let streams = self.streams.lock().unwrap();
+        let stream = streams.get(channel).expect("channel keeps history");
+        let (_, payload) = stream
+            .history
+            .iter()
+            .find(|(at, _)| *at == offset)
+            .expect("offset in history");
+        self.push(channel, centrifugo_publication_at(payload, offset));
+    }
+
+    /// Every subscribe command so far, in arrival order.
+    pub fn subscribe_requests(&self) -> Vec<SubscribeRequest> {
+        self.requests.lock().unwrap().clone()
     }
 
     /// Refuses every later subscribe for which `code_for` names a code, with
@@ -298,6 +415,143 @@ pub fn centrifugo_ok_reply(id: u32) -> Vec<u8> {
     let mut reply = Vec::new();
     put_varint(&mut reply, 1 << 3);
     put_varint(&mut reply, u64::from(id));
+    let mut frame = Vec::new();
+    put_varint(&mut frame, reply.len() as u64);
+    frame.extend_from_slice(&reply);
+    frame
+}
+
+/// Parses `Command { subscribe = 5 { channel = 1, recover = 3, epoch = 6,
+/// offset = 7 } }` from a length-delimited command frame.
+fn subscribe_request(frame: &[u8]) -> SubscribeRequest {
+    fn varint(bytes: &[u8], at: &mut usize) -> u64 {
+        let mut value = 0;
+        let mut shift = 0;
+        loop {
+            let byte = bytes[*at];
+            *at += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return value;
+            }
+            shift += 7;
+        }
+    }
+    /// The fields of one message: (number, varint value or bytes).
+    fn fields(bytes: &[u8]) -> Vec<(u64, u64, &[u8])> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let key = varint(bytes, &mut at);
+            match key & 7 {
+                0 => out.push((key >> 3, varint(bytes, &mut at), &[][..])),
+                2 => {
+                    let len = varint(bytes, &mut at) as usize;
+                    out.push((key >> 3, 0, &bytes[at..at + len]));
+                    at += len;
+                }
+                wire => panic!("unexpected wire type {wire}"),
+            }
+        }
+        out
+    }
+    let mut at = 0;
+    let len = varint(frame, &mut at) as usize;
+    let command = &frame[at..at + len];
+    let mut request = SubscribeRequest::default();
+    for (field, _, body) in fields(command) {
+        if field != 5 {
+            continue;
+        }
+        for (field, value, bytes) in fields(body) {
+            match field {
+                1 => request.channel = String::from_utf8_lossy(bytes).into_owned(),
+                3 => request.recover = value != 0,
+                6 => request.epoch = String::from_utf8_lossy(bytes).into_owned(),
+                7 => request.offset = value,
+                _ => {}
+            }
+        }
+    }
+    request
+}
+
+/// `Reply { id, subscribe = 6 { recoverable = 3, epoch = 6, publications = 7,
+/// recovered = 8, offset = 9, positioned = 10, was_recovering = 12 } }`.
+fn subscribe_reply(id: u32, stream: &Stream, request: &SubscribeRequest) -> Vec<u8> {
+    let mut result = Vec::new();
+    put_varint(&mut result, 3 << 3);
+    put_varint(&mut result, 1);
+    put_field(&mut result, 6, stream.epoch.as_bytes());
+    if request.recover {
+        let from = match stream.recovery {
+            Recovery::Overlap(extra) => request.offset.saturating_sub(extra),
+            _ => request.offset,
+        };
+        let missed: Vec<_> = stream
+            .history
+            .iter()
+            .filter(|(offset, _)| *offset > from)
+            .collect();
+        // Every offset after the asked one is still in the history.
+        let complete = missed.len() as u64 + from == stream.top;
+        let same_epoch = request.epoch == stream.epoch || stream.recovery == Recovery::IgnoreEpoch;
+        let recovered = !matches!(
+            stream.recovery,
+            Recovery::Expired | Recovery::ExpiredWithPublications
+        ) && same_epoch
+            && complete;
+        let returned = match stream.recovery {
+            Recovery::Filtered(left_out) => {
+                &missed[..missed.len().saturating_sub(left_out as usize)]
+            }
+            _ => &missed[..],
+        };
+        if recovered || stream.recovery == Recovery::ExpiredWithPublications {
+            for (offset, payload) in returned {
+                put_field(&mut result, 7, &publication(payload, *offset));
+            }
+        }
+        if recovered {
+            put_varint(&mut result, 8 << 3);
+            put_varint(&mut result, 1);
+        }
+    }
+    put_varint(&mut result, 9 << 3);
+    put_varint(&mut result, stream.top);
+    put_varint(&mut result, 10 << 3);
+    put_varint(&mut result, 1);
+    if request.recover {
+        put_varint(&mut result, 12 << 3);
+        put_varint(&mut result, 1);
+    }
+    let mut reply = Vec::new();
+    put_varint(&mut reply, 1 << 3);
+    put_varint(&mut reply, u64::from(id));
+    put_field(&mut reply, 6, &result);
+    let mut frame = Vec::new();
+    put_varint(&mut frame, reply.len() as u64);
+    frame.extend_from_slice(&reply);
+    frame
+}
+
+/// `Publication { data = 4, offset = 6 }`.
+fn publication(payload: &[u8], offset: u64) -> Vec<u8> {
+    let mut publication = Vec::new();
+    put_field(&mut publication, 4, payload);
+    if offset != 0 {
+        put_varint(&mut publication, 6 << 3);
+        put_varint(&mut publication, offset);
+    }
+    publication
+}
+
+/// `Reply.push.pub` with `data` and its stream `offset`.
+pub fn centrifugo_publication_at(payload: &[u8], offset: u64) -> Vec<u8> {
+    let mut push = Vec::new();
+    put_field(&mut push, 4, &publication(payload, offset));
+    let mut reply = Vec::new();
+    put_field(&mut reply, 4, &push);
     let mut frame = Vec::new();
     put_varint(&mut frame, reply.len() as u64);
     frame.extend_from_slice(&reply);

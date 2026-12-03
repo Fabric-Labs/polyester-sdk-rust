@@ -782,10 +782,13 @@ async fn raw_deltas_at_a_published_tier_are_delivered() {
         market.publish(|book| {
             book.bids.insert(BEST_BID, 7);
         });
-        let delta = tokio::time::timeout(WAIT, sub.recv())
-            .await
-            .expect("no raw delta on a published tier")
-            .unwrap();
+        let Some(polyester::realtime::SubscriptionEvent::Publication(delta)) =
+            tokio::time::timeout(WAIT, sub.recv())
+                .await
+                .expect("no raw delta on a published tier")
+        else {
+            panic!("no raw delta publication");
+        };
         assert_eq!(market.delivered(tier), 1);
         assert_eq!((delta.book_seq_start, delta.book_seq_end), (100, 101));
         assert_eq!(delta.bids.len(), 1);

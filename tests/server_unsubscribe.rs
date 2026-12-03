@@ -12,6 +12,7 @@ use centrifugo::{Centrifugo, centrifugo_publication, unsubscribe_frame};
 use hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use polyester::proto::marketoverview::v1::{ListMarketOverviewResponse, MarketOverview};
 use polyester::proto::orderbook::v1::{GetOrderBookResponse, PriceLevel};
+use polyester::realtime::SubscriptionEvent;
 use polyester::services::{CreateSubscriptionOptions, MarketOverviewCreateSubscriptionOptions};
 use polyester::{Client, Config};
 use serde_json::json;
@@ -105,7 +106,11 @@ async fn server_unsubscribe_ends_subscription_instead_of_stalling() {
 
     ws.push(CHANNEL, centrifugo_publication(b"live"));
     let live = tokio::time::timeout(WAIT, sub.recv()).await.unwrap();
-    assert_eq!(live.as_deref(), Some(&b"live"[..]), "live control");
+    assert_eq!(
+        live,
+        Some(SubscriptionEvent::Publication(b"live".to_vec())),
+        "live control"
+    );
     assert!(sub.err().is_none(), "live control: {:?}", sub.err());
 
     ws.push(CHANNEL, centrifugo_publication(b"last"));
@@ -124,7 +129,10 @@ async fn server_unsubscribe_ends_subscription_instead_of_stalling() {
         finished.is_ok(),
         "subscription stayed open and silent after the server ended it"
     );
-    assert_eq!(drained, vec![b"last".to_vec()]);
+    assert_eq!(
+        drained,
+        vec![SubscriptionEvent::Publication(b"last".to_vec())]
+    );
     let ended = sub.err().expect("ended without an error");
     assert!(
         matches!(
@@ -160,7 +168,7 @@ async fn unsubscribe_of_another_channel_is_ignored() {
     );
     ws.push(CHANNEL, centrifugo_publication(b"after"));
     let row = tokio::time::timeout(WAIT, sub.recv()).await.unwrap();
-    assert_eq!(row.as_deref(), Some(&b"after"[..]));
+    assert_eq!(row, Some(SubscriptionEvent::Publication(b"after".to_vec())));
 }
 
 #[tokio::test]

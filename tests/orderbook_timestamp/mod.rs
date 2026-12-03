@@ -150,10 +150,13 @@ async fn raw_deltas_carry_the_update_timestamp_or_none() {
             .unwrap();
         ws.await_subscribed(CHANNEL).await;
         ws.push(CHANNEL, delta(7, 8, false, ts));
-        let update = tokio::time::timeout(WAIT, sub.recv())
-            .await
-            .expect("no delta delivered")
-            .unwrap();
+        let Some(polyester::realtime::SubscriptionEvent::Publication(update)) =
+            tokio::time::timeout(WAIT, sub.recv())
+                .await
+                .expect("no delta delivered")
+        else {
+            panic!("no delta publication");
+        };
         assert_eq!(update.ts, ts.map(instant), "{ts:?}");
         assert_eq!(
             (

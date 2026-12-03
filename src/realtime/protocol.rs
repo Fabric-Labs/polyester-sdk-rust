@@ -3,7 +3,8 @@
 //! Centrifugo protobuf WebSocket frames contain one or more length-delimited
 //! `Command` or `Reply` messages from the authoritative
 //! `centrifugal/protocol/definitions/client.proto` schema. Polyester only needs
-//! connect, subscribe, token renewal, errors, pings, and publication payloads.
+//! connect, subscribe (with stream recovery), token renewal, errors, pings,
+//! and publications with their stream offsets.
 
 use super::MAX_REALTIME_MESSAGE_BYTES;
 use crate::errors::{Error, Result};
@@ -21,14 +22,44 @@ pub(super) enum Incoming {
         /// A connect, subscribe or renewal result's token lifetime: `Some(ttl)`
         /// when the token expires and must be renewed within `ttl` seconds.
         expiry: Option<u32>,
+        /// A subscribe result's stream position and recovery outcome.
+        subscribed: Option<Subscribed>,
     },
-    Publication(Vec<u8>),
+    Publication(Publication),
     Ping,
     Unsubscribe {
         channel: String,
         code: u32,
         reason: String,
     },
+}
+
+/// One publication: its payload and its offset in the channel's stream, 0
+/// when the channel keeps no stream position.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Publication {
+    pub data: Vec<u8>,
+    pub offset: u64,
+}
+
+/// A channel's stream position: the epoch names one run of the stream, and
+/// the offset counts publications within it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct StreamPosition {
+    pub epoch: String,
+    pub offset: u64,
+}
+
+/// What a `SubscribeResult` says about the channel's stream.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Subscribed {
+    /// The stream's epoch and offset, or `None` when the channel keeps no
+    /// stream position (no epoch).
+    pub position: Option<StreamPosition>,
+    /// Every publication missed since the position the subscribe asked to
+    /// recover from was returned, in `publications`.
+    pub recovered: bool,
+    pub publications: Vec<Publication>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,11 +77,24 @@ pub(super) fn connect_command(id: u32, token: Option<&str>) -> Vec<u8> {
     command(id, 4, &request)
 }
 
-pub(super) fn subscribe_command(id: u32, channel: &str, token: Option<&str>) -> Vec<u8> {
+/// `Command.subscribe = 5`: `SubscribeRequest { channel = 1, token = 2,
+/// recover = 3, epoch = 6, offset = 7 }`. With `recover`, the server returns
+/// the publications after that position, when it still has all of them.
+pub(super) fn subscribe_command(
+    id: u32,
+    channel: &str,
+    token: Option<&str>,
+    recover: Option<&StreamPosition>,
+) -> Vec<u8> {
     let mut request = Vec::new();
     put_string(&mut request, 1, channel);
     if let Some(token) = token {
         put_string(&mut request, 2, token);
+    }
+    if let Some(position) = recover {
+        put_varint_field(&mut request, 3, 1);
+        put_string(&mut request, 6, &position.epoch);
+        put_varint_field(&mut request, 7, position.offset);
     }
     command(id, 5, &request)
 }
@@ -118,6 +162,7 @@ fn decode_reply(bytes: &[u8], out: &mut Vec<Incoming>) -> Result<()> {
     let mut id = 0_u32;
     let mut error = None;
     let mut expiry = None;
+    let mut subscribed = None;
     let mut saw_payload = false;
     while !cursor.is_empty() {
         let (field, wire) = cursor.key()?;
@@ -128,12 +173,22 @@ fn decode_reply(bytes: &[u8], out: &mut Vec<Incoming>) -> Result<()> {
                 saw_payload = true;
                 decode_push(cursor.len_bytes()?, out)?;
             }
-            (5 | 6 | 14 | 15, WIRE_LEN) => expiry = decode_expiry(cursor.len_bytes()?, field)?,
+            (6, WIRE_LEN) => {
+                let result = cursor.len_bytes()?;
+                expiry = decode_expiry(result, field)?;
+                subscribed = Some(decode_subscribed(result)?);
+            }
+            (5 | 14 | 15, WIRE_LEN) => expiry = decode_expiry(cursor.len_bytes()?, field)?,
             _ => cursor.skip(wire)?,
         }
     }
     if id != 0 || error.is_some() || !saw_payload {
-        out.push(Incoming::Reply { id, error, expiry });
+        out.push(Incoming::Reply {
+            id,
+            error,
+            expiry,
+            subscribed,
+        });
     }
     Ok(())
 }
@@ -159,6 +214,33 @@ fn decode_expiry(bytes: &[u8], result_field: u32) -> Result<Option<u32>> {
         }
     }
     Ok(expires.then_some(ttl))
+}
+
+/// `SubscribeResult { epoch = 6, publications = 7, recovered = 8, offset = 9 }`.
+fn decode_subscribed(bytes: &[u8]) -> Result<Subscribed> {
+    let mut cursor = Cursor::new(bytes);
+    let mut epoch = String::new();
+    let mut offset = 0;
+    let mut subscribed = Subscribed::default();
+    while !cursor.is_empty() {
+        let (field, wire) = cursor.key()?;
+        match (field, wire) {
+            (6, WIRE_LEN) => {
+                epoch = String::from_utf8(cursor.len_bytes()?.to_vec())
+                    .map_err(|e| Error::realtime(format!("centrifugo epoch utf-8: {e}")))?;
+            }
+            (7, WIRE_LEN) => subscribed
+                .publications
+                .extend(decode_publication(cursor.len_bytes()?)?),
+            (8, WIRE_VARINT) => subscribed.recovered = cursor.varint()? != 0,
+            (9, WIRE_VARINT) => offset = cursor.varint()?,
+            _ => cursor.skip(wire)?,
+        }
+    }
+    if !epoch.is_empty() {
+        subscribed.position = Some(StreamPosition { epoch, offset });
+    }
+    Ok(subscribed)
 }
 
 fn decode_error(bytes: &[u8]) -> Result<ProtoError> {
@@ -191,7 +273,9 @@ fn decode_push(bytes: &[u8], out: &mut Vec<Incoming>) -> Result<()> {
         let (field, wire) = cursor.key()?;
         match (field, wire) {
             (2, WIRE_LEN) => channel = String::from_utf8_lossy(cursor.len_bytes()?).into_owned(),
-            (4, WIRE_LEN) => decode_publication(cursor.len_bytes()?, out)?,
+            (4, WIRE_LEN) => {
+                out.extend(decode_publication(cursor.len_bytes()?)?.map(Incoming::Publication))
+            }
             (7, WIRE_LEN) => unsubscribe = Some(decode_unsubscribe(cursor.len_bytes()?)?),
             _ => cursor.skip(wire)?,
         }
@@ -226,16 +310,20 @@ fn decode_unsubscribe(bytes: &[u8]) -> Result<(u32, String)> {
     Ok((code, reason))
 }
 
-fn decode_publication(bytes: &[u8], out: &mut Vec<Incoming>) -> Result<()> {
+/// `Publication { data = 4, offset = 6 }`; `None` without a payload.
+fn decode_publication(bytes: &[u8]) -> Result<Option<Publication>> {
     let mut cursor = Cursor::new(bytes);
+    let mut data = None;
+    let mut offset = 0;
     while !cursor.is_empty() {
         let (field, wire) = cursor.key()?;
         match (field, wire) {
-            (4, WIRE_LEN) => out.push(Incoming::Publication(cursor.len_bytes()?.to_vec())),
+            (4, WIRE_LEN) => data = Some(cursor.len_bytes()?.to_vec()),
+            (6, WIRE_VARINT) => offset = cursor.varint()?,
             _ => cursor.skip(wire)?,
         }
     }
-    Ok(())
+    Ok(data.map(|data| Publication { data, offset }))
 }
 
 fn length_delimit(message: &[u8]) -> Vec<u8> {
@@ -380,19 +468,90 @@ mod tests {
     fn commands_are_length_delimited_protobuf() {
         assert_eq!(connect_command(1, None), vec![4, 8, 1, 34, 0]);
         assert_eq!(
-            subscribe_command(2, "x", None),
+            subscribe_command(2, "x", None, None),
             vec![7, 8, 2, 42, 3, 10, 1, b'x']
         );
         assert_eq!(pong_command(), vec![0]);
     }
 
     #[test]
+    fn subscribe_asks_to_recover_from_a_stream_position() {
+        // Command{id:2, subscribe:{channel:"x", token:"t", recover:true, epoch:"e", offset:300}}
+        let position = StreamPosition {
+            epoch: "e".to_owned(),
+            offset: 300,
+        };
+        assert_eq!(
+            subscribe_command(2, "x", Some("t"), Some(&position)),
+            vec![
+                18, 8, 2, 42, 14, 10, 1, b'x', 18, 1, b't', 24, 1, 50, 1, b'e', 56, 0xac, 0x02
+            ]
+        );
+        // Offset 0 is still sent: the stream was empty at that epoch.
+        let empty = StreamPosition {
+            epoch: "e".to_owned(),
+            offset: 0,
+        };
+        assert_eq!(
+            subscribe_command(2, "x", None, Some(&empty)),
+            vec![14, 8, 2, 42, 10, 10, 1, b'x', 24, 1, 50, 1, b'e', 56, 0]
+        );
+    }
+
+    #[test]
+    fn decodes_subscribe_result_position_and_recovered_publications() {
+        // Reply{id:2, subscribe:{recoverable:true, epoch:"e", publications:[
+        //   {data:"a", offset:4}, {data:"b", offset:5}], recovered:true, offset:5}}
+        let frame = [
+            27, 8, 2, 50, 23, 24, 1, 50, 1, b'e', 58, 5, 34, 1, b'a', 48, 4, 58, 5, 34, 1, b'b',
+            48, 5, 64, 1, 72, 5,
+        ];
+        assert_eq!(
+            decode_replies(&frame).unwrap(),
+            vec![Incoming::Reply {
+                id: 2,
+                error: None,
+                expiry: None,
+                subscribed: Some(Subscribed {
+                    position: Some(StreamPosition {
+                        epoch: "e".to_owned(),
+                        offset: 5,
+                    }),
+                    recovered: true,
+                    publications: vec![
+                        Publication {
+                            data: b"a".to_vec(),
+                            offset: 4,
+                        },
+                        Publication {
+                            data: b"b".to_vec(),
+                            offset: 5,
+                        },
+                    ],
+                }),
+            }]
+        );
+        // A channel without history answers no epoch: no position to keep.
+        assert_eq!(
+            decode_replies(&[4, 8, 2, 50, 0]).unwrap(),
+            vec![Incoming::Reply {
+                id: 2,
+                error: None,
+                expiry: None,
+                subscribed: Some(Subscribed::default()),
+            }]
+        );
+    }
+
+    #[test]
     fn decodes_ack_error_ping_and_publication_batch() {
-        // Reply{id:1}, Reply{}, Reply{push:Push{pub:Publication{data:"abc"}}}
+        // Reply{id:1}, Reply{}, Reply{push:Push{pub:Publication{data:"abc"}}},
+        // Reply{push:Push{pub:Publication{data:"d", offset:7}}}
         let frame = [
             2, 8, 1, // ack
             0, // ping
             9, 34, 7, 34, 5, 34, 3, 97, 98, 99, // publication
+            9, 34, 7, 34, 5, 34, 1, b'd', 48, 7, // publication with an offset
         ];
         assert_eq!(
             decode_replies(&frame).unwrap(),
@@ -401,9 +560,17 @@ mod tests {
                     id: 1,
                     error: None,
                     expiry: None,
+                    subscribed: None,
                 },
                 Incoming::Ping,
-                Incoming::Publication(b"abc".to_vec()),
+                Incoming::Publication(Publication {
+                    data: b"abc".to_vec(),
+                    offset: 0,
+                }),
+                Incoming::Publication(Publication {
+                    data: b"d".to_vec(),
+                    offset: 7,
+                }),
             ]
         );
 
@@ -421,6 +588,7 @@ mod tests {
                     temporary: true,
                 }),
                 expiry: None,
+                subscribed: None,
             }]
         );
     }

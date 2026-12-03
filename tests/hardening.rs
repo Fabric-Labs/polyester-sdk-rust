@@ -119,6 +119,8 @@ mod reserved_client_order_id;
 mod send_calls_outcome;
 #[path = "signed_redirects/mod.rs"]
 mod signed_redirects;
+#[path = "stream_recovery/mod.rs"]
+mod stream_recovery;
 #[path = "subaccount_get_expansions/mod.rs"]
 mod subaccount_get_expansions;
 #[path = "subaccount_selector/mod.rs"]
@@ -1265,11 +1267,14 @@ async fn l2_rest_and_realtime_market_trades_attach_catalog_scale_metadata() {
         );
 
         let mut realtime = client.market_data.subscribe_trades(symbol).await.unwrap();
-        let streamed = tokio::time::timeout(Duration::from_secs(2), realtime.recv_result())
-            .await
-            .expect("realtime publication deadline")
-            .unwrap()
-            .expect("realtime publication");
+        let Some(polyester::realtime::SubscriptionEvent::Publication(streamed)) =
+            tokio::time::timeout(Duration::from_secs(2), realtime.recv_result())
+                .await
+                .expect("realtime publication deadline")
+                .unwrap()
+        else {
+            panic!("no realtime publication");
+        };
         assert_eq!(
             streamed.qty.as_ref().unwrap().format(None).unwrap(),
             expected
@@ -4399,13 +4404,15 @@ async fn streaming_client(ws: &MockWsServer) -> (Client, MockHttpServer) {
 async fn recv_n<T>(sub: &mut polyester::realtime::TypedSubscription<T>, n: usize) -> Vec<T> {
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
-        out.push(
-            tokio::time::timeout(Duration::from_secs(2), sub.recv_result())
-                .await
-                .expect("publication deadline")
-                .expect("no stream error")
-                .expect("stream open"),
-        );
+        let event = tokio::time::timeout(Duration::from_secs(2), sub.recv_result())
+            .await
+            .expect("publication deadline")
+            .expect("no stream error")
+            .expect("stream open");
+        let polyester::realtime::SubscriptionEvent::Publication(item) = event else {
+            panic!("expected a publication");
+        };
+        out.push(item);
     }
     out
 }
@@ -7555,10 +7562,13 @@ async fn orderbook_setup_preserves_publication_order() {
         let mut sub = rt.subscribe_raw(PUBLIC_CHANNEL).await.unwrap();
         let mut received = Vec::new();
         loop {
-            let item = tokio::time::timeout(Duration::from_secs(10), sub.recv())
-                .await
-                .unwrap()
-                .unwrap();
+            let Some(polyester::realtime::SubscriptionEvent::Publication(item)) =
+                tokio::time::timeout(Duration::from_secs(10), sub.recv())
+                    .await
+                    .unwrap()
+            else {
+                panic!("expected a publication");
+            };
             let done = item == b"control";
             received.push(item);
             if done {
