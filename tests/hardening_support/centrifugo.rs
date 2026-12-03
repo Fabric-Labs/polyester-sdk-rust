@@ -44,6 +44,16 @@ pub enum Recovery {
     /// Like `Normal`, but also returns this many publications at or before
     /// the asked offset, ones the client delivered already.
     Overlap(u64),
+    /// Like `Normal`, but leaves out the last this many missed publications,
+    /// as a publication filter does, while the result's offset still covers
+    /// them.
+    Filtered(u64),
+    /// Like `Normal`, but never compares epochs: it answers recovered from a
+    /// stream of another epoch.
+    IgnoreEpoch,
+    /// Not recovered, yet returns the publications it has after the asked
+    /// offset, as Centrifugo does when it cannot cover the whole gap.
+    ExpiredWithPublications,
 }
 
 /// One channel's stream: its epoch, top offset and history.
@@ -485,12 +495,24 @@ fn subscribe_reply(id: u32, stream: &Stream, request: &SubscribeRequest) -> Vec<
             .collect();
         // Every offset after the asked one is still in the history.
         let complete = missed.len() as u64 + from == stream.top;
-        let recovered =
-            stream.recovery != Recovery::Expired && request.epoch == stream.epoch && complete;
-        if recovered {
-            for (offset, payload) in missed {
+        let same_epoch = request.epoch == stream.epoch || stream.recovery == Recovery::IgnoreEpoch;
+        let recovered = !matches!(
+            stream.recovery,
+            Recovery::Expired | Recovery::ExpiredWithPublications
+        ) && same_epoch
+            && complete;
+        let returned = match stream.recovery {
+            Recovery::Filtered(left_out) => {
+                &missed[..missed.len().saturating_sub(left_out as usize)]
+            }
+            _ => &missed[..],
+        };
+        if recovered || stream.recovery == Recovery::ExpiredWithPublications {
+            for (offset, payload) in returned {
                 put_field(&mut result, 7, &publication(payload, *offset));
             }
+        }
+        if recovered {
             put_varint(&mut result, 8 << 3);
             put_varint(&mut result, 1);
         }

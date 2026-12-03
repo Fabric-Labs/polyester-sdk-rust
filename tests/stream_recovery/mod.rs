@@ -5,7 +5,7 @@
 //! publication before it, and the resume after it: recovered, with the missed
 //! publications first, or a gap.
 
-use crate::centrifugo::{Centrifugo, Recovery, SubscribeRequest};
+use crate::centrifugo::{ApiMock, Centrifugo, Recovery, SubscribeRequest};
 use futures_util::FutureExt;
 use polyester::realtime::{
     Client as RealtimeClient, SnapshotThenStream, SnapshotThenStreamConfig, SubscriptionEvent,
@@ -204,11 +204,11 @@ async fn duplicates_are_delivered_once() {
     assert_eq!(next_events(&mut sub, 1).await, vec![publication("p5")]);
 }
 
-/// A recovered publication that does not decode was not delivered, so the
-/// resume is a gap, reported once, and the next subscribe does not recover
-/// past it.
+/// A recovered set is delivered whole or not at all: one publication in its
+/// middle that does not decode makes the resume a gap, with none of the set
+/// before it, and the error is reported. The stream continues live.
 #[tokio::test]
-async fn undecodable_recovered_publication_is_a_gap() {
+async fn recovered_set_with_an_undecodable_publication_is_a_gap() {
     let ws = Centrifugo::spawn().await;
     ws.keep_history(CHANNEL, "e1", Recovery::Normal);
     let client = RealtimeClient::new(ws.url.clone(), "", None, None);
@@ -226,17 +226,197 @@ async fn undecodable_recovered_publication_is_a_gap() {
 
     ws.publish(CHANNEL, b"p1");
     ws.drop_connection(CHANNEL);
+    ws.publish(CHANNEL, b"p2");
     ws.publish(CHANNEL, b"bad");
-    ws.publish(CHANNEL, b"p3");
+    ws.publish(CHANNEL, b"p4");
     assert_eq!(
         next_events(&mut sub, 3).await,
         vec![publication("p1"), DISCONNECTED, GAP]
     );
-    let requests = ws.subscribe_requests();
-    assert_eq!(requests[1], recover_from("e1", 1));
-    assert_eq!(requests[2], plain(), "no recovery past the undecodable one");
+    assert!(
+        sub.err()
+            .is_some_and(|err| err.to_string().contains("undecodable")),
+        "{:?}",
+        sub.err()
+    );
+    ws.publish(CHANNEL, b"p5");
+    assert_eq!(next_events(&mut sub, 1).await, vec![publication("p5")]);
+    assert_eq!(ws.subscribe_requests().len(), 2, "no further reconnect");
+}
+
+/// A server that answers recovered from another epoch is not trusted: the
+/// resume is a gap, and none of what it returned is delivered.
+#[tokio::test]
+async fn recovered_answer_from_another_epoch_is_a_gap() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::IgnoreEpoch);
+    let mut sub = subscribe(&ws).await;
+
+    ws.publish(CHANNEL, b"p1");
+    ws.drop_connection(CHANNEL);
+    ws.restart_stream(CHANNEL, "e2");
+    ws.publish(CHANNEL, b"q1");
+    ws.publish(CHANNEL, b"q2");
+    assert_eq!(
+        next_events(&mut sub, 3).await,
+        vec![publication("p1"), DISCONNECTED, GAP]
+    );
+    assert_eq!(ws.subscribe_requests()[1], recover_from("e1", 1));
+    ws.publish(CHANNEL, b"q3");
+    assert_eq!(next_events(&mut sub, 1).await, vec![publication("q3")]);
+}
+
+/// Publications a server returns while saying it did not recover are not
+/// delivered: the resume is a gap.
+#[tokio::test]
+async fn publications_returned_without_recovery_are_not_delivered() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::ExpiredWithPublications);
+    let mut sub = subscribe(&ws).await;
+
+    ws.publish(CHANNEL, b"p1");
+    ws.drop_connection(CHANNEL);
+    ws.publish(CHANNEL, b"p2");
+    assert_eq!(
+        next_events(&mut sub, 3).await,
+        vec![publication("p1"), DISCONNECTED, GAP]
+    );
+}
+
+/// After a recovered resume the stream continues from the server's position,
+/// also past publications the server left out, as a filter does: those are
+/// not delivered when they arrive again.
+#[tokio::test]
+async fn recovered_resume_continues_from_the_servers_position() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Filtered(1));
+    let mut sub = subscribe(&ws).await;
+
+    ws.publish(CHANNEL, b"p1");
+    ws.drop_connection(CHANNEL);
+    ws.publish(CHANNEL, b"p2");
+    ws.publish(CHANNEL, b"p3");
+    assert_eq!(
+        next_events(&mut sub, 4).await,
+        vec![
+            publication("p1"),
+            DISCONNECTED,
+            publication("p2"),
+            RECOVERED
+        ]
+    );
+    ws.republish(CHANNEL, 3);
     ws.publish(CHANNEL, b"p4");
     assert_eq!(next_events(&mut sub, 1).await, vec![publication("p4")]);
+}
+
+/// The stream ends with the refusal when the server refuses the channel on a
+/// reconnect: a refusal that retrying cannot change.
+#[tokio::test]
+async fn refused_channel_on_reconnect_ends_the_subscription() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let mut sub = subscribe(&ws).await;
+
+    ws.publish(CHANNEL, b"p1");
+    ws.refuse_subscribes(|_| Some(103));
+    ws.drop_connection(CHANNEL);
+    assert_eq!(
+        next_events(&mut sub, 2).await,
+        vec![publication("p1"), DISCONNECTED]
+    );
+    let ended = tokio::time::timeout(WAIT, sub.recv_result())
+        .await
+        .expect("the refusal ends the subscription");
+    assert!(
+        matches!(&ended, Err(err) if err.to_string().contains("centrifugo error 103")),
+        "{ended:?}"
+    );
+    assert!(!sub.is_alive());
+}
+
+/// An expired-token reply on a reconnect is retried with a fresh token, as
+/// Centrifugo's clients do.
+#[tokio::test]
+async fn expired_token_reply_on_reconnect_is_retried() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let mut sub = subscribe(&ws).await;
+
+    ws.publish(CHANNEL, b"p1");
+    let replies = AtomicUsize::new(0);
+    ws.refuse_subscribes(move |_| (replies.fetch_add(1, Ordering::SeqCst) == 0).then_some(109));
+    ws.drop_connection(CHANNEL);
+    assert_eq!(
+        next_events(&mut sub, 3).await,
+        vec![publication("p1"), DISCONNECTED, RECOVERED]
+    );
+    assert!(sub.err().is_none(), "{:?}", sub.err());
+}
+
+/// The stream ends with the refusal when the token API refuses the token for
+/// a reconnect.
+#[tokio::test]
+async fn refused_token_on_reconnect_ends_the_subscription() {
+    const SUBSCRIBE_TOKEN: &str = "/v1/rt/subscribe";
+    let channel = "private:ledger:transfers:2305843009213693953:proto";
+    let ws = Centrifugo::spawn().await;
+    let refusing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let api_refusing = refusing.clone();
+    let api = ApiMock::spawn(move |path| {
+        if path == SUBSCRIBE_TOKEN && api_refusing.load(Ordering::SeqCst) {
+            (
+                403,
+                r#"{"code":"permission_denied","message":"no"}"#.to_owned(),
+            )
+        } else {
+            (200, r#"{"token":"t"}"#.to_owned())
+        }
+    })
+    .await;
+    let credentials = polyester::auth::Credentials::new(
+        "ak_test",
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    )
+    .unwrap();
+    let client = RealtimeClient::new(ws.url.clone(), api.url.clone(), Some(credentials), None)
+        .allow_insecure_http(true);
+    let mut sub = client.subscribe_raw(channel).await.expect("subscribe");
+    ws.await_subscribed(channel).await;
+
+    refusing.store(true, Ordering::SeqCst);
+    ws.drop_connection(channel);
+    assert_eq!(next_events(&mut sub, 1).await, vec![DISCONNECTED]);
+    let ended = tokio::time::timeout(WAIT, sub.recv_result())
+        .await
+        .expect("the refusal ends the subscription");
+    assert!(
+        matches!(
+            &ended,
+            Err(polyester::Error::Auth { .. }
+                | polyester::Error::ApiKeyRejected { .. }
+                | polyester::Error::PermissionDenied { .. })
+        ),
+        "{ended:?}"
+    );
+    assert!(!sub.is_alive());
+}
+
+/// Closing a subscription while it reconnects ends it cleanly: the lost
+/// connection it was retrying is no error of the stream.
+#[tokio::test]
+async fn close_while_reconnecting_ends_cleanly() {
+    let ws = Centrifugo::spawn().await;
+    let mut sub = subscribe(&ws).await;
+
+    ws.stop_confirming();
+    ws.drop_connection(CHANNEL);
+    assert_eq!(next_events(&mut sub, 1).await, vec![DISCONNECTED]);
+    sub.close();
+    let end = tokio::time::timeout(WAIT, sub.recv_result())
+        .await
+        .expect("closed");
+    assert!(matches!(end, Ok(None)), "{end:?}");
 }
 
 /// A snapshot-then-stream consumer: what it applied, and how often it loaded
