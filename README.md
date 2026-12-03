@@ -697,8 +697,8 @@ no attached risk (`ICEBERG_NOT_ALLOWED`). Order reads carry
 `hidden_qty`. Both are zero for a plain order.
 
 A limit order can take its price from the book once, at entry: `peg` is an
-`OrderPeg::new(PegReference::BestBid | PegReference::BestAsk, offset_ticks)`,
-where `offset_ticks` is a signed number of the pair's price increments (its
+`OrderPeg::new(PegReference::BestBid | PegReference::BestAsk, offset_increments)`,
+where `offset_increments` is a signed number of the pair's price increments (its
 tick size, not 1e-9 price ticks) added to the reference; `-2` is two
 increments below it. `price` stays required, as the BUY's highest or the SELL's
 lowest acceptable price (`PEG_LIMIT_VIOLATION` beyond it); an empty reference

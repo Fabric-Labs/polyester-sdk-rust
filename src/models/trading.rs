@@ -1688,7 +1688,7 @@ pub enum PegReference {
 }
 
 /// Static entry peg of a limit order ([`CreateOrderParams::peg`]): its price
-/// is `reference` plus `offset_ticks` price increments, taken once when the
+/// is `reference` plus `offset_increments` price increments, taken once when the
 /// order enters.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1700,15 +1700,15 @@ pub struct OrderPeg {
     /// increments below the reference. It counts price increments, not
     /// 1e-9 price ticks, and does not select occupied price levels. Zero
     /// takes the reference price itself.
-    pub offset_ticks: i64,
+    pub offset_increments: i64,
 }
 
 impl OrderPeg {
-    /// A peg `offset_ticks` price increments from `reference`.
-    pub fn new(reference: PegReference, offset_ticks: i64) -> Self {
+    /// A peg `offset_increments` price increments from `reference`.
+    pub fn new(reference: PegReference, offset_increments: i64) -> Self {
         Self {
             reference,
-            offset_ticks,
+            offset_increments,
         }
     }
 }
