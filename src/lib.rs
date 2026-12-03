@@ -107,6 +107,29 @@ pub use types::{
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// For the SDK's own tests only, under the non-default `test-util` feature:
+/// not a supported API, and it may change in any release.
+#[cfg(feature = "test-util")]
+#[doc(hidden)]
+pub mod test_util {
+    use std::future::Future;
+
+    /// Runs `fut` with the read retries it makes timed by their own backoff
+    /// waits alone: each wait advances the retry budget's clock by itself,
+    /// and the attempts take no time on it, however long the runner takes to
+    /// answer them. The waits are still slept in real time, and every other
+    /// timer keeps tokio's clock.
+    pub async fn with_backoff_clock<F: Future>(fut: F) -> F::Output {
+        crate::services::retry_clock::backoff::scope(Box::pin(fut)).await
+    }
+
+    /// The backoff waited so far inside [`with_backoff_clock`], summed;
+    /// `None` outside it.
+    pub fn backoff_waited() -> Option<std::time::Duration> {
+        crate::services::retry_clock::backoff::now()
+    }
+}
+
 pub mod problem;
 
 /// Compiles every Rust example in `README.md` as a doctest so README drift

@@ -24,6 +24,11 @@ exclude = [
 name = "polyester"
 path = "src/lib.rs"
 
+[features]
+# For the SDK's own tests only, not a supported API: lets a test time read
+# retries by their backoff waits alone (`polyester::test_util`). Off by default.
+test-util = []
+
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"

@@ -905,3 +905,48 @@ pub async fn eventually(mut pred: impl FnMut() -> bool, timeout: Duration) -> bo
     }
     true
 }
+
+/// Runs a test's read retries on their own backoff clock: the retry budget
+/// counts the backoff waits alone, not how long the runner takes to answer
+/// (`polyester::test_util`, under the `test-util` feature CI enables). The
+/// waits are still slept. Without the feature the test runs on the real clock.
+pub async fn on_backoff_clock<F: std::future::Future>(fut: F) -> F::Output {
+    #[cfg(feature = "test-util")]
+    {
+        polyester::test_util::with_backoff_clock(Box::pin(fut)).await
+    }
+    #[cfg(not(feature = "test-util"))]
+    {
+        fut.await
+    }
+}
+
+/// The backoff waited so far on [`on_backoff_clock`]; `None` off it, and
+/// without the `test-util` feature.
+pub fn backoff_waited() -> Option<Duration> {
+    #[cfg(feature = "test-util")]
+    {
+        polyester::test_util::backoff_waited()
+    }
+    #[cfg(not(feature = "test-util"))]
+    {
+        None
+    }
+}
+
+/// Asserts that a read returned at once, without a backoff wait. On
+/// [`on_backoff_clock`] it waited nothing since `before` (read with
+/// [`backoff_waited`] before the read), however slow the runner; on the real
+/// clock it returned within 1.5 s of `started`.
+pub fn assert_returned_at_once(before: Option<Duration>, started: std::time::Instant, case: &str) {
+    match (before, backoff_waited()) {
+        (Some(before), Some(now)) => {
+            assert_eq!(now - before, Duration::ZERO, "{case}: a backoff wait")
+        }
+        _ => assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "{case}: {:?}",
+            started.elapsed()
+        ),
+    }
+}
