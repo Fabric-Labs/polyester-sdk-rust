@@ -3305,7 +3305,16 @@ mod tests {
         // A negative limit price never reaches the create: a `Price` cannot be
         // negative, so building one fails with the usual price error, as a
         // price that does not parse does.
-        for text in ["-1", " -65000.5 ", "--1", "-1.0000000001", "abc"] {
+        for text in [
+            "-1",
+            " -65000.5 ",
+            "--1",
+            "-1.0000000001",
+            "abc",
+            "- 1",
+            "-\t1",
+            "-",
+        ] {
             assert!(
                 matches!(
                     crate::Price::from_decimal_str(text, Some("BTC-USDT".into())),
