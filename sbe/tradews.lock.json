@@ -2,7 +2,7 @@
   "schemaFile": "sbe/tradews-v50.xml",
   "schemaId": 7,
   "schemaVersion": 50,
-  "sha256": "7deed833777d43638d60397ea7e648742dd5a727afd523afdc8e31052dd62ba6",
+  "sha256": "1612e7567292a8acaaeed96df33cad4ad4ab72f4ec316e89a3f2651fc28615db",
   "source": "polyester-proto",
   "manifestBlock": "tradeWebSocketSbe",
   "generator": {
