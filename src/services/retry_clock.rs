@@ -1,6 +1,7 @@
 //! The clock a read's retry budget is counted on: tokio's. Under the
-//! `test-util` feature, a test can run a read on a clock that moves only by
-//! the read's own backoff waits ([`crate::test_util::with_backoff_clock`]).
+//! `test-util` feature, a test can count the budget on a clock that moves
+//! only by the read's own backoff waits, which are still slept
+//! (`test_util::with_backoff_clock`).
 
 use std::time::Duration;
 
@@ -30,13 +31,11 @@ impl Started {
     }
 }
 
-/// Waits `wait` between two attempts.
+/// Waits `wait` between two attempts. On a test's backoff clock the wait is
+/// also counted there: it is still slept, so a wait the test measures is real.
 pub(crate) async fn sleep(wait: Duration) {
     #[cfg(feature = "test-util")]
-    if backoff::advance(wait) {
-        tokio::task::yield_now().await;
-        return;
-    }
+    backoff::advance(wait);
     tokio::time::sleep(wait).await;
 }
 
@@ -50,13 +49,13 @@ pub(crate) mod backoff {
         static NOW: Cell<Duration>;
     }
 
-    pub(super) fn now() -> Option<Duration> {
+    /// The backoff waited so far in the current scope; `None` outside one.
+    pub(crate) fn now() -> Option<Duration> {
         NOW.try_with(Cell::get).ok()
     }
 
-    pub(super) fn advance(by: Duration) -> bool {
-        NOW.try_with(|now| now.set(now.get().saturating_add(by)))
-            .is_ok()
+    pub(super) fn advance(by: Duration) {
+        let _ = NOW.try_with(|now| now.set(now.get().saturating_add(by)));
     }
 
     pub(crate) async fn scope<F: Future>(fut: F) -> F::Output {
