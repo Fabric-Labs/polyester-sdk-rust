@@ -2390,6 +2390,79 @@ async fn l2_wait_for_catalogs_rejects_oversized_chunked_response() {
     assert!(client.catalogs_last_error().is_some());
 }
 
+/// A client whose startup catalog reads the server holds open.
+async fn client_with_held_catalog_reads() -> (Client, MockHttpServer) {
+    let http = MockHttpServer::spawn(|_| hardening_support::HttpScript::NeverRespond {
+        stall: Duration::from_secs(60),
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: http.base_url(),
+        timeout: Duration::from_secs(10),
+        hydrate_catalogs: true,
+        ..Default::default()
+    })
+    .expect("client");
+    assert!(
+        reads_in_flight_reach(&http, 2).await,
+        "both catalog reads open"
+    );
+    (client, http)
+}
+
+/// Whether `n` reads are in flight on `http` within 3 s.
+async fn reads_in_flight_reach(http: &MockHttpServer, n: usize) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while http.in_flight.load(Ordering::SeqCst) != n {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    true
+}
+
+/// Dropping the client stops its startup catalog loads once nothing that
+/// could wait for them is left: their reads close at once, well before the
+/// 10 s request timeout, and nothing is sent after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn l2_dropping_the_client_stops_its_catalog_loads() {
+    let (client, http) = client_with_held_catalog_reads().await;
+    drop(client);
+    assert!(
+        reads_in_flight_reach(&http, 0).await,
+        "{} catalog reads still open after the client was dropped",
+        http.in_flight.load(Ordering::SeqCst)
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        http.requests.load(Ordering::SeqCst),
+        2,
+        "a read after the drop"
+    );
+}
+
+/// A service handle taken from the client still waits for the catalogs, so
+/// the loads go on until it is dropped too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn l2_a_service_handle_keeps_the_catalog_loads_until_it_is_dropped() {
+    let (client, http) = client_with_held_catalog_reads().await;
+    let market_data = client.market_data.clone();
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        http.in_flight.load(Ordering::SeqCst),
+        2,
+        "loads stopped early"
+    );
+    drop(market_data);
+    assert!(
+        reads_in_flight_reach(&http, 0).await,
+        "{} catalog reads still open after the last handle was dropped",
+        http.in_flight.load(Ordering::SeqCst)
+    );
+}
+
 #[tokio::test]
 async fn l2_concurrent_wait_for_catalogs_share_one_attempt() {
     let stall = Duration::from_millis(400);
