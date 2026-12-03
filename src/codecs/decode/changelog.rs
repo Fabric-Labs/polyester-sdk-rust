@@ -361,7 +361,7 @@ mod tests {
             seed: seed.into(),
             ..ChangelogPostArtwork::default()
         };
-        for (seed, want) in [("0", 0), ("42", 42), ("4294967295", u32::MAX)] {
+        for (seed, want) in [("0", 0), ("42", 42), ("007", 7), ("4294967295", u32::MAX)] {
             assert_eq!(with_seed(seed).seed_u32().unwrap(), want, "{seed}");
         }
         for seed in [
@@ -369,6 +369,8 @@ mod tests {
             "4294967296",
             "-1",
             "+5",
+            "+7",
+            " 1",
             " 5",
             "5 ",
             "1e3",

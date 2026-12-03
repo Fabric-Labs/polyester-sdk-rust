@@ -3302,8 +3302,23 @@ mod tests {
                 (rate, duration)
             );
         }
-        // A price for another market keeps its own refusal; a price that does
-        // not parse never becomes a `Price`.
+        // A negative limit price never reaches the create: a `Price` cannot be
+        // negative, so building one fails with the usual price error, as a
+        // price that does not parse does.
+        for text in ["-1", " -65000.5 ", "--1", "-1.0000000001", "abc"] {
+            assert!(
+                matches!(
+                    crate::Price::from_decimal_str(text, Some("BTC-USDT".into())),
+                    Err(Error::Validation(_))
+                ),
+                "{text:?}"
+            );
+        }
+        assert!(matches!(
+            crate::Price::from_ticks(-1, Some("BTC-USDT".into())),
+            Err(Error::Validation(_))
+        ));
+        // A price for another market keeps its own refusal.
         params.limit_price =
             Some(crate::Price::from_decimal_str("65000", Some("ETH-USDT".into())).unwrap());
         assert!(
