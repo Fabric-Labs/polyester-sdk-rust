@@ -3,13 +3,14 @@
 use super::common::{paired_ts_ns, require_id};
 use super::enums::{enum_value_self_trade_prevention_mode, enum_value_side};
 use super::money::{attach_qty_scale, decode_price_ticks, decode_qty_scaled};
+use super::orders::u128_field;
 use crate::codecs::scalars::TsNs;
 use crate::codecs::scalars::format_uint64_id;
 use crate::models::{
     BatchCancelTriggersResult, BatchCancelTriggersResultItem, CancelAllTriggersResult,
     CancelOcoResult, CreateOcoResult, MaxSlippage, Trigger, TriggerDetails, TriggerEvent,
-    TriggerEventsList, TriggerLadderDetails, TriggerMutationResult, TriggerStopDetails,
-    TriggerTrailingDetails, TriggerTwapDetails, TriggersList,
+    TriggerEventsList, TriggerLadderDetails, TriggerMutationResult, TriggerPovDetails,
+    TriggerStopDetails, TriggerTrailingDetails, TriggerTwapDetails, TriggersList,
 };
 use crate::proto::orders::v1::{
     FeeAsset, Side as TrailingSide, TriggerDirection, TriggerPriceSource,
@@ -234,6 +235,22 @@ fn trigger_details_from_proto(
                 )?,
             }))
         }
+        Some(trigger::RuntimeDetails::PovState(pov)) => {
+            Some(TriggerDetails::Pov(TriggerPovDetails {
+                executed_qty: decode_qty_scaled(
+                    pov.executed_qty_scaled,
+                    None,
+                    symbol.clone(),
+                    symbol_id_opt,
+                    "Trigger.pov_state.executed_qty_scaled",
+                )?,
+                eligible_volume_scaled: u128_field(pov.eligible_volume_scaled.as_option()),
+                slices_placed: pov.slices_placed,
+                beyond_limit: pov.beyond_limit,
+                expires_at: clone_timestamp(pov.expires_at.as_option()),
+                ..pov_config_details(msg)
+            }))
+        }
         Some(trigger::RuntimeDetails::LadderState(ladder)) => {
             Some(TriggerDetails::Ladder(TriggerLadderDetails {
                 ladder_price_min: if ladder.ladder_price_min_ticks > 0 {
@@ -263,8 +280,32 @@ fn trigger_details_from_proto(
                 outcome: ladder_outcome_label(ladder.outcome),
             }))
         }
-        None => None,
+        // A POV read without its progress still names its settings.
+        None => match msg.configuration.as_ref() {
+            Some(trigger::Configuration::Pov(_)) => {
+                Some(TriggerDetails::Pov(pov_config_details(msg)))
+            }
+            _ => None,
+        },
     })
+}
+
+/// A POV's details with the settings its configuration carries and no
+/// progress; zero settings when the configuration is not a POV's.
+fn pov_config_details(msg: &ProtoTrigger) -> TriggerPovDetails {
+    let (rate, duration) = match msg.configuration.as_ref() {
+        Some(trigger::Configuration::Pov(pov)) => (pov.participation_rate_bps, pov.duration_ms),
+        _ => (0, 0),
+    };
+    TriggerPovDetails {
+        pov_participation_rate_bps: rate,
+        pov_duration_ms: duration,
+        executed_qty: None,
+        eligible_volume_scaled: "0".to_owned(),
+        slices_placed: 0,
+        beyond_limit: false,
+        expires_at: None,
+    }
 }
 
 fn trigger_price_from_details(details: &Option<TriggerDetails>) -> Option<Price> {
@@ -438,6 +479,14 @@ fn trigger_config_projection(
             proj.time_in_force = "gtc".to_owned();
             proj.post_only = ladder.post_only;
         }
+        Some(trigger::Configuration::Pov(pov)) => {
+            // Every slice is an IOC limit order at the POV's limit price.
+            proj.trigger_type = "pov".to_owned();
+            proj.side = enum_value_side(pov.side).to_owned();
+            proj.order_type = "limit".to_owned();
+            proj.time_in_force = "ioc".to_owned();
+            proj.limit_price = decode_price_ticks(pov.limit_price_ticks, symbol);
+        }
         None => {}
     }
     proj
@@ -523,7 +572,7 @@ pub fn trigger_from_proto(msg: &ProtoTrigger) -> crate::errors::Result<Trigger> 
     })
 }
 
-/// Gives a read trigger's quantities (`qty` and a TWAP's or ladder's
+/// Gives a read trigger's quantities (`qty` and a TWAP's, ladder's or POV's
 /// `executed_qty`) the pair's base quantity scale (`base_scale`, from the
 /// catalogs by `symbol_id`); the wire carries none.
 pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32>) {
@@ -533,6 +582,7 @@ pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32
         Some(TriggerDetails::Ladder(ladder)) => {
             attach_qty_scale(&mut ladder.executed_qty, base_scale)
         }
+        Some(TriggerDetails::Pov(pov)) => attach_qty_scale(&mut pov.executed_qty, base_scale),
         _ => {}
     }
 }
@@ -857,10 +907,11 @@ pub fn trigger_events_list_from_proto(
 mod tests {
     use super::*;
     use crate::proto::orders::v1::Side;
+    use crate::proto::polyester::r#type::v1::U128;
     use crate::proto::triggers::v1::{
         ConditionalChildExecution, ConditionalTrigger, GetTriggerResponse,
-        ListTriggerEventsResponse, ListTriggersResponse, StopDetails, TriggerCancelReason,
-        TriggerEventType, TriggerFailureReason, TriggerLimitGtc, TriggerType,
+        ListTriggerEventsResponse, ListTriggersResponse, PovDetails, StopDetails,
+        TriggerCancelReason, TriggerEventType, TriggerFailureReason, TriggerLimitGtc, TriggerType,
     };
 
     #[test]
@@ -1370,6 +1421,187 @@ mod tests {
         assert_eq!(twap.executed_qty.as_ref().unwrap().as_scaled(), 25_000_000);
     }
 
+    /// A POV with 1.5 BTC done of 2^64 + 5 scaled units of eligible volume:
+    /// more than 64 bits, kept exact.
+    fn pov_read(runtime: Option<PovDetails>) -> ProtoTrigger {
+        use crate::proto::triggers::v1::PovTrigger;
+        ProtoTrigger {
+            trigger_id: 21,
+            symbol_id: 1,
+            status: TriggerStatus::StatusRunning.into(),
+            qty_scaled: 200_000_000,
+            client_trigger_id: "pov-1".into(),
+            configuration: Some(trigger::Configuration::Pov(Box::new(PovTrigger {
+                side: Side::Sell.into(),
+                limit_price_ticks: 65_000_000_000_000,
+                participation_rate_bps: 1_000,
+                duration_ms: 3_600_000,
+                ..Default::default()
+            }))),
+            runtime_details: runtime.map(|pov| trigger::RuntimeDetails::PovState(Box::new(pov))),
+            ..Default::default()
+        }
+    }
+
+    fn pov_progress(executed: i64, hi: u64, lo: u64) -> PovDetails {
+        PovDetails {
+            executed_qty_scaled: executed,
+            eligible_volume_scaled: U128 {
+                hi,
+                lo,
+                ..Default::default()
+            }
+            .into(),
+            slices_placed: 7,
+            beyond_limit: true,
+            expires_at: Timestamp {
+                seconds: 1_796_000_000,
+                nanos: 5,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+    }
+
+    /// A POV reads flat as a limit IOC child at its limit price, with its
+    /// settings and progress under `details`, as a TWAP's do. Its eligible
+    /// volume stays exact past 64 bits.
+    #[test]
+    fn trigger_from_proto_projects_a_pov() {
+        let mut t = trigger_from_proto(&pov_read(Some(pov_progress(150_000_000, 1, 5)))).unwrap();
+        assert_eq!(t.trigger_type, "pov");
+        assert_eq!(t.side, "sell");
+        assert_eq!(t.order_type, "limit");
+        assert_eq!(t.time_in_force, "ioc");
+        assert!(!t.post_only);
+        assert_eq!(
+            t.limit_price.as_ref().unwrap().as_ticks(),
+            65_000_000_000_000
+        );
+        assert!(t.trigger_price.is_none());
+        assert!(t.max_slippage.is_none());
+        attach_trigger_scale(&mut t, Some(8));
+        let Some(TriggerDetails::Pov(pov)) = t.details.as_ref() else {
+            panic!("expected pov details, got {:?}", t.details);
+        };
+        assert_eq!(pov.pov_participation_rate_bps, 1_000);
+        assert_eq!(pov.pov_duration_ms, 3_600_000);
+        assert_eq!(
+            pov.executed_qty.as_ref().unwrap().format(None).unwrap(),
+            "1.5"
+        );
+        assert_eq!(pov.eligible_volume_scaled, "18446744073709551621");
+        assert_eq!(pov.slices_placed, 7);
+        assert!(pov.beyond_limit);
+        let expires = pov.expires_at.as_ref().unwrap();
+        assert_eq!((expires.seconds, expires.nanos), (1_796_000_000, 5));
+    }
+
+    /// A POV read without its progress still names its settings, with no
+    /// progress; an eligible volume or expiry left out reads as zero and
+    /// `None`.
+    #[test]
+    fn a_pov_without_progress_reads_its_settings() {
+        for (label, runtime) in [
+            ("no pov_state", None),
+            ("empty pov_state", Some(PovDetails::default())),
+        ] {
+            let t = trigger_from_proto(&pov_read(runtime)).unwrap();
+            assert_eq!(
+                t.details,
+                Some(TriggerDetails::Pov(TriggerPovDetails {
+                    pov_participation_rate_bps: 1_000,
+                    pov_duration_ms: 3_600_000,
+                    executed_qty: None,
+                    eligible_volume_scaled: "0".to_owned(),
+                    slices_placed: 0,
+                    beyond_limit: false,
+                    expires_at: None,
+                })),
+                "{label}"
+            );
+            assert_eq!(t.details.as_ref().unwrap().participation(), None, "{label}");
+        }
+        // Progress without the configuration: zero settings.
+        let mut msg = pov_read(Some(pov_progress(1, 0, 3)));
+        msg.configuration = None;
+        let Some(TriggerDetails::Pov(pov)) = trigger_from_proto(&msg).unwrap().details else {
+            panic!("expected pov details");
+        };
+        assert_eq!(
+            (pov.pov_participation_rate_bps, pov.pov_duration_ms),
+            (0, 0)
+        );
+        assert_eq!(pov.eligible_volume_scaled, "3");
+    }
+
+    /// A negative executed quantity breaks the contract, as a TWAP's does.
+    #[test]
+    fn a_pov_with_a_negative_executed_qty_is_refused() {
+        match trigger_from_proto(&pov_read(Some(pov_progress(-3, 0, 1)))) {
+            Err(crate::Error::ResponseContract { context, message }) => {
+                assert_eq!(context, "Trigger.pov_state.executed_qty_scaled");
+                assert_eq!(message, "negative quantity -3");
+            }
+            other => panic!("want Error::ResponseContract, got {other:?}"),
+        }
+    }
+
+    /// Participation is executed / (executed + eligible), computed from the
+    /// exact integers; none while both are zero or for another trigger type.
+    #[test]
+    fn pov_participation_is_executed_over_executed_and_eligible() {
+        let participation = |executed: i64, hi: u64, lo: u64| {
+            trigger_from_proto(&pov_read(Some(pov_progress(executed, hi, lo))))
+                .unwrap()
+                .details
+                .unwrap()
+                .participation()
+        };
+        assert_eq!(participation(25, 0, 75), Some(0.25));
+        assert_eq!(participation(10, 0, 0), Some(1.0));
+        assert_eq!(participation(0, 0, 40), Some(0.0));
+        assert_eq!(participation(0, 0, 0), None);
+        // Past 64 bits: 2^62 executed next to 2^64 eligible is 1/5.
+        assert_eq!(participation(1 << 62, 1, 0), Some(0.2));
+        // u128::MAX eligible: the sum passes u128 and still reads.
+        let huge = participation(1, u64::MAX, u64::MAX).unwrap();
+        assert!(huge > 0.0 && huge < 1e-30, "{huge}");
+        // The details' own helper agrees.
+        let Some(TriggerDetails::Pov(pov)) =
+            trigger_from_proto(&pov_read(Some(pov_progress(25, 0, 75))))
+                .unwrap()
+                .details
+        else {
+            panic!("expected pov details");
+        };
+        assert_eq!(pov.participation(), Some(0.25));
+        // Not a POV: no participation.
+        let twap = TriggerDetails::Twap(crate::models::TriggerTwapDetails {
+            twap_duration_ms: 60_000,
+            twap_slice_interval_ms: 5_000,
+            slice_idx: 1,
+            slice_count: 12,
+            executed_qty: None,
+        });
+        assert_eq!(twap.participation(), None);
+    }
+
+    /// A POV's events name it `pov`, as its reads do.
+    #[test]
+    fn pov_events_name_their_type() {
+        let event = trigger_event_from_proto(&ProtoTriggerEvent {
+            trigger_id: 21,
+            trigger_type: TriggerType::Pov.into(),
+            event_type: TriggerEventType::EventFired.into(),
+            child_seq: 2,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(event.trigger_type, "pov");
+    }
+
     #[test]
     fn trigger_from_proto_projects_ladder_executed_fields() {
         use crate::proto::triggers::v1::{LadderDetails, LadderTrigger};
@@ -1869,7 +2101,24 @@ mod tests {
                 TriggerCancelReason::TRIGGER_CANCEL_REASON_MARKET_HALTED,
                 "market_halted",
             ),
+            // A POV whose duration ended (14), and one ended because its
+            // market was disabled (15).
+            (
+                TriggerCancelReason::TRIGGER_CANCEL_REASON_EXPIRED,
+                "expired",
+            ),
+            (
+                TriggerCancelReason::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV,
+                "pair_drain_pov",
+            ),
         ];
+        assert_eq!(
+            (
+                TriggerCancelReason::TRIGGER_CANCEL_REASON_EXPIRED.to_i32(),
+                TriggerCancelReason::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV.to_i32()
+            ),
+            (14, 15)
+        );
         for (reason, want) in cancels {
             let trigger = trigger_from_proto(&ProtoTrigger {
                 trigger_id: 1,
@@ -1914,7 +2163,23 @@ mod tests {
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_QUOTE_SIZE_TOO_SMALL,
                 "quote_size_too_small",
             ),
+            // A POV refused at creation for its rate (254) or duration (255).
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
+                "pov_rate_invalid",
+            ),
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
+                "pov_duration_invalid",
+            ),
         ];
+        assert_eq!(
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_RATE_INVALID.to_i32(),
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID.to_i32()
+            ),
+            (254, 255)
+        );
         assert_eq!(
             TriggerFailureReason::TRIGGER_FAILURE_REASON_PRICE_BAND_VIOLATION.to_i32(),
             14

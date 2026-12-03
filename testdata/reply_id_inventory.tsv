@@ -192,6 +192,7 @@ chain.zipper.v1.ChainConfig.chain_id	not_required	reference to a chain
 chain.zipper.v1.ChainConfig.native_chain_id	not_required	reference to a chain
 chain.zipper.v1.ZipperReasonDetails.reason_id	not_required	catalog or message key, not an object ID
 changelog.v1.Change.id	required	
+changelog.v1.PostArtwork.preset_id	not_required	catalog or message key, not an object ID
 checkpoints.v1.BiggestTrade.symbol_id	not_required	reference to a market
 checkpoints.v1.ChainFlow.polyester_chain_id	not_required	reference to a chain
 checkpoints.v1.PairActivity.symbol_id	not_required	reference to a market

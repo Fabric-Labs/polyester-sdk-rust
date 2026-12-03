@@ -8,6 +8,8 @@ pub enum Channel {
     CHANNEL_UNSPECIFIED = 0i32,
     /// The account's orders.
     ORDERS = 1i32,
+    /// The caller's swaps on the selected funding account.
+    SWAPS = 2i32,
 }
 impl Channel {
     ///Idiomatic alias for [`Self::CHANNEL_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -16,6 +18,9 @@ impl Channel {
     ///Idiomatic alias for [`Self::ORDERS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Orders: Self = Self::ORDERS;
+    ///Idiomatic alias for [`Self::SWAPS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Swaps: Self = Self::SWAPS;
 }
 impl ::core::default::Default for Channel {
     fn default() -> Self {
@@ -113,6 +118,7 @@ impl ::buffa::Enumeration for Channel {
         match value {
             0i32 => ::core::option::Option::Some(Self::CHANNEL_UNSPECIFIED),
             1i32 => ::core::option::Option::Some(Self::ORDERS),
+            2i32 => ::core::option::Option::Some(Self::SWAPS),
             _ => ::core::option::Option::None,
         }
     }
@@ -123,6 +129,7 @@ impl ::buffa::Enumeration for Channel {
         match self {
             Self::CHANNEL_UNSPECIFIED => "CHANNEL_UNSPECIFIED",
             Self::ORDERS => "ORDERS",
+            Self::SWAPS => "SWAPS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -131,11 +138,12 @@ impl ::buffa::Enumeration for Channel {
                 ::core::option::Option::Some(Self::CHANNEL_UNSPECIFIED)
             }
             "ORDERS" => ::core::option::Option::Some(Self::ORDERS),
+            "SWAPS" => ::core::option::Option::Some(Self::SWAPS),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::CHANNEL_UNSPECIFIED, Self::ORDERS]
+        &[Self::CHANNEL_UNSPECIFIED, Self::ORDERS, Self::SWAPS]
     }
 }
 /// UnavailableReason names why an account's live view is not current.
@@ -323,7 +331,7 @@ impl ::buffa::Enumeration for UnavailableReason {
     }
 }
 /// ClientMessage is one frame a client sends on the private WebSocket,
-/// `GET /v1/ws/private`, which streams the client's own orders.
+/// `GET /v1/ws/private`, which streams the client's own orders and swaps.
 ///
 /// Encoding: the client offers one WebSocket subprotocol.
 /// `polyester.v1.proto` (the default when none is offered) sends one binary
@@ -333,10 +341,9 @@ impl ::buffa::Enumeration for UnavailableReason {
 /// connection with code 4400.
 ///
 /// Authentication: the first frame is an Auth with the connect token from
-/// `GET /v1/rt/token`, within 5 seconds. Each account subscription carries a
-/// subscribe token from
-/// `GET /v1/rt/subscribe?channel=private:spot:orders:<account>`, where access
-/// to the account is checked. `<account>` is the account's public ID written
+/// `GET /v1/rt/token`, within 5 seconds. Each subscription carries a token from
+/// `GET /v1/rt/subscribe?channel=<channel>`, where access to the selected
+/// channel and account is checked. Subscribe describes both channel names. `<account>` is the account's public ID written
 /// in base58: its integer value in the Bitcoin alphabet
 /// (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`), most
 /// significant digit first, with no padding; the same string the REST API
@@ -976,7 +983,7 @@ pub const __AUTH_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_
     from_json: ::buffa::type_registry::any_from_json::<Auth>,
     is_wkt: false,
 };
-/// Subscribe subscribes one account's orders.
+/// Subscribe subscribes to one channel on one account.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -1001,8 +1008,8 @@ pub struct Subscribe {
     pub channel: ::buffa::EnumValue<Channel>,
     /// The sub-account's public ID, or the root account's. The subscribe token
     /// must be for exactly this account's channel,
-    /// `private:spot:orders:<account>`, with the ID in base58 as ClientMessage
-    /// describes.
+    /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
+    /// for SWAPS, with the ID in base58 as ClientMessage describes.
     ///
     /// Field 3: `account`
     #[serde(
@@ -1012,7 +1019,7 @@ pub struct Subscribe {
     )]
     pub account: u64,
     /// The subscribe token from
-    /// `GET /v1/rt/subscribe?channel=private:spot:orders:<account>`, valid for
+    /// `GET /v1/rt/subscribe?channel=<channel>`, valid for
     /// 1 minute.
     ///
     /// Field 4: `token`
@@ -1539,8 +1546,8 @@ pub const __UNSUBSCRIBE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa
     from_json: ::buffa::type_registry::any_from_json::<Unsubscribe>,
     is_wkt: false,
 };
-/// Sync asks a subscription to catch up with every acknowledgement given
-/// before the request.
+/// Sync asks an ORDERS subscription to cover prior acknowledgements, or a SWAPS
+/// subscription to cover swaps published before the request.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -4264,7 +4271,7 @@ pub const __SUBSCRIBE_EXPIRING_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = 
 #[serde(default)]
 pub struct SnapshotBegin {
     /// The account history's generation. A new value means the account's
-    /// history restarted.
+    /// history restarted. Zero on SWAPS.
     ///
     /// Field 1: `epoch`
     #[serde(
@@ -4384,8 +4391,8 @@ pub const __SNAPSHOT_BEGIN_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<SnapshotBegin>,
     is_wkt: false,
 };
-/// SnapshotPage carries up to 256 of a snapshot's orders, ascending by
-/// order ID across pages.
+/// SnapshotPage carries only orders fields on ORDERS and only swaps fields on SWAPS.
+/// ORDERS pages contain up to 256 orders, ascending by order ID.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -4401,13 +4408,26 @@ pub struct SnapshotPage {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub orders: ::buffa::alloc::vec::Vec<super::super::orders::v1::Order>,
+    /// Up to 50 complete swaps per page, in ListSwaps order across pages:
+    /// creation time descending, then the same swap ID tie-break as ListSwaps.
+    ///
+    /// Field 2: `swaps`
+    #[serde(
+        rename = "swaps",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub swaps: ::buffa::alloc::vec::Vec<super::super::swap::v1::Swap>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
 impl ::core::fmt::Debug for SnapshotPage {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("SnapshotPage").field("orders", &self.orders).finish()
+        f.debug_struct("SnapshotPage")
+            .field("orders", &self.orders)
+            .field("swaps", &self.swaps)
+            .finish()
     }
 }
 impl SnapshotPage {
@@ -4443,6 +4463,14 @@ impl ::buffa::Message for SnapshotPage {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        for v in &self.swaps {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -4455,6 +4483,10 @@ impl ::buffa::Message for SnapshotPage {
         use ::buffa::Enumeration as _;
         for v in &self.orders {
             ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.swaps {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
@@ -4479,6 +4511,15 @@ impl ::buffa::Message for SnapshotPage {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.orders.push(elem);
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.swaps.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4488,6 +4529,7 @@ impl ::buffa::Message for SnapshotPage {
     }
     fn clear(&mut self) {
         self.orders.clear();
+        self.swaps.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -4534,7 +4576,7 @@ pub struct SnapshotEnd {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub cursor: ::buffa::alloc::string::String,
-    /// The number of orders in the snapshot's pages.
+    /// Total orders on ORDERS or swaps on SWAPS across all staged pages.
     ///
     /// Field 2: `count`
     #[serde(
@@ -4695,7 +4737,8 @@ pub const __SNAPSHOT_END_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     from_json: ::buffa::type_registry::any_from_json::<SnapshotEnd>,
     is_wkt: false,
 };
-/// Unit is one change to the account, applied whole.
+/// Unit is one change to the account, applied whole. ORDERS carries only
+/// order fields and events. SWAPS carries only swap fields.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -4758,6 +4801,28 @@ pub struct Unit {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub events: ::buffa::alloc::vec::Vec<UnitEvent>,
+    /// Each changed Swap is complete. Apply it only if its version is higher
+    /// than the one held. Versions can skip as each copy is cumulative.
+    ///
+    /// Field 6: `swaps`
+    #[serde(
+        rename = "swaps",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub swaps: ::buffa::alloc::vec::Vec<super::super::swap::v1::Swap>,
+    /// IDs leaving the live view after their final state was sent. The view
+    /// retains up to 50 ended swaps for about five minutes, oldest ended first
+    /// to leave. ListSwaps retains their history.
+    ///
+    /// Field 7: `removed_swap_ids`
+    #[serde(
+        rename = "removedSwapIds",
+        alias = "removed_swap_ids",
+        with = "::buffa::json_helpers::proto_seq",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub removed_swap_ids: ::buffa::alloc::vec::Vec<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4770,6 +4835,8 @@ impl ::core::fmt::Debug for Unit {
             .field("orders", &self.orders)
             .field("removed_order_ids", &self.removed_order_ids)
             .field("events", &self.events)
+            .field("swaps", &self.swaps)
+            .field("removed_swap_ids", &self.removed_swap_ids)
             .finish()
     }
 }
@@ -4826,6 +4893,20 @@ impl ::buffa::Message for Unit {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        for v in &self.swaps {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.removed_swap_ids.is_empty() {
+            let payload: u32 = self.removed_swap_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -4857,6 +4938,18 @@ impl ::buffa::Message for Unit {
         for v in &self.events {
             ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
+        }
+        for v in &self.swaps {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if !self.removed_swap_ids.is_empty() {
+            let payload: u32 = self.removed_swap_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+            for &v in &self.removed_swap_ids {
+                ::buffa::types::encode_fixed64(v, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4934,6 +5027,46 @@ impl ::buffa::Message for Unit {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.events.push(elem);
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.swaps.push(elem);
+            }
+            7u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.removed_swap_ids.reserve(len / 8usize);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.removed_swap_ids
+                            .push(::buffa::types::decode_fixed64(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64 {
+                    self.removed_swap_ids.push(::buffa::types::decode_fixed64(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4947,6 +5080,8 @@ impl ::buffa::Message for Unit {
         self.orders.clear();
         self.removed_order_ids.clear();
         self.events.clear();
+        self.swaps.clear();
+        self.removed_swap_ids.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -5104,8 +5239,9 @@ pub const __COVERED_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
     from_json: ::buffa::type_registry::any_from_json::<Covered>,
     is_wkt: false,
 };
-/// Ready says the subscription reflects every acknowledgement given before
-/// it subscribed, including every order read made before it.
+/// Ready on ORDERS covers every acknowledgement and order read before subscribe.
+/// On SWAPS it covers everything published when the subscribe arrived. A CreateSwap
+/// that just returned may still be awaiting publication and arrive after Ready.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -5333,7 +5469,7 @@ pub const __SYNCED_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::typ
     is_wkt: false,
 };
 /// ResyncRequired replaces the subscription's state with the snapshot that
-/// follows it.
+/// follows it. On SWAPS install the staged replacement at SnapshotEnd.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -5636,8 +5772,9 @@ pub mod resync_required {
 /// Unavailable says the account's live view, or some of its orders, is not
 /// current for now. Show what it names as stale until Available. A later
 /// Unavailable replaces this one's reason and `order_ids`. The subscription
-/// stays and always recovers by itself; the client does nothing.
-/// Ready and Synced may still arrive meanwhile: they describe the position
+/// stays registered while the server recovers.
+/// SWAPS reports NOT_READY while loading and VIEW_BEHIND when stale or over capacity.
+/// On ORDERS, Ready and Synced may still arrive meanwhile: they describe the position
 /// already delivered, which is unchanged.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -8176,7 +8313,7 @@ pub mod __buffa {
         #[allow(unused_imports)]
         use super::*;
         /// ClientMessage is one frame a client sends on the private WebSocket,
-        /// `GET /v1/ws/private`, which streams the client's own orders.
+        /// `GET /v1/ws/private`, which streams the client's own orders and swaps.
         ///
         /// Encoding: the client offers one WebSocket subprotocol.
         /// `polyester.v1.proto` (the default when none is offered) sends one binary
@@ -8186,10 +8323,9 @@ pub mod __buffa {
         /// connection with code 4400.
         ///
         /// Authentication: the first frame is an Auth with the connect token from
-        /// `GET /v1/rt/token`, within 5 seconds. Each account subscription carries a
-        /// subscribe token from
-        /// `GET /v1/rt/subscribe?channel=private:spot:orders:<account>`, where access
-        /// to the account is checked. `<account>` is the account's public ID written
+        /// `GET /v1/rt/token`, within 5 seconds. Each subscription carries a token from
+        /// `GET /v1/rt/subscribe?channel=<channel>`, where access to the selected
+        /// channel and account is checked. Subscribe describes both channel names. `<account>` is the account's public ID written
         /// in base58: its integer value in the Bitcoin alphabet
         /// (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`), most
         /// significant digit first, with no padding; the same string the REST API
@@ -9110,7 +9246,7 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Subscribe subscribes one account's orders.
+        /// Subscribe subscribes to one channel on one account.
         #[derive(Clone, Debug, Default)]
         pub struct SubscribeView<'a> {
             /// Client request ID, echoed in Subscribed or RequestError.
@@ -9123,13 +9259,13 @@ pub mod __buffa {
             pub channel: ::buffa::EnumValue<super::super::Channel>,
             /// The sub-account's public ID, or the root account's. The subscribe token
             /// must be for exactly this account's channel,
-            /// `private:spot:orders:<account>`, with the ID in base58 as ClientMessage
-            /// describes.
+            /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
+            /// for SWAPS, with the ID in base58 as ClientMessage describes.
             ///
             /// Field 3: `account`
             pub account: u64,
             /// The subscribe token from
-            /// `GET /v1/rt/subscribe?channel=private:spot:orders:<account>`, valid for
+            /// `GET /v1/rt/subscribe?channel=<channel>`, valid for
             /// 1 minute.
             ///
             /// Field 4: `token`
@@ -9450,8 +9586,8 @@ pub mod __buffa {
             }
             /// The sub-account's public ID, or the root account's. The subscribe token
             /// must be for exactly this account's channel,
-            /// `private:spot:orders:<account>`, with the ID in base58 as ClientMessage
-            /// describes.
+            /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
+            /// for SWAPS, with the ID in base58 as ClientMessage describes.
             ///
             /// Field 3: `account`
             #[must_use]
@@ -9459,7 +9595,7 @@ pub mod __buffa {
                 self.0.reborrow().account
             }
             /// The subscribe token from
-            /// `GET /v1/rt/subscribe?channel=private:spot:orders:<account>`, valid for
+            /// `GET /v1/rt/subscribe?channel=<channel>`, valid for
             /// 1 minute.
             ///
             /// Field 4: `token`
@@ -10121,8 +10257,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Sync asks a subscription to catch up with every acknowledgement given
-        /// before the request.
+        /// Sync asks an ORDERS subscription to cover prior acknowledgements, or a SWAPS
+        /// subscription to cover swaps published before the request.
         #[derive(Clone, Debug, Default)]
         pub struct SyncView<'a> {
             /// Client request ID, echoed in Synced or RequestError.
@@ -14000,7 +14136,7 @@ pub mod __buffa {
         #[derive(Clone, Debug, Default)]
         pub struct SnapshotBeginView<'a> {
             /// The account history's generation. A new value means the account's
-            /// history restarted.
+            /// history restarted. Zero on SWAPS.
             ///
             /// Field 1: `epoch`
             pub epoch: u64,
@@ -14230,7 +14366,7 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// The account history's generation. A new value means the account's
-            /// history restarted.
+            /// history restarted. Zero on SWAPS.
             ///
             /// Field 1: `epoch`
             #[must_use]
@@ -14268,8 +14404,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// SnapshotPage carries up to 256 of a snapshot's orders, ascending by
-        /// order ID across pages.
+        /// SnapshotPage carries only orders fields on ORDERS and only swaps fields on SWAPS.
+        /// ORDERS pages contain up to 256 orders, ascending by order ID.
         #[derive(Clone, Debug, Default)]
         pub struct SnapshotPageView<'a> {
             /// Every order the live view holds for the account: open orders, orders
@@ -14280,6 +14416,14 @@ pub mod __buffa {
             pub orders: ::buffa::RepeatedView<
                 'a,
                 super::super::super::super::orders::v1::__buffa::view::OrderView<'a>,
+            >,
+            /// Up to 50 complete swaps per page, in ListSwaps order across pages:
+            /// creation time descending, then the same swap ID tie-break as ListSwaps.
+            ///
+            /// Field 2: `swaps`
+            pub swaps: ::buffa::RepeatedView<
+                'a,
+                super::super::super::super::swap::v1::__buffa::view::SwapView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -14329,6 +14473,21 @@ pub mod __buffa {
                                 )?,
                             );
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.swaps
+                            .push(
+                                <super::super::super::super::swap::v1::__buffa::view::SwapView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -14363,6 +14522,11 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    swaps: self
+                        .swaps
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -14385,6 +14549,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                for v in &self.swaps {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -14399,6 +14571,14 @@ pub mod __buffa {
                 for v in &self.orders {
                     ::buffa::types::put_len_delimited_header(
                         1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.swaps {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -14427,6 +14607,9 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !self.orders.is_empty() {
                     __map.serialize_entry("orders", &*self.orders)?;
+                }
+                if !self.swaps.is_empty() {
+                    __map.serialize_entry("swaps", &*self.swaps)?;
                 }
                 __map.end()
             }
@@ -14536,6 +14719,19 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().orders
             }
+            /// Up to 50 complete swaps per page, in ListSwaps order across pages:
+            /// creation time descending, then the same swap ID tie-break as ListSwaps.
+            ///
+            /// Field 2: `swaps`
+            #[must_use]
+            pub fn swaps(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::super::super::swap::v1::__buffa::view::SwapView<'_>,
+            > {
+                &self.0.reborrow().swaps
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<SnapshotPageView<'static>>>
         for SnapshotPageOwnedView {
@@ -14574,7 +14770,7 @@ pub mod __buffa {
             ///
             /// Field 1: `cursor`
             pub cursor: &'a str,
-            /// The number of orders in the snapshot's pages.
+            /// Total orders on ORDERS or swaps on SWAPS across all staged pages.
             ///
             /// Field 2: `count`
             pub count: u32,
@@ -14852,7 +15048,7 @@ pub mod __buffa {
             pub fn cursor(&self) -> &'_ str {
                 self.0.reborrow().cursor
             }
-            /// The number of orders in the snapshot's pages.
+            /// Total orders on ORDERS or swaps on SWAPS across all staged pages.
             ///
             /// Field 2: `count`
             #[must_use]
@@ -14897,7 +15093,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Unit is one change to the account, applied whole.
+        /// Unit is one change to the account, applied whole. ORDERS carries only
+        /// order fields and events. SWAPS carries only swap fields.
         #[derive(Clone, Debug, Default)]
         pub struct UnitView<'a> {
             /// The cursor the client held before this unit.
@@ -14936,6 +15133,20 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::UnitEventView<'a>,
             >,
+            /// Each changed Swap is complete. Apply it only if its version is higher
+            /// than the one held. Versions can skip as each copy is cumulative.
+            ///
+            /// Field 6: `swaps`
+            pub swaps: ::buffa::RepeatedView<
+                'a,
+                super::super::super::super::swap::v1::__buffa::view::SwapView<'a>,
+            >,
+            /// IDs leaving the live view after their final state was sent. The view
+            /// retains up to 50 ended swaps for about five minutes, oldest ended first
+            /// to leave. ListSwaps retains their history.
+            ///
+            /// Field 7: `removed_swap_ids`
+            pub removed_swap_ids: ::buffa::RepeatedView<'a, u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for UnitView<'a> {
@@ -15037,6 +15248,45 @@ pub mod __buffa {
                                 )?,
                             );
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.swaps
+                            .push(
+                                <super::super::super::super::swap::v1::__buffa::view::SwapView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    7u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.removed_swap_ids.reserve(payload.len() / 8usize);
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.removed_swap_ids
+                                    .push(::buffa::types::decode_fixed64(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64
+                        {
+                            view.removed_swap_ids
+                                .push(::buffa::types::decode_fixed64(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -15073,6 +15323,12 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    swaps: self
+                        .swaps
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    removed_swap_ids: self.removed_swap_ids.to_vec(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -15122,6 +15378,21 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                for v in &self.swaps {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.removed_swap_ids.is_empty() {
+                    let payload: u32 = self.removed_swap_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -15163,6 +15434,22 @@ pub mod __buffa {
                     );
                     v.write_to(__cache, buf);
                 }
+                for v in &self.swaps {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if !self.removed_swap_ids.is_empty() {
+                    let payload: u32 = self.removed_swap_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+                    for &v in &self.removed_swap_ids {
+                        ::buffa::types::encode_fixed64(v, buf);
+                    }
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -15202,6 +15489,16 @@ pub mod __buffa {
                 }
                 if !self.events.is_empty() {
                     __map.serialize_entry("events", &*self.events)?;
+                }
+                if !self.swaps.is_empty() {
+                    __map.serialize_entry("swaps", &*self.swaps)?;
+                }
+                if !self.removed_swap_ids.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "removedSwapIds",
+                            &::buffa::json_helpers::RepeatedJson(&self.removed_swap_ids),
+                        )?;
                 }
                 __map.end()
             }
@@ -15346,6 +15643,28 @@ pub mod __buffa {
                 super::super::__buffa::view::UnitEventView<'_>,
             > {
                 &self.0.reborrow().events
+            }
+            /// Each changed Swap is complete. Apply it only if its version is higher
+            /// than the one held. Versions can skip as each copy is cumulative.
+            ///
+            /// Field 6: `swaps`
+            #[must_use]
+            pub fn swaps(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::super::super::swap::v1::__buffa::view::SwapView<'_>,
+            > {
+                &self.0.reborrow().swaps
+            }
+            /// IDs leaving the live view after their final state was sent. The view
+            /// retains up to 50 ended swaps for about five minutes, oldest ended first
+            /// to leave. ListSwaps retains their history.
+            ///
+            /// Field 7: `removed_swap_ids`
+            #[must_use]
+            pub fn removed_swap_ids(&self) -> &::buffa::RepeatedView<'_, u64> {
+                &self.0.reborrow().removed_swap_ids
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<UnitView<'static>>>
@@ -15635,8 +15954,9 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// Ready says the subscription reflects every acknowledgement given before
-        /// it subscribed, including every order read made before it.
+        /// Ready on ORDERS covers every acknowledgement and order read before subscribe.
+        /// On SWAPS it covers everything published when the subscribe arrived. A CreateSwap
+        /// that just returned may still be awaiting publication and arrive after Ready.
         #[derive(Clone, Debug, Default)]
         pub struct ReadyView<'a> {
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
@@ -16117,7 +16437,7 @@ pub mod __buffa {
             }
         }
         /// ResyncRequired replaces the subscription's state with the snapshot that
-        /// follows it.
+        /// follows it. On SWAPS install the staged replacement at SnapshotEnd.
         #[derive(Clone, Debug, Default)]
         pub struct ResyncRequiredView<'a> {
             /// Why. The events between the old state and the snapshot are not
@@ -16400,8 +16720,9 @@ pub mod __buffa {
         /// Unavailable says the account's live view, or some of its orders, is not
         /// current for now. Show what it names as stale until Available. A later
         /// Unavailable replaces this one's reason and `order_ids`. The subscription
-        /// stays and always recovers by itself; the client does nothing.
-        /// Ready and Synced may still arrive meanwhile: they describe the position
+        /// stays registered while the server recovers.
+        /// SWAPS reports NOT_READY while loading and VIEW_BEHIND when stale or over capacity.
+        /// On ORDERS, Ready and Synced may still arrive meanwhile: they describe the position
         /// already delivered, which is unchanged.
         #[derive(Clone, Debug, Default)]
         pub struct UnavailableView<'a> {

@@ -12,6 +12,10 @@ pub enum CreateTriggerType {
     TrailingStop,
     Twap,
     Ladder,
+    /// Percent of volume: buys or sells `qty` by trading a share of the
+    /// market's traded volume, never at a price worse than `limit_price`,
+    /// until it is filled, canceled or its duration ends.
+    Pov,
 }
 
 /// Typed create-trigger params.
@@ -35,8 +39,8 @@ pub struct CreateTriggerParams {
     pub limit_price: Option<Price>,
     /// Price a stop-loss, take-profit or trailing stop watches, with the
     /// labels trigger reads use: `last`, `index` or `mark`. `None` or empty
-    /// watches the last trade price. Fixed at create. Rejected for TWAP and
-    /// ladder triggers.
+    /// watches the last trade price. Fixed at create. Rejected for TWAP,
+    /// ladder and POV triggers.
     pub trigger_price_source: Option<String>,
     pub time_in_force: Option<CreateTimeInForce>,
     pub subaccount_id: SubAccountScope,
@@ -51,7 +55,10 @@ pub struct CreateTriggerParams {
     /// 0.5 USDT is `500_000_000` (`Price::from_decimal_str("0.5", None)?.as_ticks()`).
     /// It is not a count of the pair's tick size.
     pub trailing_distance_ticks: Option<i64>,
-    /// Trailing distance in basis points of the price, from 1 to 10000.
+    /// Trailing distance in basis points of the price: 1 to 9999 for a SELL
+    /// trailing stop (100% would put its trigger price at zero), 1 to 10000
+    /// for a BUY. Another value is refused before sending with
+    /// `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
     pub trailing_distance_bps: Option<i32>,
     /// Slippage cap (at most one of ticks or bps) for a trailing stop, a
     /// TWAP market slice, or a stop-loss / take-profit market child. Without
@@ -68,6 +75,14 @@ pub struct CreateTriggerParams {
     /// Required for a ladder: 2 to 100.
     pub ladder_levels: Option<i32>,
     pub ladder_distribution: Option<String>,
+    /// Required for a POV: the target share of the market's traded volume, in
+    /// basis points, from 100 (1%) to 5000 (50%). Another value is refused
+    /// before sending with `ERROR_CODE_POV_RATE_INVALID`.
+    pub pov_participation_rate_bps: Option<i32>,
+    /// Required for a POV: how long it trades, in milliseconds from its
+    /// creation, from 60000 (1 minute) to 86400000 (24 hours). Another value
+    /// is refused before sending with `ERROR_CODE_POV_DURATION_INVALID`.
+    pub pov_duration_ms: Option<i64>,
     /// Fee asset. `base` is valid only for BUY child orders.
     pub fee_asset: Option<FeeAsset>,
     /// Self-trade prevention mode of the trigger's orders: `expire_taker`,
@@ -84,8 +99,8 @@ pub struct CreateTriggerParams {
 /// existing activation price or maximum-slippage cap.
 impl CreateTriggerParams {
     /// Params with only the required fields set; assign the type's optional
-    /// fields (`trigger_price`, `limit_price`, trailing distance, TWAP or
-    /// ladder settings, …) afterwards.
+    /// fields (`trigger_price`, `limit_price`, trailing distance, TWAP,
+    /// ladder or POV settings, …) afterwards.
     pub fn new(
         symbol: impl Into<String>,
         trigger_type: CreateTriggerType,
@@ -117,6 +132,8 @@ impl CreateTriggerParams {
             ladder_price_max: None,
             ladder_levels: None,
             ladder_distribution: None,
+            pov_participation_rate_bps: None,
+            pov_duration_ms: None,
             fee_asset: None,
             self_trade_prevention_mode: None,
         }
@@ -138,6 +155,10 @@ pub struct ModifyTriggerParams {
     /// New trailing distance as a price delta in 1e-9 quote-unit ticks, as on
     /// [`CreateTriggerParams::trailing_distance_ticks`].
     pub trailing_distance_ticks: Option<i64>,
+    /// New trailing distance in basis points of the price, 1 to 10000 here:
+    /// the patch carries no side, so the SDK does not check it against the
+    /// trigger's. A SELL trailing stop takes at most 9999, and the server
+    /// refuses 10000 for one with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
     pub trailing_distance_bps: Option<i32>,
     /// Slippage cap of a trailing stop, or of a stop-loss or take-profit with
     /// a market child. `max_slippage_bps` is 1 to 10000 here: a buy
@@ -421,12 +442,73 @@ pub struct TriggerLadderDetails {
     pub outcome: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A POV's settings and its progress so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TriggerPovDetails {
+    /// Target share of the market's traded volume, in basis points (from the
+    /// trigger's configuration; 0 when the read carries none).
+    pub pov_participation_rate_bps: i32,
+    /// Duration in milliseconds from the POV's creation (from the trigger's
+    /// configuration; 0 when the read carries none).
+    pub pov_duration_ms: i64,
+    /// Base quantity its slices filled so far; `None` until one fills. Kept
+    /// when the POV ends.
+    pub executed_qty: Option<Quantity>,
+    /// Exact traded volume the POV counted since its creation, an unsigned
+    /// 128-bit integer as a decimal string (it can pass 64 bits), in base
+    /// quantity scaled by the pair's `base_quantity_scale`, like
+    /// [`Self::executed_qty`]'s scaled value. `"0"` when none was counted.
+    pub eligible_volume_scaled: String,
+    /// Number of slices the POV placed.
+    pub slices_placed: i32,
+    /// True while the market's last eligible price is beyond the limit:
+    /// above it for a BUY, below it for a SELL. The POV places no slice and
+    /// counts no volume meanwhile.
+    pub beyond_limit: bool,
+    /// When the POV's duration ends: its creation plus its duration. `None`
+    /// when the read carries none.
+    pub expires_at: Option<Timestamp>,
+}
+
+impl TriggerPovDetails {
+    /// The POV's participation so far, `executed / (executed + eligible)`,
+    /// from the exact scaled quantities: 0.1 is 10% of the volume. `None`
+    /// while both are zero. It is not the target slice of the next fill.
+    pub fn participation(&self) -> Option<f64> {
+        let executed =
+            u128::try_from(self.executed_qty.as_ref().map_or(0, Quantity::as_scaled)).ok()?;
+        let eligible: u128 = self.eligible_volume_scaled.parse().ok()?;
+        match executed.checked_add(eligible) {
+            Some(0) => None,
+            Some(total) => Some(executed as f64 / total as f64),
+            // A sum past u128 is far beyond an f64's precision anyway.
+            None => Some(executed as f64 / (executed as f64 + eligible as f64)),
+        }
+    }
+}
+
+/// A trigger's type-specific settings and progress.
+///
+/// It is not `Eq`: a POV's [`TriggerPovDetails::expires_at`] is a
+/// [`Timestamp`], which is only `PartialEq`.
+#[derive(Debug, Clone, PartialEq)]
 pub enum TriggerDetails {
     Stop(TriggerStopDetails),
     Trailing(TriggerTrailingDetails),
     Twap(TriggerTwapDetails),
     Ladder(TriggerLadderDetails),
+    Pov(TriggerPovDetails),
+}
+
+impl TriggerDetails {
+    /// A POV's participation so far ([`TriggerPovDetails::participation`]);
+    /// `None` for any other trigger type.
+    pub fn participation(&self) -> Option<f64> {
+        match self {
+            Self::Pov(pov) => pov.participation(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -450,7 +532,8 @@ pub struct Trigger {
     pub order_type: String,
     pub time_in_force: String,
     pub qty: Option<Quantity>,
-    /// Child limit price; for a BUY trailing stop, its maximum price.
+    /// Child limit price; for a BUY trailing stop, its maximum price; for a
+    /// POV, the price its slices never trade beyond.
     pub limit_price: Option<Price>,
     pub fee_asset: String,
     /// `expire_taker`, `expire_maker`, `expire_both` or `decrement`, empty

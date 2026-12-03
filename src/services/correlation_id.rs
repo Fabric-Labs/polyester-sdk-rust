@@ -54,6 +54,47 @@ pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
     Ok(Some(trimmed))
 }
 
+/// The client order ID prefix the API reserves for the orders a trigger
+/// places (`trg:<n>:<child_seq>`). Case-sensitive.
+pub(crate) const TRIGGER_CLIENT_ORDER_ID_PREFIX: &str = "trg:";
+
+/// The code the Orders API answers for a client order ID it refuses, a new
+/// order's `trg:` name included.
+pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDER_ID";
+
+/// A new order's optional client order ID: [`optional_client_order_id`]'s
+/// rule, and an ID that starts with [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] is
+/// refused as [`Error::Api`] with [`INVALID_CLIENT_ORDER_ID`], the API's code
+/// for it. Only a new order is checked: a modify or replace may keep a
+/// trigger's order's own name, and a lookup names that order by it.
+pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<Option<String>> {
+    Ok(value
+        .map(new_order_client_order_id_if_any)
+        .transpose()?
+        .flatten()
+        .map(str::to_owned))
+}
+
+/// [`optional_new_order_client_order_id`] without allocating, for the trade
+/// session's create and batch create.
+pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
+    let id = client_order_id_if_any(value)?;
+    if let Some(id) = id
+        && id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX)
+    {
+        return Err(Error::Api {
+            message: format!(
+                "client_order_id {id:?} starts with {TRIGGER_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders a trigger places"
+            ),
+            code: INVALID_CLIENT_ORDER_ID.to_owned(),
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        });
+    }
+    Ok(id)
+}
+
 /// The code the Triggers API answers for a client OCO ID that breaks its
 /// rule, on `CreateOco` and the `ListTriggers` filter alike.
 pub(crate) const CLIENT_LIST_ID_INVALID: &str = "ERROR_CODE_CLIENT_LIST_ID_INVALID";

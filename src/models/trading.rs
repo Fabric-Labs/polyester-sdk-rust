@@ -340,11 +340,11 @@ impl Order {
 /// `scope` is `direct`, `attached_risk`, `standalone_trigger` or `system`
 /// (`UNKNOWN(<number>)` for a scope newer than this SDK). `trigger_type` names
 /// the trigger strategy that placed the order (`stop_loss`, `take_profit`,
-/// `trailing_stop`, `twap` or `ladder`) and is empty for a direct order.
-/// `trigger_id` is that trigger, `parent_order_id` the parent order of an
-/// attached-risk child, and `child_seq` the child's sequence number in a
-/// multi-child strategy such as a TWAP; each is empty or 0 when it does not
-/// apply.
+/// `trailing_stop`, `twap`, `ladder` or `pov`) and is empty for a direct
+/// order. `trigger_id` is that trigger, `parent_order_id` the parent order of
+/// an attached-risk child, and `child_seq` the child's sequence number in a
+/// multi-child strategy such as a TWAP or POV; each is empty or 0 when it
+/// does not apply.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderOrigin {
     pub scope: String,
@@ -1286,7 +1286,7 @@ pub struct CancelAllOpts {
     pub subaccount_id: SubAccountScope,
     pub side: Option<String>,
     /// Also stop the account's triggers in the same scope: every stop-loss,
-    /// take-profit, trailing stop, TWAP, ladder and attached leg on the
+    /// take-profit, trailing stop, TWAP, ladder, POV and attached leg on the
     /// matched symbols whose orders trade on the side filter, created before
     /// the request was accepted. Each ends canceled with cancel reason
     /// `cancel_all` and releases its reserved funds, and none places an order

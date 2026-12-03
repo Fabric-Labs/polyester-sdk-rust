@@ -29,7 +29,7 @@ use crate::proto::triggers::v1::{
     BatchCancelTriggersRequest, CancelAllTriggersRequest, CancelOcoRequest, CancelTriggerRequest,
     ConditionalChildExecution, ConditionalTrigger, CreateOcoRequest, CreateTriggerRequest,
     GetTriggerRequest, LadderTrigger, ListTriggerEventsRequest, ListTriggersRequest,
-    ModifyTriggerRequest, OcoIntent, OcoLeg, PauseTriggerRequest, ResumeTriggerRequest,
+    ModifyTriggerRequest, OcoIntent, OcoLeg, PauseTriggerRequest, PovTrigger, ResumeTriggerRequest,
     TrailingStopTrigger, TriggerIntent, TriggerLimitFok, TriggerLimitGtc, TriggerLimitIoc,
     TriggerMarketIoc, TriggerType, TwapLimitGtc, TwapMarketIoc, TwapTrigger,
     conditional_child_execution, modify_trigger_request, trailing_stop_trigger, trigger_intent,
@@ -45,6 +45,11 @@ const MAX_BATCH_CANCEL_TRIGGERS: usize = 50;
 /// not say which trigger it changes, so it takes up to [`MAX_BPS`], as the
 /// contract does, and the server refuses 10000 where it does not apply.
 const MAX_SELLING_SLIPPAGE_BPS: i32 = MAX_BPS - 1;
+/// Largest trailing distance of a standalone SELL trailing stop: 100% would
+/// put its trigger price at zero. A BUY takes up to [`MAX_BPS`]. A modify does
+/// not say which side it changes, so it takes up to [`MAX_BPS`] and the
+/// server refuses 10000 for a SELL with `TRAILING_DISTANCE_INVALID`.
+const MAX_SELL_TRAILING_DISTANCE_BPS: i32 = MAX_BPS - 1;
 /// Shortest TWAP the contract takes, in milliseconds: the `int64.gte` rule on
 /// `TwapTrigger.duration_ms`. A test pins it to the generated field docs.
 const TWAP_DURATION_MS_MIN: i64 = 1_000;
@@ -57,6 +62,16 @@ const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
 /// state this range, so a test pins the literal values.
 const LADDER_LEVELS_MIN: i32 = 2;
 const LADDER_LEVELS_MAX: i32 = 100;
+/// POV participation rates the contract takes, in basis points: the
+/// `int32.gte`/`lte` rule on `PovTrigger.participation_rate_bps`. A test pins
+/// them to the generated field docs.
+const POV_RATE_BPS_MIN: i32 = 100;
+const POV_RATE_BPS_MAX: i32 = 5_000;
+/// POV durations the contract takes, in milliseconds: the `int64.gte`/`lte`
+/// rule on `PovTrigger.duration_ms`. A test pins them to the generated field
+/// docs.
+const POV_DURATION_MS_MIN: i64 = 60_000;
+const POV_DURATION_MS_MAX: i64 = 86_400_000;
 /// Longest client trigger ID the contract takes, in UTF-8 bytes: the
 /// `string.max_bytes` rule on `TriggerIntent.client_trigger_id`, whose
 /// `min_len` is 1 and which has no character set. A test pins it to the
@@ -86,6 +101,9 @@ mod refusal_codes {
     pub const FEE_ASSET_NOT_ALLOWED: &str = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED";
     pub const LADDER_LEVELS_INVALID: &str = "ERROR_CODE_LADDER_LEVELS_INVALID";
     pub const MAX_SLIPPAGE_INVALID: &str = "ERROR_CODE_MAX_SLIPPAGE_INVALID";
+    pub const POV_DURATION_INVALID: &str = "ERROR_CODE_POV_DURATION_INVALID";
+    pub const POV_LIMIT_PRICE_REQUIRED: &str = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED";
+    pub const POV_RATE_INVALID: &str = "ERROR_CODE_POV_RATE_INVALID";
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
@@ -189,7 +207,7 @@ fn coded_qty_scaled(
 // The flat public helper must not silently discard fields when it selects a
 // different strategy or one of the contract's fixed child executions.
 fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
-    use CreateTriggerType::{Ladder, StopLoss, TakeProfit, TrailingStop, Twap};
+    use CreateTriggerType::{Ladder, Pov, StopLoss, TakeProfit, TrailingStop, Twap};
     for (present, option, supported, label) in [
         (
             p.trailing_distance_ticks.is_some(),
@@ -240,6 +258,13 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             Ladder,
             "ladder",
         ),
+        (
+            p.pov_participation_rate_bps.is_some(),
+            "pov_participation_rate_bps",
+            Pov,
+            "pov",
+        ),
+        (p.pov_duration_ms.is_some(), "pov_duration_ms", Pov, "pov"),
     ] {
         if present && p.trigger_type != supported {
             return Err(Error::validation(format!(
@@ -254,12 +279,18 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             "order_type=market does not apply to a ladder: a ladder places limit GTC orders only",
         ));
     }
+    // Every POV slice is an IOC limit order at the POV's limit price.
+    if p.trigger_type == Pov && p.order_type == CreateOrderType::Market {
+        return Err(Error::validation(
+            "order_type=market does not apply to a pov: a pov places limit IOC orders only",
+        ));
+    }
     if p.trigger_price.is_some() && !matches!(p.trigger_type, StopLoss | TakeProfit) {
         return Err(Error::validation(
             "trigger_price applies only to stop_loss or take_profit",
         ));
     }
-    if p.post_only && matches!(p.trigger_type, TrailingStop | Twap) {
+    if p.post_only && matches!(p.trigger_type, TrailingStop | Twap | Pov) {
         return Err(Error::validation(
             "post_only applies only to limit GTC stops or ladder",
         ));
@@ -272,7 +303,7 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             "limit_price applies only to limit children or a buy trailing_stop",
         ));
     }
-    if (p.trigger_type == Ladder
+    if (matches!(p.trigger_type, Ladder | Pov)
         || (p.trigger_type == Twap && p.order_type == CreateOrderType::Limit))
         && (p.max_slippage_ticks.is_some() || p.max_slippage_bps.is_some())
     {
@@ -288,9 +319,19 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         ));
     }
     // None leaves execution unspecified. Ladder and twap limit slices are GTC.
-    // A market child and a trailing stop always execute IOC, so they accept
-    // only None or Ioc: another time in force is refused, never sent as IOC.
-    if p.trigger_type == Ladder
+    // A market child, a trailing stop and a POV slice always execute IOC, so
+    // they accept only None or Ioc: another time in force is refused, never
+    // sent as IOC.
+    if p.trigger_type == Pov {
+        if matches!(
+            p.time_in_force,
+            Some(CreateTimeInForce::Gtc | CreateTimeInForce::Fok)
+        ) {
+            return Err(Error::validation(
+                "time_in_force must be Ioc for pov slices",
+            ));
+        }
+    } else if p.trigger_type == Ladder
         || (p.trigger_type == Twap && p.order_type == CreateOrderType::Limit)
     {
         if matches!(
@@ -355,6 +396,7 @@ fn trigger_type_to_proto(trigger_type: CreateTriggerType) -> TriggerType {
         CreateTriggerType::TrailingStop => TriggerType::TRAILING_STOP,
         CreateTriggerType::Twap => TriggerType::TWAP,
         CreateTriggerType::Ladder => TriggerType::LADDER,
+        CreateTriggerType::Pov => TriggerType::POV,
     }
 }
 
@@ -590,7 +632,7 @@ impl TriggersService {
         if trigger_price_source != TriggerPriceSource::TriggerPriceSourceUnspecified
             && matches!(
                 params.trigger_type,
-                CreateTriggerType::Twap | CreateTriggerType::Ladder
+                CreateTriggerType::Twap | CreateTriggerType::Ladder | CreateTriggerType::Pov
             )
         {
             return Err(Error::validation(
@@ -699,12 +741,18 @@ impl TriggersService {
                     trailing.trailing_distance =
                         Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceTicks(ticks));
                 } else if let Some(bps) = params.trailing_distance_bps {
-                    validate_bps(
-                        "trailing_distance_bps",
-                        bps,
-                        false,
-                        codes::TRAILING_DISTANCE_INVALID,
-                    )?;
+                    // A SELL's distance of 100% would put its trigger price at
+                    // zero, so a SELL takes at most 9999.
+                    let max = match params.side {
+                        CreateSide::Sell => MAX_SELL_TRAILING_DISTANCE_BPS,
+                        CreateSide::Buy => MAX_BPS,
+                    };
+                    if !(1..=max).contains(&bps) {
+                        return Err(field_refusal(
+                            codes::TRAILING_DISTANCE_INVALID,
+                            format!("trailing_distance_bps must be between 1 and {max}"),
+                        ));
+                    }
                     trailing.trailing_distance =
                         Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceBps(bps));
                 } else {
@@ -911,6 +959,61 @@ impl TriggersService {
                     ..Default::default()
                 };
                 trigger_intent::Strategy::Ladder(Box::new(ladder))
+            }
+            CreateTriggerType::Pov => {
+                let limit_price_ticks = params
+                    .limit_price
+                    .as_ref()
+                    .ok_or_else(|| {
+                        field_refusal(
+                            codes::POV_LIMIT_PRICE_REQUIRED,
+                            "a pov requires limit_price: the price its slices never trade beyond",
+                        )
+                    })
+                    .and_then(|price| {
+                        coded_price_ticks(
+                            price,
+                            Some(&params.symbol),
+                            "limit_price",
+                            false,
+                            codes::POV_LIMIT_PRICE_REQUIRED,
+                        )
+                    })?;
+                let rate = params.pov_participation_rate_bps.ok_or_else(|| {
+                    field_refusal(
+                        codes::POV_RATE_INVALID,
+                        "pov_participation_rate_bps is required for a pov",
+                    )
+                })?;
+                if !(POV_RATE_BPS_MIN..=POV_RATE_BPS_MAX).contains(&rate) {
+                    return Err(field_refusal(
+                        codes::POV_RATE_INVALID,
+                        format!(
+                            "pov_participation_rate_bps {rate} is outside {POV_RATE_BPS_MIN}..={POV_RATE_BPS_MAX}"
+                        ),
+                    ));
+                }
+                let duration_ms = params.pov_duration_ms.ok_or_else(|| {
+                    field_refusal(
+                        codes::POV_DURATION_INVALID,
+                        "pov_duration_ms is required for a pov",
+                    )
+                })?;
+                if !(POV_DURATION_MS_MIN..=POV_DURATION_MS_MAX).contains(&duration_ms) {
+                    return Err(field_refusal(
+                        codes::POV_DURATION_INVALID,
+                        format!(
+                            "pov_duration_ms {duration_ms} is outside {POV_DURATION_MS_MIN}..={POV_DURATION_MS_MAX}"
+                        ),
+                    ));
+                }
+                trigger_intent::Strategy::Pov(Box::new(PovTrigger {
+                    side: side.into(),
+                    limit_price_ticks,
+                    participation_rate_bps: rate,
+                    duration_ms,
+                    ..Default::default()
+                }))
             }
         });
         let mut req = CreateTriggerRequest {
@@ -1537,8 +1640,8 @@ impl TriggersService {
     /// What it cancels is fixed when its `request_id` is first accepted:
     /// triggers created later keep running. Each matching trigger ends
     /// canceled with cancel reason `cancel_all` and releases its reserved
-    /// funds, and none places an order after the answer. A TWAP's working
-    /// slice, a ladder's open levels and an attached leg's working exit are
+    /// funds, and none places an order after the answer. A TWAP's or POV's
+    /// working slice, a ladder's open levels and an attached leg's working exit are
     /// canceled with their trigger; an order a stop already placed stays
     /// open. With [`CancelAllTriggersOpts::dry_run`] it only counts them. The
     /// answer lists no trigger IDs: read the triggers again afterwards.
@@ -1667,8 +1770,8 @@ impl TriggersService {
     /// `armed`: a standalone stop-loss or take-profit resumes `armed`; a
     /// trailing stop `armed`, or `created` while its activation price has not
     /// activated it; an attached leg `running` once its parent order has a
-    /// settled fill, else `created`; an OCO leg `running`. A TWAP or ladder
-    /// cannot be paused or resumed.
+    /// settled fill, else `created`; an OCO leg `running`. A TWAP, ladder or
+    /// POV cannot be paused or resumed.
     ///
     /// The trigger's own market is used: an API key limited to some markets
     /// is judged on that pair, and is refused `ERROR_CODE_API_KEY_MARKET_DENY`
@@ -1713,7 +1816,7 @@ impl TriggersService {
 
     /// Modify a trigger. Price fields must be `Price` wrappers. When `symbol`
     /// or `symbol_id` is given, a price bound to another market is refused.
-    /// A running ladder or TWAP is refused with
+    /// A running ladder, TWAP or POV is refused with
     /// `ERROR_CODE_TRIGGER_NOT_MODIFIABLE`; it supports only cancel.
     ///
     /// A trigger that has already ended (completed, canceled or failed) is
@@ -1901,6 +2004,8 @@ mod tests {
             ladder_price_max: None,
             ladder_levels: None,
             ladder_distribution: None,
+            pov_participation_rate_bps: None,
+            pov_duration_ms: None,
             fee_asset: None,
             self_trade_prevention_mode: None,
         }
@@ -2675,20 +2780,58 @@ mod tests {
     #[test]
     fn standalone_trailing_distance_bps_boundaries() {
         let client = client();
-        for bps in [1, 10_000] {
+        // A SELL takes 1 to 9999: 10000 would put its trigger price at zero.
+        // A BUY keeps 1 to 10000.
+        let buy = || {
             let mut params = trailing_create(None);
-            params.trailing_distance_bps = Some(bps);
-            client.triggers.encode_create_params(&params).unwrap();
-        }
-        for bps in [0, 10_001] {
-            let mut params = trailing_create(None);
-            params.trailing_distance_bps = Some(bps);
-            assert!(
-                client.triggers.encode_create_params(&params).is_err(),
-                "create trailing_distance_bps={bps} must be rejected"
-            );
+            params.side = CreateSide::Buy;
+            params.order_type = CreateOrderType::Limit;
+            params.limit_price =
+                Some(crate::Price::from_decimal_str("51000", Some("BTC-USDT".into())).unwrap());
+            params
+        };
+        for (side, params, accepted, refused) in [
+            (
+                "sell",
+                trailing_create(None),
+                [1, 9_999],
+                [0, 10_000, 10_001],
+            ),
+            ("buy", buy(), [1, 10_000], [0, 10_001, i32::MAX]),
+        ] {
+            for bps in accepted {
+                let mut params = params.clone();
+                params.trailing_distance_bps = Some(bps);
+                let req = client
+                    .triggers
+                    .encode_create_params(&params)
+                    .unwrap_or_else(|err| panic!("{side} {bps}: {err}"));
+                let Some(trigger_intent::Strategy::TrailingStop(trailing)) =
+                    req.trigger.as_option().and_then(|t| t.strategy.as_ref())
+                else {
+                    panic!("{side} {bps}: expected a trailing stop");
+                };
+                assert_eq!(
+                    trailing.trailing_distance,
+                    Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceBps(bps)),
+                    "{side} {bps}"
+                );
+            }
+            for bps in refused {
+                let mut params = params.clone();
+                params.trailing_distance_bps = Some(bps);
+                expect_refusal(
+                    &client,
+                    &params,
+                    "ERROR_CODE_TRAILING_DISTANCE_INVALID",
+                    "trailing_distance_bps",
+                    &format!("{side} {bps}"),
+                );
+            }
         }
 
+        // A modify carries no side: it takes 1 to 10000, and the server
+        // refuses 10000 for a SELL.
         let base = ModifyTriggerParams {
             trigger_id: "2".into(),
             symbol: Some("BTC-USDT".into()),
@@ -2956,6 +3099,32 @@ mod tests {
         params
     }
 
+    /// A BUY POV of 0.5 BTC at most 65000, trading 10% of the volume for an
+    /// hour.
+    fn pov_create() -> CreateTriggerParams {
+        let mut params = create_params(
+            crate::Quantity::from_decimal_str("0.5", 8, Some("BTC-USDT".into()), Some(7)).unwrap(),
+            crate::Price::from_decimal_str("49000", Some("BTC-USDT".into())).unwrap(),
+            crate::Price::from_decimal_str("65000", Some("BTC-USDT".into())).unwrap(),
+        );
+        params.trigger_type = CreateTriggerType::Pov;
+        params.side = CreateSide::Buy;
+        params.order_type = CreateOrderType::Limit;
+        params.trigger_price = None;
+        params.time_in_force = None;
+        params.client_trigger_id = "pov-1".into();
+        params.pov_participation_rate_bps = Some(1_000);
+        params.pov_duration_ms = Some(3_600_000);
+        params
+    }
+
+    fn pov_strategy(req: &CreateTriggerRequest) -> &PovTrigger {
+        match req.trigger.as_option().and_then(|t| t.strategy.as_ref()) {
+            Some(trigger_intent::Strategy::Pov(pov)) => pov,
+            other => panic!("expected a pov strategy, got {other:?}"),
+        }
+    }
+
     /// A create refused before sending with the server's `code` for the same
     /// mistake, as [`Error::Api`] without violations.
     fn expect_refusal(
@@ -3004,6 +3173,244 @@ mod tests {
             (TWAP_DURATION_MS_MIN, TWAP_SLICE_INTERVAL_MS_MIN),
             (1_000, 100)
         );
+    }
+
+    /// The POV limits are the contract's: the generated field docs state the
+    /// same bounds, so a contract change that regenerates them breaks this.
+    #[test]
+    fn pov_limits_match_the_generated_contract_docs() {
+        let docs = include_str!("../gen/buffa/triggers.v1.rs");
+        let rate = format!(
+            "/// Target participation rate in basis points (1 bp = 0.01%), from {POV_RATE_BPS_MIN}\n    \
+             /// (1%) to {POV_RATE_BPS_MAX} (50%). Other values are rejected with\n"
+        );
+        assert!(docs.contains(&rate), "rate docs changed: {rate}");
+        let duration = format!(
+            "/// Duration in milliseconds from the POV's creation, from {POV_DURATION_MS_MIN} (1 minute)\n    \
+             /// to {POV_DURATION_MS_MAX} (24 hours). Other values are rejected with\n"
+        );
+        assert!(
+            docs.contains(&duration),
+            "duration docs changed: {duration}"
+        );
+        assert_eq!(
+            (
+                POV_RATE_BPS_MIN,
+                POV_RATE_BPS_MAX,
+                POV_DURATION_MS_MIN,
+                POV_DURATION_MS_MAX
+            ),
+            (100, 5_000, 60_000, 86_400_000)
+        );
+    }
+
+    /// A POV is sent as `TriggerIntent.pov`: its side, limit price, rate and
+    /// duration, with the intent's quantity, client trigger ID, fee asset
+    /// and self-trade prevention like any trigger. It has no execution of
+    /// its own: every slice is an IOC limit order at the limit price.
+    #[test]
+    fn pov_create_encodes_the_intent() {
+        let client = client();
+        let mut params = pov_create();
+        params.fee_asset = Some(FeeAsset::Base);
+        params.self_trade_prevention_mode = Some("expire_both".into());
+        let req = client.triggers.encode_create_params(&params).unwrap();
+        let intent = req.trigger.as_option().unwrap();
+        assert_eq!(intent.symbol_id, 7);
+        assert_eq!(intent.qty_scaled, 50_000_000);
+        assert_eq!(intent.client_trigger_id, "pov-1");
+        assert_eq!(intent.fee_asset, ProtoFeeAsset::Base);
+        assert_eq!(
+            intent.self_trade_prevention_mode,
+            SelfTradePreventionMode::ExpireBoth
+        );
+        let pov = pov_strategy(&req);
+        assert_eq!(pov.side, Side::Buy);
+        assert_eq!(pov.limit_price_ticks, 65_000_000_000_000);
+        assert_eq!(pov.participation_rate_bps, 1_000);
+        assert_eq!(pov.duration_ms, 3_600_000);
+
+        // An explicit IOC is the POV's own time in force.
+        params.time_in_force = Some(CreateTimeInForce::Ioc);
+        params.side = CreateSide::Sell;
+        params.fee_asset = None;
+        let req = client.triggers.encode_create_params(&params).unwrap();
+        assert_eq!(pov_strategy(&req).side, Side::Sell);
+        // The pov filters and the list filter send the contract's POV type.
+        assert_eq!(
+            trigger_type_to_proto(CreateTriggerType::Pov),
+            TriggerType::POV
+        );
+    }
+
+    /// The POV checks run in the contract's order: the limit price, then the
+    /// rate, then the duration, each refused with the code the server
+    /// answers. The bounds themselves are sent.
+    #[test]
+    fn pov_refuses_values_outside_the_contract() {
+        let client = client();
+        const LIMIT: &str = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED";
+        const RATE: &str = "ERROR_CODE_POV_RATE_INVALID";
+        const DURATION: &str = "ERROR_CODE_POV_DURATION_INVALID";
+        let zero = crate::Price::from_ticks(0, Some("BTC-USDT".into())).unwrap();
+
+        let mut params = pov_create();
+        params.limit_price = None;
+        // Missing everything: the limit price is named first.
+        params.pov_participation_rate_bps = None;
+        params.pov_duration_ms = None;
+        expect_refusal(&client, &params, LIMIT, "limit_price", "no limit price");
+        params.limit_price = Some(zero);
+        expect_refusal(&client, &params, LIMIT, "limit_price", "zero limit price");
+        // Then the rate, before the duration.
+        params.limit_price = pov_create().limit_price;
+        expect_refusal(&client, &params, RATE, "required", "no rate");
+        for rate in [i32::MIN, -1, 0, 99, 5_001, i32::MAX] {
+            params.pov_participation_rate_bps = Some(rate);
+            expect_refusal(
+                &client,
+                &params,
+                RATE,
+                "pov_participation_rate_bps",
+                &format!("rate {rate}"),
+            );
+        }
+        params.pov_participation_rate_bps = Some(1_000);
+        expect_refusal(&client, &params, DURATION, "required", "no duration");
+        for duration in [i64::MIN, 0, 59_999, 86_400_001, i64::MAX] {
+            params.pov_duration_ms = Some(duration);
+            expect_refusal(
+                &client,
+                &params,
+                DURATION,
+                "pov_duration_ms",
+                &format!("duration {duration}"),
+            );
+        }
+        for (rate, duration) in [
+            (100, 60_000),
+            (5_000, 86_400_000),
+            (100, 86_400_000),
+            (5_000, 60_000),
+        ] {
+            params.pov_participation_rate_bps = Some(rate);
+            params.pov_duration_ms = Some(duration);
+            let req = client.triggers.encode_create_params(&params).unwrap();
+            let pov = pov_strategy(&req);
+            assert_eq!(
+                (pov.participation_rate_bps, pov.duration_ms),
+                (rate, duration)
+            );
+        }
+        // A negative limit price never reaches the create: a `Price` cannot be
+        // negative, so building one fails with the usual price error, as a
+        // price that does not parse does.
+        for text in [
+            "-1",
+            " -65000.5 ",
+            "--1",
+            "-1.0000000001",
+            "abc",
+            "- 1",
+            "-\t1",
+            "-",
+        ] {
+            assert!(
+                matches!(
+                    crate::Price::from_decimal_str(text, Some("BTC-USDT".into())),
+                    Err(Error::Validation(_))
+                ),
+                "{text:?}"
+            );
+        }
+        assert!(matches!(
+            crate::Price::from_ticks(-1, Some("BTC-USDT".into())),
+            Err(Error::Validation(_))
+        ));
+        // A price for another market keeps its own refusal.
+        params.limit_price =
+            Some(crate::Price::from_decimal_str("65000", Some("ETH-USDT".into())).unwrap());
+        assert!(
+            matches!(
+                client.triggers.encode_create_params(&params),
+                Err(Error::Validation(message)) if message.contains("ETH-USDT")
+            ),
+            "a price bound to another market"
+        );
+    }
+
+    /// Options a POV does not take are refused before sending, never
+    /// dropped: a POV places limit IOC slices at its limit price, so a
+    /// market order type, another time in force, post-only and a slippage
+    /// cap are refused, as are a trigger price and its source. The POV
+    /// settings apply to a POV only.
+    #[test]
+    fn pov_refuses_options_it_does_not_take() {
+        let client = client();
+        let btc = || crate::Price::from_decimal_str("64000", Some("BTC-USDT".into())).unwrap();
+        type Edit = fn(&mut CreateTriggerParams);
+        let cases: [(&str, Edit); 9] = [
+            ("order_type=market", |p| {
+                p.order_type = CreateOrderType::Market
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Gtc)
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Fok)
+            }),
+            ("time_in_force", |p| {
+                p.time_in_force = Some(CreateTimeInForce::Gtd)
+            }),
+            ("post_only", |p| p.post_only = true),
+            ("max_slippage_ticks", |p| p.max_slippage_ticks = Some(5)),
+            ("max_slippage_bps", |p| p.max_slippage_bps = Some(5)),
+            ("trigger_price_source", |p| {
+                p.trigger_price_source = Some("last".into())
+            }),
+            ("twap_duration_ms", |p| p.twap_duration_ms = Some(60_000)),
+        ];
+        for (mention, edit) in cases {
+            let mut params = pov_create();
+            edit(&mut params);
+            match client.triggers.encode_create_params(&params) {
+                Err(Error::Validation(message)) => {
+                    assert!(message.contains(mention), "{mention}: {message}")
+                }
+                other => panic!("{mention}: expected a validation error, got {other:?}"),
+            }
+        }
+        let mut params = pov_create();
+        params.trigger_price = Some(btc());
+        assert!(matches!(
+            client.triggers.encode_create_params(&params),
+            Err(Error::Validation(message)) if message.contains("trigger_price")
+        ));
+        for (kind, mut params) in [
+            ("twap", twap_create(CreateOrderType::Market)),
+            ("ladder", ladder_create()),
+            ("stop", market_stop(CreateSide::Sell)),
+        ] {
+            params.pov_participation_rate_bps = Some(1_000);
+            assert!(
+                matches!(
+                    client.triggers.encode_create_params(&params),
+                    Err(Error::Validation(message))
+                        if message == "pov_participation_rate_bps applies only to pov"
+                ),
+                "{kind}"
+            );
+            params.pov_participation_rate_bps = None;
+            params.pov_duration_ms = Some(3_600_000);
+            assert!(
+                matches!(
+                    client.triggers.encode_create_params(&params),
+                    Err(Error::Validation(message))
+                        if message == "pov_duration_ms applies only to pov"
+                ),
+                "{kind}"
+            );
+        }
     }
 
     /// A client trigger ID is 1 to 36 bytes of UTF-8, with no character set:

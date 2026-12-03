@@ -277,8 +277,8 @@ pub struct CancelAllOrders {
     pub symbol_ids: Vec<u32>,
     pub side: Option<Side>,
     /// Also stop the account's waiting triggers in that scope (stop-loss,
-    /// take-profit, trailing stop, TWAP, ladder and attached legs created
-    /// before the request was accepted): each ends canceled with reason
+    /// take-profit, trailing stop, TWAP, ladder, POV and attached legs
+    /// created before the request was accepted): each ends canceled with reason
     /// `cancel_all` and places no order after the answer. `false`, the
     /// default, cancels only orders. It is part of the request's criteria:
     /// a retry under the same `correlation_id` must keep it.
@@ -1252,9 +1252,11 @@ pub(crate) fn client_order_id(id: &str) -> Result<&str> {
 
 /// A new order's optional client order ID, as the Orders API's create takes
 /// it: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank is no
-/// ID, sent as the schema's empty `clientOrderId`.
+/// ID, sent as the schema's empty `clientOrderId`. One that starts with
+/// `trg:`, reserved for the orders a trigger places, is refused with
+/// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`.
 pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
-    Ok(crate::services::correlation_id::client_order_id_if_any(id)?.unwrap_or_default())
+    Ok(crate::services::correlation_id::new_order_client_order_id_if_any(id)?.unwrap_or_default())
 }
 
 fn check_symbol(symbol_id: u32) -> Result<()> {

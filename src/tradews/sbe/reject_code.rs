@@ -200,6 +200,9 @@ pub enum RejectCode {
     TRIGGER_ACTIVATION_PRICE_NOT_MODIFIABLE = 0x13b_u16,
     CLIENT_LIST_ID_INVALID = 0x13e_u16,
     MODIFY_APPLY_EXPIRED = 0x13f_u16,
+    POV_RATE_INVALID = 0x13c_u16,
+    POV_DURATION_INVALID = 0x13d_u16,
+    POV_LIMIT_PRICE_REQUIRED = 0x140_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -406,6 +409,9 @@ impl From<u16> for RejectCode {
             0x13b_u16 => Self::TRIGGER_ACTIVATION_PRICE_NOT_MODIFIABLE,
             0x13e_u16 => Self::CLIENT_LIST_ID_INVALID,
             0x13f_u16 => Self::MODIFY_APPLY_EXPIRED,
+            0x13c_u16 => Self::POV_RATE_INVALID,
+            0x13d_u16 => Self::POV_DURATION_INVALID,
+            0x140_u16 => Self::POV_LIMIT_PRICE_REQUIRED,
             _ => Self::NullVal,
         }
     }
@@ -613,6 +619,9 @@ impl From<RejectCode> for u16 {
             RejectCode::TRIGGER_ACTIVATION_PRICE_NOT_MODIFIABLE => 0x13b_u16,
             RejectCode::CLIENT_LIST_ID_INVALID => 0x13e_u16,
             RejectCode::MODIFY_APPLY_EXPIRED => 0x13f_u16,
+            RejectCode::POV_RATE_INVALID => 0x13c_u16,
+            RejectCode::POV_DURATION_INVALID => 0x13d_u16,
+            RejectCode::POV_LIMIT_PRICE_REQUIRED => 0x140_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -830,6 +839,9 @@ impl core::str::FromStr for RejectCode {
             }
             "CLIENT_LIST_ID_INVALID" => Ok(Self::CLIENT_LIST_ID_INVALID),
             "MODIFY_APPLY_EXPIRED" => Ok(Self::MODIFY_APPLY_EXPIRED),
+            "POV_RATE_INVALID" => Ok(Self::POV_RATE_INVALID),
+            "POV_DURATION_INVALID" => Ok(Self::POV_DURATION_INVALID),
+            "POV_LIMIT_PRICE_REQUIRED" => Ok(Self::POV_LIMIT_PRICE_REQUIRED),
             _ => Ok(Self::NullVal),
         }
     }
@@ -1061,6 +1073,9 @@ impl core::fmt::Display for RejectCode {
             }
             Self::CLIENT_LIST_ID_INVALID => write!(f, "CLIENT_LIST_ID_INVALID"),
             Self::MODIFY_APPLY_EXPIRED => write!(f, "MODIFY_APPLY_EXPIRED"),
+            Self::POV_RATE_INVALID => write!(f, "POV_RATE_INVALID"),
+            Self::POV_DURATION_INVALID => write!(f, "POV_DURATION_INVALID"),
+            Self::POV_LIMIT_PRICE_REQUIRED => write!(f, "POV_LIMIT_PRICE_REQUIRED"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }

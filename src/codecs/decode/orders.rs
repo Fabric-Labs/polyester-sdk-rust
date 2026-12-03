@@ -504,7 +504,7 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
     })
 }
 
-fn u128_field(msg: Option<&U128>) -> String {
+pub(super) fn u128_field(msg: Option<&U128>) -> String {
     match msg {
         Some(u) => u128_to_str(u.hi, u.lo),
         None => "0".to_owned(),
@@ -2801,6 +2801,37 @@ mod tests {
                     None,
                     None,
                     100,
+                ),
+            ),
+            (
+                "canceled POV slice",
+                ProtoOrder {
+                    order_id: 14,
+                    symbol_id: 1,
+                    status: OrderStatus::Canceled.into(),
+                    terminal_ts_ns: 1_700_000_000_500_000_000,
+                    origin: Some(ProtoOrigin {
+                        scope: OrderOriginScope::StandaloneTrigger.into(),
+                        trigger_type: OrderTriggerType::Pov.into(),
+                        trigger_id: Some(79),
+                        child_seq: 4,
+                        ..Default::default()
+                    })
+                    .into(),
+                    ..Default::default()
+                },
+                (
+                    "1700000000500000000".into(),
+                    Some(OrderOrigin {
+                        scope: "standalone_trigger".into(),
+                        trigger_type: "pov".into(),
+                        trigger_id: format_uint64_id(79),
+                        parent_order_id: String::new(),
+                        child_seq: 4,
+                    }),
+                    None,
+                    None,
+                    0,
                 ),
             ),
             (

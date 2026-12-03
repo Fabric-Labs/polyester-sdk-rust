@@ -1,8 +1,8 @@
 # Every field of the messages the 0.93.3 contract (1945423), the 0.93.4
-# contract (5c2119f), the 0.93.5, 0.93.6, 0.93.11 and 0.94.0 contracts added or changed that this SDK
-# wraps, and of the lifecycle flow views every flow read and flow update
-# decodes: the request fields its calls set, and the reply fields its models
-# expose. A guard test walks the generated messages and fails when a field
+# contract (5c2119f), the 0.93.5, 0.93.6, 0.93.11, 0.94.0 and 0.94.1
+# contracts added or changed that this SDK wraps, and of the lifecycle flow
+# views every flow read and flow update decodes: the request fields its
+# calls set, and the reply fields its models expose. A guard test walks the generated messages and fails when a field
 # is missing here or listed but gone.
 #
 # covered: the SDK parameter that sets the field, or the model field that
@@ -107,6 +107,28 @@ chain.lifecycle.v1.RequestFee.amount_e18	covered	LifecycleRequestFee.amount
 chain.lifecycle.v1.RequestFee.asset_ids	covered	LifecycleRequestFee.zipped_asset_id, unified_asset_id
 chain.lifecycle.v1.RequestFee.recipient_address	covered	LifecycleRequestFee.recipient_address
 chain.lifecycle.v1.RequestFee.status	covered	LifecycleRequestFee.status
+changelog.v1.PostArtwork.document_json	covered	ChangelogPostArtwork.document_json / ChangelogPostArtwork::document
+changelog.v1.PostArtwork.image_url	covered	ChangelogPostArtwork.image_url
+changelog.v1.PostArtwork.og_image_url	covered	ChangelogPostArtwork.og_image_url
+changelog.v1.PostArtwork.preset_id	covered	ChangelogPostArtwork.preset_id
+changelog.v1.PostArtwork.seed	covered	ChangelogPostArtwork.seed / ChangelogPostArtwork::seed_u32
+changelog.v1.PostSummary.action_required_count	covered	ChangelogPostSummary.action_required_count
+changelog.v1.PostSummary.artwork	covered	ChangelogPostSummary.artwork
+changelog.v1.PostSummary.breaking_change_count	covered	ChangelogPostSummary.breaking_change_count
+changelog.v1.PostSummary.bug_fix_count	covered	ChangelogPostSummary.bug_fix_count
+changelog.v1.PostSummary.change_count	covered	ChangelogPostSummary.change_count
+changelog.v1.PostSummary.coverage_cutoff	covered	ChangelogPostSummary.coverage_cutoff
+changelog.v1.PostSummary.deployment_group_slug	covered	ChangelogPostSummary.deployment_group_slug
+changelog.v1.PostSummary.environments	covered	ChangelogPostSummary.environments
+changelog.v1.PostSummary.improvement_count	covered	ChangelogPostSummary.improvement_count
+changelog.v1.PostSummary.introduction	covered	ChangelogPostSummary.introduction
+changelog.v1.PostSummary.new_feature_count	covered	ChangelogPostSummary.new_feature_count
+changelog.v1.PostSummary.published_at	covered	ChangelogPostSummary.published_at
+changelog.v1.PostSummary.release_version	covered	ChangelogPostSummary.release_version
+changelog.v1.PostSummary.revision	covered	ChangelogPostSummary.revision
+changelog.v1.PostSummary.slug	covered	ChangelogPostSummary.slug
+changelog.v1.PostSummary.title	covered	ChangelogPostSummary.title
+changelog.v1.PostSummary.updated_at	covered	ChangelogPostSummary.updated_at
 ledger.read.v1.BalanceSeries.account_code	covered	BalanceHistorySeries.account_code
 ledger.read.v1.BalanceSeries.asset_id	covered	BalanceHistorySeries.asset_id
 ledger.read.v1.BalanceSeries.balance	covered	BalanceHistorySeries.balance
@@ -298,3 +320,52 @@ transfer.v1.QuoteDustConversionResponse.target_asset_id	covered	DustQuote.target
 transfer.v1.ResolvedDestination.root_account_public_id	covered	ResolvedDestination.root_account_public_id
 transfer.v1.ResolvedDestination.smart_account_address	covered	ResolvedDestination.smart_account_address
 transfer.v1.ResolvedDestination.subaccount_public_id	covered	ResolvedDestination.subaccount_public_id
+triggers.v1.PovDetails.beyond_limit	covered	TriggerPovDetails.beyond_limit
+triggers.v1.PovDetails.eligible_volume_scaled	covered	TriggerPovDetails.eligible_volume_scaled / TriggerPovDetails::participation
+triggers.v1.PovDetails.executed_qty_scaled	covered	TriggerPovDetails.executed_qty
+triggers.v1.PovDetails.expires_at	covered	TriggerPovDetails.expires_at
+triggers.v1.PovDetails.slices_placed	covered	TriggerPovDetails.slices_placed
+triggers.v1.PovTrigger.duration_ms	covered	CreateTriggerParams.pov_duration_ms / TriggerPovDetails.pov_duration_ms
+triggers.v1.PovTrigger.limit_price_ticks	covered	CreateTriggerParams.limit_price / Trigger.limit_price
+triggers.v1.PovTrigger.participation_rate_bps	covered	CreateTriggerParams.pov_participation_rate_bps / TriggerPovDetails.pov_participation_rate_bps
+triggers.v1.PovTrigger.side	covered	CreateTriggerParams.side / Trigger.side
+triggers.v1.Trigger.armed_at	covered	Trigger.armed_at
+triggers.v1.Trigger.cancel_reason	covered	Trigger.cancel_reason
+triggers.v1.Trigger.client_list_id	covered	Trigger.client_list_id
+triggers.v1.Trigger.client_trigger_id	covered	Trigger.client_trigger_id
+triggers.v1.Trigger.completed_at	covered	Trigger.completed_at
+triggers.v1.Trigger.created_at	covered	Trigger.created_at
+triggers.v1.Trigger.failure_reason	covered	Trigger.failure_reason
+triggers.v1.Trigger.fee_asset	covered	Trigger.fee_asset
+triggers.v1.Trigger.ladder	covered	Trigger.trigger_type, side, order_type, time_in_force, post_only
+triggers.v1.Trigger.ladder_state	covered	Trigger.details (TriggerDetails::Ladder)
+triggers.v1.Trigger.order_list_id	covered	Trigger.order_list_id
+triggers.v1.Trigger.parent_order_id	covered	Trigger.parent_order_id
+triggers.v1.Trigger.pov	covered	Trigger.trigger_type, side, order_type, time_in_force, limit_price / TriggerPovDetails.pov_participation_rate_bps, pov_duration_ms
+triggers.v1.Trigger.pov_state	covered	Trigger.details (TriggerDetails::Pov)
+triggers.v1.Trigger.qty_scaled	covered	Trigger.qty
+triggers.v1.Trigger.self_trade_prevention_mode	covered	Trigger.self_trade_prevention_mode
+triggers.v1.Trigger.status	covered	Trigger.status
+triggers.v1.Trigger.stop	covered	Trigger.details (TriggerDetails::Stop) / Trigger.trigger_price
+triggers.v1.Trigger.stop_loss	covered	Trigger.trigger_type, side, order_type, time_in_force, post_only, limit_price, trigger_price, max_slippage
+triggers.v1.Trigger.subaccount_id	covered	Trigger.subaccount_id
+triggers.v1.Trigger.symbol_id	covered	Trigger.symbol_id / Trigger.symbol
+triggers.v1.Trigger.take_profit	covered	Trigger.trigger_type, side, order_type, time_in_force, post_only, limit_price, trigger_price, max_slippage
+triggers.v1.Trigger.trailing	covered	Trigger.details (TriggerDetails::Trailing)
+triggers.v1.Trigger.trailing_stop	covered	Trigger.trigger_type, side, order_type, time_in_force, limit_price, max_slippage
+triggers.v1.Trigger.trigger_id	covered	Trigger.trigger_id
+triggers.v1.Trigger.twap	covered	Trigger.trigger_type, side, order_type, time_in_force, limit_price, max_slippage
+triggers.v1.Trigger.twap_state	covered	Trigger.details (TriggerDetails::Twap)
+triggers.v1.Trigger.updated_at	covered	Trigger.updated_at
+triggers.v1.Trigger.version	covered	Trigger.version
+triggers.v1.TriggerIntent.client_trigger_id	covered	CreateTriggerParams.client_trigger_id
+triggers.v1.TriggerIntent.fee_asset	covered	CreateTriggerParams.fee_asset
+triggers.v1.TriggerIntent.ladder	covered	CreateTriggerParams (CreateTriggerType::Ladder): side, ladder_price_min, ladder_price_max, ladder_levels, ladder_distribution, post_only
+triggers.v1.TriggerIntent.pov	covered	CreateTriggerParams (CreateTriggerType::Pov): side, limit_price, pov_participation_rate_bps, pov_duration_ms
+triggers.v1.TriggerIntent.qty_scaled	covered	CreateTriggerParams.qty
+triggers.v1.TriggerIntent.self_trade_prevention_mode	covered	CreateTriggerParams.self_trade_prevention_mode
+triggers.v1.TriggerIntent.stop_loss	covered	CreateTriggerParams (CreateTriggerType::StopLoss): side, trigger_price, trigger_price_source, order_type, time_in_force, limit_price, post_only, max_slippage_ticks, max_slippage_bps
+triggers.v1.TriggerIntent.symbol_id	covered	CreateTriggerParams.symbol
+triggers.v1.TriggerIntent.take_profit	covered	CreateTriggerParams (CreateTriggerType::TakeProfit): side, trigger_price, trigger_price_source, order_type, time_in_force, limit_price, post_only, max_slippage_ticks, max_slippage_bps
+triggers.v1.TriggerIntent.trailing_stop	covered	CreateTriggerParams (CreateTriggerType::TrailingStop): side, trailing_distance_ticks, trailing_distance_bps, activation_price, limit_price, trigger_price_source, max_slippage_ticks, max_slippage_bps
+triggers.v1.TriggerIntent.twap	covered	CreateTriggerParams (CreateTriggerType::Twap): side, twap_duration_ms, twap_slice_interval_ms, order_type, limit_price, max_slippage_ticks, max_slippage_bps

@@ -335,6 +335,573 @@ impl ::buffa::Enumeration for AuthenticationMethod {
         ]
     }
 }
+/// IdKind identifies the resource named by a public ID field.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum IdKind {
+    /// The field has no public ID kind.
+    ID_KIND_UNSPECIFIED = 0i32,
+    /// Root account or subaccount identifier.
+    ID_KIND_ACCOUNT = 1i32,
+    /// Order or order lineage identifier.
+    ID_KIND_ORDER = 2i32,
+    /// Trigger identifier.
+    ID_KIND_TRIGGER = 3i32,
+    /// Order list identifier.
+    ID_KIND_ORDER_LIST = 4i32,
+    /// Batch request identifier.
+    ID_KIND_BATCH_REQUEST = 5i32,
+    /// Unsigned 128-bit transfer identifier, carried as decimal text.
+    ID_KIND_TRANSFER = 6i32,
+    /// Unsigned 128-bit dust conversion identifier, carried as decimal text.
+    ID_KIND_DUST_CONVERSION = 7i32,
+    /// API key policy or subaccount policy identifier.
+    ID_KIND_POLICY = 8i32,
+    /// Invite identifier.
+    ID_KIND_INVITE = 9i32,
+    /// Address book entry identifier.
+    ID_KIND_ADDRESS_BOOK_ENTRY = 10i32,
+    /// Address book tag identifier.
+    ID_KIND_ADDRESS_BOOK_TAG = 11i32,
+    /// Counterparty identifier.
+    ID_KIND_COUNTERPARTY = 12i32,
+    /// Whitelist entry identifier.
+    ID_KIND_WHITELIST_ENTRY = 13i32,
+    /// QuickSwap identifier.
+    ID_KIND_QUICK_SWAP = 14i32,
+    /// Swap identifier.
+    ID_KIND_SWAP = 15i32,
+    /// Referral partner identifier.
+    ID_KIND_REFERRAL_PARTNER = 16i32,
+    /// Auto-withdraw payout run identifier.
+    ID_KIND_AUTO_WITHDRAW_RUN = 17i32,
+    /// Fee credit identifier.
+    ID_KIND_FEE_CREDIT = 18i32,
+    /// Allowlist change identifier.
+    ID_KIND_ALLOWLIST_CHANGE = 19i32,
+    /// Price alert identifier.
+    ID_KIND_PRICE_ALERT = 20i32,
+    /// Notification identifier.
+    ID_KIND_NOTIFICATION = 21i32,
+    /// Status event identifier.
+    ID_KIND_STATUS_EVENT = 22i32,
+    /// Changelog change identifier.
+    ID_KIND_CHANGELOG_CHANGE = 23i32,
+    /// Statement export identifier.
+    ID_KIND_STATEMENT_EXPORT = 24i32,
+    /// Connected app identifier.
+    ID_KIND_CONNECTED_APP = 25i32,
+    /// Strategy identifier.
+    ID_KIND_STRATEGY = 26i32,
+    /// Proposal identifier.
+    ID_KIND_PROPOSAL = 27i32,
+    /// Backtest identifier.
+    ID_KIND_BACKTEST = 28i32,
+    /// Bot identifier.
+    ID_KIND_BOT = 29i32,
+    /// Listing identifier.
+    ID_KIND_LISTING = 30i32,
+    /// Funds return identifier.
+    ID_KIND_FUNDS_RETURN = 31i32,
+    /// Conversation identifier.
+    ID_KIND_CONVERSATION = 32i32,
+    /// Message identifier.
+    ID_KIND_MESSAGE = 33i32,
+    /// Assistant run identifier.
+    ID_KIND_ASSISTANT_RUN = 34i32,
+    /// Approval identifier.
+    ID_KIND_APPROVAL = 35i32,
+    /// Memory identifier.
+    ID_KIND_MEMORY = 36i32,
+    /// Image identifier.
+    ID_KIND_IMAGE = 37i32,
+    /// Setup identifier.
+    ID_KIND_SETUP = 38i32,
+    /// Lifecycle flow identifier, already carried as flow_ followed by base58.
+    ID_KIND_FLOW = 39i32,
+    /// Public identifier of an API key, carried as ak_ followed by 32 lowercase hex digits.
+    ID_KIND_API_KEY = 40i32,
+    /// Dust quote identifier, carried as dq_ followed by 32 lowercase hex digits.
+    ID_KIND_DUST_QUOTE = 41i32,
+    /// Withdrawal batch identifier, carried as twb_ followed by 32 lowercase hex digits.
+    ID_KIND_WITHDRAW_BATCH = 42i32,
+    /// Daily claim identifier, carried as dcl_ followed by 32 lowercase hex digits.
+    ID_KIND_DAILY_CLAIM = 43i32,
+}
+impl IdKind {
+    ///Idiomatic alias for [`Self::ID_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unspecified: Self = Self::ID_KIND_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::ID_KIND_ACCOUNT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Account: Self = Self::ID_KIND_ACCOUNT;
+    ///Idiomatic alias for [`Self::ID_KIND_ORDER`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Order: Self = Self::ID_KIND_ORDER;
+    ///Idiomatic alias for [`Self::ID_KIND_TRIGGER`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Trigger: Self = Self::ID_KIND_TRIGGER;
+    ///Idiomatic alias for [`Self::ID_KIND_ORDER_LIST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderList: Self = Self::ID_KIND_ORDER_LIST;
+    ///Idiomatic alias for [`Self::ID_KIND_BATCH_REQUEST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BatchRequest: Self = Self::ID_KIND_BATCH_REQUEST;
+    ///Idiomatic alias for [`Self::ID_KIND_TRANSFER`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Transfer: Self = Self::ID_KIND_TRANSFER;
+    ///Idiomatic alias for [`Self::ID_KIND_DUST_CONVERSION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DustConversion: Self = Self::ID_KIND_DUST_CONVERSION;
+    ///Idiomatic alias for [`Self::ID_KIND_POLICY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Policy: Self = Self::ID_KIND_POLICY;
+    ///Idiomatic alias for [`Self::ID_KIND_INVITE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Invite: Self = Self::ID_KIND_INVITE;
+    ///Idiomatic alias for [`Self::ID_KIND_ADDRESS_BOOK_ENTRY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AddressBookEntry: Self = Self::ID_KIND_ADDRESS_BOOK_ENTRY;
+    ///Idiomatic alias for [`Self::ID_KIND_ADDRESS_BOOK_TAG`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AddressBookTag: Self = Self::ID_KIND_ADDRESS_BOOK_TAG;
+    ///Idiomatic alias for [`Self::ID_KIND_COUNTERPARTY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Counterparty: Self = Self::ID_KIND_COUNTERPARTY;
+    ///Idiomatic alias for [`Self::ID_KIND_WHITELIST_ENTRY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WhitelistEntry: Self = Self::ID_KIND_WHITELIST_ENTRY;
+    ///Idiomatic alias for [`Self::ID_KIND_QUICK_SWAP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const QuickSwap: Self = Self::ID_KIND_QUICK_SWAP;
+    ///Idiomatic alias for [`Self::ID_KIND_SWAP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Swap: Self = Self::ID_KIND_SWAP;
+    ///Idiomatic alias for [`Self::ID_KIND_REFERRAL_PARTNER`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReferralPartner: Self = Self::ID_KIND_REFERRAL_PARTNER;
+    ///Idiomatic alias for [`Self::ID_KIND_AUTO_WITHDRAW_RUN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawRun: Self = Self::ID_KIND_AUTO_WITHDRAW_RUN;
+    ///Idiomatic alias for [`Self::ID_KIND_FEE_CREDIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FeeCredit: Self = Self::ID_KIND_FEE_CREDIT;
+    ///Idiomatic alias for [`Self::ID_KIND_ALLOWLIST_CHANGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AllowlistChange: Self = Self::ID_KIND_ALLOWLIST_CHANGE;
+    ///Idiomatic alias for [`Self::ID_KIND_PRICE_ALERT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PriceAlert: Self = Self::ID_KIND_PRICE_ALERT;
+    ///Idiomatic alias for [`Self::ID_KIND_NOTIFICATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Notification: Self = Self::ID_KIND_NOTIFICATION;
+    ///Idiomatic alias for [`Self::ID_KIND_STATUS_EVENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const StatusEvent: Self = Self::ID_KIND_STATUS_EVENT;
+    ///Idiomatic alias for [`Self::ID_KIND_CHANGELOG_CHANGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ChangelogChange: Self = Self::ID_KIND_CHANGELOG_CHANGE;
+    ///Idiomatic alias for [`Self::ID_KIND_STATEMENT_EXPORT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const StatementExport: Self = Self::ID_KIND_STATEMENT_EXPORT;
+    ///Idiomatic alias for [`Self::ID_KIND_CONNECTED_APP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ConnectedApp: Self = Self::ID_KIND_CONNECTED_APP;
+    ///Idiomatic alias for [`Self::ID_KIND_STRATEGY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Strategy: Self = Self::ID_KIND_STRATEGY;
+    ///Idiomatic alias for [`Self::ID_KIND_PROPOSAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Proposal: Self = Self::ID_KIND_PROPOSAL;
+    ///Idiomatic alias for [`Self::ID_KIND_BACKTEST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Backtest: Self = Self::ID_KIND_BACKTEST;
+    ///Idiomatic alias for [`Self::ID_KIND_BOT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Bot: Self = Self::ID_KIND_BOT;
+    ///Idiomatic alias for [`Self::ID_KIND_LISTING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Listing: Self = Self::ID_KIND_LISTING;
+    ///Idiomatic alias for [`Self::ID_KIND_FUNDS_RETURN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsReturn: Self = Self::ID_KIND_FUNDS_RETURN;
+    ///Idiomatic alias for [`Self::ID_KIND_CONVERSATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Conversation: Self = Self::ID_KIND_CONVERSATION;
+    ///Idiomatic alias for [`Self::ID_KIND_MESSAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Message: Self = Self::ID_KIND_MESSAGE;
+    ///Idiomatic alias for [`Self::ID_KIND_ASSISTANT_RUN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AssistantRun: Self = Self::ID_KIND_ASSISTANT_RUN;
+    ///Idiomatic alias for [`Self::ID_KIND_APPROVAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Approval: Self = Self::ID_KIND_APPROVAL;
+    ///Idiomatic alias for [`Self::ID_KIND_MEMORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Memory: Self = Self::ID_KIND_MEMORY;
+    ///Idiomatic alias for [`Self::ID_KIND_IMAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Image: Self = Self::ID_KIND_IMAGE;
+    ///Idiomatic alias for [`Self::ID_KIND_SETUP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Setup: Self = Self::ID_KIND_SETUP;
+    ///Idiomatic alias for [`Self::ID_KIND_FLOW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Flow: Self = Self::ID_KIND_FLOW;
+    ///Idiomatic alias for [`Self::ID_KIND_API_KEY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApiKey: Self = Self::ID_KIND_API_KEY;
+    ///Idiomatic alias for [`Self::ID_KIND_DUST_QUOTE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DustQuote: Self = Self::ID_KIND_DUST_QUOTE;
+    ///Idiomatic alias for [`Self::ID_KIND_WITHDRAW_BATCH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawBatch: Self = Self::ID_KIND_WITHDRAW_BATCH;
+    ///Idiomatic alias for [`Self::ID_KIND_DAILY_CLAIM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DailyClaim: Self = Self::ID_KIND_DAILY_CLAIM;
+}
+impl ::core::default::Default for IdKind {
+    fn default() -> Self {
+        Self::ID_KIND_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for IdKind {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for IdKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = IdKind;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(IdKind)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<IdKind, E> {
+                <IdKind as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<IdKind, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <IdKind as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<IdKind, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <IdKind as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<IdKind, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for IdKind {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for IdKind {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::ID_KIND_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::ID_KIND_ACCOUNT),
+            2i32 => ::core::option::Option::Some(Self::ID_KIND_ORDER),
+            3i32 => ::core::option::Option::Some(Self::ID_KIND_TRIGGER),
+            4i32 => ::core::option::Option::Some(Self::ID_KIND_ORDER_LIST),
+            5i32 => ::core::option::Option::Some(Self::ID_KIND_BATCH_REQUEST),
+            6i32 => ::core::option::Option::Some(Self::ID_KIND_TRANSFER),
+            7i32 => ::core::option::Option::Some(Self::ID_KIND_DUST_CONVERSION),
+            8i32 => ::core::option::Option::Some(Self::ID_KIND_POLICY),
+            9i32 => ::core::option::Option::Some(Self::ID_KIND_INVITE),
+            10i32 => ::core::option::Option::Some(Self::ID_KIND_ADDRESS_BOOK_ENTRY),
+            11i32 => ::core::option::Option::Some(Self::ID_KIND_ADDRESS_BOOK_TAG),
+            12i32 => ::core::option::Option::Some(Self::ID_KIND_COUNTERPARTY),
+            13i32 => ::core::option::Option::Some(Self::ID_KIND_WHITELIST_ENTRY),
+            14i32 => ::core::option::Option::Some(Self::ID_KIND_QUICK_SWAP),
+            15i32 => ::core::option::Option::Some(Self::ID_KIND_SWAP),
+            16i32 => ::core::option::Option::Some(Self::ID_KIND_REFERRAL_PARTNER),
+            17i32 => ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RUN),
+            18i32 => ::core::option::Option::Some(Self::ID_KIND_FEE_CREDIT),
+            19i32 => ::core::option::Option::Some(Self::ID_KIND_ALLOWLIST_CHANGE),
+            20i32 => ::core::option::Option::Some(Self::ID_KIND_PRICE_ALERT),
+            21i32 => ::core::option::Option::Some(Self::ID_KIND_NOTIFICATION),
+            22i32 => ::core::option::Option::Some(Self::ID_KIND_STATUS_EVENT),
+            23i32 => ::core::option::Option::Some(Self::ID_KIND_CHANGELOG_CHANGE),
+            24i32 => ::core::option::Option::Some(Self::ID_KIND_STATEMENT_EXPORT),
+            25i32 => ::core::option::Option::Some(Self::ID_KIND_CONNECTED_APP),
+            26i32 => ::core::option::Option::Some(Self::ID_KIND_STRATEGY),
+            27i32 => ::core::option::Option::Some(Self::ID_KIND_PROPOSAL),
+            28i32 => ::core::option::Option::Some(Self::ID_KIND_BACKTEST),
+            29i32 => ::core::option::Option::Some(Self::ID_KIND_BOT),
+            30i32 => ::core::option::Option::Some(Self::ID_KIND_LISTING),
+            31i32 => ::core::option::Option::Some(Self::ID_KIND_FUNDS_RETURN),
+            32i32 => ::core::option::Option::Some(Self::ID_KIND_CONVERSATION),
+            33i32 => ::core::option::Option::Some(Self::ID_KIND_MESSAGE),
+            34i32 => ::core::option::Option::Some(Self::ID_KIND_ASSISTANT_RUN),
+            35i32 => ::core::option::Option::Some(Self::ID_KIND_APPROVAL),
+            36i32 => ::core::option::Option::Some(Self::ID_KIND_MEMORY),
+            37i32 => ::core::option::Option::Some(Self::ID_KIND_IMAGE),
+            38i32 => ::core::option::Option::Some(Self::ID_KIND_SETUP),
+            39i32 => ::core::option::Option::Some(Self::ID_KIND_FLOW),
+            40i32 => ::core::option::Option::Some(Self::ID_KIND_API_KEY),
+            41i32 => ::core::option::Option::Some(Self::ID_KIND_DUST_QUOTE),
+            42i32 => ::core::option::Option::Some(Self::ID_KIND_WITHDRAW_BATCH),
+            43i32 => ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ID_KIND_UNSPECIFIED => "ID_KIND_UNSPECIFIED",
+            Self::ID_KIND_ACCOUNT => "ID_KIND_ACCOUNT",
+            Self::ID_KIND_ORDER => "ID_KIND_ORDER",
+            Self::ID_KIND_TRIGGER => "ID_KIND_TRIGGER",
+            Self::ID_KIND_ORDER_LIST => "ID_KIND_ORDER_LIST",
+            Self::ID_KIND_BATCH_REQUEST => "ID_KIND_BATCH_REQUEST",
+            Self::ID_KIND_TRANSFER => "ID_KIND_TRANSFER",
+            Self::ID_KIND_DUST_CONVERSION => "ID_KIND_DUST_CONVERSION",
+            Self::ID_KIND_POLICY => "ID_KIND_POLICY",
+            Self::ID_KIND_INVITE => "ID_KIND_INVITE",
+            Self::ID_KIND_ADDRESS_BOOK_ENTRY => "ID_KIND_ADDRESS_BOOK_ENTRY",
+            Self::ID_KIND_ADDRESS_BOOK_TAG => "ID_KIND_ADDRESS_BOOK_TAG",
+            Self::ID_KIND_COUNTERPARTY => "ID_KIND_COUNTERPARTY",
+            Self::ID_KIND_WHITELIST_ENTRY => "ID_KIND_WHITELIST_ENTRY",
+            Self::ID_KIND_QUICK_SWAP => "ID_KIND_QUICK_SWAP",
+            Self::ID_KIND_SWAP => "ID_KIND_SWAP",
+            Self::ID_KIND_REFERRAL_PARTNER => "ID_KIND_REFERRAL_PARTNER",
+            Self::ID_KIND_AUTO_WITHDRAW_RUN => "ID_KIND_AUTO_WITHDRAW_RUN",
+            Self::ID_KIND_FEE_CREDIT => "ID_KIND_FEE_CREDIT",
+            Self::ID_KIND_ALLOWLIST_CHANGE => "ID_KIND_ALLOWLIST_CHANGE",
+            Self::ID_KIND_PRICE_ALERT => "ID_KIND_PRICE_ALERT",
+            Self::ID_KIND_NOTIFICATION => "ID_KIND_NOTIFICATION",
+            Self::ID_KIND_STATUS_EVENT => "ID_KIND_STATUS_EVENT",
+            Self::ID_KIND_CHANGELOG_CHANGE => "ID_KIND_CHANGELOG_CHANGE",
+            Self::ID_KIND_STATEMENT_EXPORT => "ID_KIND_STATEMENT_EXPORT",
+            Self::ID_KIND_CONNECTED_APP => "ID_KIND_CONNECTED_APP",
+            Self::ID_KIND_STRATEGY => "ID_KIND_STRATEGY",
+            Self::ID_KIND_PROPOSAL => "ID_KIND_PROPOSAL",
+            Self::ID_KIND_BACKTEST => "ID_KIND_BACKTEST",
+            Self::ID_KIND_BOT => "ID_KIND_BOT",
+            Self::ID_KIND_LISTING => "ID_KIND_LISTING",
+            Self::ID_KIND_FUNDS_RETURN => "ID_KIND_FUNDS_RETURN",
+            Self::ID_KIND_CONVERSATION => "ID_KIND_CONVERSATION",
+            Self::ID_KIND_MESSAGE => "ID_KIND_MESSAGE",
+            Self::ID_KIND_ASSISTANT_RUN => "ID_KIND_ASSISTANT_RUN",
+            Self::ID_KIND_APPROVAL => "ID_KIND_APPROVAL",
+            Self::ID_KIND_MEMORY => "ID_KIND_MEMORY",
+            Self::ID_KIND_IMAGE => "ID_KIND_IMAGE",
+            Self::ID_KIND_SETUP => "ID_KIND_SETUP",
+            Self::ID_KIND_FLOW => "ID_KIND_FLOW",
+            Self::ID_KIND_API_KEY => "ID_KIND_API_KEY",
+            Self::ID_KIND_DUST_QUOTE => "ID_KIND_DUST_QUOTE",
+            Self::ID_KIND_WITHDRAW_BATCH => "ID_KIND_WITHDRAW_BATCH",
+            Self::ID_KIND_DAILY_CLAIM => "ID_KIND_DAILY_CLAIM",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ID_KIND_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::ID_KIND_UNSPECIFIED)
+            }
+            "ID_KIND_ACCOUNT" => ::core::option::Option::Some(Self::ID_KIND_ACCOUNT),
+            "ID_KIND_ORDER" => ::core::option::Option::Some(Self::ID_KIND_ORDER),
+            "ID_KIND_TRIGGER" => ::core::option::Option::Some(Self::ID_KIND_TRIGGER),
+            "ID_KIND_ORDER_LIST" => {
+                ::core::option::Option::Some(Self::ID_KIND_ORDER_LIST)
+            }
+            "ID_KIND_BATCH_REQUEST" => {
+                ::core::option::Option::Some(Self::ID_KIND_BATCH_REQUEST)
+            }
+            "ID_KIND_TRANSFER" => ::core::option::Option::Some(Self::ID_KIND_TRANSFER),
+            "ID_KIND_DUST_CONVERSION" => {
+                ::core::option::Option::Some(Self::ID_KIND_DUST_CONVERSION)
+            }
+            "ID_KIND_POLICY" => ::core::option::Option::Some(Self::ID_KIND_POLICY),
+            "ID_KIND_INVITE" => ::core::option::Option::Some(Self::ID_KIND_INVITE),
+            "ID_KIND_ADDRESS_BOOK_ENTRY" => {
+                ::core::option::Option::Some(Self::ID_KIND_ADDRESS_BOOK_ENTRY)
+            }
+            "ID_KIND_ADDRESS_BOOK_TAG" => {
+                ::core::option::Option::Some(Self::ID_KIND_ADDRESS_BOOK_TAG)
+            }
+            "ID_KIND_COUNTERPARTY" => {
+                ::core::option::Option::Some(Self::ID_KIND_COUNTERPARTY)
+            }
+            "ID_KIND_WHITELIST_ENTRY" => {
+                ::core::option::Option::Some(Self::ID_KIND_WHITELIST_ENTRY)
+            }
+            "ID_KIND_QUICK_SWAP" => {
+                ::core::option::Option::Some(Self::ID_KIND_QUICK_SWAP)
+            }
+            "ID_KIND_SWAP" => ::core::option::Option::Some(Self::ID_KIND_SWAP),
+            "ID_KIND_REFERRAL_PARTNER" => {
+                ::core::option::Option::Some(Self::ID_KIND_REFERRAL_PARTNER)
+            }
+            "ID_KIND_AUTO_WITHDRAW_RUN" => {
+                ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RUN)
+            }
+            "ID_KIND_FEE_CREDIT" => {
+                ::core::option::Option::Some(Self::ID_KIND_FEE_CREDIT)
+            }
+            "ID_KIND_ALLOWLIST_CHANGE" => {
+                ::core::option::Option::Some(Self::ID_KIND_ALLOWLIST_CHANGE)
+            }
+            "ID_KIND_PRICE_ALERT" => {
+                ::core::option::Option::Some(Self::ID_KIND_PRICE_ALERT)
+            }
+            "ID_KIND_NOTIFICATION" => {
+                ::core::option::Option::Some(Self::ID_KIND_NOTIFICATION)
+            }
+            "ID_KIND_STATUS_EVENT" => {
+                ::core::option::Option::Some(Self::ID_KIND_STATUS_EVENT)
+            }
+            "ID_KIND_CHANGELOG_CHANGE" => {
+                ::core::option::Option::Some(Self::ID_KIND_CHANGELOG_CHANGE)
+            }
+            "ID_KIND_STATEMENT_EXPORT" => {
+                ::core::option::Option::Some(Self::ID_KIND_STATEMENT_EXPORT)
+            }
+            "ID_KIND_CONNECTED_APP" => {
+                ::core::option::Option::Some(Self::ID_KIND_CONNECTED_APP)
+            }
+            "ID_KIND_STRATEGY" => ::core::option::Option::Some(Self::ID_KIND_STRATEGY),
+            "ID_KIND_PROPOSAL" => ::core::option::Option::Some(Self::ID_KIND_PROPOSAL),
+            "ID_KIND_BACKTEST" => ::core::option::Option::Some(Self::ID_KIND_BACKTEST),
+            "ID_KIND_BOT" => ::core::option::Option::Some(Self::ID_KIND_BOT),
+            "ID_KIND_LISTING" => ::core::option::Option::Some(Self::ID_KIND_LISTING),
+            "ID_KIND_FUNDS_RETURN" => {
+                ::core::option::Option::Some(Self::ID_KIND_FUNDS_RETURN)
+            }
+            "ID_KIND_CONVERSATION" => {
+                ::core::option::Option::Some(Self::ID_KIND_CONVERSATION)
+            }
+            "ID_KIND_MESSAGE" => ::core::option::Option::Some(Self::ID_KIND_MESSAGE),
+            "ID_KIND_ASSISTANT_RUN" => {
+                ::core::option::Option::Some(Self::ID_KIND_ASSISTANT_RUN)
+            }
+            "ID_KIND_APPROVAL" => ::core::option::Option::Some(Self::ID_KIND_APPROVAL),
+            "ID_KIND_MEMORY" => ::core::option::Option::Some(Self::ID_KIND_MEMORY),
+            "ID_KIND_IMAGE" => ::core::option::Option::Some(Self::ID_KIND_IMAGE),
+            "ID_KIND_SETUP" => ::core::option::Option::Some(Self::ID_KIND_SETUP),
+            "ID_KIND_FLOW" => ::core::option::Option::Some(Self::ID_KIND_FLOW),
+            "ID_KIND_API_KEY" => ::core::option::Option::Some(Self::ID_KIND_API_KEY),
+            "ID_KIND_DUST_QUOTE" => {
+                ::core::option::Option::Some(Self::ID_KIND_DUST_QUOTE)
+            }
+            "ID_KIND_WITHDRAW_BATCH" => {
+                ::core::option::Option::Some(Self::ID_KIND_WITHDRAW_BATCH)
+            }
+            "ID_KIND_DAILY_CLAIM" => {
+                ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::ID_KIND_UNSPECIFIED,
+            Self::ID_KIND_ACCOUNT,
+            Self::ID_KIND_ORDER,
+            Self::ID_KIND_TRIGGER,
+            Self::ID_KIND_ORDER_LIST,
+            Self::ID_KIND_BATCH_REQUEST,
+            Self::ID_KIND_TRANSFER,
+            Self::ID_KIND_DUST_CONVERSION,
+            Self::ID_KIND_POLICY,
+            Self::ID_KIND_INVITE,
+            Self::ID_KIND_ADDRESS_BOOK_ENTRY,
+            Self::ID_KIND_ADDRESS_BOOK_TAG,
+            Self::ID_KIND_COUNTERPARTY,
+            Self::ID_KIND_WHITELIST_ENTRY,
+            Self::ID_KIND_QUICK_SWAP,
+            Self::ID_KIND_SWAP,
+            Self::ID_KIND_REFERRAL_PARTNER,
+            Self::ID_KIND_AUTO_WITHDRAW_RUN,
+            Self::ID_KIND_FEE_CREDIT,
+            Self::ID_KIND_ALLOWLIST_CHANGE,
+            Self::ID_KIND_PRICE_ALERT,
+            Self::ID_KIND_NOTIFICATION,
+            Self::ID_KIND_STATUS_EVENT,
+            Self::ID_KIND_CHANGELOG_CHANGE,
+            Self::ID_KIND_STATEMENT_EXPORT,
+            Self::ID_KIND_CONNECTED_APP,
+            Self::ID_KIND_STRATEGY,
+            Self::ID_KIND_PROPOSAL,
+            Self::ID_KIND_BACKTEST,
+            Self::ID_KIND_BOT,
+            Self::ID_KIND_LISTING,
+            Self::ID_KIND_FUNDS_RETURN,
+            Self::ID_KIND_CONVERSATION,
+            Self::ID_KIND_MESSAGE,
+            Self::ID_KIND_ASSISTANT_RUN,
+            Self::ID_KIND_APPROVAL,
+            Self::ID_KIND_MEMORY,
+            Self::ID_KIND_IMAGE,
+            Self::ID_KIND_SETUP,
+            Self::ID_KIND_FLOW,
+            Self::ID_KIND_API_KEY,
+            Self::ID_KIND_DUST_QUOTE,
+            Self::ID_KIND_WITHDRAW_BATCH,
+            Self::ID_KIND_DAILY_CLAIM,
+        ]
+    }
+}
 #[allow(
     non_camel_case_types,
     dead_code,
@@ -440,6 +1007,37 @@ Proto enum type: `.polyester.api.AuthenticationMethod`. Cast via `EnumValue::fro
             to_json: ::buffa::extension_registry::helpers::string_to_json,
             from_json: ::buffa::extension_registry::helpers::string_from_json,
         };
+        ///Extension `id_prefix` on `.google.protobuf.EnumValueOptions` (field 50001).
+        pub const ID_PREFIX: ::buffa::Extension<
+            ::buffa::extension::codecs::StringCodec,
+        > = ::buffa::Extension::new(50001u32, "google.protobuf.EnumValueOptions");
+        #[doc(hidden)]
+        pub const __ID_PREFIX_JSON_EXT: ::buffa::type_registry::JsonExtEntry = ::buffa::type_registry::JsonExtEntry {
+            number: 50001u32,
+            full_name: "polyester.api.id_prefix",
+            extendee: "google.protobuf.EnumValueOptions",
+            to_json: ::buffa::extension_registry::helpers::string_to_json,
+            from_json: ::buffa::extension_registry::helpers::string_from_json,
+        };
+        /**Extension `id_kind` on `.google.protobuf.FieldOptions` (field 50001).
+
+Proto enum type: `.polyester.api.IdKind`. Cast via `EnumValue::from_i32`.*/
+        pub const ID_KIND: ::buffa::Extension<::buffa::extension::codecs::EnumI32> = ::buffa::Extension::new(
+            50001u32,
+            "google.protobuf.FieldOptions",
+        );
+        #[doc(hidden)]
+        pub const __ID_KIND_JSON_EXT: ::buffa::type_registry::JsonExtEntry = ::buffa::type_registry::JsonExtEntry {
+            number: 50001u32,
+            full_name: "polyester.api.id_kind",
+            extendee: "google.protobuf.FieldOptions",
+            to_json: ::buffa::extension_registry::helpers::enum_to_json::<
+                super::super::IdKind,
+            >,
+            from_json: ::buffa::extension_registry::helpers::enum_from_json::<
+                super::super::IdKind,
+            >,
+        };
     }
     /// Register this package's `Any` type entries and extension entries.
     pub fn register_types(reg: &mut ::buffa::type_registry::TypeRegistry) {
@@ -449,6 +1047,8 @@ Proto enum type: `.polyester.api.AuthenticationMethod`. Cast via `EnumValue::fro
         reg.register_json_ext(super::__buffa::ext::__AUTHENTICATION_METHODS_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ERROR_CODES_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__DOCS_GROUP_JSON_EXT);
+        reg.register_json_ext(super::__buffa::ext::__ID_PREFIX_JSON_EXT);
+        reg.register_json_ext(super::__buffa::ext::__ID_KIND_JSON_EXT);
     }
 }
 #[doc(inline)]
@@ -463,5 +1063,9 @@ pub use self::__buffa::ext::AUTHENTICATION_METHODS;
 pub use self::__buffa::ext::ERROR_CODES;
 #[doc(inline)]
 pub use self::__buffa::ext::DOCS_GROUP;
+#[doc(inline)]
+pub use self::__buffa::ext::ID_PREFIX;
+#[doc(inline)]
+pub use self::__buffa::ext::ID_KIND;
 #[doc(inline)]
 pub use self::__buffa::register_types;

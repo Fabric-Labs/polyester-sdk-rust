@@ -343,6 +343,7 @@ async fn list_sends_the_trigger_type_and_parent_order_filters() {
             (CreateTriggerType::TrailingStop, TriggerType::TRAILING_STOP),
             (CreateTriggerType::Twap, TriggerType::TWAP),
             (CreateTriggerType::Ladder, TriggerType::LADDER),
+            (CreateTriggerType::Pov, TriggerType::POV),
         ] {
             s.client
                 .triggers

@@ -4,15 +4,18 @@
 //! one it leaves out is left out here, and one it refuses is refused here.
 //!
 //! A create (and each batch create item) takes an optional ID, as REST
-//! create does (`optional_client_order_id`): empty or blank is no ID, sent as
-//! the schema's empty `clientOrderId`. A modify, batch replace, cancel or
-//! batch cancel names an order by it, as the REST key does
-//! (`require_client_style_id`): empty or blank is refused.
+//! create does (`optional_new_order_client_order_id`): empty or blank is no
+//! ID, sent as the schema's empty `clientOrderId`, and a `trg:` name is
+//! refused. A modify, batch replace, cancel or batch cancel names an order by
+//! it, as the REST key does (`require_client_style_id`): empty or blank is
+//! refused.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::errors::{Error, Result};
-use crate::services::correlation_id::{optional_client_order_id, require_client_style_id};
+use crate::services::correlation_id::{
+    optional_new_order_client_order_id, require_client_style_id,
+};
 use crate::tradews::codec;
 use crate::tradews::sbe;
 use crate::tradews::{
@@ -91,7 +94,7 @@ fn encodings(id: &str) -> Vec<(&'static str, Result<Vec<u8>>)> {
 fn rest(command: &str, id: &str) -> Result<String> {
     match command {
         "create" | "batch create" => {
-            optional_client_order_id(Some(id)).map(Option::unwrap_or_default)
+            optional_new_order_client_order_id(Some(id)).map(Option::unwrap_or_default)
         }
         _ => require_client_style_id(id, "client_order_id"),
     }
@@ -147,5 +150,39 @@ fn a_create_without_a_client_order_id_sends_it_empty() {
         let mut d = sbe::create_order_codec::CreateOrderDecoder::default().header(header, 0);
         let coordinates = d.client_order_id_decoder();
         assert_eq!(d.client_order_id_slice(coordinates), b"", "{id:?}");
+    }
+}
+
+/// A new order whose client order ID starts with `trg:`, the prefix the API
+/// reserves for the orders a trigger places, is refused before sending with
+/// the API's code, as the REST create refuses it. Commands that name an
+/// existing order by its client order ID send a trigger's name: that is how
+/// a trigger's order is modified, replaced and canceled.
+#[test]
+fn a_new_order_cannot_take_the_trigger_prefix() {
+    for id in ["trg:1", "trg:40:1", " trg:40:1 "] {
+        for (command, encoded) in encodings(id) {
+            match (command, encoded) {
+                ("create" | "batch create", Err(Error::Api { code, message, .. })) => {
+                    assert_eq!(
+                        code, "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+                        "{command} {id:?}"
+                    );
+                    assert!(message.contains("trg:"), "{command} {id:?}: {message}");
+                }
+                ("create" | "batch create", other) => panic!(
+                    "{command} {id:?}: want a refusal, got {:?}",
+                    other.map(|_| "sent")
+                ),
+                (_, encoded) => {
+                    encoded.unwrap_or_else(|err| panic!("{command} {id:?}: {err}"));
+                }
+            }
+        }
+    }
+    for id in ["TRG:1", "xtrg:1", "trg-1"] {
+        for (command, encoded) in encodings(id) {
+            encoded.unwrap_or_else(|err| panic!("{command} {id:?}: {err}"));
+        }
     }
 }

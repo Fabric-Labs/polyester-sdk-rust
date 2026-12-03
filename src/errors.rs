@@ -3733,6 +3733,65 @@ mod tests {
         assert!(err.is_request_too_large(), "{err:?}");
     }
 
+    /// A POV refusal reads the same over ConnectRPC, by its typed detail, and
+    /// over REST, by the catalog name its problem carries, as
+    /// `TWAP_DURATION_INVALID` does: the full `ERROR_CODE_` name, final.
+    #[test]
+    fn pov_refusals_read_alike_over_connect_and_rest() {
+        let problem = |code: &str| ErrorDetail {
+            type_url: crate::transport::HTTP_PROBLEM_TYPE.into(),
+            value: None,
+            debug: Some(serde_json::json!({"status": 400, "code": code})),
+        };
+        for (code, number, want) in [
+            (
+                OrderErrorCode::ERROR_CODE_POV_RATE_INVALID,
+                316,
+                "ERROR_CODE_POV_RATE_INVALID",
+            ),
+            (
+                OrderErrorCode::ERROR_CODE_POV_DURATION_INVALID,
+                317,
+                "ERROR_CODE_POV_DURATION_INVALID",
+            ),
+            (
+                OrderErrorCode::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED,
+                320,
+                "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED",
+            ),
+            (
+                OrderErrorCode::ERROR_CODE_TWAP_DURATION_INVALID,
+                266,
+                "ERROR_CODE_TWAP_DURATION_INVALID",
+            ),
+        ] {
+            assert_eq!(code.to_i32(), number, "{want}");
+            let connect = map_connect_error(
+                ConnectError::new(ErrorCode::InvalidArgument, "refused").with_detail(
+                    ErrorDetail::from_message(
+                        "orders.v1.ErrorDetail",
+                        &OrderErrorDetail {
+                            code: code.into(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            );
+            let name = want.trim_start_matches("ERROR_CODE_");
+            let rest = map_connect_error(
+                ConnectError::new(ErrorCode::InvalidArgument, name).with_detail(problem(name)),
+            );
+            for (path, err) in [("connect", connect), ("rest", rest)] {
+                assert!(
+                    matches!(&err, Error::Api { code, .. } if code == want),
+                    "{path}: {err:?}"
+                );
+                assert!(!err.is_retryable(), "{path}: {err:?}");
+                assert!(!err.mutation_outcome_unknown(), "{path}: {err:?}");
+            }
+        }
+    }
+
     #[test]
     fn admin_key_and_connected_app_codes_are_the_contract_names() {
         for (constant, code) in [

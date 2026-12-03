@@ -93,6 +93,8 @@ mod orders_and_batches;
 mod orders_cancel_all;
 #[path = "orders_lineage_filter/mod.rs"]
 mod orders_lineage_filter;
+#[path = "pov_triggers/mod.rs"]
+mod pov_triggers;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
 #[path = "public_id_strings/mod.rs"]
@@ -111,6 +113,8 @@ mod readable_error_bodies;
 mod recv_window_replay;
 #[path = "request_size_rate_limit/mod.rs"]
 mod request_size_rate_limit;
+#[path = "reserved_client_order_id/mod.rs"]
+mod reserved_client_order_id;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
 #[path = "signed_redirects/mod.rs"]
@@ -6863,6 +6867,7 @@ async fn trigger_option_applicability() {
         CreateTriggerType::TrailingStop,
         CreateTriggerType::Twap,
         CreateTriggerType::Ladder,
+        CreateTriggerType::Pov,
     ];
     let fields = [
         "trailing_distance_ticks",
@@ -6876,6 +6881,8 @@ async fn trigger_option_applicability() {
         "ladder_distribution",
         "trigger_price",
         "trigger_price_source",
+        "pov_participation_rate_bps",
+        "pov_duration_ms",
     ];
     let mut failures = Vec::new();
     let mut executed = 0;
@@ -6890,8 +6897,8 @@ async fn trigger_option_applicability() {
                 Some(1),
             )
             .unwrap();
-            // A ladder places limit orders only.
-            let order_type = if kind == CreateTriggerType::Ladder {
+            // A ladder and a POV place limit orders only.
+            let order_type = if matches!(kind, CreateTriggerType::Ladder | CreateTriggerType::Pov) {
                 CreateOrderType::Limit
             } else {
                 CreateOrderType::Market
@@ -6913,6 +6920,11 @@ async fn trigger_option_applicability() {
                     params.ladder_price_max =
                         Some(Price::from_ticks(110_000_000_000, Some("BTC-USDT".into())).unwrap());
                     params.ladder_levels = Some(4);
+                }
+                CreateTriggerType::Pov => {
+                    params.limit_price = Some(price());
+                    params.pov_participation_rate_bps = Some(1000);
+                    params.pov_duration_ms = Some(3_600_000);
                 }
             }
             let allowed = match field {
@@ -6963,7 +6975,20 @@ async fn trigger_option_applicability() {
                 }
                 "trigger_price_source" => {
                     params.trigger_price_source = Some("index".into());
-                    !matches!(kind, CreateTriggerType::Twap | CreateTriggerType::Ladder)
+                    !matches!(
+                        kind,
+                        CreateTriggerType::Twap
+                            | CreateTriggerType::Ladder
+                            | CreateTriggerType::Pov
+                    )
+                }
+                "pov_participation_rate_bps" => {
+                    params.pov_participation_rate_bps = Some(1000);
+                    kind == CreateTriggerType::Pov
+                }
+                "pov_duration_ms" => {
+                    params.pov_duration_ms = Some(3_600_000);
+                    kind == CreateTriggerType::Pov
                 }
                 _ => unreachable!(),
             };
@@ -6995,10 +7020,11 @@ async fn trigger_option_applicability() {
                 trigger_intent::Strategy::Twap(s) => match field {"twap_duration_ms"=>assert_eq!(s.duration_ms,60000),"twap_slice_interval_ms"=>assert_eq!(s.slice_interval_ms,10000),_=>panic!("unexpected twap control")},
                 trigger_intent::Strategy::Ladder(s) => match field {"ladder_price_min"=>assert_eq!(s.price_min_ticks,90_000_000_000),"ladder_price_max"=>assert_eq!(s.price_max_ticks,110_000_000_000),"ladder_levels"|"ladder_distribution"=>assert_eq!(s.levels,4),_=>panic!("unexpected ladder control")},
                 trigger_intent::Strategy::StopLoss(s)|trigger_intent::Strategy::TakeProfit(s) => match field {"trigger_price"=>assert_eq!(s.trigger_price_ticks,90_000_000_000),"trigger_price_source"=>assert_eq!(s.trigger_price_source,polyester::proto::orders::v1::TriggerPriceSource::IndexPrice),_=>panic!("unexpected conditional control")},
+                trigger_intent::Strategy::Pov(s) => match field {"pov_participation_rate_bps"=>assert_eq!(s.participation_rate_bps,1000),"pov_duration_ms"=>assert_eq!(s.duration_ms,3_600_000),_=>panic!("unexpected pov control")},
             }
         }
     }
-    assert_eq!(executed, 55);
+    assert_eq!(executed, 78);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -7032,6 +7058,10 @@ fn trigger_applicability_params(
             p.ladder_price_min = Some(price(90_000_000_000));
             p.ladder_price_max = Some(price(110_000_000_000));
             p.ladder_levels = Some(4);
+        }
+        CreateTriggerType::Pov => {
+            p.pov_participation_rate_bps = Some(1000);
+            p.pov_duration_ms = Some(3_600_000);
         }
     }
     p
@@ -7075,14 +7105,18 @@ async fn trigger_execution_applicability() {
         CreateTriggerType::TrailingStop,
         CreateTriggerType::Twap,
         CreateTriggerType::Ladder,
+        CreateTriggerType::Pov,
     ] {
         for order_type in [CreateOrderType::Market, CreateOrderType::Limit] {
             if kind == CreateTriggerType::TrailingStop && order_type == CreateOrderType::Limit {
                 continue;
             }
-            // A market ladder is refused whatever its options (see
-            // trigger_reads_and_filters); its limit options are checked here.
-            if kind == CreateTriggerType::Ladder && order_type == CreateOrderType::Market {
+            // A market ladder or POV is refused whatever its options (see
+            // trigger_reads_and_filters and pov_triggers); their limit
+            // options are checked here.
+            if matches!(kind, CreateTriggerType::Ladder | CreateTriggerType::Pov)
+                && order_type == CreateOrderType::Market
+            {
                 continue;
             }
             for field in [
@@ -7152,6 +7186,10 @@ async fn trigger_execution_applicability() {
                 assert_eq!(requests.len(), 1);
                 match requests[0].trigger.strategy.as_ref().unwrap() {
                     trigger_intent::Strategy::Ladder(s) => assert!(s.post_only),
+                    trigger_intent::Strategy::Pov(s) => {
+                        assert_eq!(field, "limit_price");
+                        assert_eq!(s.limit_price_ticks, 100_000_000_000);
+                    }
                     trigger_intent::Strategy::TrailingStop(s) => match field {
                         "max_slippage_ticks" => assert!(matches!(
                             s.max_slippage,
@@ -7211,8 +7249,9 @@ async fn trigger_execution_applicability() {
             }
         }
     }
-    // 9 kind/order-type pairs (a market ladder is refused outright) x 5 fields.
-    assert_eq!(executed, 40);
+    // 9 kind/order-type pairs (a market ladder or POV is refused outright) x 5
+    // fields.
+    assert_eq!(executed, 45);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
