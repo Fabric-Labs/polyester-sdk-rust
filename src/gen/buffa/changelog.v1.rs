@@ -2117,6 +2117,287 @@ pub const __SECTION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
     from_json: ::buffa::type_registry::any_from_json::<Section>,
     is_wkt: false,
 };
+/// PostArtwork is the banner artwork of a post. Draw document_json when it is
+/// set and can be drawn, otherwise the preset preset_id with seed. image_url,
+/// when set, is a picture of the same artwork to show until it is drawn and
+/// whenever it cannot be. og_image_url, when set, is a picture of it cropped
+/// for link previews.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PostArtwork {
+    /// Artwork preset, for example "vortex". Lowercase letters, digits and
+    /// hyphens, at most 64 characters.
+    ///
+    /// Field 1: `preset_id`
+    #[serde(
+        rename = "presetId",
+        alias = "preset_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub preset_id: ::buffa::alloc::string::String,
+    /// Seed the preset is drawn with: a whole number from 0 to 4294967295, in
+    /// decimal digits without leading zeros.
+    ///
+    /// Field 2: `seed`
+    #[serde(
+        rename = "seed",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub seed: ::buffa::alloc::string::String,
+    /// Scene document of the artwork, a JSON object serialized as a JSON string
+    /// of at most 262144 bytes. Parse it to draw it; its version key says which
+    /// scene format it uses. Omitted when the artwork is only a preset.
+    ///
+    /// Field 3: `document_json`
+    #[serde(
+        rename = "documentJson",
+        alias = "document_json",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub document_json: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Absolute https URL of a picture of the artwork, cropped as the banner.
+    /// Omitted when absent.
+    ///
+    /// Field 4: `image_url`
+    #[serde(
+        rename = "imageUrl",
+        alias = "image_url",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub image_url: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Absolute https URL of a picture of the artwork cropped for link previews.
+    /// Omitted when absent.
+    ///
+    /// Field 5: `og_image_url`
+    #[serde(
+        rename = "ogImageUrl",
+        alias = "og_image_url",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub og_image_url: ::core::option::Option<::buffa::alloc::string::String>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PostArtwork {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PostArtwork")
+            .field("preset_id", &self.preset_id)
+            .field("seed", &self.seed)
+            .field("document_json", &self.document_json)
+            .field("image_url", &self.image_url)
+            .field("og_image_url", &self.og_image_url)
+            .finish()
+    }
+}
+impl PostArtwork {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/changelog.v1.PostArtwork";
+}
+impl PostArtwork {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::document_json`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_document_json(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.document_json = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::image_url`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_image_url(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.image_url = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::og_image_url`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_og_image_url(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.og_image_url = Some(value.into());
+        self
+    }
+}
+::buffa::impl_default_instance!(PostArtwork);
+impl ::buffa::MessageName for PostArtwork {
+    const PACKAGE: &'static str = "changelog.v1";
+    const NAME: &'static str = "PostArtwork";
+    const FULL_NAME: &'static str = "changelog.v1.PostArtwork";
+    const TYPE_URL: &'static str = "type.googleapis.com/changelog.v1.PostArtwork";
+}
+impl ::buffa::Message for PostArtwork {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.preset_id.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.preset_id) as u32;
+        }
+        if !self.seed.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.seed) as u32;
+        }
+        if let Some(ref v) = self.document_json {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.image_url {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.og_image_url {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.preset_id.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.preset_id, buf);
+        }
+        if !self.seed.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.seed, buf);
+        }
+        if let Some(ref v) = self.document_json {
+            ::buffa::types::put_string_field(3u32, v, buf);
+        }
+        if let Some(ref v) = self.image_url {
+            ::buffa::types::put_string_field(4u32, v, buf);
+        }
+        if let Some(ref v) = self.og_image_url {
+            ::buffa::types::put_string_field(5u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.preset_id, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.seed, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .document_json
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .image_url
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .og_image_url
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.preset_id.clear();
+        self.seed.clear();
+        self.document_json = ::core::option::Option::None;
+        self.image_url = ::core::option::Option::None;
+        self.og_image_url = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PostArtwork {
+    const PROTO_FQN: &'static str = "changelog.v1.PostArtwork";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PostArtwork {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __POST_ARTWORK_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/changelog.v1.PostArtwork",
+    to_json: ::buffa::type_registry::any_to_json::<PostArtwork>,
+    from_json: ::buffa::type_registry::any_from_json::<PostArtwork>,
+    is_wkt: false,
+};
 /// PostSummary describes one published post without its changes.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -2294,6 +2575,16 @@ pub struct PostSummary {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub deployment_group_slug: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Banner artwork of the post. Omitted when the post has none; only release
+    /// posts carry one. It can be set, replaced or removed without a new
+    /// revision.
+    ///
+    /// Field 17: `artwork`
+    #[serde(
+        rename = "artwork",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub artwork: ::buffa::MessageField<PostArtwork>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2317,6 +2608,7 @@ impl ::core::fmt::Debug for PostSummary {
             .field("release_version", &self.release_version)
             .field("environments", &self.environments)
             .field("deployment_group_slug", &self.deployment_group_slug)
+            .field("artwork", &self.artwork)
             .finish()
     }
 }
@@ -2445,6 +2737,14 @@ impl ::buffa::Message for PostSummary {
         if let Some(ref v) = self.deployment_group_slug {
             size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
         }
+        if self.artwork.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.artwork.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -2506,6 +2806,10 @@ impl ::buffa::Message for PostSummary {
         }
         if let Some(ref v) = self.deployment_group_slug {
             ::buffa::types::put_string_field(16u32, v, buf);
+        }
+        if self.artwork.is_set() {
+            ::buffa::types::put_len_delimited_header(17u32, __cache.consume_next(), buf);
+            self.artwork.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -2656,6 +2960,17 @@ impl ::buffa::Message for PostSummary {
                     buf,
                 )?;
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.artwork.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2680,6 +2995,7 @@ impl ::buffa::Message for PostSummary {
         self.release_version = ::core::option::Option::None;
         self.environments.clear();
         self.deployment_group_slug = ::core::option::Option::None;
+        self.artwork = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7951,6 +8267,400 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// PostArtwork is the banner artwork of a post. Draw document_json when it is
+        /// set and can be drawn, otherwise the preset preset_id with seed. image_url,
+        /// when set, is a picture of the same artwork to show until it is drawn and
+        /// whenever it cannot be. og_image_url, when set, is a picture of it cropped
+        /// for link previews.
+        #[derive(Clone, Debug, Default)]
+        pub struct PostArtworkView<'a> {
+            /// Artwork preset, for example "vortex". Lowercase letters, digits and
+            /// hyphens, at most 64 characters.
+            ///
+            /// Field 1: `preset_id`
+            pub preset_id: &'a str,
+            /// Seed the preset is drawn with: a whole number from 0 to 4294967295, in
+            /// decimal digits without leading zeros.
+            ///
+            /// Field 2: `seed`
+            pub seed: &'a str,
+            /// Scene document of the artwork, a JSON object serialized as a JSON string
+            /// of at most 262144 bytes. Parse it to draw it; its version key says which
+            /// scene format it uses. Omitted when the artwork is only a preset.
+            ///
+            /// Field 3: `document_json`
+            pub document_json: ::core::option::Option<&'a str>,
+            /// Absolute https URL of a picture of the artwork, cropped as the banner.
+            /// Omitted when absent.
+            ///
+            /// Field 4: `image_url`
+            pub image_url: ::core::option::Option<&'a str>,
+            /// Absolute https URL of a picture of the artwork cropped for link previews.
+            /// Omitted when absent.
+            ///
+            /// Field 5: `og_image_url`
+            pub og_image_url: ::core::option::Option<&'a str>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PostArtworkView<'a> {
+            type Owned = super::super::PostArtwork;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.preset_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.seed = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.document_json = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.image_url = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.og_image_url = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PostArtwork,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PostArtwork,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PostArtwork {
+                    preset_id: self.preset_id.to_string(),
+                    seed: self.seed.to_string(),
+                    document_json: self.document_json.map(|s| s.to_string()),
+                    image_url: self.image_url.map(|s| s.to_string()),
+                    og_image_url: self.og_image_url.map(|s| s.to_string()),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PostArtworkView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.preset_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.preset_id) as u32;
+                }
+                if !self.seed.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.seed) as u32;
+                }
+                if let Some(ref v) = self.document_json {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.image_url {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.og_image_url {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.preset_id.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.preset_id, buf);
+                }
+                if !self.seed.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.seed, buf);
+                }
+                if let Some(ref v) = self.document_json {
+                    ::buffa::types::put_string_field(3u32, v, buf);
+                }
+                if let Some(ref v) = self.image_url {
+                    ::buffa::types::put_string_field(4u32, v, buf);
+                }
+                if let Some(ref v) = self.og_image_url {
+                    ::buffa::types::put_string_field(5u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PostArtworkView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.preset_id) {
+                    __map.serialize_entry("presetId", self.preset_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.seed) {
+                    __map.serialize_entry("seed", self.seed)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.document_json {
+                    __map.serialize_entry("documentJson", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.image_url {
+                    __map.serialize_entry("imageUrl", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.og_image_url {
+                    __map.serialize_entry("ogImageUrl", __v)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PostArtworkView<'a> {
+            const PACKAGE: &'static str = "changelog.v1";
+            const NAME: &'static str = "PostArtwork";
+            const FULL_NAME: &'static str = "changelog.v1.PostArtwork";
+            const TYPE_URL: &'static str = "type.googleapis.com/changelog.v1.PostArtwork";
+        }
+        ::buffa::impl_default_view_instance!(PostArtworkView);
+        ::buffa::impl_view_reborrow!(PostArtworkView);
+        /** Self-contained, `'static` owned view of a `PostArtwork` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PostArtworkView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PostArtworkView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PostArtworkOwnedView(::buffa::OwnedView<PostArtworkView<'static>>);
+        impl PostArtworkOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PostArtworkOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PostArtworkOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PostArtwork,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PostArtworkOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PostArtworkView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PostArtworkView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PostArtwork,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Artwork preset, for example "vortex". Lowercase letters, digits and
+            /// hyphens, at most 64 characters.
+            ///
+            /// Field 1: `preset_id`
+            #[must_use]
+            pub fn preset_id(&self) -> &'_ str {
+                self.0.reborrow().preset_id
+            }
+            /// Seed the preset is drawn with: a whole number from 0 to 4294967295, in
+            /// decimal digits without leading zeros.
+            ///
+            /// Field 2: `seed`
+            #[must_use]
+            pub fn seed(&self) -> &'_ str {
+                self.0.reborrow().seed
+            }
+            /// Scene document of the artwork, a JSON object serialized as a JSON string
+            /// of at most 262144 bytes. Parse it to draw it; its version key says which
+            /// scene format it uses. Omitted when the artwork is only a preset.
+            ///
+            /// Field 3: `document_json`
+            #[must_use]
+            pub fn document_json(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().document_json
+            }
+            /// Absolute https URL of a picture of the artwork, cropped as the banner.
+            /// Omitted when absent.
+            ///
+            /// Field 4: `image_url`
+            #[must_use]
+            pub fn image_url(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().image_url
+            }
+            /// Absolute https URL of a picture of the artwork cropped for link previews.
+            /// Omitted when absent.
+            ///
+            /// Field 5: `og_image_url`
+            #[must_use]
+            pub fn og_image_url(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().og_image_url
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PostArtworkView<'static>>>
+        for PostArtworkOwnedView {
+            fn from(inner: ::buffa::OwnedView<PostArtworkView<'static>>) -> Self {
+                PostArtworkOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PostArtworkOwnedView>
+        for ::buffa::OwnedView<PostArtworkView<'static>> {
+            fn from(wrapper: PostArtworkOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PostArtworkView<'static>>>
+        for PostArtworkOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PostArtworkView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PostArtwork {
+            type View<'a> = PostArtworkView<'a>;
+            type ViewHandle = PostArtworkOwnedView;
+        }
+        impl ::serde::Serialize for PostArtworkOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// PostSummary describes one published post without its changes.
         #[derive(Clone, Debug, Default)]
         pub struct PostSummaryView<'a> {
@@ -8047,6 +8757,14 @@ pub mod __buffa {
             ///
             /// Field 16: `deployment_group_slug`
             pub deployment_group_slug: ::core::option::Option<&'a str>,
+            /// Banner artwork of the post. Omitted when the post has none; only release
+            /// posts carry one. It can be set, replaced or removed without a new
+            /// revision.
+            ///
+            /// Field 17: `artwork`
+            pub artwork: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PostArtworkView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PostSummaryView<'a> {
@@ -8251,6 +8969,31 @@ pub mod __buffa {
                             ::buffa::types::borrow_str(&mut cur)?,
                         );
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.artwork.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.artwork = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PostArtworkView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     15u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -8338,6 +9081,14 @@ pub mod __buffa {
                     deployment_group_slug: self
                         .deployment_group_slug
                         .map(|s| s.to_string()),
+                    artwork: match self.artwork.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::PostArtwork,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -8446,6 +9197,14 @@ pub mod __buffa {
                 if let Some(ref v) = self.deployment_group_slug {
                     size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
+                if self.artwork.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.artwork.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -8532,6 +9291,14 @@ pub mod __buffa {
                 }
                 if let Some(ref v) = self.deployment_group_slug {
                     ::buffa::types::put_string_field(16u32, v, buf);
+                }
+                if self.artwork.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        17u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.artwork.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -8656,6 +9423,11 @@ pub mod __buffa {
                 }
                 if let ::core::option::Option::Some(__v) = self.deployment_group_slug {
                     __map.serialize_entry("deploymentGroupSlug", __v)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.artwork.as_option() {
+                        __map.serialize_entry("artwork", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -8899,6 +9671,19 @@ pub mod __buffa {
             #[must_use]
             pub fn deployment_group_slug(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().deployment_group_slug
+            }
+            /// Banner artwork of the post. Omitted when the post has none; only release
+            /// posts carry one. It can be set, replaced or removed without a new
+            /// revision.
+            ///
+            /// Field 17: `artwork`
+            #[must_use]
+            pub fn artwork(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PostArtworkView<'_>,
+            > {
+                &self.0.reborrow().artwork
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<PostSummaryView<'static>>>
@@ -15544,6 +16329,7 @@ pub mod __buffa {
         reg.register_json_any(super::__CHANGE_EXCEPTION_JSON_ANY);
         reg.register_json_any(super::__CHANGE_JSON_ANY);
         reg.register_json_any(super::__SECTION_JSON_ANY);
+        reg.register_json_any(super::__POST_ARTWORK_JSON_ANY);
         reg.register_json_any(super::__POST_SUMMARY_JSON_ANY);
         reg.register_json_any(super::__POST_JSON_ANY);
         reg.register_json_any(super::__LIST_POSTS_REQUEST_JSON_ANY);
@@ -15580,6 +16366,10 @@ pub use self::__buffa::view::ChangeOwnedView;
 pub use self::__buffa::view::SectionView;
 #[doc(inline)]
 pub use self::__buffa::view::SectionOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PostArtworkView;
+#[doc(inline)]
+pub use self::__buffa::view::PostArtworkOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::PostSummaryView;
 #[doc(inline)]

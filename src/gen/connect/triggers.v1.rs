@@ -497,7 +497,7 @@ pub const TRIGGERS_SERVICE_RESUME_TRIGGER_SPEC: ::connectrpc::Spec = ::connectrp
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait TriggersService: Send + Sync + 'static {
-    /// Create a standalone trigger (stop order, TWAP, ladder).
+    /// Create a standalone trigger (stop order, TWAP, ladder, POV).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -657,14 +657,15 @@ pub trait TriggersService: Send + Sync + 'static {
         >,
     > + Send;
     /// Cancel a trigger: a standalone stop-loss, take-profit, trailing stop,
-    /// TWAP or ladder, or an order's attached leg. Canceling a TWAP or a ladder
-    /// also cancels its open child orders.
+    /// TWAP, ladder or POV, or an order's attached leg. Canceling a TWAP or a
+    /// ladder also cancels its open child orders; a POV's slices are
+    /// immediate-or-cancel and never rest, so it leaves none.
     /// To cancel many triggers in one request, use CancelAllTriggers, which
     /// cancels every trigger matching symbols, side and trigger types and no
     /// order. OrdersService.CancelAllOrders and the dead-man switch
     /// (OrdersService.CancelAllAfter) cancel triggers only with
-    /// `include_triggers`; without it, armed stops and running TWAPs can still
-    /// place orders after either.
+    /// `include_triggers`; without it, armed stops and running TWAPs and POVs
+    /// can still place orders after either.
     /// A trigger that has ended (completed, canceled or failed) answers a
     /// cancel with ERROR_CODE_TRIGGER_STATUS_INVALID for at least 60 s after it
     /// ends, including a repeat of a cancel that succeeded and a cancel retried

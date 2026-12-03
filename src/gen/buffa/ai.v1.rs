@@ -7765,7 +7765,8 @@ pub const __TEXT_DELTA_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
 };
 /// DiscardPartial withdraws answer text that is about to be written again. The
 /// assistant was interrupted while writing and regenerates its answer from an
-/// earlier point; the regenerated text follows in later TextDelta events.
+/// earlier point, or it puts a strategy's not-working status first at the end of
+/// a run; the regenerated text follows in later TextDelta events.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -38184,7 +38185,8 @@ pub mod __buffa {
         }
         /// DiscardPartial withdraws answer text that is about to be written again. The
         /// assistant was interrupted while writing and regenerates its answer from an
-        /// earlier point; the regenerated text follows in later TextDelta events.
+        /// earlier point, or it puts a strategy's not-working status first at the end of
+        /// a run; the regenerated text follows in later TextDelta events.
         #[derive(Clone, Debug, Default)]
         pub struct DiscardPartialView<'a> {
             /// Drop the text of every TextDelta of this run whose seq is equal to or

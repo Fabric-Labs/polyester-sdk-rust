@@ -1043,7 +1043,10 @@ pub enum ErrorCode {
     ERROR_CODE_MODIFICATION_REQUIRES_REPLACE = 35i32,
     /// Idempotency key was reused with a different payload.
     ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE = 36i32,
-    /// MARKET BUY cannot be reserved because no reference/top-of-book price is available.
+    /// No reference/top-of-book price is available: a MARKET BUY cannot be
+    /// reserved without a reference price, and a BUY order with an attached
+    /// trailing-stop sell exit cannot be valued at preview or submit when there is
+    /// no best bid and no activation price.
     ERROR_CODE_MARKET_PRICE_UNAVAILABLE = 37i32,
     /// Pair exists but is not listed yet.
     ERROR_CODE_PAIR_NOT_LISTED_YET = 50i32,
@@ -1179,13 +1182,14 @@ pub enum ErrorCode {
     /// smaller quantity, or the same order once less quantity rests at that
     /// price, is accepted.
     ERROR_CODE_PRICE_LEVEL_QUANTITY_LIMIT = 127i32,
-    /// The market order carried no client reference price, and the pair's reference
-    /// quote (top of book) was older than its freshness bound when the order was
-    /// admitted.
+    /// The pair's reference quote (top of book) was older than its freshness bound
+    /// at admission: for a market order without a client reference price, or a BUY
+    /// order with an attached trailing-stop sell exit and no activation price.
     ERROR_CODE_MARKET_QUOTE_STALE = 200i32,
-    /// The market order carried no client reference price, and the pair's reference
-    /// quote could not be used to price it, for example because it postdated the
-    /// order or carried an invalid price.
+    /// The pair's reference quote could not be used to price the order, for
+    /// example because it postdated the order or carried an invalid price: for a
+    /// market order without a client reference price, or a BUY order with an
+    /// attached trailing-stop sell exit and no activation price.
     ERROR_CODE_MARKET_QUOTE_UNHEALTHY = 201i32,
     /// The time in force, or its expiry time, is not accepted for this order or for
     /// a trigger's child order type.
@@ -1229,7 +1233,8 @@ pub enum ErrorCode {
     /// The replacement order identifier equals the identifier of the order it
     /// replaces.
     ERROR_CODE_REPLACE_ONTO_OWN_ID = 216i32,
-    /// The client order ID is longer than 36 bytes or otherwise not valid.
+    /// The client order ID is longer than 36 bytes, starts with the prefix
+    /// trg: reserved for orders that triggers place, or is otherwise not valid.
     ERROR_CODE_INVALID_CLIENT_ORDER_ID = 217i32,
     /// The account used every order identifier available to it in this market.
     /// Retrying does not help; contact support.
@@ -1448,8 +1453,9 @@ pub enum ErrorCode {
     /// market, attached take-profit, stop-loss and trailing legs included.
     /// Nothing changed; retry once one of them ends.
     ERROR_CODE_MARKET_TRIGGER_LIMIT_EXCEEDED = 293i32,
-    /// The account already has the most TWAP orders one account may have on
-    /// this market. Nothing changed; retry once one of them ends.
+    /// The account already has the most TWAP and POV orders, counted together,
+    /// one account may have on this market. Nothing changed; retry once one of
+    /// them ends.
     ERROR_CODE_MARKET_TWAP_LIMIT_EXCEEDED = 294i32,
     /// The account already has the most ladder orders one account may have on
     /// this market. Nothing changed; retry once one of them ends.
@@ -1542,7 +1548,7 @@ pub enum ErrorCode {
     ERROR_CODE_CONDITION_FLAGS_INVALID = 91i32,
     /// The trigger set a condition parameter its condition does not take.
     ERROR_CODE_CONDITION_PARAMETER_SET = 92i32,
-    /// The market had no room for another TWAP order.
+    /// The market had no room for another TWAP or POV order.
     ERROR_CODE_TWAP_CAPACITY_REACHED = 93i32,
     /// The trigger's child order did not match the order the trigger requested,
     /// so the trigger failed and the child order was canceled.
@@ -1591,6 +1597,15 @@ pub enum ErrorCode {
     /// left the order as it was, and a replacement's successor never exists.
     /// Send a new batch with the current quote.
     ERROR_CODE_MODIFY_APPLY_EXPIRED = 319i32,
+    /// A POV trigger's participation rate is outside 100 to 5000 basis points
+    /// (1% to 50%). Nothing changed.
+    ERROR_CODE_POV_RATE_INVALID = 316i32,
+    /// A POV trigger's duration is outside 60000 to 86400000 milliseconds
+    /// (1 minute to 24 hours). Nothing changed.
+    ERROR_CODE_POV_DURATION_INVALID = 317i32,
+    /// A POV trigger has no positive limit price; both a BUY and a SELL POV
+    /// need one. Nothing changed.
+    ERROR_CODE_POV_LIMIT_PRICE_REQUIRED = 320i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2217,6 +2232,15 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_MODIFY_APPLY_EXPIRED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ModifyApplyExpired: Self = Self::ERROR_CODE_MODIFY_APPLY_EXPIRED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_POV_RATE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PovRateInvalid: Self = Self::ERROR_CODE_POV_RATE_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_POV_DURATION_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PovDurationInvalid: Self = Self::ERROR_CODE_POV_DURATION_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PovLimitPriceRequired: Self = Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -2866,6 +2890,11 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::ERROR_CODE_CLIENT_LIST_ID_INVALID)
             }
             319i32 => ::core::option::Option::Some(Self::ERROR_CODE_MODIFY_APPLY_EXPIRED),
+            316i32 => ::core::option::Option::Some(Self::ERROR_CODE_POV_RATE_INVALID),
+            317i32 => ::core::option::Option::Some(Self::ERROR_CODE_POV_DURATION_INVALID),
+            320i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -3308,6 +3337,11 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_CLIENT_LIST_ID_INVALID"
             }
             Self::ERROR_CODE_MODIFY_APPLY_EXPIRED => "ERROR_CODE_MODIFY_APPLY_EXPIRED",
+            Self::ERROR_CODE_POV_RATE_INVALID => "ERROR_CODE_POV_RATE_INVALID",
+            Self::ERROR_CODE_POV_DURATION_INVALID => "ERROR_CODE_POV_DURATION_INVALID",
+            Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED => {
+                "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4038,6 +4072,15 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_MODIFY_APPLY_EXPIRED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_MODIFY_APPLY_EXPIRED)
             }
+            "ERROR_CODE_POV_RATE_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POV_RATE_INVALID)
+            }
+            "ERROR_CODE_POV_DURATION_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POV_DURATION_INVALID)
+            }
+            "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -4251,6 +4294,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_TRIGGER_ACTIVATION_PRICE_NOT_MODIFIABLE,
             Self::ERROR_CODE_CLIENT_LIST_ID_INVALID,
             Self::ERROR_CODE_MODIFY_APPLY_EXPIRED,
+            Self::ERROR_CODE_POV_RATE_INVALID,
+            Self::ERROR_CODE_POV_DURATION_INVALID,
+            Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED,
         ]
     }
 }
@@ -6479,7 +6525,9 @@ pub struct OrderIntent {
     /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
     /// same payload. This identifier enables GetOrder reconciliation after a
     /// timeout; it does not provide exact replay. At most 36 ASCII characters
-    /// using letters, digits, period, underscore, colon, slash, or hyphen.
+    /// using letters, digits, period, underscore, colon, slash, or hyphen. The
+    /// prefix trg: is reserved for orders that triggers place: an identifier
+    /// starting with it is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
     ///
     /// Field 20: `client_order_id`
     #[serde(
@@ -11247,13 +11295,21 @@ pub mod trailing_stop_policy {
 /// execute: a buy-back at its maximum price (a market exit's slippage bound
 /// above its trigger price, a limit exit's limit price, a trailing stop's limit
 /// price), a market sell exit at its slippage bound below its trigger price, a
-/// limit sell exit at its limit price, and a trailing sell exit by its quantity
-/// alone. An order, or a ModifyOrder, whose leg could never meet them is
-/// rejected with that check's code (ERROR_CODE_MIN_QTY,
+/// limit sell exit at its limit price, and a trailing sell exit at its initial
+/// protected exit price on preview and submit (starting from its activation
+/// price when set, otherwise the best bid, minus the trailing distance and then
+/// its slippage cap or the pair's default sell protection, with the same tick
+/// and quantity rounding as the executable exit; ModifyOrder checks it by
+/// quantity alone). An order, or a ModifyOrder, whose leg could never meet them
+/// is rejected with that check's code (ERROR_CODE_MIN_QTY,
 /// ERROR_CODE_QTY_STEP_SIZE or ERROR_CODE_MIN_NOTIONAL), as for the order
 /// itself, and its ErrorDetail names the leg with a field violation on its
 /// attached-risk field (take_profit, stop_loss or trailing_stop) whose rule is
-/// that code. Nothing is placed or changed.
+/// that code. On preview and submit, an attached trailing sell exit with neither
+/// an activation price nor a best bid is rejected with
+/// ERROR_CODE_MARKET_PRICE_UNAVAILABLE on trailing_stop. A fire-time minimum
+/// check still applies if prices move after admission. Nothing is placed or
+/// changed.
 ///
 /// A buy's take-profit trigger price must be above its parent's price and its
 /// stop-loss trigger price below it, so the take-profit is above the stop-loss;
@@ -11302,9 +11358,9 @@ pub mod trailing_stop_policy {
 /// below the minimum quantity); its quantity shows the filled quantity,
 /// rounded down to the pair's quantity step, that it was checked at. The
 /// parent's other legs whose exits meet the minimums stay active and protect
-/// that quantity. A trailing sell exit has no price to value it at, so only the
-/// minimum quantity is checked when the parent ends; if it would be below
-/// the minimum order value when it fires, it ends failed with
+/// that quantity. A trailing sell exit has no fixed trigger price once live, so
+/// only the minimum quantity is checked when the parent ends; if it would be
+/// below the minimum order value when it fires, it ends failed with
 /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL then. For example, with a minimum
 /// order value of 5, a buy that fills 0.071 at 70 and then ends keeps its
 /// take-profit at 90 (an exit worth about 6.39) and fails its stop-loss at
@@ -15220,7 +15276,9 @@ pub struct ModifyOrderRequest {
     /// new total quantity at or below the order's filled quantity ends the order
     /// with no successor (see ModifyBehavior), so no order takes this client
     /// order ID. At most 36 ASCII characters using letters, digits, period,
-    /// underscore, colon, slash, or hyphen.
+    /// underscore, colon, slash, or hyphen. A new identifier starting with the
+    /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
+    /// an order a trigger placed may keep its own.
     ///
     /// Field 9: `new_client_order_id`
     #[serde(
@@ -16248,7 +16306,9 @@ pub struct BatchReplaceOrderItem {
     /// or below the order's filled quantity when the item applies ends the order
     /// with no successor, so no order takes this client order ID. At most 36
     /// ASCII characters using letters, digits, period, underscore, colon, slash,
-    /// or hyphen.
+    /// or hyphen. A new identifier starting with the reserved prefix trg: is
+    /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
+    /// placed may keep its own.
     ///
     /// Field 6: `new_client_order_id`
     #[serde(
@@ -19771,6 +19831,9 @@ pub enum OrderTriggerType {
     TWAP = 4i32,
     /// Order was generated by a ladder execution trigger.
     LADDER = 5i32,
+    /// Order was generated by a percent-of-volume (POV) trigger: one of its
+    /// immediate-or-cancel limit slices.
+    POV = 6i32,
 }
 impl OrderTriggerType {
     ///Idiomatic alias for [`Self::ORDER_TRIGGER_TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19791,6 +19854,9 @@ impl OrderTriggerType {
     ///Idiomatic alias for [`Self::LADDER`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Ladder: Self = Self::LADDER;
+    ///Idiomatic alias for [`Self::POV`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Pov: Self = Self::POV;
 }
 impl ::core::default::Default for OrderTriggerType {
     fn default() -> Self {
@@ -19894,6 +19960,7 @@ impl ::buffa::Enumeration for OrderTriggerType {
             3i32 => ::core::option::Option::Some(Self::TRAILING_STOP),
             4i32 => ::core::option::Option::Some(Self::TWAP),
             5i32 => ::core::option::Option::Some(Self::LADDER),
+            6i32 => ::core::option::Option::Some(Self::POV),
             _ => ::core::option::Option::None,
         }
     }
@@ -19908,6 +19975,7 @@ impl ::buffa::Enumeration for OrderTriggerType {
             Self::TRAILING_STOP => "TRAILING_STOP",
             Self::TWAP => "TWAP",
             Self::LADDER => "LADDER",
+            Self::POV => "POV",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19920,6 +19988,7 @@ impl ::buffa::Enumeration for OrderTriggerType {
             "TRAILING_STOP" => ::core::option::Option::Some(Self::TRAILING_STOP),
             "TWAP" => ::core::option::Option::Some(Self::TWAP),
             "LADDER" => ::core::option::Option::Some(Self::LADDER),
+            "POV" => ::core::option::Option::Some(Self::POV),
             _ => ::core::option::Option::None,
         }
     }
@@ -19931,6 +20000,7 @@ impl ::buffa::Enumeration for OrderTriggerType {
             Self::TRAILING_STOP,
             Self::TWAP,
             Self::LADDER,
+            Self::POV,
         ]
     }
 }
@@ -21805,7 +21875,11 @@ pub struct Order {
     )]
     pub symbol_id: u32,
     /// Client-provided, account-scoped identifier for correlation, lookup, and
-    /// cancellation. Empty when none was supplied.
+    /// cancellation. Empty when none was supplied. An order a trigger placed
+    /// carries a server-assigned name starting with trg:, unique within the
+    /// account, which also works for lookup and cancellation. It is opaque:
+    /// join the order to its trigger by origin.trigger_id and origin.child_seq,
+    /// never by parsing this name.
     /// Unset for the replacement order of a batch item refused when it applied
     /// (REJECTED with batch_request_id set) when read by its order ID. Read by
     /// the new client order ID its batch item named, it carries that ID.
@@ -30421,7 +30495,9 @@ pub mod __buffa {
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
             /// timeout; it does not provide exact replay. At most 36 ASCII characters
-            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            /// using letters, digits, period, underscore, colon, slash, or hyphen. The
+            /// prefix trg: is reserved for orders that triggers place: an identifier
+            /// starting with it is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
             ///
             /// Field 20: `client_order_id`
             pub client_order_id: &'a str,
@@ -31390,7 +31466,9 @@ pub mod __buffa {
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
             /// timeout; it does not provide exact replay. At most 36 ASCII characters
-            /// using letters, digits, period, underscore, colon, slash, or hyphen.
+            /// using letters, digits, period, underscore, colon, slash, or hyphen. The
+            /// prefix trg: is reserved for orders that triggers place: an identifier
+            /// starting with it is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID.
             ///
             /// Field 20: `client_order_id`
             #[must_use]
@@ -37508,13 +37586,21 @@ pub mod __buffa {
         /// execute: a buy-back at its maximum price (a market exit's slippage bound
         /// above its trigger price, a limit exit's limit price, a trailing stop's limit
         /// price), a market sell exit at its slippage bound below its trigger price, a
-        /// limit sell exit at its limit price, and a trailing sell exit by its quantity
-        /// alone. An order, or a ModifyOrder, whose leg could never meet them is
-        /// rejected with that check's code (ERROR_CODE_MIN_QTY,
+        /// limit sell exit at its limit price, and a trailing sell exit at its initial
+        /// protected exit price on preview and submit (starting from its activation
+        /// price when set, otherwise the best bid, minus the trailing distance and then
+        /// its slippage cap or the pair's default sell protection, with the same tick
+        /// and quantity rounding as the executable exit; ModifyOrder checks it by
+        /// quantity alone). An order, or a ModifyOrder, whose leg could never meet them
+        /// is rejected with that check's code (ERROR_CODE_MIN_QTY,
         /// ERROR_CODE_QTY_STEP_SIZE or ERROR_CODE_MIN_NOTIONAL), as for the order
         /// itself, and its ErrorDetail names the leg with a field violation on its
         /// attached-risk field (take_profit, stop_loss or trailing_stop) whose rule is
-        /// that code. Nothing is placed or changed.
+        /// that code. On preview and submit, an attached trailing sell exit with neither
+        /// an activation price nor a best bid is rejected with
+        /// ERROR_CODE_MARKET_PRICE_UNAVAILABLE on trailing_stop. A fire-time minimum
+        /// check still applies if prices move after admission. Nothing is placed or
+        /// changed.
         ///
         /// A buy's take-profit trigger price must be above its parent's price and its
         /// stop-loss trigger price below it, so the take-profit is above the stop-loss;
@@ -37563,9 +37649,9 @@ pub mod __buffa {
         /// below the minimum quantity); its quantity shows the filled quantity,
         /// rounded down to the pair's quantity step, that it was checked at. The
         /// parent's other legs whose exits meet the minimums stay active and protect
-        /// that quantity. A trailing sell exit has no price to value it at, so only the
-        /// minimum quantity is checked when the parent ends; if it would be below
-        /// the minimum order value when it fires, it ends failed with
+        /// that quantity. A trailing sell exit has no fixed trigger price once live, so
+        /// only the minimum quantity is checked when the parent ends; if it would be
+        /// below the minimum order value when it fires, it ends failed with
         /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL then. For example, with a minimum
         /// order value of 5, a buy that fills 0.071 at 70 and then ends keeps its
         /// take-profit at 90 (an exit worth about 6.39) and fails its stop-loss at
@@ -43244,7 +43330,9 @@ pub mod __buffa {
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
             /// order ID. At most 36 ASCII characters using letters, digits, period,
-            /// underscore, colon, slash, or hyphen.
+            /// underscore, colon, slash, or hyphen. A new identifier starting with the
+            /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
+            /// an order a trigger placed may keep its own.
             ///
             /// Field 9: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -43841,7 +43929,9 @@ pub mod __buffa {
             /// new total quantity at or below the order's filled quantity ends the order
             /// with no successor (see ModifyBehavior), so no order takes this client
             /// order ID. At most 36 ASCII characters using letters, digits, period,
-            /// underscore, colon, slash, or hyphen.
+            /// underscore, colon, slash, or hyphen. A new identifier starting with the
+            /// reserved prefix trg: is refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID;
+            /// an order a trigger placed may keep its own.
             ///
             /// Field 9: `new_client_order_id`
             #[must_use]
@@ -44511,7 +44601,9 @@ pub mod __buffa {
             /// or below the order's filled quantity when the item applies ends the order
             /// with no successor, so no order takes this client order ID. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
-            /// or hyphen.
+            /// or hyphen. A new identifier starting with the reserved prefix trg: is
+            /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
+            /// placed may keep its own.
             ///
             /// Field 6: `new_client_order_id`
             pub new_client_order_id: &'a str,
@@ -44975,7 +45067,9 @@ pub mod __buffa {
             /// or below the order's filled quantity when the item applies ends the order
             /// with no successor, so no order takes this client order ID. At most 36
             /// ASCII characters using letters, digits, period, underscore, colon, slash,
-            /// or hyphen.
+            /// or hyphen. A new identifier starting with the reserved prefix trg: is
+            /// refused with ERROR_CODE_INVALID_CLIENT_ORDER_ID; an order a trigger
+            /// placed may keep its own.
             ///
             /// Field 6: `new_client_order_id`
             #[must_use]
@@ -51513,7 +51607,11 @@ pub mod __buffa {
             /// Field 3: `symbol_id`
             pub symbol_id: u32,
             /// Client-provided, account-scoped identifier for correlation, lookup, and
-            /// cancellation. Empty when none was supplied.
+            /// cancellation. Empty when none was supplied. An order a trigger placed
+            /// carries a server-assigned name starting with trg:, unique within the
+            /// account, which also works for lookup and cancellation. It is opaque:
+            /// join the order to its trigger by origin.trigger_id and origin.child_seq,
+            /// never by parsing this name.
             /// Unset for the replacement order of a batch item refused when it applied
             /// (REJECTED with batch_request_id set) when read by its order ID. Read by
             /// the new client order ID its batch item named, it carries that ID.
@@ -53165,7 +53263,11 @@ pub mod __buffa {
                 self.0.reborrow().symbol_id
             }
             /// Client-provided, account-scoped identifier for correlation, lookup, and
-            /// cancellation. Empty when none was supplied.
+            /// cancellation. Empty when none was supplied. An order a trigger placed
+            /// carries a server-assigned name starting with trg:, unique within the
+            /// account, which also works for lookup and cancellation. It is opaque:
+            /// join the order to its trigger by origin.trigger_id and origin.child_seq,
+            /// never by parsing this name.
             /// Unset for the replacement order of a batch item refused when it applied
             /// (REJECTED with batch_request_id set) when read by its order ID. Read by
             /// the new client order ID its batch item named, it carries that ID.

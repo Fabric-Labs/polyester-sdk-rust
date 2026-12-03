@@ -22,6 +22,9 @@ pub enum TriggerType {
     TWAP = 4i32,
     /// Ladder/Scaled: Multiple orders placed across a price range.
     LADDER = 5i32,
+    /// POV: percent-of-volume execution, trading a target share of the
+    /// market's traded volume within a limit price.
+    POV = 6i32,
 }
 impl TriggerType {
     ///Idiomatic alias for [`Self::TRIGGER_TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -42,6 +45,9 @@ impl TriggerType {
     ///Idiomatic alias for [`Self::LADDER`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Ladder: Self = Self::LADDER;
+    ///Idiomatic alias for [`Self::POV`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Pov: Self = Self::POV;
 }
 impl ::core::default::Default for TriggerType {
     fn default() -> Self {
@@ -143,6 +149,7 @@ impl ::buffa::Enumeration for TriggerType {
             3i32 => ::core::option::Option::Some(Self::TRAILING_STOP),
             4i32 => ::core::option::Option::Some(Self::TWAP),
             5i32 => ::core::option::Option::Some(Self::LADDER),
+            6i32 => ::core::option::Option::Some(Self::POV),
             _ => ::core::option::Option::None,
         }
     }
@@ -157,6 +164,7 @@ impl ::buffa::Enumeration for TriggerType {
             Self::TRAILING_STOP => "TRAILING_STOP",
             Self::TWAP => "TWAP",
             Self::LADDER => "LADDER",
+            Self::POV => "POV",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -169,6 +177,7 @@ impl ::buffa::Enumeration for TriggerType {
             "TRAILING_STOP" => ::core::option::Option::Some(Self::TRAILING_STOP),
             "TWAP" => ::core::option::Option::Some(Self::TWAP),
             "LADDER" => ::core::option::Option::Some(Self::LADDER),
+            "POV" => ::core::option::Option::Some(Self::POV),
             _ => ::core::option::Option::None,
         }
     }
@@ -180,6 +189,7 @@ impl ::buffa::Enumeration for TriggerType {
             Self::TRAILING_STOP,
             Self::TWAP,
             Self::LADDER,
+            Self::POV,
         ]
     }
 }
@@ -678,6 +688,12 @@ pub enum TriggerCancelReason {
     /// The market was disabled: the exchange ended the order's attached
     /// take-profit or stop-loss and canceled the order and its working exit.
     TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG = 12i32,
+    /// The POV order's duration ended before its total quantity filled. What
+    /// it filled stays filled, and its remaining reserved funds were released.
+    TRIGGER_CANCEL_REASON_EXPIRED = 14i32,
+    /// The market was disabled: the exchange ended the POV order and released
+    /// its reserved funds.
+    TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV = 15i32,
     /// The market was halted: the exchange ended every open trigger of the
     /// market, attached take-profit and stop-loss included, and released its
     /// reserved funds. The market's open orders were canceled at the same time.
@@ -723,6 +739,12 @@ impl TriggerCancelReason {
     ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PairDrainAttachedLeg: Self = Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG;
+    ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_EXPIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Expired: Self = Self::TRIGGER_CANCEL_REASON_EXPIRED;
+    ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairDrainPov: Self = Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV;
     ///Idiomatic alias for [`Self::TRIGGER_CANCEL_REASON_MARKET_HALTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MarketHalted: Self = Self::TRIGGER_CANCEL_REASON_MARKET_HALTED;
@@ -869,6 +891,10 @@ impl ::buffa::Enumeration for TriggerCancelReason {
                     Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG,
                 )
             }
+            14i32 => ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_EXPIRED),
+            15i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV)
+            }
             13i32 => {
                 ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_MARKET_HALTED)
             }
@@ -916,6 +942,10 @@ impl ::buffa::Enumeration for TriggerCancelReason {
             }
             Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG => {
                 "TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG"
+            }
+            Self::TRIGGER_CANCEL_REASON_EXPIRED => "TRIGGER_CANCEL_REASON_EXPIRED",
+            Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV => {
+                "TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV"
             }
             Self::TRIGGER_CANCEL_REASON_MARKET_HALTED => {
                 "TRIGGER_CANCEL_REASON_MARKET_HALTED"
@@ -971,6 +1001,12 @@ impl ::buffa::Enumeration for TriggerCancelReason {
                     Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG,
                 )
             }
+            "TRIGGER_CANCEL_REASON_EXPIRED" => {
+                ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_EXPIRED)
+            }
+            "TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV" => {
+                ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV)
+            }
             "TRIGGER_CANCEL_REASON_MARKET_HALTED" => {
                 ::core::option::Option::Some(Self::TRIGGER_CANCEL_REASON_MARKET_HALTED)
             }
@@ -1000,6 +1036,8 @@ impl ::buffa::Enumeration for TriggerCancelReason {
             Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_TWAP,
             Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_LADDER,
             Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_ATTACHED_LEG,
+            Self::TRIGGER_CANCEL_REASON_EXPIRED,
+            Self::TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV,
             Self::TRIGGER_CANCEL_REASON_MARKET_HALTED,
             Self::TRIGGER_CANCEL_REASON_CANCEL_ALL,
             Self::TRIGGER_CANCEL_REASON_MISSING_REASON_CODE,
@@ -1201,7 +1239,7 @@ pub enum TriggerFailureReason {
     /// The trigger's post-only order isn't taken while the market is in an auction
     /// call.
     TRIGGER_FAILURE_REASON_POST_ONLY_NOT_ALLOWED_IN_AUCTION = 226i32,
-    /// The market had no room for another TWAP order.
+    /// The market had no room for another TWAP or POV order.
     TRIGGER_FAILURE_REASON_TWAP_CAPACITY_REACHED = 227i32,
     /// The trigger's child order did not match the order the trigger requested,
     /// so the trigger failed and the child order was canceled.
@@ -1234,6 +1272,10 @@ pub enum TriggerFailureReason {
     /// ends canceled with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. Only on
     /// EVENT_FIRE_REFUSED.
     TRIGGER_FAILURE_REASON_TRIGGER_STOPPING = 263i32,
+    /// The POV order's participation rate was outside 100 to 5000 basis points.
+    TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 254i32,
+    /// The POV order's duration was outside 60000 to 86400000 milliseconds.
+    TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 255i32,
     /// The terminal state did not contain a failure reason.
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure caused the trigger to fail.
@@ -1528,6 +1570,12 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TriggerStopping: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PovRateInvalid: Self = Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PovDurationInvalid: Self = Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
@@ -2066,6 +2114,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
                 )
             }
+            254i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
+                )
+            }
+            255i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
+                )
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2365,6 +2423,12 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING => {
                 "TRIGGER_FAILURE_REASON_TRIGGER_STOPPING"
+            }
+            Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID => {
+                "TRIGGER_FAILURE_REASON_POV_RATE_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID => {
+                "TRIGGER_FAILURE_REASON_POV_DURATION_INVALID"
             }
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
@@ -2816,6 +2880,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
                 )
             }
+            "TRIGGER_FAILURE_REASON_POV_RATE_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_POV_DURATION_INVALID" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
+                )
+            }
             "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2925,6 +2999,8 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
             Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
+            Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
+            Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
         ]
@@ -6270,6 +6346,259 @@ pub const __LADDER_TRIGGER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<LadderTrigger>,
     is_wkt: false,
 };
+/// PovTrigger configures a percent-of-volume (POV) order. It buys or sells the
+/// trigger's total quantity (qty_scaled) by trading a target share of the
+/// market's eligible volume, never at a price worse than its limit, until the
+/// total is filled, it is canceled, or its duration ends.
+///
+/// Eligible volume is the base quantity the market trades in continuous
+/// trading from the POV's creation, at prices the POV could trade at: at or
+/// below the limit for a BUY, at or above it for a SELL. Trades whose taker
+/// is a slice of any POV order, this one's included, and auction volume do
+/// not count. Volume traded beyond the limit does not count later either, so
+/// a POV does not catch up when the price comes back, and its duration is not
+/// extended.
+///
+/// The POV sends slices as immediate-or-cancel limit orders at the limit
+/// price, one at a time and at most one per second. Each brings its filled
+/// quantity toward the share participation_rate_bps of the volume it trades
+/// in: filled / (filled + eligible volume). A slice is at least the market's
+/// smallest order at the limit price (its step size, min_qty_base and
+/// min_notional_quote from GetSpotConfig) and at most its largest limit
+/// order; when what is left is below the smallest order, the POV completes.
+/// Its slices are ordinary orders. An order's origin.trigger_id identifies
+/// the parent POV and origin.child_seq identifies the slice within that POV.
+///
+/// Funds are reserved for the full quantity at the limit price on creation.
+/// If a slice needs additional reserve and the available balance cannot cover
+/// it, the POV fails with insufficient funds. Each slice's unfilled part
+/// returns to the reservation, and what is left is released when the POV ends.
+/// A POV is RUNNING from its creation. It supports only cancel; modify,
+/// pause and resume answer TRIGGER_NOT_MODIFIABLE. A cancel-all or the
+/// dead-man switch ends it only with include_triggers, with reason
+/// TRIGGER_CANCEL_REASON_CANCEL_ALL. While the market is halted, in an
+/// auction call, post-only or cancel-only, it sends no slice, and its
+/// duration keeps running. When its duration ends before its quantity fills,
+/// it ends canceled with TRIGGER_CANCEL_REASON_EXPIRED.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PovTrigger {
+    /// Child side. Required.
+    ///
+    /// Field 1: `side`
+    #[serde(
+        rename = "side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub side: ::buffa::EnumValue<super::super::orders::v1::Side>,
+    /// Positive limit price in quote units scaled by 1e9, required for both
+    /// sides: a BUY never pays more and a SELL never takes less. The funds are
+    /// reserved at this price. A missing or non-positive value is rejected with
+    /// ERROR_CODE_POV_LIMIT_PRICE_REQUIRED.
+    ///
+    /// Field 2: `limit_price_ticks`
+    #[serde(
+        rename = "limitPriceTicks",
+        alias = "limit_price_ticks",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub limit_price_ticks: i64,
+    /// Target participation rate in basis points (1 bp = 0.01%), from 100
+    /// (1%) to 5000 (50%). Other values are rejected with
+    /// ERROR_CODE_POV_RATE_INVALID.
+    ///
+    /// Field 3: `participation_rate_bps`
+    #[serde(
+        rename = "participationRateBps",
+        alias = "participation_rate_bps",
+        with = "::buffa::json_helpers::int32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
+    )]
+    pub participation_rate_bps: i32,
+    /// Duration in milliseconds from the POV's creation, from 60000 (1 minute)
+    /// to 86400000 (24 hours). Other values are rejected with
+    /// ERROR_CODE_POV_DURATION_INVALID.
+    ///
+    /// Field 4: `duration_ms`
+    #[serde(
+        rename = "durationMs",
+        alias = "duration_ms",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub duration_ms: i64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PovTrigger {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PovTrigger")
+            .field("side", &self.side)
+            .field("limit_price_ticks", &self.limit_price_ticks)
+            .field("participation_rate_bps", &self.participation_rate_bps)
+            .field("duration_ms", &self.duration_ms)
+            .finish()
+    }
+}
+impl PovTrigger {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovTrigger";
+}
+::buffa::impl_default_instance!(PovTrigger);
+impl ::buffa::MessageName for PovTrigger {
+    const PACKAGE: &'static str = "triggers.v1";
+    const NAME: &'static str = "PovTrigger";
+    const FULL_NAME: &'static str = "triggers.v1.PovTrigger";
+    const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovTrigger";
+}
+impl ::buffa::Message for PovTrigger {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.limit_price_ticks != 0i64 {
+            size
+                += 1u32
+                    + ::buffa::types::int64_encoded_len(self.limit_price_ticks) as u32;
+        }
+        if self.participation_rate_bps != 0i32 {
+            size
+                += 1u32
+                    + ::buffa::types::int32_encoded_len(self.participation_rate_bps)
+                        as u32;
+        }
+        if self.duration_ms != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.duration_ms) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        if self.limit_price_ticks != 0i64 {
+            ::buffa::types::put_int64_field(2u32, self.limit_price_ticks, buf);
+        }
+        if self.participation_rate_bps != 0i32 {
+            ::buffa::types::put_int32_field(3u32, self.participation_rate_bps, buf);
+        }
+        if self.duration_ms != 0i64 {
+            ::buffa::types::put_int64_field(4u32, self.duration_ms, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.limit_price_ticks = ::buffa::types::decode_int64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.participation_rate_bps = ::buffa::types::decode_int32(buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.duration_ms = ::buffa::types::decode_int64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.side = ::buffa::EnumValue::from(0);
+        self.limit_price_ticks = 0i64;
+        self.participation_rate_bps = 0i32;
+        self.duration_ms = 0i64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PovTrigger {
+    const PROTO_FQN: &'static str = "triggers.v1.PovTrigger";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PovTrigger {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __POV_TRIGGER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/triggers.v1.PovTrigger",
+    to_json: ::buffa::type_registry::any_to_json::<PovTrigger>,
+    from_json: ::buffa::type_registry::any_from_json::<PovTrigger>,
+    is_wkt: false,
+};
 /// TriggerIntent contains one standalone trigger's initial configuration.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
@@ -6454,6 +6783,14 @@ impl ::buffa::Message for TriggerIntent {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::trigger_intent::Strategy::Pov(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -6524,6 +6861,14 @@ impl ::buffa::Message for TriggerIntent {
                 __buffa::oneof::trigger_intent::Strategy::Ladder(x) => {
                     ::buffa::types::put_len_delimited_header(
                         14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::trigger_intent::Strategy::Pov(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -6682,6 +7027,26 @@ impl ::buffa::Message for TriggerIntent {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.strategy = ::core::option::Option::Some(
                         __buffa::oneof::trigger_intent::Strategy::Ladder(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::trigger_intent::Strategy::Pov(ref mut existing),
+                ) = self.strategy
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.strategy = ::core::option::Option::Some(
+                        __buffa::oneof::trigger_intent::Strategy::Pov(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -6949,6 +7314,30 @@ impl<'de> serde::Deserialize<'de> for TriggerIntent {
                                 }
                                 __oneof_strategy = Some(
                                     __buffa::oneof::trigger_intent::Strategy::Ladder(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "pov" => {
+                            let v: ::core::option::Option<PovTrigger> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            PovTrigger,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_strategy.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'strategy'",
+                                        ),
+                                    );
+                                }
+                                __oneof_strategy = Some(
+                                    __buffa::oneof::trigger_intent::Strategy::Pov(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -13068,9 +13457,10 @@ pub mod cancel_all_triggers_response {
 ///
 /// ModifyTriggerRequest applies a limited patch to an existing trigger.
 /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
-/// ladder or TWAP supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A
-/// trigger of any type that has ended answers TRIGGER_STATUS_INVALID for at
-/// least 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// ladder, TWAP or POV supports only cancel and answers
+/// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
+/// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+/// answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
 #[serde(default)]
@@ -14017,10 +14407,10 @@ pub const __MODIFY_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
     is_wkt: false,
 };
 /// PauseTriggerRequest pauses an active trigger by ID. Supported for
-/// stop-loss, take-profit and trailing-stop triggers; a running ladder or TWAP
-/// supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger of any
-/// type that has ended answers TRIGGER_STATUS_INVALID for at least 60 s after
-/// it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
+/// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
+/// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
+/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14405,10 +14795,10 @@ pub const __PAUSE_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
     is_wkt: false,
 };
 /// ResumeTriggerRequest resumes a paused trigger by ID. Supported for
-/// stop-loss, take-profit and trailing-stop triggers; a running ladder or TWAP
-/// supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger of any
-/// type that has ended answers TRIGGER_STATUS_INVALID for at least 60 s after
-/// it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
+/// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
+/// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
+/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -16097,6 +16487,266 @@ pub const __LADDER_DETAILS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<LadderDetails>,
     is_wkt: false,
 };
+/// PovDetails contains the execution progress of a POV trigger.
+///
+/// The POV's participation so far is executed_qty_scaled /
+/// (executed_qty_scaled + eligible_volume_scaled). The exchange alone decides
+/// each slice's size, with its own rounding to the pair's step size, so no
+/// target quantity is published.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PovDetails {
+    /// Cumulative filled child-order base quantity scaled by the pair's
+    /// base_quantity_scale from GetSpotConfig. Kept when the POV ends.
+    ///
+    /// Field 1: `executed_qty_scaled`
+    #[serde(
+        rename = "executedQtyScaled",
+        alias = "executed_qty_scaled",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub executed_qty_scaled: i64,
+    /// Exact eligible volume since the POV's creation (see PovTrigger), in base
+    /// quantity scaled by the pair's base_quantity_scale, as an unsigned 128-bit
+    /// integer: Connect JSON shows it as its two 64-bit halves, {hi, lo}.
+    ///
+    /// Field 2: `eligible_volume_scaled`
+    #[serde(
+        rename = "eligibleVolumeScaled",
+        alias = "eligible_volume_scaled",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub eligible_volume_scaled: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
+    /// Number of slices the POV placed.
+    ///
+    /// Field 3: `slices_placed`
+    #[serde(
+        rename = "slicesPlaced",
+        alias = "slices_placed",
+        with = "::buffa::json_helpers::int32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
+    )]
+    pub slices_placed: i32,
+    /// True while the market's last eligible price is beyond the limit: above
+    /// it for a BUY, below it for a SELL. The POV sends no slice and counts no
+    /// volume meanwhile.
+    ///
+    /// Field 4: `beyond_limit`
+    #[serde(
+        rename = "beyondLimit",
+        alias = "beyond_limit",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub beyond_limit: bool,
+    /// The instant the POV's duration ends: its creation plus duration_ms.
+    ///
+    /// Field 5: `expires_at`
+    #[serde(
+        rename = "expiresAt",
+        alias = "expires_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PovDetails {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PovDetails")
+            .field("executed_qty_scaled", &self.executed_qty_scaled)
+            .field("eligible_volume_scaled", &self.eligible_volume_scaled)
+            .field("slices_placed", &self.slices_placed)
+            .field("beyond_limit", &self.beyond_limit)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+impl PovDetails {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovDetails";
+}
+::buffa::impl_default_instance!(PovDetails);
+impl ::buffa::MessageName for PovDetails {
+    const PACKAGE: &'static str = "triggers.v1";
+    const NAME: &'static str = "PovDetails";
+    const FULL_NAME: &'static str = "triggers.v1.PovDetails";
+    const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovDetails";
+}
+impl ::buffa::Message for PovDetails {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.executed_qty_scaled != 0i64 {
+            size
+                += 1u32
+                    + ::buffa::types::int64_encoded_len(self.executed_qty_scaled) as u32;
+        }
+        if self.eligible_volume_scaled.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.eligible_volume_scaled.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.slices_placed != 0i32 {
+            size += 1u32 + ::buffa::types::int32_encoded_len(self.slices_placed) as u32;
+        }
+        if self.beyond_limit {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.expires_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.expires_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.executed_qty_scaled != 0i64 {
+            ::buffa::types::put_int64_field(1u32, self.executed_qty_scaled, buf);
+        }
+        if self.eligible_volume_scaled.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.eligible_volume_scaled.write_to(__cache, buf);
+        }
+        if self.slices_placed != 0i32 {
+            ::buffa::types::put_int32_field(3u32, self.slices_placed, buf);
+        }
+        if self.beyond_limit {
+            ::buffa::types::put_bool_field(4u32, self.beyond_limit, buf);
+        }
+        if self.expires_at.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.expires_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.executed_qty_scaled = ::buffa::types::decode_int64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.eligible_volume_scaled.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.slices_placed = ::buffa::types::decode_int32(buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.beyond_limit = ::buffa::types::decode_bool(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.expires_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.executed_qty_scaled = 0i64;
+        self.eligible_volume_scaled = ::buffa::MessageField::none();
+        self.slices_placed = 0i32;
+        self.beyond_limit = false;
+        self.expires_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PovDetails {
+    const PROTO_FQN: &'static str = "triggers.v1.PovDetails";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PovDetails {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __POV_DETAILS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/triggers.v1.PovDetails",
+    to_json: ::buffa::type_registry::any_to_json::<PovDetails>,
+    from_json: ::buffa::type_registry::any_from_json::<PovDetails>,
+    is_wkt: false,
+};
 /// Trigger represents current trigger configuration, lifecycle state, and
 /// aggregate strategy progress. Use ListTriggerEvents to enumerate child-order
 /// actions and inspect append-only lifecycle history.
@@ -16445,6 +17095,14 @@ impl ::buffa::Message for Trigger {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::trigger::Configuration::Pov(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         if !self.client_trigger_id.is_empty() {
@@ -16519,6 +17177,14 @@ impl ::buffa::Message for Trigger {
                             + inner;
                 }
                 __buffa::oneof::trigger::RuntimeDetails::LadderState(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::trigger::RuntimeDetails::PovState(x) => {
                     let __slot = __cache.reserve();
                     let inner = x.compute_size(__cache);
                     __cache.set(__slot, inner);
@@ -16626,6 +17292,14 @@ impl ::buffa::Message for Trigger {
                     );
                     x.write_to(__cache, buf);
                 }
+                __buffa::oneof::trigger::Configuration::Pov(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        35u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
             }
         }
         if !self.client_trigger_id.is_empty() {
@@ -16682,6 +17356,14 @@ impl ::buffa::Message for Trigger {
                 __buffa::oneof::trigger::RuntimeDetails::LadderState(x) => {
                     ::buffa::types::put_len_delimited_header(
                         103u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::trigger::RuntimeDetails::PovState(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        104u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -16899,6 +17581,26 @@ impl ::buffa::Message for Trigger {
                     );
                 }
             }
+            35u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::trigger::Configuration::Pov(ref mut existing),
+                ) = self.configuration
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.configuration = ::core::option::Option::Some(
+                        __buffa::oneof::trigger::Configuration::Pov(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
             60u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
@@ -17041,6 +17743,26 @@ impl ::buffa::Message for Trigger {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.runtime_details = ::core::option::Option::Some(
                         __buffa::oneof::trigger::RuntimeDetails::LadderState(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            104u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::trigger::RuntimeDetails::PovState(ref mut existing),
+                ) = self.runtime_details
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.runtime_details = ::core::option::Option::Some(
+                        __buffa::oneof::trigger::RuntimeDetails::PovState(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -17564,6 +18286,30 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                                 );
                             }
                         }
+                        "pov" => {
+                            let v: ::core::option::Option<PovTrigger> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            PovTrigger,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_configuration.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'configuration'",
+                                        ),
+                                    );
+                                }
+                                __oneof_configuration = Some(
+                                    __buffa::oneof::trigger::Configuration::Pov(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
                         "stop" => {
                             let v: ::core::option::Option<StopDetails> = map
                                 .next_value_seed(
@@ -17655,6 +18401,30 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                                 }
                                 __oneof_runtime_details = Some(
                                     __buffa::oneof::trigger::RuntimeDetails::LadderState(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "povState" | "pov_state" => {
+                            let v: ::core::option::Option<PovDetails> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            PovDetails,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_runtime_details.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'runtime_details'",
+                                        ),
+                                    );
+                                }
+                                __oneof_runtime_details = Some(
+                                    __buffa::oneof::trigger::RuntimeDetails::PovState(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -22188,6 +22958,435 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// PovTrigger configures a percent-of-volume (POV) order. It buys or sells the
+        /// trigger's total quantity (qty_scaled) by trading a target share of the
+        /// market's eligible volume, never at a price worse than its limit, until the
+        /// total is filled, it is canceled, or its duration ends.
+        ///
+        /// Eligible volume is the base quantity the market trades in continuous
+        /// trading from the POV's creation, at prices the POV could trade at: at or
+        /// below the limit for a BUY, at or above it for a SELL. Trades whose taker
+        /// is a slice of any POV order, this one's included, and auction volume do
+        /// not count. Volume traded beyond the limit does not count later either, so
+        /// a POV does not catch up when the price comes back, and its duration is not
+        /// extended.
+        ///
+        /// The POV sends slices as immediate-or-cancel limit orders at the limit
+        /// price, one at a time and at most one per second. Each brings its filled
+        /// quantity toward the share participation_rate_bps of the volume it trades
+        /// in: filled / (filled + eligible volume). A slice is at least the market's
+        /// smallest order at the limit price (its step size, min_qty_base and
+        /// min_notional_quote from GetSpotConfig) and at most its largest limit
+        /// order; when what is left is below the smallest order, the POV completes.
+        /// Its slices are ordinary orders. An order's origin.trigger_id identifies
+        /// the parent POV and origin.child_seq identifies the slice within that POV.
+        ///
+        /// Funds are reserved for the full quantity at the limit price on creation.
+        /// If a slice needs additional reserve and the available balance cannot cover
+        /// it, the POV fails with insufficient funds. Each slice's unfilled part
+        /// returns to the reservation, and what is left is released when the POV ends.
+        /// A POV is RUNNING from its creation. It supports only cancel; modify,
+        /// pause and resume answer TRIGGER_NOT_MODIFIABLE. A cancel-all or the
+        /// dead-man switch ends it only with include_triggers, with reason
+        /// TRIGGER_CANCEL_REASON_CANCEL_ALL. While the market is halted, in an
+        /// auction call, post-only or cancel-only, it sends no slice, and its
+        /// duration keeps running. When its duration ends before its quantity fills,
+        /// it ends canceled with TRIGGER_CANCEL_REASON_EXPIRED.
+        #[derive(Clone, Debug, Default)]
+        pub struct PovTriggerView<'a> {
+            /// Child side. Required.
+            ///
+            /// Field 1: `side`
+            pub side: ::buffa::EnumValue<super::super::super::super::orders::v1::Side>,
+            /// Positive limit price in quote units scaled by 1e9, required for both
+            /// sides: a BUY never pays more and a SELL never takes less. The funds are
+            /// reserved at this price. A missing or non-positive value is rejected with
+            /// ERROR_CODE_POV_LIMIT_PRICE_REQUIRED.
+            ///
+            /// Field 2: `limit_price_ticks`
+            pub limit_price_ticks: i64,
+            /// Target participation rate in basis points (1 bp = 0.01%), from 100
+            /// (1%) to 5000 (50%). Other values are rejected with
+            /// ERROR_CODE_POV_RATE_INVALID.
+            ///
+            /// Field 3: `participation_rate_bps`
+            pub participation_rate_bps: i32,
+            /// Duration in milliseconds from the POV's creation, from 60000 (1 minute)
+            /// to 86400000 (24 hours). Other values are rejected with
+            /// ERROR_CODE_POV_DURATION_INVALID.
+            ///
+            /// Field 4: `duration_ms`
+            pub duration_ms: i64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PovTriggerView<'a> {
+            type Owned = super::super::PovTrigger;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.limit_price_ticks = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.participation_rate_bps = ::buffa::types::decode_int32(
+                            &mut cur,
+                        )?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.duration_ms = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::PovTrigger, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::PovTrigger, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PovTrigger {
+                    side: self.side,
+                    limit_price_ticks: self.limit_price_ticks,
+                    participation_rate_bps: self.participation_rate_bps,
+                    duration_ms: self.duration_ms,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PovTriggerView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.limit_price_ticks != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.limit_price_ticks)
+                                as u32;
+                }
+                if self.participation_rate_bps != 0i32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int32_encoded_len(
+                                self.participation_rate_bps,
+                            ) as u32;
+                }
+                if self.duration_ms != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.duration_ms) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                if self.limit_price_ticks != 0i64 {
+                    ::buffa::types::put_int64_field(2u32, self.limit_price_ticks, buf);
+                }
+                if self.participation_rate_bps != 0i32 {
+                    ::buffa::types::put_int32_field(
+                        3u32,
+                        self.participation_rate_bps,
+                        buf,
+                    );
+                }
+                if self.duration_ms != 0i64 {
+                    ::buffa::types::put_int64_field(4u32, self.duration_ms, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PovTriggerView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
+                    __map.serialize_entry("side", &self.side)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(
+                    &self.limit_price_ticks,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "limitPriceTicks",
+                            &::buffa::json_helpers::ProtoJson(&self.limit_price_ticks),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i32(
+                    &self.participation_rate_bps,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "participationRateBps",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.participation_rate_bps,
+                            ),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.duration_ms) {
+                    __map
+                        .serialize_entry(
+                            "durationMs",
+                            &::buffa::json_helpers::ProtoJson(&self.duration_ms),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PovTriggerView<'a> {
+            const PACKAGE: &'static str = "triggers.v1";
+            const NAME: &'static str = "PovTrigger";
+            const FULL_NAME: &'static str = "triggers.v1.PovTrigger";
+            const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovTrigger";
+        }
+        ::buffa::impl_default_view_instance!(PovTriggerView);
+        ::buffa::impl_view_reborrow!(PovTriggerView);
+        /** Self-contained, `'static` owned view of a `PovTrigger` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PovTriggerView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PovTriggerView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PovTriggerOwnedView(::buffa::OwnedView<PovTriggerView<'static>>);
+        impl PovTriggerOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovTriggerOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovTriggerOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PovTrigger,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovTriggerOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PovTriggerView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PovTriggerView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::PovTrigger, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Child side. Required.
+            ///
+            /// Field 1: `side`
+            #[must_use]
+            pub fn side(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::Side> {
+                self.0.reborrow().side
+            }
+            /// Positive limit price in quote units scaled by 1e9, required for both
+            /// sides: a BUY never pays more and a SELL never takes less. The funds are
+            /// reserved at this price. A missing or non-positive value is rejected with
+            /// ERROR_CODE_POV_LIMIT_PRICE_REQUIRED.
+            ///
+            /// Field 2: `limit_price_ticks`
+            #[must_use]
+            pub fn limit_price_ticks(&self) -> i64 {
+                self.0.reborrow().limit_price_ticks
+            }
+            /// Target participation rate in basis points (1 bp = 0.01%), from 100
+            /// (1%) to 5000 (50%). Other values are rejected with
+            /// ERROR_CODE_POV_RATE_INVALID.
+            ///
+            /// Field 3: `participation_rate_bps`
+            #[must_use]
+            pub fn participation_rate_bps(&self) -> i32 {
+                self.0.reborrow().participation_rate_bps
+            }
+            /// Duration in milliseconds from the POV's creation, from 60000 (1 minute)
+            /// to 86400000 (24 hours). Other values are rejected with
+            /// ERROR_CODE_POV_DURATION_INVALID.
+            ///
+            /// Field 4: `duration_ms`
+            #[must_use]
+            pub fn duration_ms(&self) -> i64 {
+                self.0.reborrow().duration_ms
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PovTriggerView<'static>>>
+        for PovTriggerOwnedView {
+            fn from(inner: ::buffa::OwnedView<PovTriggerView<'static>>) -> Self {
+                PovTriggerOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PovTriggerOwnedView>
+        for ::buffa::OwnedView<PovTriggerView<'static>> {
+            fn from(wrapper: PovTriggerOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PovTriggerView<'static>>>
+        for PovTriggerOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PovTriggerView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PovTrigger {
+            type View<'a> = PovTriggerView<'a>;
+            type ViewHandle = PovTriggerOwnedView;
+        }
+        impl ::serde::Serialize for PovTriggerOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// TriggerIntent contains one standalone trigger's initial configuration.
         #[derive(Clone, Debug, Default)]
         pub struct TriggerIntentView<'a> {
@@ -22464,6 +23663,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                                ref mut existing,
+                            ),
+                        ) = view.strategy
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.strategy = Some(
+                                super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::PovTriggerView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -22542,6 +23772,15 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::trigger_intent::Strategy::Ladder(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::trigger_intent::Strategy::Pov(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -22646,6 +23885,16 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -22727,6 +23976,16 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 14u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                15u32,
                                 __cache.consume_next(),
                                 buf,
                             );
@@ -22814,6 +24073,11 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("ladder", v)?;
+                        }
+                        super::super::__buffa::view::oneof::trigger_intent::Strategy::Pov(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pov", v)?;
                         }
                     }
                 }
@@ -32817,9 +34081,10 @@ pub mod __buffa {
         ///
         /// ModifyTriggerRequest applies a limited patch to an existing trigger.
         /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
-        /// ladder or TWAP supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A
-        /// trigger of any type that has ended answers TRIGGER_STATUS_INVALID for at
-        /// least 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// ladder, TWAP or POV supports only cancel and answers
+        /// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
+        /// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+        /// answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ModifyTriggerRequestView<'a> {
             /// Trigger ID to modify.
@@ -33926,10 +35191,10 @@ pub mod __buffa {
             }
         }
         /// PauseTriggerRequest pauses an active trigger by ID. Supported for
-        /// stop-loss, take-profit and trailing-stop triggers; a running ladder or TWAP
-        /// supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger of any
-        /// type that has ended answers TRIGGER_STATUS_INVALID for at least 60 s after
-        /// it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
+        /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
+        /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
+        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct PauseTriggerRequestView<'a> {
             /// Trigger ID to pause.
@@ -34652,10 +35917,10 @@ pub mod __buffa {
             }
         }
         /// ResumeTriggerRequest resumes a paused trigger by ID. Supported for
-        /// stop-loss, take-profit and trailing-stop triggers; a running ladder or TWAP
-        /// supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger of any
-        /// type that has ended answers TRIGGER_STATUS_INVALID for at least 60 s after
-        /// it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
+        /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
+        /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
+        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ResumeTriggerRequestView<'a> {
             /// Trigger ID to resume.
@@ -37588,6 +38853,503 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// PovDetails contains the execution progress of a POV trigger.
+        ///
+        /// The POV's participation so far is executed_qty_scaled /
+        /// (executed_qty_scaled + eligible_volume_scaled). The exchange alone decides
+        /// each slice's size, with its own rounding to the pair's step size, so no
+        /// target quantity is published.
+        #[derive(Clone, Debug, Default)]
+        pub struct PovDetailsView<'a> {
+            /// Cumulative filled child-order base quantity scaled by the pair's
+            /// base_quantity_scale from GetSpotConfig. Kept when the POV ends.
+            ///
+            /// Field 1: `executed_qty_scaled`
+            pub executed_qty_scaled: i64,
+            /// Exact eligible volume since the POV's creation (see PovTrigger), in base
+            /// quantity scaled by the pair's base_quantity_scale, as an unsigned 128-bit
+            /// integer: Connect JSON shows it as its two 64-bit halves, {hi, lo}.
+            ///
+            /// Field 2: `eligible_volume_scaled`
+            pub eligible_volume_scaled: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// Number of slices the POV placed.
+            ///
+            /// Field 3: `slices_placed`
+            pub slices_placed: i32,
+            /// True while the market's last eligible price is beyond the limit: above
+            /// it for a BUY, below it for a SELL. The POV sends no slice and counts no
+            /// volume meanwhile.
+            ///
+            /// Field 4: `beyond_limit`
+            pub beyond_limit: bool,
+            /// The instant the POV's duration ends: its creation plus duration_ms.
+            ///
+            /// Field 5: `expires_at`
+            pub expires_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PovDetailsView<'a> {
+            type Owned = super::super::PovDetails;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.executed_qty_scaled = ::buffa::types::decode_int64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.eligible_volume_scaled.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.eligible_volume_scaled = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.slices_placed = ::buffa::types::decode_int32(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.beyond_limit = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.expires_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.expires_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::PovDetails, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::PovDetails, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PovDetails {
+                    executed_qty_scaled: self.executed_qty_scaled,
+                    eligible_volume_scaled: match self.eligible_volume_scaled.as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    slices_placed: self.slices_placed,
+                    beyond_limit: self.beyond_limit,
+                    expires_at: match self.expires_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PovDetailsView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.executed_qty_scaled != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.executed_qty_scaled)
+                                as u32;
+                }
+                if self.eligible_volume_scaled.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.eligible_volume_scaled.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.slices_placed != 0i32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int32_encoded_len(self.slices_placed)
+                                as u32;
+                }
+                if self.beyond_limit {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.expires_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.expires_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.executed_qty_scaled != 0i64 {
+                    ::buffa::types::put_int64_field(1u32, self.executed_qty_scaled, buf);
+                }
+                if self.eligible_volume_scaled.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.eligible_volume_scaled.write_to(__cache, buf);
+                }
+                if self.slices_placed != 0i32 {
+                    ::buffa::types::put_int32_field(3u32, self.slices_placed, buf);
+                }
+                if self.beyond_limit {
+                    ::buffa::types::put_bool_field(4u32, self.beyond_limit, buf);
+                }
+                if self.expires_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.expires_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PovDetailsView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_i64(
+                    &self.executed_qty_scaled,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "executedQtyScaled",
+                            &::buffa::json_helpers::ProtoJson(&self.executed_qty_scaled),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .eligible_volume_scaled
+                        .as_option()
+                    {
+                        __map.serialize_entry("eligibleVolumeScaled", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i32(&self.slices_placed) {
+                    __map
+                        .serialize_entry(
+                            "slicesPlaced",
+                            &::buffa::json_helpers::ProtoJson(&self.slices_placed),
+                        )?;
+                }
+                if self.beyond_limit {
+                    __map.serialize_entry("beyondLimit", &self.beyond_limit)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .expires_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("expiresAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PovDetailsView<'a> {
+            const PACKAGE: &'static str = "triggers.v1";
+            const NAME: &'static str = "PovDetails";
+            const FULL_NAME: &'static str = "triggers.v1.PovDetails";
+            const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.PovDetails";
+        }
+        ::buffa::impl_default_view_instance!(PovDetailsView);
+        ::buffa::impl_view_reborrow!(PovDetailsView);
+        /** Self-contained, `'static` owned view of a `PovDetails` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PovDetailsView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PovDetailsView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PovDetailsOwnedView(::buffa::OwnedView<PovDetailsView<'static>>);
+        impl PovDetailsOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovDetailsOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovDetailsOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PovDetails,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PovDetailsOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PovDetailsView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PovDetailsView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::PovDetails, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Cumulative filled child-order base quantity scaled by the pair's
+            /// base_quantity_scale from GetSpotConfig. Kept when the POV ends.
+            ///
+            /// Field 1: `executed_qty_scaled`
+            #[must_use]
+            pub fn executed_qty_scaled(&self) -> i64 {
+                self.0.reborrow().executed_qty_scaled
+            }
+            /// Exact eligible volume since the POV's creation (see PovTrigger), in base
+            /// quantity scaled by the pair's base_quantity_scale, as an unsigned 128-bit
+            /// integer: Connect JSON shows it as its two 64-bit halves, {hi, lo}.
+            ///
+            /// Field 2: `eligible_volume_scaled`
+            #[must_use]
+            pub fn eligible_volume_scaled(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().eligible_volume_scaled
+            }
+            /// Number of slices the POV placed.
+            ///
+            /// Field 3: `slices_placed`
+            #[must_use]
+            pub fn slices_placed(&self) -> i32 {
+                self.0.reborrow().slices_placed
+            }
+            /// True while the market's last eligible price is beyond the limit: above
+            /// it for a BUY, below it for a SELL. The POV sends no slice and counts no
+            /// volume meanwhile.
+            ///
+            /// Field 4: `beyond_limit`
+            #[must_use]
+            pub fn beyond_limit(&self) -> bool {
+                self.0.reborrow().beyond_limit
+            }
+            /// The instant the POV's duration ends: its creation plus duration_ms.
+            ///
+            /// Field 5: `expires_at`
+            #[must_use]
+            pub fn expires_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().expires_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PovDetailsView<'static>>>
+        for PovDetailsOwnedView {
+            fn from(inner: ::buffa::OwnedView<PovDetailsView<'static>>) -> Self {
+                PovDetailsOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PovDetailsOwnedView>
+        for ::buffa::OwnedView<PovDetailsView<'static>> {
+            fn from(wrapper: PovDetailsOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PovDetailsView<'static>>>
+        for PovDetailsOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PovDetailsView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PovDetails {
+            type View<'a> = PovDetailsView<'a>;
+            type ViewHandle = PovDetailsOwnedView;
+        }
+        impl ::serde::Serialize for PovDetailsOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// Trigger represents current trigger configuration, lifecycle state, and
         /// aggregate strategy progress. Use ListTriggerEvents to enumerate child-order
         /// actions and inspect append-only lifecycle history.
@@ -38107,6 +39869,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    35u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                                ref mut existing,
+                            ),
+                        ) = view.configuration
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.configuration = Some(
+                                super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::PovTriggerView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     100u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -38223,6 +40016,37 @@ pub mod __buffa {
                                 super::super::__buffa::view::oneof::trigger::RuntimeDetails::LadderState(
                                     ::buffa::alloc::boxed::Box::new(
                                         <super::super::__buffa::view::LadderDetailsView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    104u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
+                                ref mut existing,
+                            ),
+                        ) = view.runtime_details
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.runtime_details = Some(
+                                super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::PovDetailsView as ::buffa::MessageView>::decode_view_ctx(
                                             sub,
                                             __sub_ctx,
                                         )?,
@@ -38366,6 +40190,15 @@ pub mod __buffa {
                                             ),
                                         )
                                     }
+                                    super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::trigger::Configuration::Pov(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
                                 },
                             )
                         }
@@ -38406,6 +40239,15 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::trigger::RuntimeDetails::LadderState(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::trigger::RuntimeDetails::PovState(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -38540,6 +40382,16 @@ pub mod __buffa {
                                 += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 if !self.client_trigger_id.is_empty() {
@@ -38624,6 +40476,16 @@ pub mod __buffa {
                                     + inner;
                         }
                         super::super::__buffa::view::oneof::trigger::RuntimeDetails::LadderState(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
                             x,
                         ) => {
                             let __slot = __cache.reserve();
@@ -38748,6 +40610,16 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                35u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 if !self.client_trigger_id.is_empty() {
@@ -38832,6 +40704,16 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 103u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                104u32,
                                 __cache.consume_next(),
                                 buf,
                             );
@@ -39005,6 +40887,11 @@ pub mod __buffa {
                         ) => {
                             __map.serialize_entry("ladder", v)?;
                         }
+                        super::super::__buffa::view::oneof::trigger::Configuration::Pov(
+                            v,
+                        ) => {
+                            __map.serialize_entry("pov", v)?;
+                        }
                     }
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.runtime_details {
@@ -39028,6 +40915,11 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("ladderState", v)?;
+                        }
+                        super::super::__buffa::view::oneof::trigger::RuntimeDetails::PovState(
+                            v,
+                        ) => {
+                            __map.serialize_entry("povState", v)?;
                         }
                     }
                 }
@@ -39466,6 +41358,11 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    Pov(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::PovTriggerView<'a>,
+                        >,
+                    ),
                 }
             }
             pub mod trigger_event {
@@ -39552,6 +41449,11 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    Pov(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::PovTriggerView<'a>,
+                        >,
+                    ),
                 }
                 #[derive(Clone, Debug)]
                 pub enum RuntimeDetails<'a> {
@@ -39581,6 +41483,11 @@ pub mod __buffa {
                             super::super::super::super::__buffa::view::LadderDetailsView<
                                 'a,
                             >,
+                        >,
+                    ),
+                    PovState(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::PovDetailsView<'a>,
                         >,
                     ),
                 }
@@ -39893,6 +41800,7 @@ pub mod __buffa {
                 ),
                 Twap(::buffa::alloc::boxed::Box<super::super::super::TwapTrigger>),
                 Ladder(::buffa::alloc::boxed::Box<super::super::super::LadderTrigger>),
+                Pov(::buffa::alloc::boxed::Box<super::super::super::PovTrigger>),
             }
             impl ::buffa::Oneof for Strategy {}
             impl From<super::super::super::TrailingStopTrigger> for Strategy {
@@ -39928,6 +41836,17 @@ pub mod __buffa {
                     Self::Some(Strategy::from(v))
                 }
             }
+            impl From<super::super::super::PovTrigger> for Strategy {
+                fn from(v: super::super::super::PovTrigger) -> Self {
+                    Self::Pov(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::PovTrigger>
+            for ::core::option::Option<Strategy> {
+                fn from(v: super::super::super::PovTrigger) -> Self {
+                    Self::Some(Strategy::from(v))
+                }
+            }
             impl serde::Serialize for Strategy {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -39950,6 +41869,9 @@ pub mod __buffa {
                         }
                         Self::Ladder(v) => {
                             map.serialize_entry("ladder", v)?;
+                        }
+                        Self::Pov(v) => {
+                            map.serialize_entry("pov", v)?;
                         }
                     }
                     map.end()
@@ -40114,6 +42036,7 @@ pub mod __buffa {
                 ),
                 Twap(::buffa::alloc::boxed::Box<super::super::super::TwapTrigger>),
                 Ladder(::buffa::alloc::boxed::Box<super::super::super::LadderTrigger>),
+                Pov(::buffa::alloc::boxed::Box<super::super::super::PovTrigger>),
             }
             impl ::buffa::Oneof for Configuration {}
             impl From<super::super::super::TrailingStopTrigger> for Configuration {
@@ -40149,6 +42072,17 @@ pub mod __buffa {
                     Self::Some(Configuration::from(v))
                 }
             }
+            impl From<super::super::super::PovTrigger> for Configuration {
+                fn from(v: super::super::super::PovTrigger) -> Self {
+                    Self::Pov(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::PovTrigger>
+            for ::core::option::Option<Configuration> {
+                fn from(v: super::super::super::PovTrigger) -> Self {
+                    Self::Some(Configuration::from(v))
+                }
+            }
             impl serde::Serialize for Configuration {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -40172,6 +42106,9 @@ pub mod __buffa {
                         Self::Ladder(v) => {
                             map.serialize_entry("ladder", v)?;
                         }
+                        Self::Pov(v) => {
+                            map.serialize_entry("pov", v)?;
+                        }
                     }
                     map.end()
                 }
@@ -40187,6 +42124,7 @@ pub mod __buffa {
                 LadderState(
                     ::buffa::alloc::boxed::Box<super::super::super::LadderDetails>,
                 ),
+                PovState(::buffa::alloc::boxed::Box<super::super::super::PovDetails>),
             }
             impl ::buffa::Oneof for RuntimeDetails {}
             impl From<super::super::super::StopDetails> for RuntimeDetails {
@@ -40233,6 +42171,17 @@ pub mod __buffa {
                     Self::Some(RuntimeDetails::from(v))
                 }
             }
+            impl From<super::super::super::PovDetails> for RuntimeDetails {
+                fn from(v: super::super::super::PovDetails) -> Self {
+                    Self::PovState(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::PovDetails>
+            for ::core::option::Option<RuntimeDetails> {
+                fn from(v: super::super::super::PovDetails) -> Self {
+                    Self::Some(RuntimeDetails::from(v))
+                }
+            }
             impl serde::Serialize for RuntimeDetails {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -40253,6 +42202,9 @@ pub mod __buffa {
                         Self::LadderState(v) => {
                             map.serialize_entry("ladderState", v)?;
                         }
+                        Self::PovState(v) => {
+                            map.serialize_entry("povState", v)?;
+                        }
                     }
                     map.end()
                 }
@@ -40272,6 +42224,7 @@ pub mod __buffa {
         reg.register_json_any(super::__TWAP_LIMIT_GTC_JSON_ANY);
         reg.register_json_any(super::__TWAP_TRIGGER_JSON_ANY);
         reg.register_json_any(super::__LADDER_TRIGGER_JSON_ANY);
+        reg.register_json_any(super::__POV_TRIGGER_JSON_ANY);
         reg.register_json_any(super::__TRIGGER_INTENT_JSON_ANY);
         reg.register_json_any(super::__CREATE_TRIGGER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CREATE_TRIGGER_RESPONSE_JSON_ANY);
@@ -40306,6 +42259,7 @@ pub mod __buffa {
         reg.register_json_any(super::__TRAILING_DETAILS_JSON_ANY);
         reg.register_json_any(super::__TWAP_DETAILS_JSON_ANY);
         reg.register_json_any(super::__LADDER_DETAILS_JSON_ANY);
+        reg.register_json_any(super::__POV_DETAILS_JSON_ANY);
         reg.register_json_any(super::__TRIGGER_JSON_ANY);
     }
 }
@@ -40353,6 +42307,10 @@ pub use self::__buffa::view::TwapTriggerOwnedView;
 pub use self::__buffa::view::LadderTriggerView;
 #[doc(inline)]
 pub use self::__buffa::view::LadderTriggerOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PovTriggerView;
+#[doc(inline)]
+pub use self::__buffa::view::PovTriggerOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::TriggerIntentView;
 #[doc(inline)]
@@ -40489,6 +42447,10 @@ pub use self::__buffa::view::TwapDetailsOwnedView;
 pub use self::__buffa::view::LadderDetailsView;
 #[doc(inline)]
 pub use self::__buffa::view::LadderDetailsOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PovDetailsView;
+#[doc(inline)]
+pub use self::__buffa::view::PovDetailsOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::TriggerView;
 #[doc(inline)]

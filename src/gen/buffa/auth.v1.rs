@@ -52360,13 +52360,16 @@ pub const __ACCEPT_TERMS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
     from_json: ::buffa::type_registry::any_from_json::<AcceptTermsResponse>,
     is_wkt: false,
 };
-/// An app that asks to use the account, as the OAuth client that registered
-/// with Polyester presents itself.
+/// An app that asks to use the account, as its OAuth client presents itself:
+/// an app registered with Polyester, or an app that describes itself in a
+/// client metadata document it publishes at an https URL, which is then its
+/// client ID.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ConnectedAppClient {
-    /// OAuth client identifier of the app.
+    /// OAuth client identifier of the app: a name Polyester registered, or the
+    /// https URL of the app's client metadata document.
     ///
     /// Field 1: `client_id`
     #[serde(
@@ -52376,7 +52379,9 @@ pub struct ConnectedAppClient {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub client_id: ::buffa::alloc::string::String,
-    /// Name of the app, as shown on the consent page.
+    /// Name of the app, as shown on the consent page. An app that describes
+    /// itself chooses this name, so show it together with `client_id_host` and
+    /// the redirect host.
     ///
     /// Field 2: `name`
     #[serde(
@@ -52385,6 +52390,18 @@ pub struct ConnectedAppClient {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub name: ::buffa::alloc::string::String,
+    /// Host of `client_id` when it is an https URL, such as "chatgpt.com": where
+    /// the app publishes its own description. Empty for an app registered with
+    /// Polyester.
+    ///
+    /// Field 3: `client_id_host`
+    #[serde(
+        rename = "clientIdHost",
+        alias = "client_id_host",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub client_id_host: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -52394,6 +52411,7 @@ impl ::core::fmt::Debug for ConnectedAppClient {
         f.debug_struct("ConnectedAppClient")
             .field("client_id", &self.client_id)
             .field("name", &self.name)
+            .field("client_id_host", &self.client_id_host)
             .finish()
     }
 }
@@ -52428,6 +52446,11 @@ impl ::buffa::Message for ConnectedAppClient {
         if !self.name.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
         }
+        if !self.client_id_host.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.client_id_host) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -52443,6 +52466,9 @@ impl ::buffa::Message for ConnectedAppClient {
         }
         if !self.name.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.name, buf);
+        }
+        if !self.client_id_host.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.client_id_host, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -52471,6 +52497,13 @@ impl ::buffa::Message for ConnectedAppClient {
                 )?;
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.client_id_host, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -52481,6 +52514,7 @@ impl ::buffa::Message for ConnectedAppClient {
     fn clear(&mut self) {
         self.client_id.clear();
         self.name.clear();
+        self.client_id_host.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -52550,7 +52584,9 @@ pub struct AppConnectionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub resource: ::buffa::alloc::string::String,
-    /// Host the app receives the answer on, from its registered redirect URL.
+    /// Host the app receives the answer on, with its port when the redirect URL
+    /// names one: the host of the redirect URL the app asked for, which is one it
+    /// registered.
     ///
     /// Field 4: `redirect_host`
     #[serde(
@@ -52569,6 +52605,17 @@ pub struct AppConnectionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Whether the app receives the answer on the user's own computer, at a
+    /// loopback address, as a desktop or command-line app does.
+    ///
+    /// Field 6: `redirect_loopback`
+    #[serde(
+        rename = "redirectLoopback",
+        alias = "redirect_loopback",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub redirect_loopback: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -52581,6 +52628,7 @@ impl ::core::fmt::Debug for AppConnectionRequest {
             .field("resource", &self.resource)
             .field("redirect_host", &self.redirect_host)
             .field("expires_at", &self.expires_at)
+            .field("redirect_loopback", &self.redirect_loopback)
             .finish()
     }
 }
@@ -52635,6 +52683,9 @@ impl ::buffa::Message for AppConnectionRequest {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.redirect_loopback {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -52661,6 +52712,9 @@ impl ::buffa::Message for AppConnectionRequest {
         if self.expires_at.is_set() {
             ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
             self.expires_at.write_to(__cache, buf);
+        }
+        if self.redirect_loopback {
+            ::buffa::types::put_bool_field(6u32, self.redirect_loopback, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -52718,6 +52772,13 @@ impl ::buffa::Message for AppConnectionRequest {
                     ctx,
                 )?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.redirect_loopback = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -52731,6 +52792,7 @@ impl ::buffa::Message for AppConnectionRequest {
         self.resource.clear();
         self.redirect_host.clear();
         self.expires_at = ::buffa::MessageField::none();
+        self.redirect_loopback = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -52833,6 +52895,28 @@ pub struct ConnectedApp {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Host the app received the answer on when the account connected it, with
+    /// its port when the redirect URL names one. Empty when it is not known.
+    ///
+    /// Field 8: `redirect_host`
+    #[serde(
+        rename = "redirectHost",
+        alias = "redirect_host",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub redirect_host: ::buffa::alloc::string::String,
+    /// Whether `redirect_host` is a loopback address on the user's own
+    /// computer, as for a desktop or command-line app.
+    ///
+    /// Field 9: `redirect_loopback`
+    #[serde(
+        rename = "redirectLoopback",
+        alias = "redirect_loopback",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub redirect_loopback: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -52847,6 +52931,8 @@ impl ::core::fmt::Debug for ConnectedApp {
             .field("connected_at", &self.connected_at)
             .field("last_used_at", &self.last_used_at)
             .field("expires_at", &self.expires_at)
+            .field("redirect_host", &self.redirect_host)
+            .field("redirect_loopback", &self.redirect_loopback)
             .finish()
     }
 }
@@ -52916,6 +53002,13 @@ impl ::buffa::Message for ConnectedApp {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.redirect_host.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.redirect_host) as u32;
+        }
+        if self.redirect_loopback {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -52950,6 +53043,12 @@ impl ::buffa::Message for ConnectedApp {
         if self.expires_at.is_set() {
             ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
             self.expires_at.write_to(__cache, buf);
+        }
+        if !self.redirect_host.is_empty() {
+            ::buffa::types::put_string_field(8u32, &self.redirect_host, buf);
+        }
+        if self.redirect_loopback {
+            ::buffa::types::put_bool_field(9u32, self.redirect_loopback, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -53029,6 +53128,20 @@ impl ::buffa::Message for ConnectedApp {
                     ctx,
                 )?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.redirect_host, buf)?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.redirect_loopback = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -53044,6 +53157,8 @@ impl ::buffa::Message for ConnectedApp {
         self.connected_at = ::buffa::MessageField::none();
         self.last_used_at = ::buffa::MessageField::none();
         self.expires_at = ::buffa::MessageField::none();
+        self.redirect_host.clear();
+        self.redirect_loopback = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -144696,18 +144811,29 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// An app that asks to use the account, as the OAuth client that registered
-        /// with Polyester presents itself.
+        /// An app that asks to use the account, as its OAuth client presents itself:
+        /// an app registered with Polyester, or an app that describes itself in a
+        /// client metadata document it publishes at an https URL, which is then its
+        /// client ID.
         #[derive(Clone, Debug, Default)]
         pub struct ConnectedAppClientView<'a> {
-            /// OAuth client identifier of the app.
+            /// OAuth client identifier of the app: a name Polyester registered, or the
+            /// https URL of the app's client metadata document.
             ///
             /// Field 1: `client_id`
             pub client_id: &'a str,
-            /// Name of the app, as shown on the consent page.
+            /// Name of the app, as shown on the consent page. An app that describes
+            /// itself chooses this name, so show it together with `client_id_host` and
+            /// the redirect host.
             ///
             /// Field 2: `name`
             pub name: &'a str,
+            /// Host of `client_id` when it is an https URL, such as "chatgpt.com": where
+            /// the app publishes its own description. Empty for an app registered with
+            /// Polyester.
+            ///
+            /// Field 3: `client_id_host`
+            pub client_id_host: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ConnectedAppClientView<'a> {
@@ -144755,6 +144881,13 @@ pub mod __buffa {
                         )?;
                         view.name = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.client_id_host = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -144786,6 +144919,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::ConnectedAppClient {
                     client_id: self.client_id.to_string(),
                     name: self.name.to_string(),
+                    client_id_host: self.client_id_host.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -144808,6 +144942,12 @@ pub mod __buffa {
                 if !self.name.is_empty() {
                     size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
                 }
+                if !self.client_id_host.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.client_id_host)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -144824,6 +144964,9 @@ pub mod __buffa {
                 }
                 if !self.name.is_empty() {
                     ::buffa::types::put_string_field(2u32, &self.name, buf);
+                }
+                if !self.client_id_host.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.client_id_host, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -144851,6 +144994,9 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
                     __map.serialize_entry("name", self.name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.client_id_host) {
+                    __map.serialize_entry("clientIdHost", self.client_id_host)?;
                 }
                 __map.end()
             }
@@ -144948,19 +145094,31 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// OAuth client identifier of the app.
+            /// OAuth client identifier of the app: a name Polyester registered, or the
+            /// https URL of the app's client metadata document.
             ///
             /// Field 1: `client_id`
             #[must_use]
             pub fn client_id(&self) -> &'_ str {
                 self.0.reborrow().client_id
             }
-            /// Name of the app, as shown on the consent page.
+            /// Name of the app, as shown on the consent page. An app that describes
+            /// itself chooses this name, so show it together with `client_id_host` and
+            /// the redirect host.
             ///
             /// Field 2: `name`
             #[must_use]
             pub fn name(&self) -> &'_ str {
                 self.0.reborrow().name
+            }
+            /// Host of `client_id` when it is an https URL, such as "chatgpt.com": where
+            /// the app publishes its own description. Empty for an app registered with
+            /// Polyester.
+            ///
+            /// Field 3: `client_id_host`
+            #[must_use]
+            pub fn client_id_host(&self) -> &'_ str {
+                self.0.reborrow().client_id_host
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ConnectedAppClientView<'static>>>
@@ -145016,7 +145174,9 @@ pub mod __buffa {
             ///
             /// Field 3: `resource`
             pub resource: &'a str,
-            /// Host the app receives the answer on, from its registered redirect URL.
+            /// Host the app receives the answer on, with its port when the redirect URL
+            /// names one: the host of the redirect URL the app asked for, which is one it
+            /// registered.
             ///
             /// Field 4: `redirect_host`
             pub redirect_host: &'a str,
@@ -145026,6 +145186,11 @@ pub mod __buffa {
             pub expires_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// Whether the app receives the answer on the user's own computer, at a
+            /// loopback address, as a desktop or command-line app does.
+            ///
+            /// Field 6: `redirect_loopback`
+            pub redirect_loopback: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for AppConnectionRequestView<'a> {
@@ -145123,6 +145288,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.redirect_loopback = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -145178,6 +145350,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    redirect_loopback: self.redirect_loopback,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -145222,6 +145395,9 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.redirect_loopback {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -145257,6 +145433,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.expires_at.write_to(__cache, buf);
+                }
+                if self.redirect_loopback {
+                    ::buffa::types::put_bool_field(6u32, self.redirect_loopback, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -145300,6 +145479,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("expiresAt", __v)?;
                     }
+                }
+                if self.redirect_loopback {
+                    __map.serialize_entry("redirectLoopback", &self.redirect_loopback)?;
                 }
                 __map.end()
             }
@@ -145428,7 +145610,9 @@ pub mod __buffa {
             pub fn resource(&self) -> &'_ str {
                 self.0.reborrow().resource
             }
-            /// Host the app receives the answer on, from its registered redirect URL.
+            /// Host the app receives the answer on, with its port when the redirect URL
+            /// names one: the host of the redirect URL the app asked for, which is one it
+            /// registered.
             ///
             /// Field 4: `redirect_host`
             #[must_use]
@@ -145445,6 +145629,14 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().expires_at
+            }
+            /// Whether the app receives the answer on the user's own computer, at a
+            /// loopback address, as a desktop or command-line app does.
+            ///
+            /// Field 6: `redirect_loopback`
+            #[must_use]
+            pub fn redirect_loopback(&self) -> bool {
+                self.0.reborrow().redirect_loopback
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<AppConnectionRequestView<'static>>>
@@ -145521,6 +145713,16 @@ pub mod __buffa {
             pub expires_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// Host the app received the answer on when the account connected it, with
+            /// its port when the redirect URL names one. Empty when it is not known.
+            ///
+            /// Field 8: `redirect_host`
+            pub redirect_host: &'a str,
+            /// Whether `redirect_host` is a loopback address on the user's own
+            /// computer, as for a desktop or command-line app.
+            ///
+            /// Field 9: `redirect_loopback`
+            pub redirect_loopback: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ConnectedAppView<'a> {
@@ -145670,6 +145872,20 @@ pub mod __buffa {
                             }
                         }
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.redirect_host = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.redirect_loopback = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -145741,6 +145957,8 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    redirect_host: self.redirect_host.to_string(),
+                    redirect_loopback: self.redirect_loopback,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -145798,6 +146016,15 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.redirect_host.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.redirect_host)
+                                as u32;
+                }
+                if self.redirect_loopback {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -145849,6 +146076,12 @@ pub mod __buffa {
                         buf,
                     );
                     self.expires_at.write_to(__cache, buf);
+                }
+                if !self.redirect_host.is_empty() {
+                    ::buffa::types::put_string_field(8u32, &self.redirect_host, buf);
+                }
+                if self.redirect_loopback {
+                    ::buffa::types::put_bool_field(9u32, self.redirect_loopback, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -145912,6 +146145,12 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("expiresAt", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.redirect_host) {
+                    __map.serialize_entry("redirectHost", self.redirect_host)?;
+                }
+                if self.redirect_loopback {
+                    __map.serialize_entry("redirectLoopback", &self.redirect_loopback)?;
                 }
                 __map.end()
             }
@@ -146073,6 +146312,22 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().expires_at
+            }
+            /// Host the app received the answer on when the account connected it, with
+            /// its port when the redirect URL names one. Empty when it is not known.
+            ///
+            /// Field 8: `redirect_host`
+            #[must_use]
+            pub fn redirect_host(&self) -> &'_ str {
+                self.0.reborrow().redirect_host
+            }
+            /// Whether `redirect_host` is a loopback address on the user's own
+            /// computer, as for a desktop or command-line app.
+            ///
+            /// Field 9: `redirect_loopback`
+            #[must_use]
+            pub fn redirect_loopback(&self) -> bool {
+                self.0.reborrow().redirect_loopback
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ConnectedAppView<'static>>>

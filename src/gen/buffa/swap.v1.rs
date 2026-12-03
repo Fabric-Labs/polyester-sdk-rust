@@ -825,8 +825,8 @@ pub enum ErrorCode {
     /// The Swap ended before it was canceled; the error carries its swap_id.
     /// Read it with GetSwap.
     SWAP_ALREADY_FINAL = 14i32,
-    /// The Swap converts an auto-withdraw payout and ends only with its
-    /// auto-withdraw run.
+    /// The holder cannot cancel an automatic withdrawal conversion, lending
+    /// yield conversion or emergency fund disposal sale.
     SWAP_NOT_CANCELABLE = 15i32,
     /// The funding account has reached its open Swap limit.
     OPEN_SWAP_LIMIT = 16i32,
@@ -1649,6 +1649,16 @@ pub struct TwapExecution {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub slice_interval_ms: u64,
+    /// Randomize each slice’s earliest start within its own interval. Defaults to false.
+    ///
+    /// Field 3: `jitter_enabled`
+    #[serde(
+        rename = "jitterEnabled",
+        alias = "jitter_enabled",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub jitter_enabled: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -1658,6 +1668,7 @@ impl ::core::fmt::Debug for TwapExecution {
         f.debug_struct("TwapExecution")
             .field("duration_ms", &self.duration_ms)
             .field("slice_interval_ms", &self.slice_interval_ms)
+            .field("jitter_enabled", &self.jitter_enabled)
             .finish()
     }
 }
@@ -1694,6 +1705,9 @@ impl ::buffa::Message for TwapExecution {
                 += 1u32
                     + ::buffa::types::uint64_encoded_len(self.slice_interval_ms) as u32;
         }
+        if self.jitter_enabled {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -1709,6 +1723,9 @@ impl ::buffa::Message for TwapExecution {
         }
         if self.slice_interval_ms != 0u64 {
             ::buffa::types::put_uint64_field(2u32, self.slice_interval_ms, buf);
+        }
+        if self.jitter_enabled {
+            ::buffa::types::put_bool_field(3u32, self.jitter_enabled, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -1737,6 +1754,13 @@ impl ::buffa::Message for TwapExecution {
                 )?;
                 self.slice_interval_ms = ::buffa::types::decode_uint64(buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.jitter_enabled = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1747,6 +1771,7 @@ impl ::buffa::Message for TwapExecution {
     fn clear(&mut self) {
         self.duration_ms = 0u64;
         self.slice_interval_ms = 0u64;
+        self.jitter_enabled = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -4935,6 +4960,15 @@ pub struct Swap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub version: u64,
+    /// Activity that owns this Swap. Yield conversions and emergency fund sales are read-only.
+    ///
+    /// Field 25: `purpose`
+    #[serde(
+        rename = "purpose",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub purpose: ::buffa::EnumValue<super::super::polyester::r#type::v1::SwapPurpose>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4965,6 +4999,7 @@ impl ::core::fmt::Debug for Swap {
             .field("cancel_requested_at", &self.cancel_requested_at)
             .field("orders_truncated", &self.orders_truncated)
             .field("version", &self.version)
+            .field("purpose", &self.purpose)
             .finish()
     }
 }
@@ -5138,6 +5173,12 @@ impl ::buffa::Message for Swap {
         if self.version != 0u64 {
             size += 2u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
         }
+        {
+            let val = self.purpose.to_i32();
+            if val != 0 {
+                size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -5234,6 +5275,12 @@ impl ::buffa::Message for Swap {
         }
         if self.version != 0u64 {
             ::buffa::types::put_uint64_field(24u32, self.version, buf);
+        }
+        {
+            let val = self.purpose.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(25u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -5457,6 +5504,15 @@ impl ::buffa::Message for Swap {
                 )?;
                 self.version = ::buffa::types::decode_uint64(buf)?;
             }
+            25u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.purpose = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -5488,6 +5544,7 @@ impl ::buffa::Message for Swap {
         self.cancel_requested_at = ::buffa::MessageField::none();
         self.orders_truncated = false;
         self.version = 0u64;
+        self.purpose = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -8621,6 +8678,10 @@ pub mod __buffa {
             ///
             /// Field 2: `slice_interval_ms`
             pub slice_interval_ms: u64,
+            /// Randomize each slice’s earliest start within its own interval. Defaults to false.
+            ///
+            /// Field 3: `jitter_enabled`
+            pub jitter_enabled: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for TwapExecutionView<'a> {
@@ -8670,6 +8731,13 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.jitter_enabled = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -8701,6 +8769,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::TwapExecution {
                     duration_ms: self.duration_ms,
                     slice_interval_ms: self.slice_interval_ms,
+                    jitter_enabled: self.jitter_enabled,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -8727,6 +8796,9 @@ pub mod __buffa {
                             + ::buffa::types::uint64_encoded_len(self.slice_interval_ms)
                                 as u32;
                 }
+                if self.jitter_enabled {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -8743,6 +8815,9 @@ pub mod __buffa {
                 }
                 if self.slice_interval_ms != 0u64 {
                     ::buffa::types::put_uint64_field(2u32, self.slice_interval_ms, buf);
+                }
+                if self.jitter_enabled {
+                    ::buffa::types::put_bool_field(3u32, self.jitter_enabled, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -8780,6 +8855,9 @@ pub mod __buffa {
                             "sliceIntervalMs",
                             &::buffa::json_helpers::ProtoJson(&self.slice_interval_ms),
                         )?;
+                }
+                if self.jitter_enabled {
+                    __map.serialize_entry("jitterEnabled", &self.jitter_enabled)?;
                 }
                 __map.end()
             }
@@ -8894,6 +8972,13 @@ pub mod __buffa {
             #[must_use]
             pub fn slice_interval_ms(&self) -> u64 {
                 self.0.reborrow().slice_interval_ms
+            }
+            /// Randomize each slice’s earliest start within its own interval. Defaults to false.
+            ///
+            /// Field 3: `jitter_enabled`
+            #[must_use]
+            pub fn jitter_enabled(&self) -> bool {
+                self.0.reborrow().jitter_enabled
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<TwapExecutionView<'static>>>
@@ -13637,6 +13722,12 @@ pub mod __buffa {
             ///
             /// Field 24: `version`
             pub version: u64,
+            /// Activity that owns this Swap. Yield conversions and emergency fund sales are read-only.
+            ///
+            /// Field 25: `purpose`
+            pub purpose: ::buffa::EnumValue<
+                super::super::super::super::polyester::r#type::v1::SwapPurpose,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SwapView<'a> {
@@ -14005,6 +14096,15 @@ pub mod __buffa {
                         )?;
                         view.version = ::buffa::types::decode_uint64(&mut cur)?;
                     }
+                    25u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.purpose = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     15u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -14162,6 +14262,7 @@ pub mod __buffa {
                     },
                     orders_truncated: self.orders_truncated,
                     version: self.version,
+                    purpose: self.purpose,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -14329,6 +14430,12 @@ pub mod __buffa {
                         += 2u32
                             + ::buffa::types::uint64_encoded_len(self.version) as u32;
                 }
+                {
+                    let val = self.purpose.to_i32();
+                    if val != 0 {
+                        size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -14482,6 +14589,12 @@ pub mod __buffa {
                 }
                 if self.version != 0u64 {
                     ::buffa::types::put_uint64_field(24u32, self.version, buf);
+                }
+                {
+                    let val = self.purpose.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(25u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -14648,6 +14761,11 @@ pub mod __buffa {
                             "version",
                             &::buffa::json_helpers::ProtoJson(&self.version),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.purpose,
+                ) {
+                    __map.serialize_entry("purpose", &self.purpose)?;
                 }
                 __map.end()
             }
@@ -14977,6 +15095,17 @@ pub mod __buffa {
             #[must_use]
             pub fn version(&self) -> u64 {
                 self.0.reborrow().version
+            }
+            /// Activity that owns this Swap. Yield conversions and emergency fund sales are read-only.
+            ///
+            /// Field 25: `purpose`
+            #[must_use]
+            pub fn purpose(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::polyester::r#type::v1::SwapPurpose,
+            > {
+                self.0.reborrow().purpose
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<SwapView<'static>>>
