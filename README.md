@@ -580,7 +580,14 @@ is rejected (`CONFLICT_DUPLICATE_CLIENT_ORDER_ID`) even when the payload
 matches. Only create again with that id if reconciliation shows the first
 attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
-`-`. Batch create accepts at most 20 orders; batch cancel and replace accept at
+`-`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
+a trigger places: a create, preview or batch create, over REST or the trade
+WebSocket, with a client order ID that starts with it fails locally as
+`Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
+batch replace's new client order ID is sent as given and the API answers for
+it: an order a trigger placed may keep its own `trg:` name when modified.
+Reads, cancels and modifies that name a trigger's order by its client order ID
+work as for any other order. Batch create accepts at most 20 orders; batch cancel and replace accept at
 most 50 items. Treat a cancel response as an
 admission acknowledgement and reconcile with `list_open` before releasing local
 state. Within one batch, non-empty client order IDs must be unique; omitted and
@@ -1278,6 +1285,16 @@ environments where it differs from its release: `ahead` (already available
 while the release is pending there, with `live_at`), `pending` or
 `unavailable`.
 
+A release post can carry a banner artwork, `artwork`
+(`ChangelogPostArtwork`, `None` when it has none), on lists and single-post
+reads alike: `preset_id`, `seed` (a decimal string, 0 to 4294967295;
+`seed_u32()` reads it), `document_json` (the scene document, a JSON object
+kept exactly as published; `document()` parses it into a
+`serde_json::Value`), `image_url` and `og_image_url`. Draw the document when
+it is set and can be drawn, otherwise the preset with its seed; show
+`image_url` until then. The artwork can change without a new `revision`:
+compare it to notice a change.
+
 Category, audience, surface, environment and availability are lowercase
 labels (`breaking_change`, `api`, `market_makers`, `market_data`, `quickswap`,
 `rewards`, `testnet`, `ahead`, ...; see the
@@ -1303,6 +1320,10 @@ let posts: Vec<_> = client
     .try_collect()
     .await?;
 let newest = client.changelog.get_post(&posts[0].slug).await?;
+if let Some(art) = &newest.summary.artwork {
+    let scene = art.document()?; // None: draw the preset with art.seed_u32()?
+    println!("{} {} {:?}", art.preset_id, art.seed_u32()?, scene.is_some());
+}
 
 let since = UNIX_EPOCH + Duration::from_secs(1_767_225_600); // 2026-01-01
 let breaking = client.changelog.breaking_changes_since(since).await?;
@@ -1612,7 +1633,78 @@ A ladder places limit GTC orders only: create it with
 `CreateOrderType::Limit`. `CreateOrderType::Market` on a ladder fails locally
 with `Error::Validation` before anything is sent, instead of placing resting
 limit orders.
-Standalone and attached `trailing_distance_bps` require 1–10000. A buy
+A POV (percent of volume, `CreateTriggerType::Pov`) buys or sells `qty` by
+trading a share of the market's traded volume, never at a price worse than
+its required `limit_price`, until it is filled, canceled or its duration
+ends. Set `pov_participation_rate_bps` (100 to 5000, 1% to 50%) and
+`pov_duration_ms` (60000 to 86400000, 1 minute to 24 hours). Its slices are
+IOC limit orders at the limit price, so it takes `CreateOrderType::Limit`
+and no `time_in_force` other than `Ioc`; a market order type, `Gtc` or `Fok`,
+`post_only`, a slippage cap, `trigger_price` and `trigger_price_source` fail
+locally with `Error::Validation`. A missing or non-positive limit price, a
+rate or a duration outside its range is refused before sending as
+`Error::Api` with the server's code, checked in that order:
+`ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`, `ERROR_CODE_POV_RATE_INVALID` or
+`ERROR_CODE_POV_DURATION_INVALID`. As for a TWAP, a modify, pause or resume
+of a POV is refused with `ERROR_CODE_TRIGGER_NOT_MODIFIABLE`; it supports
+only cancel.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::models::{
+    CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, SubAccountScope,
+    TriggerDetails,
+};
+use polyester::types::{Price, Quantity};
+
+// Buy 1 BTC by trading 10% of the market's volume for an hour, never above 65000.
+let mut pov = CreateTriggerParams::new(
+    "BTC-USDT",
+    CreateTriggerType::Pov,
+    CreateSide::Buy,
+    CreateOrderType::Limit,
+    Quantity::from_decimal_str("1", 8, None, None)?,
+);
+pov.client_trigger_id = "pov-btc-1".into();
+pov.limit_price = Some(Price::from_decimal_str("65000", None)?);
+pov.pov_participation_rate_bps = Some(1_000);
+pov.pov_duration_ms = Some(3_600_000);
+let created = client.triggers.create(pov).await?;
+
+let read = client
+    .triggers
+    .get_by_id(&created.trigger_id, SubAccountScope::Default)
+    .await?;
+if let Some(TriggerDetails::Pov(progress)) = read.and_then(|t| t.details) {
+    // executed / (executed + eligible volume) so far; None before any volume.
+    println!(
+        "{} slices, {:?} filled, participation {:?}",
+        progress.slices_placed,
+        progress.executed_qty,
+        progress.participation()
+    );
+}
+# Ok(())
+# }
+```
+
+A POV read is a limit IOC child at its limit price, with
+`TriggerDetails::Pov` (`TriggerPovDetails`): `pov_participation_rate_bps`,
+`pov_duration_ms`, `executed_qty`, `eligible_volume_scaled` (the volume it
+counted, an exact unsigned 128-bit integer as a decimal string in base
+quantity scaled by the pair's `base_quantity_scale`), `slices_placed`,
+`beyond_limit` (the last eligible price is beyond the limit, so it places
+nothing meanwhile) and `expires_at`. `participation()` returns `executed /
+(executed + eligible)` as an `f64`; it is not a target for the next slice. A
+POV whose duration ended is `canceled` with `cancel_reason` `expired`, one
+whose market was disabled `pair_drain_pov`. Its slices' `OrderOrigin`
+`trigger_type` is `pov`.
+
+A standalone trailing stop's `trailing_distance_bps` takes 1–9999 for a sell
+(100% would put its trigger price at zero) and 1–10000 for a buy; a sell's
+10000 fails locally with `ERROR_CODE_TRAILING_DISTANCE_INVALID`. A modify
+carries no side, so it takes 1–10000 and the server refuses 10000 for a sell
+trailing stop. An attached trailing leg's distance takes 1–10000. A buy
 trailing stop's `limit_price` must be at least its `activation_price`.
 
 `trailing_distance_ticks` and `TrailingDistance::Ticks` are a price delta in 1e-9
@@ -1694,8 +1786,8 @@ and the dead-man switch cancel open orders only, unless asked to stop triggers
 too: by default an unfired stop stays armed, a TWAP keeps running. With
 `CancelAllOpts { include_triggers: true, .. }` (`orders.cancel_all_with`) a
 cancel-all also stops every trigger in its scope that was created before the
-request was accepted: stop-loss, take-profit, trailing stop, TWAP, ladder and
-attached legs on the matched markets whose orders trade on the side filter.
+request was accepted: stop-loss, take-profit, trailing stop, TWAP, ladder, POV
+and attached legs on the matched markets whose orders trade on the side filter.
 Each ends canceled with cancel reason `cancel_all`, releases its reserved
 funds and places nothing after the response; `matched_triggers` counts them.
 `orders.cancel_all_after_with(CancelAllAfterOpts { include_triggers: true, .. })`
