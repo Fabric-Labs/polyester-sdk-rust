@@ -149,3 +149,37 @@ fn a_create_without_a_client_order_id_sends_it_empty() {
         assert_eq!(d.client_order_id_slice(coordinates), b"", "{id:?}");
     }
 }
+
+/// A new order whose client order ID starts with `trg:`, the prefix the API
+/// reserves for the orders a trigger places, is refused before sending with
+/// the API's code, as the REST create refuses it. Commands that name an
+/// existing order by its client order ID send a trigger's name: that is how
+/// a trigger's order is modified, replaced and canceled.
+#[test]
+fn a_new_order_cannot_take_the_trigger_prefix() {
+    for id in ["trg:1", "trg:40:1", " trg:40:1 "] {
+        for (command, encoded) in encodings(id) {
+            match (command, encoded) {
+                ("create" | "batch create", Err(Error::Api { code, message, .. })) => {
+                    assert_eq!(
+                        code, "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
+                        "{command} {id:?}"
+                    );
+                    assert!(message.contains("trg:"), "{command} {id:?}: {message}");
+                }
+                ("create" | "batch create", other) => panic!(
+                    "{command} {id:?}: want a refusal, got {:?}",
+                    other.map(|_| "sent")
+                ),
+                (_, encoded) => {
+                    encoded.unwrap_or_else(|err| panic!("{command} {id:?}: {err}"));
+                }
+            }
+        }
+    }
+    for id in ["TRG:1", "xtrg:1", "trg-1"] {
+        for (command, encoded) in encodings(id) {
+            encoded.unwrap_or_else(|err| panic!("{command} {id:?}: {err}"));
+        }
+    }
+}

@@ -113,6 +113,8 @@ mod readable_error_bodies;
 mod recv_window_replay;
 #[path = "request_size_rate_limit/mod.rs"]
 mod request_size_rate_limit;
+#[path = "reserved_client_order_id/mod.rs"]
+mod reserved_client_order_id;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
 #[path = "signed_redirects/mod.rs"]
