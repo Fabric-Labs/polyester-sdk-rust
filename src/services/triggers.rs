@@ -2769,20 +2769,58 @@ mod tests {
     #[test]
     fn standalone_trailing_distance_bps_boundaries() {
         let client = client();
-        for bps in [1, 10_000] {
+        // A SELL takes 1 to 9999: 10000 would put its trigger price at zero.
+        // A BUY keeps 1 to 10000.
+        let buy = || {
             let mut params = trailing_create(None);
-            params.trailing_distance_bps = Some(bps);
-            client.triggers.encode_create_params(&params).unwrap();
-        }
-        for bps in [0, 10_001] {
-            let mut params = trailing_create(None);
-            params.trailing_distance_bps = Some(bps);
-            assert!(
-                client.triggers.encode_create_params(&params).is_err(),
-                "create trailing_distance_bps={bps} must be rejected"
-            );
+            params.side = CreateSide::Buy;
+            params.order_type = CreateOrderType::Limit;
+            params.limit_price =
+                Some(crate::Price::from_decimal_str("51000", Some("BTC-USDT".into())).unwrap());
+            params
+        };
+        for (side, params, accepted, refused) in [
+            (
+                "sell",
+                trailing_create(None),
+                [1, 9_999],
+                [0, 10_000, 10_001],
+            ),
+            ("buy", buy(), [1, 10_000], [0, 10_001, i32::MAX]),
+        ] {
+            for bps in accepted {
+                let mut params = params.clone();
+                params.trailing_distance_bps = Some(bps);
+                let req = client
+                    .triggers
+                    .encode_create_params(&params)
+                    .unwrap_or_else(|err| panic!("{side} {bps}: {err}"));
+                let Some(trigger_intent::Strategy::TrailingStop(trailing)) =
+                    req.trigger.as_option().and_then(|t| t.strategy.as_ref())
+                else {
+                    panic!("{side} {bps}: expected a trailing stop");
+                };
+                assert_eq!(
+                    trailing.trailing_distance,
+                    Some(trailing_stop_trigger::TrailingDistance::TrailingDistanceBps(bps)),
+                    "{side} {bps}"
+                );
+            }
+            for bps in refused {
+                let mut params = params.clone();
+                params.trailing_distance_bps = Some(bps);
+                expect_refusal(
+                    &client,
+                    &params,
+                    "ERROR_CODE_TRAILING_DISTANCE_INVALID",
+                    "trailing_distance_bps",
+                    &format!("{side} {bps}"),
+                );
+            }
         }
 
+        // A modify carries no side: it takes 1 to 10000, and the server
+        // refuses 10000 for a SELL.
         let base = ModifyTriggerParams {
             trigger_id: "2".into(),
             symbol: Some("BTC-USDT".into()),
