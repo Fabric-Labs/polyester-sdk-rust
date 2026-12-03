@@ -66,7 +66,8 @@ async fn main() {
     let mut got = 0usize;
     while Instant::now() < deadline && got < 1 {
         match tokio::time::timeout(Duration::from_secs(3), sub.recv()).await {
-            Ok(Some(_)) => got += 1,
+            Ok(Some(polyester::realtime::SubscriptionEvent::Publication(_))) => got += 1,
+            Ok(Some(_)) => {}
             Ok(None) => {
                 eprintln!("FAIL: trades subscription ended without publications");
                 std::process::exit(1);

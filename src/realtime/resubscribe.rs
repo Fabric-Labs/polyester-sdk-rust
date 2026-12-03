@@ -109,6 +109,12 @@ pub(super) fn subaccount_channel_id(channel: &str) -> Option<u64> {
     id_to_u64(rest, "account_id").ok()
 }
 
+/// Whether a subscription to `channel` that the server ended may be resumed:
+/// a sub-account channel, on a client with credentials to read the list.
+pub(super) fn resumable(client: &Client, channel: &str) -> bool {
+    subaccount_channel_id(channel).is_some() && client.credentials.is_some()
+}
+
 /// One subscription's bounded budget for resuming.
 pub(super) struct ResubscribeAttempt {
     pub ended: ServerUnsubscribe,
@@ -218,8 +224,7 @@ impl SubaccountAccess {
         attempt: &mut ResubscribeAttempt,
         stop: &mut watch::Receiver<bool>,
     ) -> Option<Error> {
-        let Some(id) = subaccount_channel_id(channel).filter(|_| client.credentials.is_some())
-        else {
+        let Some(id) = subaccount_channel_id(channel).filter(|_| resumable(client, channel)) else {
             return Some(attempt.ended.stop(
                 channel,
                 SubscriptionEndReason::NotResubscribable,
@@ -437,7 +442,7 @@ mod tests {
     use crate::auth::Credentials;
     use crate::codecs::scalars::format_id;
     use crate::proto::auth::v1::{Subaccount, SubaccountRole};
-    use crate::realtime::TypedSubscription;
+    use crate::realtime::{SubscriptionEvent, TypedSubscription};
 
     const SUB_ID: u64 = 2_305_843_009_213_693_953;
     const LIST: &str = "/v1/auth/subaccounts";
@@ -547,10 +552,19 @@ mod tests {
         assert_eq!(api.count(SUBSCRIBE), 2, "a fresh token");
         assert_eq!(api.count(LIST), 1);
         ws.push(&channel, centrifugo_publication(b"live again"));
-        let row = tokio::time::timeout(WAIT, sub.recv()).await.unwrap();
-        assert_eq!(row.as_deref(), Some(&b"live again"[..]));
-        assert!(sub.take_resubscribed(), "resuming raises the gap signal");
-        assert_eq!(sub.resubscribes(), 1);
+        let mut events = Vec::new();
+        for _ in 0..3 {
+            events.push(tokio::time::timeout(WAIT, sub.recv()).await.unwrap());
+        }
+        // This server keeps no history: resuming raises the gap signal.
+        assert_eq!(
+            events,
+            vec![
+                Some(SubscriptionEvent::Disconnected),
+                Some(SubscriptionEvent::Resumed { recovered: false }),
+                Some(SubscriptionEvent::Publication(b"live again".to_vec())),
+            ]
+        );
         assert!(sub.err().is_none(), "{:?}", sub.err());
     }
 

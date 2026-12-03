@@ -169,7 +169,12 @@ struct SubscriptionErrorState {
 struct SubscriptionAttempt<'a> {
     stop: &'a mut watch::Receiver<bool>,
     ready: &'a mut Option<oneshot::Sender<Result<()>>>,
-    gap: &'a ResubscribeGap,
+    /// The stream position of the last publication delivered, kept across
+    /// connections so a resubscribe can recover what it missed.
+    position: &'a mut Option<protocol::StreamPosition>,
+    /// Whether the consumer was last told the subscription is up: by its
+    /// first subscribe or a [`SubscriptionEvent::Resumed`].
+    up: &'a mut bool,
     error_state: &'a Arc<Mutex<SubscriptionErrorState>>,
     connected: &'a mut Option<tokio::time::Instant>,
 }
@@ -469,8 +474,9 @@ impl Client {
 
     /// Subscribe with optional auto-reconnect control.
     ///
-    /// Snapshot-then-stream sets `auto_reconnect=false` so it can rebuild REST
-    /// state between reconnect attempts.
+    /// With `auto_reconnect=false` the subscription ends at the first lost
+    /// connection, with its error, instead of reporting
+    /// [`SubscriptionEvent::Disconnected`] and resuming.
     pub async fn subscribe_proto_with_options<T, F>(
         &self,
         channel: &str,
@@ -532,27 +538,28 @@ impl Client {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let alive = Arc::new(AtomicBool::new(true));
         let error_state = Arc::new(Mutex::new(SubscriptionErrorState::default()));
-        let gap = Arc::new(ResubscribeGap::default());
         let (ready_tx, ready_rx) = oneshot::channel();
-        let (tx, rx) = mpsc::channel::<T>(self.max_queue);
+        let (tx, rx) = mpsc::channel::<SubscriptionEvent<T>>(self.max_queue);
         let decode = Arc::new(decode);
 
         let this = self.clone();
         let channel = channel.to_owned();
         let alive_task = alive.clone();
         let error_task = error_state.clone();
-        let gap_task = gap.clone();
         let task = tokio::spawn(async move {
             let _guard = AliveGuard(alive_task.clone());
             let mut ready = Some(ready_tx);
             let mut backoff = ReconnectBackoff::new();
             let mut resume: Option<resubscribe::ResubscribeAttempt> = None;
+            let mut position = None;
+            let mut up = false;
             while !*stop_rx.borrow() {
                 let mut connected_this_attempt = None;
                 let mut attempt = SubscriptionAttempt {
                     stop: &mut stop_rx,
                     ready: &mut ready,
-                    gap: &gap_task,
+                    position: &mut position,
+                    up: &mut up,
                     error_state: &error_task,
                     connected: &mut connected_this_attempt,
                 };
@@ -595,6 +602,14 @@ impl Client {
                                     cause,
                                 },
                             );
+                            break;
+                        }
+                        // The consumer hears of the drop now, not after the
+                        // access check that decides whether it resumes.
+                        if resubscribe::resumable(&this, &channel)
+                            && std::mem::take(&mut up)
+                            && !send_disconnected(&tx, &error_task)
+                        {
                             break;
                         }
                         let attempt = this.access.attempt_after(resume.take(), ended);
@@ -645,6 +660,9 @@ impl Client {
                         if *stop_rx.borrow() || !auto_reconnect {
                             break;
                         }
+                        if std::mem::take(&mut up) && !send_disconnected(&tx, &error_task) {
+                            break;
+                        }
                         // Per-subscription exponential backoff with jitter avoids
                         // synchronized reconnect storms while remaining cancellable.
                         let delay = backoff.next_delay();
@@ -681,7 +699,6 @@ impl Client {
             alive,
             task,
             error_state,
-            gap,
         })
     }
 
@@ -691,8 +708,9 @@ impl Client {
         write: &mut W,
         read: &mut R,
         channel: &str,
+        recover: Option<&protocol::StreamPosition>,
         pending: &mut VecDeque<protocol::Incoming>,
-    ) -> Result<(TokenExpiry, TokenExpiry)>
+    ) -> Result<Handshake>
     where
         W: SinkExt<Message> + Unpin,
         W::Error: std::fmt::Display,
@@ -709,16 +727,30 @@ impl Client {
             // The connection token's TTL runs from its reply, through the rest of setup.
             let connection_expiry = (tokio::time::Instant::now(), connection_ttl);
             let subscription_token = transport.subscribe_token(channel.to_owned()).await?;
-            let subscription_ttl =
-                centrifugo_subscribe(write, read, channel, Some(&subscription_token), pending)
-                    .await?;
-            let subscription_expiry = (tokio::time::Instant::now(), subscription_ttl);
-            Ok((connection_expiry, subscription_expiry))
+            let (subscription_ttl, subscribed) = centrifugo_subscribe(
+                write,
+                read,
+                channel,
+                Some(&subscription_token),
+                recover,
+                pending,
+            )
+            .await?;
+            Ok(Handshake {
+                connection: connection_expiry,
+                subscription: (tokio::time::Instant::now(), subscription_ttl),
+                subscribed,
+            })
         } else {
             centrifugo_connect(write, read, None, pending).await?;
-            centrifugo_subscribe(write, read, channel, None, pending).await?;
+            let (_, subscribed) =
+                centrifugo_subscribe(write, read, channel, None, recover, pending).await?;
             let now = tokio::time::Instant::now();
-            Ok(((now, None), (now, None)))
+            Ok(Handshake {
+                connection: (now, None),
+                subscription: (now, None),
+                subscribed,
+            })
         }
     }
 
@@ -726,20 +758,29 @@ impl Client {
         &self,
         channel: &str,
         decode: &F,
-        tx: &mpsc::Sender<T>,
+        tx: &mpsc::Sender<SubscriptionEvent<T>>,
         attempt: &mut SubscriptionAttempt<'_>,
     ) -> Result<()>
     where
         F: Fn(&[u8]) -> Result<Publication<T>>,
     {
         let transport = self.transport();
-        let (mut write, mut read, mut pending, expiries) = timeout(self.setup_deadline, async {
+        // A resubscribe asks to recover from the last delivered position.
+        let recover = attempt.position.clone();
+        let (mut write, mut read, mut pending, handshake) = timeout(self.setup_deadline, async {
             let (mut write, mut read) = transport.open().await?;
             let mut pending = VecDeque::new();
-            let expiries = self
-                .handshake_channel(&*transport, &mut write, &mut read, channel, &mut pending)
+            let handshake = self
+                .handshake_channel(
+                    &*transport,
+                    &mut write,
+                    &mut read,
+                    channel,
+                    recover.as_ref(),
+                    &mut pending,
+                )
                 .await?;
-            Ok::<_, Error>((write, read, pending, expiries))
+            Ok::<_, Error>((write, read, pending, handshake))
         })
         .await
         .map_err(|_| Error::RealtimeSetupTimeout {
@@ -748,15 +789,46 @@ impl Client {
         })??;
         *attempt.connected = Some(tokio::time::Instant::now());
         clear_subscription_error(attempt.error_state);
+        let subaccounts_channel = channel.starts_with(resubscribe::SUBACCOUNTS_CHANNEL_PREFIX);
+        let mut delivery = Delivery {
+            decode,
+            tx,
+            error_state: attempt.error_state,
+            subaccounts: subaccounts_channel.then_some(&*self.access),
+        };
+        let subscribed = handshake.subscribed;
         if let Some(ready) = attempt.ready.take() {
+            *attempt.position = subscribed.position;
+            *attempt.up = true;
             let _ = ready.send(Ok(()));
         } else {
-            // Successful reconnect after the initial handshake: publications may
-            // have been lost (no Centrifugo recover/offset). Consumers must treat
-            // this as a possible gap.
-            attempt.gap.note_resubscribe();
+            // Recovered only when the server returned every publication since
+            // the position asked for, in the same epoch.
+            let recovered = subscribed.recovered
+                && matches!(
+                    (&recover, &subscribed.position),
+                    (Some(asked), Some(now)) if asked.epoch == now.epoch
+                );
+            if recovered {
+                for publication in subscribed.publications {
+                    if !delivery.deliver(publication, attempt.position)? {
+                        return Ok(());
+                    }
+                }
+                if let (Some(position), Some(now)) =
+                    (attempt.position.as_mut(), subscribed.position)
+                {
+                    position.offset = position.offset.max(now.offset);
+                }
+            } else {
+                // A gap: continue from the server's position, if any.
+                *attempt.position = subscribed.position;
+            }
+            if !delivery.send(SubscriptionEvent::Resumed { recovered })? {
+                return Ok(());
+            }
+            *attempt.up = true;
         }
-        let subaccounts_channel = channel.starts_with(resubscribe::SUBACCOUNTS_CHANNEL_PREFIX);
         // Renewal belongs to this connection and ends with it.
         let (mut renewer, mut fetched) = renewal::TokenRenewer::new(
             renewal::TokenSource {
@@ -766,7 +838,8 @@ impl Client {
             self.renewal_unit,
             3,
         );
-        let ((connected_at, connection_ttl), (subscribed_at, subscription_ttl)) = expiries;
+        let (connected_at, connection_ttl) = handshake.connection;
+        let (subscribed_at, subscription_ttl) = handshake.subscription;
         renewer.schedule(
             renewal::RenewalKind::Connection,
             connected_at,
@@ -790,39 +863,9 @@ impl Client {
                             .await
                             .map_err(|e| Error::realtime(format!("protobuf pong send: {e}")))?;
                     }
-                    protocol::Incoming::Publication(bytes) => {
-                        if subaccounts_channel {
-                            self.access.note_update(&bytes);
-                        }
-                        let send = |item| {
-                            try_send_direct(
-                                tx,
-                                item,
-                                "typed realtime subscription queue full; consumer too slow",
-                            )
-                        };
-                        match decode(&bytes)? {
-                            Publication::One(item) => {
-                                if !send(item)? {
-                                    return Ok(());
-                                }
-                            }
-                            Publication::Batch(items) => {
-                                for item in items {
-                                    match item {
-                                        Ok(item) => {
-                                            if !send(item)? {
-                                                return Ok(());
-                                            }
-                                        }
-                                        // One bad member must not drop
-                                        // the rest of its batch.
-                                        Err(err) => {
-                                            record_subscription_error(attempt.error_state, err)
-                                        }
-                                    }
-                                }
-                            }
+                    protocol::Incoming::Publication(publication) => {
+                        if !delivery.deliver(publication, attempt.position)? {
+                            return Ok(());
                         }
                     }
                     protocol::Incoming::Unsubscribe {
@@ -835,19 +878,19 @@ impl Client {
                                 .into_connection_error(channel));
                         }
                     }
-                    protocol::Incoming::Reply { id, error, expiry } => {
-                        match renewer.take_reply(id, error.as_ref(), expiry) {
-                            Some(Ok(())) => {}
-                            Some(Err(refused)) => {
-                                record_subscription_error(attempt.error_state, refused)
-                            }
-                            None => {
-                                if let Some(err) = error {
-                                    return Err(centrifugo_protocol_error(err));
-                                }
+                    protocol::Incoming::Reply {
+                        id, error, expiry, ..
+                    } => match renewer.take_reply(id, error.as_ref(), expiry) {
+                        Some(Ok(())) => {}
+                        Some(Err(refused)) => {
+                            record_subscription_error(attempt.error_state, refused)
+                        }
+                        None => {
+                            if let Some(err) = error {
+                                return Err(centrifugo_protocol_error(err));
                             }
                         }
-                    }
+                    },
                 }
                 continue;
             }
@@ -922,43 +965,139 @@ enum Publication<T> {
     Batch(Vec<Result<T>>),
 }
 
-#[derive(Default)]
-struct ResubscribeGap {
-    count: std::sync::atomic::AtomicU64,
-    latched: AtomicBool,
+const QUEUE_FULL: &str = "typed realtime subscription queue full; consumer too slow";
+
+/// Hands one connection's publications to the subscription's queue.
+struct Delivery<'a, F, T> {
+    decode: &'a F,
+    tx: &'a mpsc::Sender<SubscriptionEvent<T>>,
+    error_state: &'a Arc<Mutex<SubscriptionErrorState>>,
+    /// Set on a sub-account update channel: it learns of removed access.
+    subaccounts: Option<&'a resubscribe::SubaccountAccess>,
 }
 
-impl ResubscribeGap {
-    fn note_resubscribe(&self) {
-        self.count.fetch_add(1, Ordering::SeqCst);
-        self.latched.store(true, Ordering::SeqCst);
+impl<F, T> Delivery<'_, F, T>
+where
+    F: Fn(&[u8]) -> Result<Publication<T>>,
+{
+    /// Queues `event`; false when the receiver is gone.
+    fn send(&mut self, event: SubscriptionEvent<T>) -> Result<bool> {
+        try_send_direct(self.tx, event, QUEUE_FULL)
     }
+
+    /// Delivers `publication` unless the stream delivered it already, and
+    /// moves `position` past it. False when the receiver is gone.
+    fn deliver(
+        &mut self,
+        publication: protocol::Publication,
+        position: &mut Option<protocol::StreamPosition>,
+    ) -> Result<bool> {
+        if let Some(position) = position.as_mut()
+            && publication.offset != 0
+        {
+            if publication.offset <= position.offset {
+                return Ok(true);
+            }
+            position.offset = publication.offset;
+        }
+        if let Some(access) = self.subaccounts {
+            access.note_update(&publication.data);
+        }
+        let decoded = match (self.decode)(&publication.data) {
+            Ok(decoded) => decoded,
+            Err(err) => {
+                // Not delivered: the next subscribe must not recover past it,
+                // so it reports the gap instead.
+                *position = None;
+                return Err(err);
+            }
+        };
+        match decoded {
+            Publication::One(item) => self.send(SubscriptionEvent::Publication(item)),
+            Publication::Batch(items) => {
+                for item in items {
+                    match item {
+                        Ok(item) => {
+                            if !self.send(SubscriptionEvent::Publication(item))? {
+                                return Ok(false);
+                            }
+                        }
+                        // One bad member must not drop the rest of its batch.
+                        Err(err) => record_subscription_error(self.error_state, err),
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+}
+
+/// Tells the consumer the connection dropped; false when the subscription
+/// must end instead, its receiver gone or its queue full.
+fn send_disconnected<T>(
+    tx: &mpsc::Sender<SubscriptionEvent<T>>,
+    error_state: &Arc<Mutex<SubscriptionErrorState>>,
+) -> bool {
+    match try_send_direct(tx, SubscriptionEvent::Disconnected, QUEUE_FULL) {
+        Ok(delivered) => delivered,
+        Err(err) => {
+            record_subscription_error(error_state, err);
+            false
+        }
+    }
+}
+
+/// One item of a [`TypedSubscription`], in stream order: a publication, or a
+/// change of the connection carrying it.
+///
+/// A dropped connection yields [`Self::Disconnected`] right after the last
+/// publication received before the drop. The subscription reconnects by
+/// itself and asks the server for every publication it missed; it then yields
+/// one [`Self::Resumed`]. With `recovered: true`, the missed publications came
+/// first, in order, so the stream has no gap. With `recovered: false`,
+/// publications may have been missed: reload any state built from the stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubscriptionEvent<T> {
+    Publication(T),
+    /// The connection dropped. The subscription stays open and reconnects;
+    /// the error callback ([`TypedSubscription::set_on_error`]) has the cause.
+    Disconnected,
+    /// The subscription is back after a [`Self::Disconnected`] or a
+    /// subscription the server ended and the SDK resumed.
+    Resumed {
+        /// Every publication missed meanwhile was delivered before this
+        /// marker, and none twice. False when the server could not return
+        /// them (its history expired, or the stream restarted with a new
+        /// epoch) or the channel keeps no history: a gap.
+        recovered: bool,
+    },
 }
 
 /// Handle for a typed protobuf realtime subscription.
 ///
-/// After a transport reconnect the subscription is re-established without a
-/// server-side resume cursor. [`Self::resubscribes`] / [`Self::take_resubscribed`]
-/// signal that gap: publications may have been lost.
+/// It yields [`SubscriptionEvent`]s: publications, and in the same order
+/// the connection's drops and resumes. Each publication is delivered once,
+/// across reconnects too.
 pub struct TypedSubscription<T> {
-    rx: mpsc::Receiver<T>,
+    rx: mpsc::Receiver<SubscriptionEvent<T>>,
     stop: watch::Sender<bool>,
     alive: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
     error_state: Arc<Mutex<SubscriptionErrorState>>,
-    gap: Arc<ResubscribeGap>,
 }
 
 impl<T> TypedSubscription<T> {
-    pub async fn recv(&mut self) -> Option<T> {
+    pub async fn recv(&mut self) -> Option<SubscriptionEvent<T>> {
         self.rx.recv().await
     }
 
-    /// Receive one publication while preserving terminal delivery failures.
+    /// Receive one event while preserving terminal delivery failures.
     ///
     /// Unlike [`Self::recv`], a closed feed with a recorded error returns that
-    /// error instead of being indistinguishable from a clean shutdown.
-    pub async fn recv_result(&mut self) -> Result<Option<T>> {
+    /// error instead of being indistinguishable from a clean shutdown. A
+    /// connection the subscription will reconnect is not an error here: it
+    /// is [`SubscriptionEvent::Disconnected`].
+    pub async fn recv_result(&mut self) -> Result<Option<SubscriptionEvent<T>>> {
         match self.rx.recv().await {
             Some(item) => Ok(Some(item)),
             None => match self.take_err() {
@@ -1000,18 +1139,6 @@ impl<T> TypedSubscription<T> {
     /// Take and clear the most recent background error.
     pub fn take_err(&self) -> Option<Error> {
         lock_unpoisoned(&self.error_state).last.take()
-    }
-
-    /// How many times this subscription successfully reconnected after the
-    /// initial connect. Non-zero means the stream may have gaps.
-    pub fn resubscribes(&self) -> u64 {
-        self.gap.count.load(Ordering::SeqCst)
-    }
-
-    /// Reports whether a reconnect/resubscribe happened since the last call and
-    /// clears the latch. The initial connect does not set the latch.
-    pub fn take_resubscribed(&self) -> bool {
-        self.gap.latched.swap(false, Ordering::SeqCst)
     }
 
     pub fn close(&self) {
@@ -1066,16 +1193,19 @@ where
         .send(Message::Binary(protocol::connect_command(1, token).into()))
         .await
         .map_err(|e| Error::realtime(format!("connect send: {e}")))?;
-    read_centrifugo_reply(write, read, 1, pending).await
+    Ok(read_centrifugo_reply(write, read, 1, pending).await?.0)
 }
 
+/// Subscribes to `channel`, recovering from `recover` when given; returns the
+/// token expiry and what the result says about the stream.
 async fn centrifugo_subscribe<W, R>(
     write: &mut W,
     read: &mut R,
     channel: &str,
     token: Option<&str>,
+    recover: Option<&protocol::StreamPosition>,
     pending: &mut VecDeque<protocol::Incoming>,
-) -> Result<Option<u32>>
+) -> Result<(Option<u32>, protocol::Subscribed)>
 where
     W: SinkExt<Message> + Unpin,
     W::Error: std::fmt::Display,
@@ -1084,21 +1214,22 @@ where
 {
     write
         .send(Message::Binary(
-            protocol::subscribe_command(2, channel, token).into(),
+            protocol::subscribe_command(2, channel, token, recover).into(),
         ))
         .await
         .map_err(|e| Error::realtime(format!("subscribe send: {e}")))?;
-    read_centrifugo_reply(write, read, 2, pending).await
+    let (expiry, subscribed) = read_centrifugo_reply(write, read, 2, pending).await?;
+    Ok((expiry, subscribed.unwrap_or_default()))
 }
 
 /// Waits for the reply to `expected_id`, holding back anything else that
-/// arrives first, and returns its token expiry.
+/// arrives first, and returns its token expiry and subscribe result.
 async fn read_centrifugo_reply<W, R>(
     write: &mut W,
     read: &mut R,
     expected_id: u32,
     pending: &mut VecDeque<protocol::Incoming>,
-) -> Result<Option<u32>>
+) -> Result<(Option<u32>, Option<protocol::Subscribed>)>
 where
     W: SinkExt<Message> + Unpin,
     W::Error: std::fmt::Display,
@@ -1125,8 +1256,9 @@ where
                             id,
                             error: None,
                             expiry,
+                            subscribed,
                         } if id == expected_id => {
-                            matched = Some(expiry);
+                            matched = Some((expiry, subscribed));
                         }
                         protocol::Incoming::Ping => {
                             write
@@ -1142,8 +1274,8 @@ where
                         }
                     }
                 }
-                if let Some(expiry) = matched {
-                    return Ok(expiry);
+                if let Some(reply) = matched {
+                    return Ok(reply);
                 }
             }
             Message::Text(_) => {
@@ -1193,6 +1325,13 @@ fn centrifugo_protocol_error(error: protocol::ProtoError) -> Error {
 
 /// When a reply carrying a token TTL arrived, and its TTL when the token expires.
 type TokenExpiry = (tokio::time::Instant, Option<u32>);
+
+/// A completed connect and subscribe.
+struct Handshake {
+    connection: TokenExpiry,
+    subscription: TokenExpiry,
+    subscribed: protocol::Subscribed,
+}
 
 /// Sleeps until `at`; forever when there is nothing to wait for.
 async fn until(at: Option<tokio::time::Instant>) {
@@ -1527,7 +1666,7 @@ mod tests {
     #[tokio::test]
     async fn dropping_typed_subscription_signals_stop_and_aborts() {
         let (stop, stop_rx) = watch::channel(false);
-        let (_tx, rx) = mpsc::channel::<u8>(1);
+        let (_tx, rx) = mpsc::channel::<SubscriptionEvent<u8>>(1);
         let alive = Arc::new(AtomicBool::new(true));
         let (marker_tx, marker_rx) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(async move {
@@ -1540,7 +1679,6 @@ mod tests {
             alive,
             task,
             error_state: Arc::new(Mutex::new(SubscriptionErrorState::default())),
-            gap: Arc::new(ResubscribeGap::default()),
         };
 
         drop(subscription);

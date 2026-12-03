@@ -2117,8 +2117,9 @@ assert_eq!(owner_public_key.as_bytes().len(), 65);
 ```
 
 Realtime queues fail with `Error::QueueOverflow` instead of silently dropping;
-managed streams rebuild snapshots after reconnect and expose
-`on_reconnect` / `on_snapshot_refresh` hooks. Subscribe methods return only
+managed streams rebuild their snapshot after a reconnect that could not
+recover the publications it missed, and expose `on_reconnect` /
+`on_snapshot_refresh` hooks. Subscribe methods return only
 after the initial websocket handshake succeeds; managed create methods also
 wait for the initial snapshot. After connection, use
 `recv_result().await` or `set_on_error(...)` so delivery failures cannot look
@@ -2697,6 +2698,8 @@ credentials above.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::realtime::SubscriptionEvent;
+
 let candles = client
     .market_data
     .get_candles("BTC-USDT", "1m", Some(50))
@@ -2724,7 +2727,7 @@ let _ = (candles, current, trades);
 client.wait_for_catalogs().await?;
 let mut sub = client.market_data.subscribe_trades("BTC-USDT").await?;
 sub.set_on_error(|error| eprintln!("realtime interruption: {error}"));
-if let Some(trade) = sub.recv_result().await? {
+if let Some(SubscriptionEvent::Publication(trade)) = sub.recv_result().await? {
     println!(
         "{:?} {:?}",
         trade.price.as_ref().map(|p| p.as_ticks()),
@@ -3341,6 +3344,50 @@ Realtime subscription handles stop their background tasks when explicitly
 closed or dropped. Call `close()` when prompt shutdown matters; `Drop` provides
 the cleanup safety net.
 
+### Reconnects and stream recovery
+
+A Centrifugo subscription (`TypedSubscription`) yields `SubscriptionEvent`s in
+stream order: `Publication(item)`, and its connection's state in the same
+queue. A lost connection yields `Disconnected` right after the last publication
+received before it; the subscription stays open, reconnects with backoff and
+reports the cause through `set_on_error`. Only an error it will not retry ends
+it, such as a refused token or channel, or the subscription closed.
+
+On reconnect the subscription asks the server to recover every publication it
+missed, from the stream position (epoch and offset) of the last one it
+delivered. Then it yields one `Resumed { recovered }`:
+
+| Event | Meaning |
+| --- | --- |
+| `Resumed { recovered: true }` | Every missed publication was delivered before it, in order: no gap. Keep the state built from the stream |
+| `Resumed { recovered: false }` | Publications may have been missed: reload any state built from the stream |
+
+A resume is a gap when the server's history no longer covers the time away,
+when the stream restarted with a new epoch, or when the channel keeps no
+history. A
+publication is delivered once, even when the server sends it again.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::realtime::SubscriptionEvent;
+
+let mut balances = client.balances.subscribe(None).await?;
+while let Some(event) = balances.recv_result().await? {
+    match event {
+        SubscriptionEvent::Publication(update) => println!("balances {:?}", update.account),
+        SubscriptionEvent::Disconnected => println!("connection lost; holding"),
+        SubscriptionEvent::Resumed { recovered: true } => println!("resumed with no gap"),
+        SubscriptionEvent::Resumed { recovered: false } => println!("gap: reload balances"),
+    }
+}
+# Ok(())
+# }
+```
+
+Managed order books, market overviews and other snapshot-then-stream
+consumers keep their state across a recovered resume, and load a fresh
+snapshot after a gap.
+
 ### Order stream
 
 `orders.subscribe` streams an account's live orders over the private WebSocket
@@ -3371,6 +3418,7 @@ one server subscription.
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
 use polyester::models::{OrderUnitEvent, PrivateOrdersEvent};
+use polyester::realtime::SubscriptionEvent;
 use polyester::services::CreateSubscriptionOptions;
 
 let mut orders = client.orders.subscribe(None).await?;
@@ -3396,7 +3444,7 @@ while let Some(event) = orders.recv_result().await? {
 }
 
 let mut api_policies = client.policies.subscribe_api_policies(None).await?;
-if let Some(policy) = api_policies.recv_result().await? {
+if let Some(SubscriptionEvent::Publication(policy)) = api_policies.recv_result().await? {
     // `actions` are `auth.v1.PolicyAction` names, such as "READ_SPOT" or "READ_API_KEYS".
     println!("{} {} {:?}", policy.policy_id, policy.revision, policy.actions);
 }
@@ -3519,8 +3567,9 @@ the same error.
 The exception is a sub-account's balances, transfers, trades, triggers or
 lifecycle channel: the server can end one of those after access was granted
 again, so the SDK reads `ListSubaccounts` and, while the sub-account is listed
-with a role, subscribes again with a fresh token. `take_resubscribed()` reports
-the gap. It stops, with the reason, when a `removed` update for that sub-account
+with a role, subscribes again with a fresh token. The subscription yields
+`Disconnected`, then `Resumed`, recovering what it missed when the server
+still has it. It stops, with the reason, when a `removed` update for that sub-account
 arrived on this client, when the list no longer has it, when the list or the
 token is refused (`cause` holds the refusal), or after 6 attempts that did not
 stay up for a minute. Requests are paced across the client, so many subscriptions
