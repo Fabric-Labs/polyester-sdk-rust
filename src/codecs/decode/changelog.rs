@@ -256,8 +256,151 @@ pub fn changelog_deployment_group_from_proto(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::changelog::v1::{Audience, ChangeCategory, Post, Surface};
+    use crate::proto::changelog::v1::{Audience, ChangeCategory, Post, PostArtwork, Surface};
     use buffa::EnumValue;
+
+    /// A release post's banner artwork with every field set. The document is
+    /// kept as published: key order, spacing and a number past an f64's
+    /// precision included.
+    const DOCUMENT: &str = r#"{"version":1, "name":"Vortex","seed":12345678901234567890}"#;
+
+    fn artwork() -> PostArtwork {
+        PostArtwork {
+            preset_id: "vortex".into(),
+            seed: "4294967295".into(),
+            document_json: Some(DOCUMENT.into()),
+            image_url: Some("https://example.com/banner.png".into()),
+            og_image_url: Some("https://example.com/og.png".into()),
+            ..Default::default()
+        }
+    }
+
+    /// Lists and single-post reads carry a post's artwork; a post without
+    /// one reads `None`, and an artwork that is only a preset has no
+    /// document or pictures.
+    #[test]
+    fn post_summaries_carry_their_artwork() {
+        let want = ChangelogPostArtwork {
+            preset_id: "vortex".into(),
+            seed: "4294967295".into(),
+            document_json: Some(DOCUMENT.into()),
+            image_url: Some("https://example.com/banner.png".into()),
+            og_image_url: Some("https://example.com/og.png".into()),
+        };
+        let page = changelog_posts_page_from_proto(&ListPostsResponse {
+            posts: vec![
+                PostSummary {
+                    slug: "v0.94.1".into(),
+                    artwork: artwork().into(),
+                    ..Default::default()
+                },
+                PostSummary {
+                    slug: "v0.94.0".into(),
+                    artwork: PostArtwork {
+                        preset_id: "dunes".into(),
+                        seed: "0".into(),
+                        ..Default::default()
+                    }
+                    .into(),
+                    ..Default::default()
+                },
+                PostSummary {
+                    slug: "2026-11-30".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(page.posts[0].artwork.as_ref(), Some(&want));
+        assert_eq!(
+            page.posts[1].artwork,
+            Some(ChangelogPostArtwork {
+                preset_id: "dunes".into(),
+                seed: "0".into(),
+                document_json: None,
+                image_url: None,
+                og_image_url: None,
+            })
+        );
+        assert_eq!(page.posts[2].artwork, None);
+
+        let post = changelog_post_from_proto(&GetPostResponse {
+            post: Post {
+                summary: PostSummary {
+                    slug: "v0.94.1".into(),
+                    artwork: artwork().into(),
+                    ..Default::default()
+                }
+                .into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(post.summary.artwork, Some(want));
+    }
+
+    /// `seed_u32` reads the seed as the unsigned 32-bit integer it is, and
+    /// refuses anything but decimal digits in range; `document` parses the
+    /// scene document, `None` when there is none.
+    #[test]
+    fn artwork_helpers_read_the_seed_and_the_document() {
+        let with_seed = |seed: &str| ChangelogPostArtwork {
+            seed: seed.into(),
+            ..ChangelogPostArtwork::default()
+        };
+        for (seed, want) in [("0", 0), ("42", 42), ("4294967295", u32::MAX)] {
+            assert_eq!(with_seed(seed).seed_u32().unwrap(), want, "{seed}");
+        }
+        for seed in [
+            "",
+            "4294967296",
+            "-1",
+            "+5",
+            " 5",
+            "5 ",
+            "1e3",
+            "0x10",
+            "vortex",
+            "\u{0661}",
+        ] {
+            match with_seed(seed).seed_u32() {
+                Err(Error::ResponseContract { context, .. }) => {
+                    assert_eq!(context, "PostArtwork.seed", "{seed:?}")
+                }
+                other => panic!("{seed:?}: want a response contract error, got {other:?}"),
+            }
+        }
+
+        let art = ChangelogPostArtwork {
+            document_json: Some(DOCUMENT.into()),
+            ..ChangelogPostArtwork::default()
+        };
+        let document = art.document().unwrap().expect("a document");
+        assert_eq!(document["version"], 1);
+        assert_eq!(document["name"], "Vortex");
+        assert!(document["seed"].is_number());
+        // The string itself stays as published.
+        assert_eq!(art.document_json.as_deref(), Some(DOCUMENT));
+
+        assert!(
+            ChangelogPostArtwork::default()
+                .document()
+                .unwrap()
+                .is_none()
+        );
+        let broken = ChangelogPostArtwork {
+            document_json: Some(r#"{"version":"#.into()),
+            ..ChangelogPostArtwork::default()
+        };
+        match broken.document() {
+            Err(Error::ResponseContract { context, .. }) => {
+                assert_eq!(context, "PostArtwork.document_json")
+            }
+            other => panic!("want a response contract error, got {other:?}"),
+        }
+    }
 
     #[test]
     fn change_labels_known_and_unknown_enums() {
