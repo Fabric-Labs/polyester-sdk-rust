@@ -7,13 +7,13 @@ use crate::models::{
     ChangelogChange, ChangelogChangeEntry, ChangelogChangeException, ChangelogChangesPage,
     ChangelogDeploymentGroup, ChangelogDeploymentGroupAttention, ChangelogDeploymentGroupHighlight,
     ChangelogDeploymentGroupPost, ChangelogDeploymentGroupSummary, ChangelogDeploymentGroupsPage,
-    ChangelogEnvironmentStatus, ChangelogPost, ChangelogPostSummary, ChangelogPostsPage,
-    ChangelogSection,
+    ChangelogEnvironmentStatus, ChangelogPost, ChangelogPostArtwork, ChangelogPostSummary,
+    ChangelogPostsPage, ChangelogSection,
 };
 use crate::proto::changelog::v1::{
     Change, ChangeEntry, ChangeException, DeploymentGroupPost, DeploymentGroupSummary,
     EnvironmentStatus, GetDeploymentGroupResponse, GetPostResponse, ListChangesResponse,
-    ListDeploymentGroupsResponse, ListPostsResponse, PostSummary, Section,
+    ListDeploymentGroupsResponse, ListPostsResponse, PostArtwork, PostSummary, Section,
 };
 use buffa::Enumeration;
 use buffa_types::google::protobuf::Timestamp;
@@ -111,6 +111,17 @@ fn post_summary_from_proto(msg: &PostSummary) -> ChangelogPostSummary {
             .map(environment_status_from_proto)
             .collect(),
         deployment_group_slug: msg.deployment_group_slug.clone(),
+        artwork: msg.artwork.as_option().map(post_artwork_from_proto),
+    }
+}
+
+fn post_artwork_from_proto(msg: &PostArtwork) -> ChangelogPostArtwork {
+    ChangelogPostArtwork {
+        preset_id: msg.preset_id.clone(),
+        seed: msg.seed.clone(),
+        document_json: msg.document_json.clone(),
+        image_url: msg.image_url.clone(),
+        og_image_url: msg.og_image_url.clone(),
     }
 }
 

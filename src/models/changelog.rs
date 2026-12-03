@@ -171,6 +171,77 @@ pub struct ChangelogPostSummary {
     /// while the release is pending here and for a post without
     /// `release_version`.
     pub deployment_group_slug: Option<String>,
+    /// The post's banner artwork; `None` when it has none. Only release
+    /// posts carry one, on lists and single-post reads alike. It can be set,
+    /// replaced or removed without a new `revision`: compare it, not
+    /// `revision`, to notice a change.
+    pub artwork: Option<ChangelogPostArtwork>,
+}
+
+/// A release post's banner artwork.
+///
+/// Draw [`Self::document_json`] when it is set and can be drawn, otherwise
+/// the preset [`Self::preset_id`] with [`Self::seed`]; show
+/// [`Self::image_url`], when set, until the artwork is drawn or when it
+/// cannot be. [`Self::og_image_url`], when set, is the post's link-preview
+/// image.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChangelogPostArtwork {
+    /// The artwork preset, for example `vortex`.
+    pub preset_id: String,
+    /// The seed the preset is drawn with, as published: a whole number from
+    /// 0 to 4294967295 in decimal digits. [`Self::seed_u32`] reads it as a
+    /// number.
+    pub seed: String,
+    /// The artwork's scene document, a JSON object serialized as a string,
+    /// kept exactly as published (its `version` key names its format);
+    /// `None` when the artwork is only a preset. [`Self::document`] parses
+    /// it.
+    pub document_json: Option<String>,
+    /// Absolute https URL of a picture of the artwork, cropped as the banner.
+    pub image_url: Option<String>,
+    /// Absolute https URL of a picture of the artwork cropped for link
+    /// previews.
+    pub og_image_url: Option<String>,
+}
+
+impl ChangelogPostArtwork {
+    /// [`Self::seed`] as the unsigned 32-bit integer it is.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::ResponseContract`] when the seed is not decimal digits
+    /// only (a sign, a space or an empty seed included) or is above
+    /// 4294967295.
+    pub fn seed_u32(&self) -> crate::Result<u32> {
+        let refused = || {
+            crate::Error::response_contract(
+                "PostArtwork.seed",
+                format!("invalid seed {:?}", self.seed),
+            )
+        };
+        if self.seed.is_empty() || !self.seed.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(refused());
+        }
+        self.seed.parse().map_err(|_| refused())
+    }
+
+    /// [`Self::document_json`] parsed into a JSON value; `None` when the
+    /// artwork has no document. The string itself stays as published.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::ResponseContract`] when the document is not JSON.
+    pub fn document(&self) -> crate::Result<Option<serde_json::Value>> {
+        self.document_json
+            .as_deref()
+            .map(|json| {
+                serde_json::from_str(json).map_err(|err| {
+                    crate::Error::response_contract("PostArtwork.document_json", err.to_string())
+                })
+            })
+            .transpose()
+    }
 }
 
 /// One full changelog post at its current revision.
