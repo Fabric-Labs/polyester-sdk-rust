@@ -507,9 +507,9 @@ async fn expect_auth(status: u16, content_type: &str, body: &str, case: &str) {
 
 /// Whether a read retries is what these tests check, not how fast the runner
 /// answers: a read that fails twice then succeeds does so even when each
-/// failed answer is a second late, as on a busy CI runner. The tests that
-/// expect a retried read to succeed run [`on_backoff_clock`]; those that
-/// measure real `Retry-After` waits keep the real clock.
+/// failed answer is a second late, as on a busy CI runner. Every test that
+/// expects a retried read to succeed runs [`on_backoff_clock`]; the backoff
+/// waits are still slept, so the `Retry-After` tests measure real waits on it.
 #[cfg(feature = "test-util")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retried_read_does_not_depend_on_the_runner_speed() {

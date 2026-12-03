@@ -12,7 +12,7 @@ use crate::models::{
     DepositWithdrawConfig, PairOrderLimits, PriceBand, ZippedAssetSupplyUpdate,
     supply_status_carries_supply,
 };
-use crate::realtime::{read_unpoisoned, write_unpoisoned};
+use crate::realtime::{lock_unpoisoned, read_unpoisoned, write_unpoisoned};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError, RwLock};
@@ -515,13 +515,10 @@ impl Manager {
     }
 
     /// Stops `load`, a client's startup load of these catalogs, when the
-    /// manager is dropped: once the client, its services and every
-    /// `client.catalogs` handle are gone, nothing could wait for the load.
+    /// manager is dropped: once nothing holds the client's catalogs any more,
+    /// nothing could wait for the load.
     pub(crate) fn stop_on_drop(&self, load: AbortHandle) {
-        self.startup_loads
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(load);
+        lock_unpoisoned(&self.startup_loads).push(load);
     }
 
     /// True once both the spot and the zipper (funding) snapshots are
