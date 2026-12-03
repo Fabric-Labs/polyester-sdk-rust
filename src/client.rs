@@ -1,6 +1,7 @@
 //! Root Polyester SDK client.
 
 use crate::auth::{self, Credentials};
+use crate::catalog_startup::Target;
 use crate::catalogs::Manager as CatalogManager;
 use crate::environment::{
     ENV_NAME_ENV, POLYESTER_DEVNET_ENVIRONMENT, PolyesterEnvironment, environment_from_name,
@@ -494,15 +495,17 @@ impl Client {
         for kind in [CatalogKind::Spot, CatalogKind::Funding] {
             let load = self.load_state(kind);
             let factory = self.factory.clone();
-            // Held weakly: once the client, its services and every
-            // `client.catalogs` handle are dropped, the catalogs are, and
-            // dropping them stops this load. Nothing could wait for it.
+            // Held weakly: once nothing holds the client's catalogs any
+            // more, they are dropped, and dropping them stops this load.
+            // Nothing could wait for it.
             let catalogs = Arc::downgrade(&self.catalogs);
             let task = tokio::spawn(async move {
                 load.ready
                     .get_or_init(|| async move {
                         let _guard = load.lock.lock().await;
-                        let result = kind.load(&factory, &catalogs, deadline).await;
+                        let result = kind
+                            .load(&factory, Target::Startup(&catalogs), deadline)
+                            .await;
                         *crate::realtime::lock_unpoisoned(&load.last_error) = result.clone().err();
                         result
                     })
@@ -536,7 +539,7 @@ impl Client {
         }
         let deadline = tokio::time::Instant::now() + self.catalog_timeout;
         let result = kind
-            .load(&self.factory, &Arc::downgrade(&self.catalogs), deadline)
+            .load(&self.factory, Target::Held(&self.catalogs), deadline)
             .await;
         *crate::realtime::lock_unpoisoned(&load.last_error) = result.clone().err();
         let _ = load.ready.set(result.clone());
@@ -558,7 +561,7 @@ impl Client {
         let _guard = load.lock.lock().await;
         let deadline = tokio::time::Instant::now() + self.catalog_timeout;
         let result = kind
-            .load(&self.factory, &Arc::downgrade(&self.catalogs), deadline)
+            .load(&self.factory, Target::Held(&self.catalogs), deadline)
             .await;
         *crate::realtime::lock_unpoisoned(&load.last_error) = result.clone().err();
         let _ = load.ready.set(result.clone());
@@ -645,9 +648,7 @@ impl Client {
         ready
             .get_or_init(|| async move {
                 let _guard = lock.lock().await;
-                let result = kind
-                    .load(&factory, &Arc::downgrade(&catalogs), deadline)
-                    .await;
+                let result = kind.load(&factory, Target::Held(&catalogs), deadline).await;
                 *crate::realtime::lock_unpoisoned(&last_error) = result.clone().err();
                 result
             })
@@ -808,7 +809,7 @@ impl CatalogKind {
     async fn load(
         self,
         factory: &Factory,
-        catalogs: &std::sync::Weak<CatalogManager>,
+        catalogs: Target<'_>,
         deadline: tokio::time::Instant,
     ) -> Result<()> {
         match self {

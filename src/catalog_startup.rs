@@ -11,7 +11,7 @@
 //! server.
 
 use std::future::Future;
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 use std::time::Duration;
 
 use connectrpc::client::ClientConfig;
@@ -68,7 +68,7 @@ pub(crate) async fn read_spot(
 /// Load and install the spot config, within `deadline`.
 pub(crate) async fn load_spot(
     factory: &Factory,
-    catalogs: &Weak<CatalogManager>,
+    catalogs: Target<'_>,
     deadline: Instant,
 ) -> Result<()> {
     let response = read_with_retry(
@@ -85,16 +85,17 @@ pub(crate) async fn load_spot(
     )
     .await?;
     let (response, attempts, elapsed) = response;
-    let catalogs = installable(catalogs)?;
-    let install = spot_config_from_proto(&response)
-        .and_then(|spot| catalogs.hydrate_spot_config_json(spot.raw));
-    install.map_err(|source| invalid("spot", SPOT_OPERATION, attempts, elapsed, source))
+    catalogs.install(|catalogs| {
+        spot_config_from_proto(&response)
+            .and_then(|spot| catalogs.hydrate_spot_config_json(spot.raw))
+            .map_err(|source| invalid("spot", SPOT_OPERATION, attempts, elapsed, source))
+    })
 }
 
 /// Load and install the funding (deposit/withdraw) config, within `deadline`.
 pub(crate) async fn load_funding(
     factory: &Factory,
-    catalogs: &Weak<CatalogManager>,
+    catalogs: Target<'_>,
     deadline: Instant,
 ) -> Result<()> {
     let response = read_with_retry(
@@ -113,19 +114,35 @@ pub(crate) async fn load_funding(
     )
     .await?;
     let (response, attempts, elapsed) = response;
-    let catalogs = installable(catalogs)?;
-    deposit_withdraw_config_from_proto(&response)
-        .and_then(|config| catalogs.hydrate_zipper_config(&config))
-        .map_err(|source| invalid("funding", FUNDING_OPERATION, attempts, elapsed, source))
+    catalogs.install(|catalogs| {
+        deposit_withdraw_config_from_proto(&response)
+            .and_then(|config| catalogs.hydrate_zipper_config(&config))
+            .map_err(|source| invalid("funding", FUNDING_OPERATION, attempts, elapsed, source))
+    })
 }
 
-/// The catalogs a load installs into. A load holds them weakly while it
-/// reads, so dropping the client and its services drops them and stops the
-/// load (see [`CatalogManager::stop_on_drop`]).
-fn installable(catalogs: &Weak<CatalogManager>) -> Result<Arc<CatalogManager>> {
-    catalogs
-        .upgrade()
-        .ok_or_else(|| Error::validation("the client was dropped before its catalogs loaded"))
+/// The catalogs a load installs into: held by the caller that waits for the
+/// load, or held weakly by a client's startup load, so that dropping
+/// everything that still holds them stops it (see
+/// [`CatalogManager::stop_on_drop`]).
+#[derive(Clone, Copy)]
+pub(crate) enum Target<'a> {
+    Held(&'a CatalogManager),
+    Startup(&'a Weak<CatalogManager>),
+}
+
+impl Target<'_> {
+    fn install(self, install: impl FnOnce(&CatalogManager) -> Result<()>) -> Result<()> {
+        match self {
+            Self::Held(catalogs) => install(catalogs),
+            Self::Startup(catalogs) => match catalogs.upgrade() {
+                Some(catalogs) => install(&catalogs),
+                None => Err(Error::validation(
+                    "the client's catalogs were dropped before they loaded",
+                )),
+            },
+        }
+    }
 }
 
 fn invalid(
