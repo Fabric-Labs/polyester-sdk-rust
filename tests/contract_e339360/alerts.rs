@@ -31,7 +31,7 @@ const CANCEL: &str = "/alerts.v1.PriceAlertService/CancelAlert";
 
 fn client(server: &MockHttpServer) -> Client {
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -645,7 +645,7 @@ fn bound_create(symbol: &str, symbol_id: u32, price: Price) -> CreateAlertParams
 
 fn uncatalogued_client(server: &MockHttpServer, hydrate_catalogs: bool) -> Client {
     Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs,

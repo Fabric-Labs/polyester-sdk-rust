@@ -51,7 +51,7 @@ async fn a_shared_private_key_stays_redacted_while_one_client_holds_it() {
 #[tokio::test]
 async fn dropping_a_client_releases_its_url_userinfo() {
     let client = Client::new(Config {
-        api_url: "https://dropuser:drop-url-secret-Q7@example.test".into(),
+        api_url: Some("https://dropuser:drop-url-secret-Q7@example.test".into()),
         hydrate_catalogs: false,
         ..Default::default()
     })

@@ -119,7 +119,7 @@ async fn listeners(host_only: bool) -> Option<(TcpListener, TcpListener)> {
 
 fn client(api_url: String, wire_format: WireFormat) -> Client {
     Client::new(Config {
-        api_url,
+        api_url: Some(api_url),
         api_key_id: Some(KEY_ID.into()),
         api_private_key: Some(disposable_key()),
         wire_format,

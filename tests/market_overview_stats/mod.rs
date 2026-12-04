@@ -113,7 +113,7 @@ async fn the_list_snapshot_decodes_the_rolling_and_24h_stats() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })

@@ -38,22 +38,20 @@ pub fn maker_client_from_env() -> Option<Client> {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())?;
 
-    let mut config = Config {
+    // An empty variable means unset, as for `Client::from_env`: `Client::new`
+    // refuses a blank URL.
+    let config = Config {
         api_key_id: Some(key_id),
         api_private_key: Some(private_key),
+        api_url: std::env::var("POLYESTER_API_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty()),
+        ws_url: std::env::var("POLYESTER_WS_URL")
+            .ok()
+            .filter(|url| !url.trim().is_empty()),
         hydrate_catalogs: true,
         ..Default::default()
     };
-    if let Ok(url) = std::env::var("POLYESTER_API_URL")
-        && !url.trim().is_empty()
-    {
-        config.api_url = url;
-    }
-    if let Ok(url) = std::env::var("POLYESTER_WS_URL")
-        && !url.trim().is_empty()
-    {
-        config.ws_url = url;
-    }
     match Client::new(config) {
         Ok(c) => Some(c),
         Err(err) => {

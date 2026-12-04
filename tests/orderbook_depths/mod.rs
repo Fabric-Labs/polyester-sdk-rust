@@ -216,8 +216,8 @@ impl Market {
 
     fn client(&self) -> Client {
         let client = Client::new(Config {
-            api_url: self.http.base_url(),
-            ws_url: self.ws.url.clone(),
+            api_url: Some(self.http.base_url()),
+            ws_url: Some(self.ws.url.clone()),
             hydrate_catalogs: false,
             ..Default::default()
         })

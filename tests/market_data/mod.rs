@@ -130,8 +130,8 @@ impl Api {
 
     async fn client(&self, ws_url: String) -> Client {
         let client = Client::new(Config {
-            api_url: self.http.base_url(),
-            ws_url,
+            api_url: Some(self.http.base_url()),
+            ws_url: Some(ws_url),
             hydrate_catalogs: true,
             timeout: Duration::from_secs(2),
             ..Default::default()
@@ -476,8 +476,8 @@ async fn heatmap_get_refuses_a_reply_of_another_or_no_depth() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
-            ws_url: "ws://127.0.0.1:9".into(),
+            api_url: Some(http.base_url()),
+            ws_url: Some("ws://127.0.0.1:9".into()),
             hydrate_catalogs: true,
             timeout: Duration::from_secs(2),
             ..Default::default()
@@ -522,8 +522,8 @@ async fn candles_client(rows: Vec<CandlePoint>) -> (MockHttpServer, Client) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: "ws://127.0.0.1:9".into(),
+        api_url: Some(http.base_url()),
+        ws_url: Some("ws://127.0.0.1:9".into()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()
@@ -559,8 +559,8 @@ async fn default_candle_options_ask_for_one_minute_candles() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: "ws://127.0.0.1:9".into(),
+        api_url: Some(http.base_url()),
+        ws_url: Some("ws://127.0.0.1:9".into()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()
@@ -692,8 +692,8 @@ async fn candle_columns_closed_flags_from(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: "ws://127.0.0.1:9".into(),
+        api_url: Some(http.base_url()),
+        ws_url: Some("ws://127.0.0.1:9".into()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()
@@ -840,8 +840,8 @@ async fn index_price_candles_send_the_request_and_read_the_columns() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: "ws://127.0.0.1:9".into(),
+        api_url: Some(http.base_url()),
+        ws_url: Some("ws://127.0.0.1:9".into()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()
@@ -942,8 +942,8 @@ async fn index_price_candles_refuse_misaligned_columns() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: "ws://127.0.0.1:9".into(),
+        api_url: Some(http.base_url()),
+        ws_url: Some("ws://127.0.0.1:9".into()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()

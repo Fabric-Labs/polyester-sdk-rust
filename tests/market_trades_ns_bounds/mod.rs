@@ -31,7 +31,7 @@ async fn client() -> (Client, MockHttpServer, Sent) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -241,7 +241,7 @@ async fn invalid_bounds_are_refused_before_the_catalog_is_awaited() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             hydrate_catalogs: true,
             timeout: std::time::Duration::from_millis(500),
             catalog_timeout: Some(std::time::Duration::from_millis(500)),

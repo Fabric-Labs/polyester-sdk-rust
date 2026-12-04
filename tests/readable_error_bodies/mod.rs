@@ -150,7 +150,7 @@ async fn call_stalled(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -750,7 +750,7 @@ async fn body_the_client_cannot_decode_is_not_a_known_failure() {
             })
             .await;
             let client = Client::new(Config {
-                api_url: http.base_url(),
+                api_url: Some(http.base_url()),
                 api_key_id: Some("ak_test".into()),
                 api_private_key: Some(TEST_KEY.into()),
                 hydrate_catalogs: false,
@@ -1800,7 +1800,7 @@ async fn round4_answer_status_and_no_answer() {
     }
     // Port 1 on the loopback refuses the connection: no answer at all.
     let client = Client::new(Config {
-        api_url: "http://127.0.0.1:1".into(),
+        api_url: Some("http://127.0.0.1:1".into()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -1921,7 +1921,7 @@ async fn scripted_call(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -2016,7 +2016,7 @@ async fn round6_unreadable_bodies_keep_their_answer() {
     }
     let refused = super::hardening_support::RefusedPort::bind();
     let client = Client::new(Config {
-        api_url: refused.http_url(),
+        api_url: Some(refused.http_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

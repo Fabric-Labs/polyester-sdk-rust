@@ -28,7 +28,7 @@ fn assert_refused<T: std::fmt::Debug>(call: &str, id: &str, result: polyester::R
 async fn calls_refuse_a_public_id_that_decodes_to_zero_before_sending() {
     let http = MockHttpServer::spawn(|_| HttpScript::NotFound).await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

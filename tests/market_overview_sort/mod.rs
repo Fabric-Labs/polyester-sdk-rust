@@ -32,7 +32,7 @@ async fn server() -> (Client, Sent) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })

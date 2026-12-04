@@ -17,7 +17,7 @@ fn with_userinfo(base_url: &str) -> String {
 
 async fn read_error(api_url: String) -> polyester::Error {
     let client = Client::new(Config {
-        api_url,
+        api_url: Some(api_url),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

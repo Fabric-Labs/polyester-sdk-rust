@@ -47,8 +47,8 @@ async fn recording_client(
     .await;
     let ws = MockWsServer::spawn_centrifugo_public(Arc::new(AtomicUsize::new(0))).await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_account_id,

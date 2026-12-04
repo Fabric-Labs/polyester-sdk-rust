@@ -5,17 +5,12 @@
 use polyester::{Client, Config, Error};
 
 fn new_client(api_url: Option<&str>, ws_url: Option<&str>) -> polyester::Result<Client> {
-    let mut config = Config {
+    Client::new(Config {
+        api_url: api_url.map(Into::into),
+        ws_url: ws_url.map(Into::into),
         hydrate_catalogs: false,
         ..Default::default()
-    };
-    if let Some(api_url) = api_url {
-        config.api_url = api_url.into();
-    }
-    if let Some(ws_url) = ws_url {
-        config.ws_url = ws_url.into();
-    }
-    Client::new(config)
+    })
 }
 
 #[tokio::test]

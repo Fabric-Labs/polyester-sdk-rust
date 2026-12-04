@@ -71,7 +71,7 @@ async fn republishing_server() -> (MockHttpServer, Arc<AtomicUsize>) {
 
 fn client(server: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })

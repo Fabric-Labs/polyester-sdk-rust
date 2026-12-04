@@ -19,8 +19,7 @@ use crate::services::{
     TradesService, TransfersService, TriggersService, VipService, WithdrawService, ZipperService,
 };
 use crate::transport::{
-    Config as TransportConfig, DEFAULT_API_URL, DEFAULT_WS_URL, Factory, WireFormat,
-    validate_http_url, validate_ws_url,
+    Config as TransportConfig, Factory, WireFormat, validate_http_url, validate_ws_url,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,8 +33,19 @@ pub struct Config {
     pub environment: Option<PolyesterEnvironment>,
     pub api_key_id: Option<String>,
     pub api_private_key: Option<String>,
-    pub api_url: String,
-    pub ws_url: String,
+    /// REST base URL. `None`, the default, takes [`Self::environment`]'s
+    /// `api_url` (devnet's when no environment is selected). `Some` overrides
+    /// it, even when it names the devnet URL. [`Client::new`] refuses an empty
+    /// or blank `Some` with [`crate::Error::Validation`]; [`Client::from_env`]
+    /// reads an empty `POLYESTER_API_URL` as unset, so as `None`.
+    pub api_url: Option<String>,
+    /// Websocket base URL. `None`, the default, takes [`Self::environment`]'s
+    /// `websocket_url` (devnet's when no environment is selected). `Some`
+    /// overrides it, even when it names the devnet URL. [`Client::new`]
+    /// refuses an empty or blank `Some` with [`crate::Error::Validation`];
+    /// [`Client::from_env`] reads an empty `POLYESTER_WS_URL` as unset, so as
+    /// `None`.
+    pub ws_url: Option<String>,
     pub default_sub_account_id: Option<String>,
     pub default_account_id: Option<String>,
     pub timeout: Duration,
@@ -78,11 +88,17 @@ impl std::fmt::Debug for Config {
             )
             .field(
                 "api_url",
-                &crate::transport::url_without_userinfo(&self.api_url),
+                &self
+                    .api_url
+                    .as_deref()
+                    .map(crate::transport::url_without_userinfo),
             )
             .field(
                 "ws_url",
-                &crate::transport::url_without_userinfo(&self.ws_url),
+                &self
+                    .ws_url
+                    .as_deref()
+                    .map(crate::transport::url_without_userinfo),
             )
             .field("default_sub_account_id", &self.default_sub_account_id)
             .field("default_account_id", &self.default_account_id)
@@ -102,8 +118,8 @@ impl Default for Config {
             environment: None,
             api_key_id: None,
             api_private_key: None,
-            api_url: DEFAULT_API_URL.to_owned(),
-            ws_url: DEFAULT_WS_URL.to_owned(),
+            api_url: None,
+            ws_url: None,
             default_sub_account_id: None,
             default_account_id: None,
             timeout: Duration::from_secs(10),
@@ -208,20 +224,23 @@ fn resolve_environment(config: &Config) -> Result<ResolvedEnvironment> {
         Some(env) => parse_polyester_environment(env)?,
         None => POLYESTER_DEVNET_ENVIRONMENT.clone(),
     };
-    let api_url = if config.api_url.is_empty()
-        || (config.environment.is_some() && config.api_url == DEFAULT_API_URL)
-    {
-        resolved.api_url.clone()
-    } else {
-        config.api_url.clone()
-    };
-    let ws_url = if config.ws_url.is_empty()
-        || (config.environment.is_some() && config.ws_url == DEFAULT_WS_URL)
-    {
-        resolved.websocket_url.clone()
-    } else {
-        config.ws_url.clone()
-    };
+    // A blank URL is refused, not read as `None`: that would replace a value
+    // the caller set with the environment's.
+    for (label, url) in [("api_url", &config.api_url), ("ws_url", &config.ws_url)] {
+        if url.as_deref().is_some_and(|url| url.trim().is_empty()) {
+            return Err(Error::validation(format!(
+                "{label} must not be empty; leave it None to use the environment's URL"
+            )));
+        }
+    }
+    let api_url = config
+        .api_url
+        .clone()
+        .unwrap_or_else(|| resolved.api_url.clone());
+    let ws_url = config
+        .ws_url
+        .clone()
+        .unwrap_or_else(|| resolved.websocket_url.clone());
     // An environment created with the plaintext opt-in keeps it, and its own
     // URLs connect with it. A URL the config overrides gets only the config's
     // `allow_insecure_http`, checked here since the transport sees one flag.
@@ -366,12 +385,12 @@ impl Client {
         if let Ok(url) = std::env::var("POLYESTER_API_URL")
             && !url.trim().is_empty()
         {
-            config.api_url = url;
+            config.api_url = Some(url);
         }
         if let Ok(url) = std::env::var("POLYESTER_WS_URL")
             && !url.trim().is_empty()
         {
-            config.ws_url = url;
+            config.ws_url = Some(url);
         }
         config.allow_insecure_http = crate::transport::env_allow_insecure_http();
         let ResolvedEnvironment {
@@ -838,15 +857,27 @@ struct LoadState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::DEFAULT_API_URL;
+    use crate::transport::{DEFAULT_API_URL, DEFAULT_WS_URL};
 
     #[test]
     fn config_defaults_point_at_devnet() {
         let cfg = Config::default();
-        assert_eq!(cfg.api_url, DEFAULT_API_URL);
+        assert!(cfg.api_url.is_none());
+        assert!(cfg.ws_url.is_none());
         assert!(cfg.hydrate_catalogs);
         assert!(cfg.api_key_id.is_none());
         assert!(cfg.environment.is_none());
+        let client = Client::new(Config {
+            hydrate_catalogs: false,
+            ..cfg
+        })
+        .expect("client");
+        assert_eq!(client.environment, *crate::POLYESTER_DEVNET_ENVIRONMENT);
+        assert_eq!(client.api_url, DEFAULT_API_URL);
+        assert_eq!(
+            client.ws_url,
+            crate::POLYESTER_DEVNET_ENVIRONMENT.websocket_url
+        );
     }
 
     #[test]
@@ -858,7 +889,92 @@ mod tests {
         })
         .expect("client");
         assert_eq!(client.api_url, crate::POLYESTER_TESTNET_ENVIRONMENT.api_url);
+        assert_eq!(
+            client.ws_url,
+            crate::POLYESTER_TESTNET_ENVIRONMENT.websocket_url
+        );
         assert_eq!(client.environment.chain_id, 888169);
+    }
+
+    #[test]
+    fn blank_config_urls_are_refused() {
+        for blank in ["", "  "] {
+            for (api_url, ws_url) in [(Some(blank), None), (None, Some(blank))] {
+                let result = Client::new(Config {
+                    environment: Some(crate::POLYESTER_TESTNET_ENVIRONMENT.clone()),
+                    api_url: api_url.map(Into::into),
+                    ws_url: ws_url.map(Into::into),
+                    hydrate_catalogs: false,
+                    ..Default::default()
+                });
+                let label = if api_url.is_some() {
+                    "api_url"
+                } else {
+                    "ws_url"
+                };
+                match result {
+                    Err(Error::Validation(message)) => assert_eq!(
+                        message,
+                        format!(
+                            "{label} must not be empty; leave it None to use the environment's URL"
+                        )
+                    ),
+                    Err(other) => panic!("blank {label} {blank:?}: {other:?}"),
+                    Ok(_) => panic!("blank {label} {blank:?} was accepted"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_devnet_urls_override_the_testnet_preset() {
+        let client = Client::new(Config {
+            environment: Some(crate::POLYESTER_TESTNET_ENVIRONMENT.clone()),
+            api_url: Some(DEFAULT_API_URL.into()),
+            ws_url: Some(DEFAULT_WS_URL.into()),
+            hydrate_catalogs: false,
+            ..Default::default()
+        })
+        .expect("client");
+        assert_eq!(client.environment, *crate::POLYESTER_TESTNET_ENVIRONMENT);
+        assert_eq!(client.api_url, DEFAULT_API_URL);
+        assert_eq!(client.ws_url, DEFAULT_WS_URL);
+    }
+
+    /// Runs [`Client::from_env`] in a child process, so the test sets the
+    /// environment without changing this process's.
+    #[test]
+    fn from_env_keeps_an_explicit_devnet_api_url_with_the_testnet_preset() {
+        const CHILD: &str = "POLYESTER_SDK_TEST_FROM_ENV_CHILD";
+        const NAME: &str =
+            "client::tests::from_env_keeps_an_explicit_devnet_api_url_with_the_testnet_preset";
+        if std::env::var_os(CHILD).is_some() {
+            let client = Client::from_env().expect("from_env");
+            assert_eq!(client.environment, *crate::POLYESTER_TESTNET_ENVIRONMENT);
+            assert_eq!(client.api_url, DEFAULT_API_URL);
+            assert_eq!(
+                client.ws_url,
+                crate::POLYESTER_TESTNET_ENVIRONMENT.websocket_url
+            );
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env(CHILD, "1")
+            .env(ENV_NAME_ENV, "testnet")
+            .env("POLYESTER_API_URL", DEFAULT_API_URL)
+            .env_remove("POLYESTER_WS_URL")
+            .env_remove(auth::API_KEY_ID_ENV)
+            .env_remove(auth::API_PRIVATE_KEY_ENV)
+            .env_remove(crate::transport::ALLOW_INSECURE_HTTP_ENV)
+            .output()
+            .expect("run the child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child test failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
@@ -877,8 +993,8 @@ mod tests {
     #[test]
     fn config_debug_redacts_url_userinfo() {
         let config = Config {
-            api_url: "https://fake-user:fake-url-password-marker@api.example.test".into(),
-            ws_url: "wss://fake-user:fake-url-password-marker@ws.example.test".into(),
+            api_url: Some("https://fake-user:fake-url-password-marker@api.example.test".into()),
+            ws_url: Some("wss://fake-user:fake-url-password-marker@ws.example.test".into()),
             ..Default::default()
         };
         for rendered in [format!("{config:?}"), format!("{config:#?}")] {
@@ -930,7 +1046,7 @@ mod tests {
     #[test]
     fn client_rejects_remote_plaintext_api_url() {
         let err = match Client::new(Config {
-            api_url: "http://api.example.test".into(),
+            api_url: Some("http://api.example.test".into()),
             hydrate_catalogs: false,
             ..Default::default()
         }) {
@@ -940,8 +1056,8 @@ mod tests {
         assert!(matches!(err, Error::Validation(_)), "{err}");
 
         Client::new(Config {
-            api_url: "http://api.example.test".into(),
-            ws_url: "ws://api.example.test".into(),
+            api_url: Some("http://api.example.test".into()),
+            ws_url: Some("ws://api.example.test".into()),
             allow_insecure_http: true,
             hydrate_catalogs: false,
             ..Default::default()
@@ -1029,7 +1145,7 @@ mod tests {
         let env = crate::create_polyester_environment(plaintext_vpc_params(true)).expect("env");
         let err = match Client::new(Config {
             environment: Some(env.clone()),
-            api_url: "http://api.example.test".into(),
+            api_url: Some("http://api.example.test".into()),
             hydrate_catalogs: false,
             ..Default::default()
         }) {
@@ -1039,7 +1155,7 @@ mod tests {
         assert!(matches!(err, Error::Validation(_)), "{err}");
         let err = match Client::new(Config {
             environment: Some(env),
-            ws_url: "ws://api.example.test".into(),
+            ws_url: Some("ws://api.example.test".into()),
             hydrate_catalogs: false,
             ..Default::default()
         }) {
@@ -1097,7 +1213,7 @@ mod tests {
     #[tokio::test]
     async fn wait_for_catalogs_errors_when_hydration_fails() {
         let client = Client::new(Config {
-            api_url: "http://127.0.0.1:9".into(),
+            api_url: Some("http://127.0.0.1:9".into()),
             timeout: Duration::from_millis(50),
             hydrate_catalogs: true,
             ..Default::default()
@@ -1119,7 +1235,7 @@ mod tests {
     #[tokio::test]
     async fn wait_for_catalogs_returns_immediately_when_disabled() {
         let client = Client::new(Config {
-            api_url: "http://127.0.0.1:9".into(),
+            api_url: Some("http://127.0.0.1:9".into()),
             timeout: Duration::from_millis(50),
             hydrate_catalogs: false,
             ..Default::default()

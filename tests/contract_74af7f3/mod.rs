@@ -86,7 +86,7 @@ async fn changelog_server() -> (MockHttpServer, Arc<Mutex<Vec<String>>>) {
 async fn deployment_groups_are_read_without_credentials() {
     let (server, seen) = changelog_server().await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -172,7 +172,7 @@ async fn transfer_upper_bound_keeps_its_presence_on_both_wires() {
             })
             .await;
             let client = Client::new(Config {
-                api_url: server.base_url(),
+                api_url: Some(server.base_url()),
                 api_key_id: Some("ak_test".into()),
                 api_private_key: Some(TEST_KEY.into()),
                 hydrate_catalogs: false,

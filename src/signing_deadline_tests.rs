@@ -81,7 +81,7 @@ fn keyed_client(api_url: String, key_id: &str, timeout: Duration) -> Client {
     Client::new(Config {
         api_key_id: Some(key_id.into()),
         api_private_key: Some(SEED_HEX.into()),
-        api_url,
+        api_url: Some(api_url),
         hydrate_catalogs: false,
         timeout,
         ..Default::default()

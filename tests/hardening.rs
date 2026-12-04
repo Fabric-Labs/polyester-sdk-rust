@@ -562,7 +562,7 @@ async fn l2_auth_identical_request_burst_is_unique_future_bounded_and_runtime_sa
 #[tokio::test]
 async fn l2_scale_dependent_public_paths_fail_closed_without_catalogs() {
     let client = Client::new(Config {
-        api_url: "http://127.0.0.1:1".into(),
+        api_url: Some("http://127.0.0.1:1".into()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -618,7 +618,7 @@ async fn digit_only_public_subaccount_id_uses_canonical_base58_on_order_wire() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: Some("5".into()),
@@ -692,7 +692,7 @@ async fn singular_mutation_default_connect_responses_fail_closed() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("fault-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -820,7 +820,7 @@ async fn l2_invalid_client_order_and_trigger_ids_fail_closed_without_hitting_con
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -926,8 +926,8 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -1011,8 +1011,8 @@ async fn managed_orderbook_overflow_terminates_receiver_callback_task_and_socket
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -1114,8 +1114,8 @@ async fn orderbook_view_after_delta(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -1244,8 +1244,8 @@ async fn l2_rest_and_realtime_market_trades_attach_catalog_scale_metadata() {
         )
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
-            ws_url: ws.ws_url(),
+            api_url: Some(http.base_url()),
+            ws_url: Some(ws.ws_url()),
             hydrate_catalogs: false,
             timeout: Duration::from_secs(2),
             ..Default::default()
@@ -2226,7 +2226,7 @@ async fn l2_wait_for_catalogs_fail_closed_on_http_500() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_millis(500),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2256,7 +2256,7 @@ async fn l2_wait_for_catalogs_fail_closed_on_empty_body() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_millis(500),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2290,7 +2290,7 @@ async fn l2_wait_for_catalogs_fail_closed_on_malformed_protobuf() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_millis(500),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2313,7 +2313,7 @@ async fn l2_wait_for_catalogs_fail_closed_on_malformed_config() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_millis(500),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2348,7 +2348,7 @@ async fn l2_wait_for_catalogs_rejects_oversized_content_length_response() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2386,7 +2386,7 @@ async fn l2_wait_for_catalogs_rejects_oversized_chunked_response() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2408,7 +2408,7 @@ async fn client_with_held_catalog_reads() -> (Client, MockHttpServer) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(10),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2484,7 +2484,7 @@ async fn l2_concurrent_wait_for_catalogs_share_one_attempt() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_millis(200),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2716,7 +2716,7 @@ async fn l2_balances_list_connect_response_preserves_ledger_scaled_integer() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -2797,7 +2797,7 @@ async fn l2_wait_for_order_trades_complete_polls_get_order_until_trade_sum_match
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -2851,7 +2851,7 @@ async fn l2_wait_for_order_trades_complete_enforces_overall_deadline() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -2935,7 +2935,7 @@ async fn l2_wait_for_catalogs_hydrates_spot_and_zipper_then_formats() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -2971,7 +2971,7 @@ async fn l2_wait_for_catalogs_no_headers_stalls_then_times_out() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout,
         hydrate_catalogs: true,
         ..Default::default()
@@ -3004,7 +3004,7 @@ async fn l2_wait_for_catalogs_headers_then_body_stall_times_out() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout,
         hydrate_catalogs: true,
         ..Default::default()
@@ -3045,7 +3045,7 @@ async fn l2_batch_cancel_rejects_inconsistent_server_counts_through_public_servi
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -3091,7 +3091,7 @@ async fn l2_cancel_all_rejects_empty_and_unknown_status_through_public_service()
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -3130,7 +3130,7 @@ async fn l2_cancel_all_after_rejects_empty_and_unknown_status_through_public_ser
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -3172,7 +3172,7 @@ async fn l2_cancel_all_after_refuses_timeouts_outside_the_contract_before_sendin
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -3250,7 +3250,7 @@ async fn l2_cancel_all_and_the_switch_send_include_triggers() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -3360,7 +3360,7 @@ async fn l2_batch_replace_rejects_inconsistent_server_counts_through_public_serv
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: true,
@@ -3420,7 +3420,7 @@ async fn l2_columnar_candles_reject_misaligned_columns_through_public_service() 
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         hydrate_catalogs: true,
         ..Default::default()
     })
@@ -3453,7 +3453,7 @@ async fn l2_lifecycle_get_rejects_missing_required_flow_through_public_service()
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -3485,7 +3485,7 @@ async fn l2_create_deposit_address_rejects_missing_entity_through_public_service
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -3519,7 +3519,7 @@ async fn l2_wait_for_catalogs_success_path() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -3559,7 +3559,7 @@ async fn l2_wait_for_catalogs_can_retry_after_transient_failure() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -3605,7 +3605,7 @@ async fn l2_wait_for_catalogs_zipper_failure_leaves_spot_ready() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: true,
         ..Default::default()
@@ -3943,7 +3943,7 @@ async fn l2_orders_subscribe_streams_over_the_private_websocket() {
     });
 
     let client = Client::new(Config {
-        api_url: format!("http://{addr}"),
+        api_url: Some(format!("http://{addr}")),
         api_key_id: Some("orders-stream".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_account_id: Some(format_id(ACCOUNT)),
@@ -4024,7 +4024,7 @@ async fn l2_backfill_resumes_from_zero_watermarks() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -4073,7 +4073,7 @@ async fn l2_backfill_resumes_from_zero_watermarks() {
 
 fn api_key_client(http: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -4397,8 +4397,8 @@ async fn streaming_client(ws: &MockWsServer) -> (Client, MockHttpServer) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -4625,8 +4625,8 @@ async fn l2_filtered_market_overview_drops_other_markets() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: true,
         timeout: Duration::from_secs(2),
         ..Default::default()
@@ -4807,7 +4807,7 @@ const CHANGELOG_LIST_CHANGES_PATH: &str = "/changelog.v1.ChangelogService/ListCh
 /// A client with no API key: the changelog is public.
 fn public_changelog_client(server: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -5481,7 +5481,7 @@ async fn l2_trigger_reads_return_definite_rest_refusals_at_once() {
 async fn l2_wait_batch_replace_reports_a_transport_failure_during_its_window() {
     let refused = hardening_support::RefusedPort::bind();
     let client = Client::new(Config {
-        api_url: refused.http_url(),
+        api_url: Some(refused.http_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -6072,7 +6072,7 @@ async fn l2_json_wire_reads_unknown_enum_names_instead_of_failing() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         hydrate_catalogs: false,
         wire_format: polyester::transport::WireFormat::Json,
         ..Default::default()
@@ -6111,7 +6111,7 @@ async fn l2_json_wire_reads_unknown_trigger_enum_names() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -6604,7 +6604,7 @@ async fn l2_transfer_paging_preserves_opaque_token_scope_and_equal_timestamps() 
         })
         .await;
         let client = Client::new(Config {
-            api_url: server.base_url(),
+            api_url: Some(server.base_url()),
             api_key_id: Some("scope-test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -6677,7 +6677,7 @@ async fn l2_equity_history_keeps_wire_btc_closes_in_both_codecs() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: server.base_url(),
+            api_url: Some(server.base_url()),
             api_key_id: Some("read-test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -6749,7 +6749,7 @@ async fn l2_heatmap_paging_keeps_filters_without_a_new_window() {
             })
             .await;
             let client = Client::new(Config {
-                api_url: server.base_url(),
+                api_url: Some(server.base_url()),
                 hydrate_catalogs: false,
                 wire_format: if json_wire {
                     WireFormat::Json
@@ -6893,7 +6893,7 @@ async fn l2_market_overview_follows_token_with_unchanged_filters() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: server.base_url(),
+            api_url: Some(server.base_url()),
             hydrate_catalogs: false,
             wire_format: if json_wire {
                 WireFormat::Json
@@ -7451,7 +7451,7 @@ async fn create_quantity_uses_catalog_scale_on_wire_and_result() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scale-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -7596,8 +7596,8 @@ async fn orderbook_setup_preserves_publication_order() {
 
 fn orderbook_regression_client(http_url: String, ws_url: String) -> Client {
     let client = Client::new(Config {
-        api_url: http_url,
-        ws_url,
+        api_url: Some(http_url),
+        ws_url: Some(ws_url),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -7877,8 +7877,8 @@ async fn orderbook_zero_sequence_keeps_ordering() {
 #[tokio::test]
 async fn orderbook_unknown_matching_selectors_require_catalogs() {
     let client = Client::new(Config {
-        api_url: "http://127.0.0.1:1".into(),
-        ws_url: "ws://127.0.0.1:1".into(),
+        api_url: Some("http://127.0.0.1:1".into()),
+        ws_url: Some("ws://127.0.0.1:1".into()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -8367,7 +8367,7 @@ async fn l2_retry_contract_read_recovery() {
                 .await;
                 let client = Arc::new(
                     Client::new(Config {
-                        api_url: http.base_url(),
+                        api_url: Some(http.base_url()),
                         api_key_id: Some("ak_test".into()),
                         api_private_key: Some(TEST_KEY.into()),
                         hydrate_catalogs: false,
@@ -8459,7 +8459,7 @@ async fn l2_retry_contract_client_timeout() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -8659,8 +8659,8 @@ async fn l2_orderbook_coarse_buckets_preserve_zero_bid_and_round_asks_up() {
             })
             .await;
             let client = Client::new(Config {
-                api_url: http.base_url(),
-                ws_url: ws.ws_url(),
+                api_url: Some(http.base_url()),
+                ws_url: Some(ws.ws_url()),
                 hydrate_catalogs: false,
                 ..Default::default()
             })
@@ -8778,8 +8778,8 @@ async fn l2_orderbook_snapshot_with_buffered_delta_emits_one_view() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
-            ws_url: ws.ws_url(),
+            api_url: Some(http.base_url()),
+            ws_url: Some(ws.ws_url()),
             hydrate_catalogs: false,
             ..Default::default()
         })
@@ -8883,8 +8883,8 @@ async fn l2_orderbook_reports_time_since_last_publication() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
-            ws_url: ws.ws_url(),
+            api_url: Some(http.base_url()),
+            ws_url: Some(ws.ws_url()),
             hydrate_catalogs: false,
             ..Default::default()
         })
@@ -9027,8 +9027,8 @@ async fn raw_zero_delta_subscription(
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -9202,7 +9202,7 @@ async fn batch_create_refuses_item_subaccount_instead_of_using_default() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: Some(polyester::codecs::scalars::format_id(42)),
@@ -9347,7 +9347,7 @@ async fn order_writes_check_quantity_scale_against_the_resolved_market() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scale-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -9669,7 +9669,7 @@ async fn scope_capture_client(default: Option<u64>) -> (MockHttpServer, Client, 
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: default.map(polyester::codecs::scalars::format_id),
@@ -10335,7 +10335,7 @@ async fn subaccount_and_trigger_event_reads_take_public_ids() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("public-ids".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: Some(format_id(42)),
@@ -10663,7 +10663,7 @@ async fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
             })
             .await;
             let client = Client::new(Config {
-                api_url: server.base_url(),
+                api_url: Some(server.base_url()),
                 api_key_id: Some("guard-test".into()),
                 api_private_key: Some(TEST_KEY.into()),
                 hydrate_catalogs: false,
@@ -10839,7 +10839,7 @@ async fn l2_batch_cancel_and_replace_send_up_to_fifty_items() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: true,
@@ -10942,7 +10942,7 @@ async fn l2_batch_replace_sends_new_attached_risk() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: true,
@@ -11009,7 +11009,7 @@ async fn explicit_subaccount_zero_is_refused_before_sending() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: Some("5".into()),
@@ -11089,7 +11089,7 @@ async fn zero_scope_request_client() -> (MockHttpServer, Client) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -11217,8 +11217,8 @@ async fn zero_id_client(
         server.base_url().trim_start_matches("http")
     );
     let client = Client::new(Config {
-        api_url: server.base_url(),
-        ws_url,
+        api_url: Some(server.base_url()),
+        ws_url: Some(ws_url),
         api_key_id: Some("zero-ids".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: default_sub_account_id.map(str::to_owned),

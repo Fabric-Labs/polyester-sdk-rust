@@ -139,8 +139,8 @@ impl Api {
 
     fn client(&self, server: &FakeServer) -> Client {
         Client::new(Config {
-            api_url: self.base_url.clone(),
-            ws_url: server.url.clone(),
+            api_url: Some(self.base_url.clone()),
+            ws_url: Some(server.url.clone()),
             timeout: Duration::from_secs(5),
             hydrate_catalogs: true,
             allow_insecure_http: true,

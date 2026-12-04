@@ -64,7 +64,7 @@ async fn a_unary_call_chains_no_credential() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             timeout: Duration::from_secs(2),
             hydrate_catalogs: false,
             allow_insecure_http: true,
@@ -125,7 +125,7 @@ async fn spot_config_error(status: u16, content_type: &'static str, body: String
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         timeout: Duration::from_secs(2),
         hydrate_catalogs: false,
         allow_insecure_http: true,
@@ -184,8 +184,8 @@ async fn client_held_secrets_never_reach_an_error() {
     .await;
     let host = http.base_url().trim_start_matches("http://").to_owned();
     let client = Client::new(Config {
-        api_url: format!("http://{}:{}@{host}", API.0, API.1),
-        ws_url: format!("ws://{}:{}@127.0.0.1:9/unused", WS.0, WS.1),
+        api_url: Some(format!("http://{}:{}@{host}", API.0, API.1)),
+        ws_url: Some(format!("ws://{}:{}@127.0.0.1:9/unused", WS.0, WS.1)),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(KEY.into()),
         timeout: Duration::from_secs(2),

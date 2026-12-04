@@ -172,7 +172,7 @@ impl TradesServer {
 
     fn client(&self) -> Client {
         Client::new(Config {
-            api_url: self.http.base_url(),
+            api_url: Some(self.http.base_url()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,

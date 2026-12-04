@@ -26,8 +26,8 @@ const WAIT: Duration = Duration::from_secs(10);
 
 fn test_client(api_url: String, ws_url: String) -> Client {
     let client = Client::new(Config {
-        api_url,
-        ws_url,
+        api_url: Some(api_url),
+        ws_url: Some(ws_url),
         hydrate_catalogs: false,
         ..Default::default()
     })

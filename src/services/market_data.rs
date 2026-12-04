@@ -1812,7 +1812,7 @@ mod tests {
     #[tokio::test]
     async fn after_trade_id_cannot_be_combined_with_time_or_page_filters() {
         let client = crate::Client::new(crate::Config {
-            api_url: "http://127.0.0.1:1".into(),
+            api_url: Some("http://127.0.0.1:1".into()),
             hydrate_catalogs: false,
             ..Default::default()
         })
@@ -2029,7 +2029,7 @@ mod tests {
     #[tokio::test]
     async fn index_price_candles_need_the_reference_price_scale() {
         let client = crate::Client::new(crate::Config {
-            api_url: "http://127.0.0.1:1".into(),
+            api_url: Some("http://127.0.0.1:1".into()),
             hydrate_catalogs: false,
             ..Default::default()
         })
