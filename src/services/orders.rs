@@ -916,7 +916,7 @@ impl OrdersService {
                     PegReference::BestBid => ProtoPegReference::BEST_BID.into(),
                     PegReference::BestAsk => ProtoPegReference::BEST_ASK.into(),
                 },
-                offset_ticks: peg.offset_ticks,
+                offset_increments: peg.offset_increments,
                 ..Default::default()
             };
         }
