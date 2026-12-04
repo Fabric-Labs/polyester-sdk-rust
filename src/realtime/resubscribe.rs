@@ -434,7 +434,7 @@ fn has_role(role: &serde_json::Value) -> bool {
 #[cfg(test)]
 #[allow(dead_code)]
 #[path = "../../tests/hardening_support/centrifugo.rs"]
-mod centrifugo;
+pub(super) mod centrifugo;
 
 #[cfg(test)]
 mod tests {
