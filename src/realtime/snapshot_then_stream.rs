@@ -286,12 +286,22 @@ where
     TSnapshot: Send + 'static,
     TPublication: Send + 'static,
 {
+    /// What a refresh returns once something overtook it: the failure that
+    /// stopped the stream, if one did; nothing after a close or a newer
+    /// refresh.
+    fn overtaken(&self) -> Result<()> {
+        if !self.disposed.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        match lock_unpoisoned(&self.last_error).clone() {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
+
     async fn refresh_snapshot_once(&self) -> Result<()> {
         if self.disposed.load(Ordering::SeqCst) {
-            return match lock_unpoisoned(&self.last_error).clone() {
-                Some(err) => Err(err),
-                None => Ok(()),
-            };
+            return self.overtaken();
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.begin_buffering();
@@ -300,7 +310,7 @@ where
 
         let mut stop_rx = self.stop_tx.subscribe();
         let snapshot = match tokio::select! {
-            _ = stop_rx.changed() => return Ok(()),
+            _ = stop_rx.changed() => return self.overtaken(),
             snapshot = (self.fetch_snapshot)() => snapshot,
         } {
             Ok(snapshot) => snapshot,
@@ -313,10 +323,10 @@ where
         if self.disposed.load(Ordering::SeqCst)
             || self.generation.load(Ordering::SeqCst) != generation
         {
-            return Ok(());
+            return self.overtaken();
         }
         let Some(buffered) = self.take_buffered_if_current(generation) else {
-            return Ok(());
+            return self.overtaken();
         };
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             (self.apply_snapshot)(snapshot, buffered)
@@ -333,7 +343,7 @@ where
         // Buffering -> Ready under the same lock used by handle_publication.
         loop {
             let Some(buffered) = self.take_or_mark_ready(generation) else {
-                return Ok(());
+                return self.overtaken();
             };
             if buffered.is_empty() {
                 break;

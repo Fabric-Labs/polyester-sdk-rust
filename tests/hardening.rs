@@ -53,6 +53,8 @@ mod internal_transfer_abandon;
 mod limit_market_ref_price;
 #[path = "live_write_gates/mod.rs"]
 mod live_write_gates;
+#[path = "managed_start_overflow/mod.rs"]
+mod managed_start_overflow;
 #[path = "market_data/mod.rs"]
 mod market_data;
 #[path = "market_overview_sort/mod.rs"]
