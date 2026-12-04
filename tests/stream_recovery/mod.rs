@@ -449,6 +449,16 @@ fn new_managed(
     hold_at: &[usize],
     hold: Option<Arc<tokio::sync::Notify>>,
 ) -> Managed {
+    new_managed_failing(ws, hold_at, hold, None)
+}
+
+/// `new_managed`, whose snapshot fetches from number `fail_from` on fail.
+fn new_managed_failing(
+    ws: &Centrifugo,
+    hold_at: &[usize],
+    hold: Option<Arc<tokio::sync::Notify>>,
+    fail_from: Option<usize>,
+) -> Managed {
     let hold_at = hold_at.to_vec();
     let reads = Arc::new(AtomicUsize::new(0));
     let read_count = reads.clone();
@@ -477,9 +487,13 @@ fn new_managed(
         fetch_snapshot: Arc::new(move || {
             let n = fetch_count.fetch_add(1, Ordering::SeqCst) + 1;
             let hold = hold.clone().filter(|_| hold_at.contains(&n));
+            let fails = fail_from.is_some_and(|from| n >= from);
             async move {
                 if let Some(hold) = hold {
                     hold.notified().await;
+                }
+                if fails {
+                    return Err(polyester::Error::transport("snapshot unavailable"));
                 }
                 Ok(format!("snapshot {n}"))
             }
@@ -713,11 +727,178 @@ async fn managed_refresh_snapshot_superseded_by_a_gap_returns_with_the_newer_sna
     assert!(managed.stream.is_ready());
     assert!(managed.stream.err().is_none(), "{:?}", managed.stream.err());
     let applied = managed.applied.lock().unwrap().clone();
-    assert_eq!(
-        applied[..3],
-        ["snapshot 1", "snapshot 3", "x"],
-        "{applied:?}"
+    assert!(
+        applied.starts_with(&["snapshot 1".into(), "snapshot 3".into(), "x".into()]),
+        "applied {applied:?}, want it to start with snapshot 1, snapshot 3, x"
     );
+}
+
+/// A refresh_snapshot() waiting for a gap's snapshot returns the failure
+/// that stops the stream meanwhile: here every refresh after the gap fails.
+#[tokio::test]
+async fn managed_refresh_snapshot_waiting_returns_the_failure_that_stops_the_stream() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = new_managed_failing(&ws, &[2], Some(release.clone()), Some(3));
+    managed.stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+    let refreshing = managed.stream.clone();
+    let refreshed = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+
+    // Its snapshot is discarded: it waits for the gap's, whose fetches fail.
+    release.notify_one();
+
+    let result = tokio::time::timeout(WAIT, refreshed)
+        .await
+        .expect("refresh_snapshot returns")
+        .unwrap();
+    assert!(result.is_err(), "refresh_snapshot returned {result:?}");
+    wait_until(|| managed.stream.is_disposed()).await;
+    assert!(!managed.stream.is_ready());
+}
+
+/// A start() waiting for a gap's snapshot returns the failure that stops
+/// the stream meanwhile: here every refresh after the gap fails.
+#[tokio::test]
+async fn managed_start_waiting_returns_the_failure_that_stops_the_stream() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = new_managed_failing(&ws, &[1], Some(release.clone()), Some(2));
+    let starting = managed.stream.clone();
+    let started = tokio::spawn(async move { starting.start().await });
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 1).await;
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+
+    // Its snapshot is discarded: it waits for the gap's, whose fetches fail.
+    release.notify_one();
+
+    let result = tokio::time::timeout(WAIT, started)
+        .await
+        .expect("start returns")
+        .unwrap();
+    assert!(result.is_err(), "start returned {result:?}");
+    assert!(managed.stream.is_disposed());
+}
+
+/// A refresh_snapshot() dropped during its own fetch requests another
+/// refresh, so the stream does not stay unready with none in flight.
+#[tokio::test]
+async fn managed_refresh_snapshot_dropped_mid_fetch_requests_another() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = new_managed(&ws, &[2], Some(release.clone()));
+    managed.stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+    let refreshing = managed.stream.clone();
+    let refreshed = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+
+    refreshed.abort();
+    let _ = refreshed.await;
+
+    wait_until(|| managed.stream.is_ready()).await;
+    let applied = managed.applied.lock().unwrap().clone();
+    assert!(
+        applied.contains(&"snapshot 3".to_owned()),
+        "applied {applied:?}"
+    );
+}
+
+/// A refresh_snapshot() dropped after a gap or a request_refresh()
+/// superseded it starts no refresh of its own: the newer refresh brings the
+/// snapshot, with no extra fetch.
+#[tokio::test]
+async fn managed_refresh_snapshot_dropped_after_being_superseded_fetches_no_more() {
+    for superseded_by in ["gap", "request_refresh"] {
+        let ws = Centrifugo::spawn().await;
+        ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+        let release = Arc::new(tokio::sync::Notify::new());
+        let managed = new_managed(&ws, &[2], Some(release.clone()));
+        managed.stream.start().await.expect("start");
+        ws.await_subscribed(CHANNEL).await;
+        let refreshing = managed.stream.clone();
+        let refreshed = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+        wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+        if superseded_by == "gap" {
+            ws.drop_connection(CHANNEL);
+            ws.await_subscribed(CHANNEL).await;
+            wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+        } else {
+            managed.stream.request_refresh();
+        }
+
+        refreshed.abort();
+        let _ = refreshed.await;
+
+        wait_until(|| managed.stream.is_ready()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(
+            managed.fetches.load(Ordering::SeqCst),
+            3,
+            "superseded by {superseded_by}: start, the dropped refresh, the newer one"
+        );
+        assert!(managed.stream.is_ready(), "superseded by {superseded_by}");
+    }
+}
+
+/// refresh_snapshot() called in a timeout loop that drops each call during
+/// its slow fetch: the refreshes its drops start are no publication gaps, so
+/// they never fail the stream for not converging, and a call given the time
+/// ends with a fresh snapshot.
+#[tokio::test]
+async fn managed_refresh_snapshot_timeout_loop_keeps_the_stream_running() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let fetch_count = fetches.clone();
+    let stream: SnapshotThenStream<String, Vec<u8>> =
+        SnapshotThenStream::new(SnapshotThenStreamConfig {
+            client: RealtimeClient::new(ws.url.clone(), "", None, None),
+            channel: CHANNEL.into(),
+            decode: Arc::new(|bytes: &[u8]| Ok(bytes.to_vec())),
+            fetch_snapshot: Arc::new(move || {
+                let n = fetch_count.fetch_add(1, Ordering::SeqCst) + 1;
+                async move {
+                    if n > 1 {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                    }
+                    Ok(format!("snapshot {n}"))
+                }
+                .boxed()
+            }),
+            read_publication: Arc::new(|p| vec![p]),
+            apply_snapshot: Arc::new(|_snapshot, _pending| {}),
+            apply_live_publications: Arc::new(|_publications| {}),
+            apply_drained_publications: None,
+            max_buffered: 8,
+            on_reconnect: None,
+            on_snapshot_refresh: None,
+            on_error: None,
+        });
+    stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+
+    for _ in 0..12 {
+        let _ = tokio::time::timeout(Duration::from_millis(100), stream.refresh_snapshot()).await;
+        assert!(!stream.is_disposed(), "err() = {:?}", stream.err());
+    }
+
+    tokio::time::timeout(WAIT, stream.refresh_snapshot())
+        .await
+        .expect("refresh_snapshot returns")
+        .expect("refresh");
+    assert!(stream.is_ready());
+    assert!(!stream.is_disposed());
 }
 
 async fn wait_until(done: impl Fn() -> bool) {
