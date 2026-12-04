@@ -455,7 +455,10 @@ async fn invalid_statistics_ranges_are_refused_before_sending() {
             })
         };
         for (opts, want) in [
-            (range(NOV_1 + 1, None), "start_time must be 00:00 UTC of a day"),
+            (
+                range(NOV_1 + 1, None),
+                "start_time must be 00:00 UTC of a day",
+            ),
             (
                 range(NOV_1, Some(NOV_1 + DAY + 1)),
                 "end_time must be 00:00 UTC of a day",
@@ -467,7 +470,10 @@ async fn invalid_statistics_ranges_are_refused_before_sending() {
                 }),
                 "end_time must be 00:00 UTC of a day",
             ),
-            (range(NOV_1, Some(NOV_1)), "end_time must be after start_time"),
+            (
+                range(NOV_1, Some(NOV_1)),
+                "end_time must be after start_time",
+            ),
             (
                 range(NOV_1 + DAY, Some(NOV_1)),
                 "end_time must be after start_time",

@@ -407,7 +407,9 @@ fn check_utc_midnight(op: &str, name: &str, time: SystemTime) -> Result<()> {
 fn period_to_proto(period: TradingStatisticsPeriod) -> Result<Period> {
     const OP: &str = "pnl.get_trading_statistics";
     match period {
-        TradingStatisticsPeriod::Window(window) => Ok(Period::Window(window_to_proto(window).into())),
+        TradingStatisticsPeriod::Window(window) => {
+            Ok(Period::Window(window_to_proto(window).into()))
+        }
         TradingStatisticsPeriod::Range {
             start_time,
             end_time,

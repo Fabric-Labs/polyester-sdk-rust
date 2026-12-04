@@ -335,8 +335,10 @@ mod tests {
     fn closed_trade_notices_read_their_labels() {
         let stats = trading_statistics_from_proto(&GetTradingStatisticsResponse {
             notices: vec![
-                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE.into(),
-                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION.into(),
+                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE
+                    .into(),
+                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION
+                    .into(),
                 buffa::EnumValue::from(10),
             ],
             ..Default::default()

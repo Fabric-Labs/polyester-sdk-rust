@@ -21,7 +21,12 @@ const ACCOUNT: u64 = 2_305_843_009_213_693_953;
 /// the connect and one subscribe.
 async fn recording_client(
     default_account_id: Option<String>,
-) -> (Client, Arc<Mutex<Vec<String>>>, MockHttpServer, MockWsServer) {
+) -> (
+    Client,
+    Arc<Mutex<Vec<String>>>,
+    MockHttpServer,
+    MockWsServer,
+) {
     let channels = Arc::new(Mutex::new(Vec::new()));
     let log = channels.clone();
     let http = MockHttpServer::spawn(move |req| {
@@ -55,7 +60,10 @@ async fn recording_client(
     (client, channels, http, ws)
 }
 
-type Subscribe = for<'a> fn(&'a Client, Option<&'a str>) -> Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
+type Subscribe = for<'a> fn(
+    &'a Client,
+    Option<&'a str>,
+) -> Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
 macro_rules! private {
     ($($service:ident).+) => {{
@@ -72,10 +80,19 @@ macro_rules! private {
 /// request for account `acc_<id>`.
 fn private_channels() -> Vec<(&'static str, Subscribe)> {
     vec![
-        ("private:ledger:balances:{}:proto", private!(balances.subscribe)),
-        ("private:ledger:transfers:{}:proto", private!(transfers.subscribe)),
+        (
+            "private:ledger:balances:{}:proto",
+            private!(balances.subscribe),
+        ),
+        (
+            "private:ledger:transfers:{}:proto",
+            private!(transfers.subscribe),
+        ),
         ("private:spot:trades:{}:proto", private!(trades.subscribe)),
-        ("private:spot:triggers:{}:proto", private!(triggers.subscribe)),
+        (
+            "private:spot:triggers:{}:proto",
+            private!(triggers.subscribe),
+        ),
         (
             "private:spot:triggers:events:{}:proto",
             private!(triggers.subscribe_events),
@@ -88,7 +105,10 @@ fn private_channels() -> Vec<(&'static str, Subscribe)> {
             "private:auth:api-keys:{}:proto",
             private!(sub_accounts.subscribe_api_keys),
         ),
-        ("private:auth:api-keys:{}:proto", private!(api_keys.subscribe)),
+        (
+            "private:auth:api-keys:{}:proto",
+            private!(api_keys.subscribe),
+        ),
         (
             "private:auth:subaccount-policies:{}:proto",
             private!(policies.subscribe),

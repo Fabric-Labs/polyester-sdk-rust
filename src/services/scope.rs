@@ -86,10 +86,7 @@ pub fn resolve_account_id(ctx: &ServiceContext, explicit: Option<&str>) -> Resul
 /// The account a private realtime channel names, resolved and checked as
 /// [`resolve_account_id`] does, in the REST spelling the channel takes:
 /// `acc_` and the base58 ID. The API refuses a channel with a bare ID.
-pub fn resolve_account_channel_id(
-    ctx: &ServiceContext,
-    explicit: Option<&str>,
-) -> Result<String> {
+pub fn resolve_account_channel_id(ctx: &ServiceContext, explicit: Option<&str>) -> Result<String> {
     let account = resolve_account_id(ctx, explicit)?;
     Ok(format!(
         "{}{account}",
