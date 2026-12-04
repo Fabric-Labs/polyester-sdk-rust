@@ -838,8 +838,11 @@ impl Client {
             let _ = ready.send(Ok(()));
         } else {
             // Recovered only when the server returned every publication since
-            // the position asked for, in the same epoch, and all of them
-            // decode: a recovered set is delivered whole or not at all.
+            // the position asked for, in the same epoch, all of them decode,
+            // and they fit in the queue's free space with the resume marker:
+            // a recovered set is delivered whole or not at all, and a set
+            // that does not fit is a gap, not an overflow that ends the
+            // stream.
             let mut next = attempt.position.clone();
             let recovered = (subscribed.recovered
                 && matches!(
@@ -847,7 +850,8 @@ impl Client {
                     (Some(asked), Some(now)) if asked.epoch == now.epoch
                 ))
             .then(|| delivery.prepare_recovered(subscribed.publications, &mut next))
-            .flatten();
+            .flatten()
+            .filter(|prepared| delivery.fits(prepared));
             let recovered = match recovered {
                 Some(prepared) => {
                     for publication in prepared {
@@ -1092,6 +1096,19 @@ where
         }
     }
 
+    /// Whether every item of `prepared`, and the resume marker after them,
+    /// fit in the queue's free space. A reader only adds to it meanwhile.
+    fn fits(&self, prepared: &[(Vec<u8>, Publication<T>)]) -> bool {
+        let items: usize = prepared
+            .iter()
+            .map(|(_, decoded)| match decoded {
+                Publication::One(_) => 1,
+                Publication::Batch(items) => items.iter().filter(|item| item.is_ok()).count(),
+            })
+            .sum();
+        items < self.tx.capacity()
+    }
+
     /// Decodes every recovered publication, or none: a set with one that does
     /// not decode is not delivered at all, and the error is reported.
     fn prepare_recovered(
@@ -1152,7 +1169,8 @@ pub enum SubscriptionEvent<T> {
         /// Every publication missed meanwhile was delivered before this
         /// marker, and none twice. False when the server could not return
         /// them (its history expired, or the stream restarted with a new
-        /// epoch) or the channel keeps no history: a gap.
+        /// epoch), the channel keeps no history, or they did not fit in the
+        /// subscription's free queue space: a gap.
         recovered: bool,
     },
 }
