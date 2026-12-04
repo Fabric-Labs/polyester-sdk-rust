@@ -25,8 +25,10 @@ async fn recording_client(
     let channels = Arc::new(Mutex::new(Vec::new()));
     let log = channels.clone();
     let http = MockHttpServer::spawn(move |req| {
-        if let Some(query) = req.path.strip_prefix("/v1/rt/subscribe?channel=") {
-            log.lock().unwrap().push(query.replace("%3A", ":"));
+        if req.path == "/v1/rt/subscribe"
+            && let Some(channel) = req.query.strip_prefix("channel=")
+        {
+            log.lock().unwrap().push(channel.replace("%3A", ":"));
         }
         if req.path == "/v1/rt/token" || req.path.starts_with("/v1/rt/subscribe") {
             HttpScript::Json {

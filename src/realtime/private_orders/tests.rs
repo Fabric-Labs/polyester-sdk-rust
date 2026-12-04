@@ -428,10 +428,11 @@ async fn authenticates_first_then_subscribes_with_the_base_channel_token() {
     assert_eq!(request.account, ACCOUNT);
     assert_eq!(request.token, "sub-1");
     assert_eq!(request.cursor, "");
-    // The subscribe token is for the base channel: no retired `:proto` suffix.
+    // The subscribe token is for the base channel, naming the account as REST
+    // does (`acc_`): no retired `:proto` suffix.
     assert_eq!(
         harness.subscribe_channels(),
-        vec![format!("private:spot:orders:{}", format_id(ACCOUNT))]
+        vec![format!("private:spot:orders:acc_{}", format_id(ACCOUNT))]
     );
 
     server.confirm(&request, "s1").await;
@@ -859,7 +860,7 @@ async fn subscribe_expiring_refreshes_with_a_fresh_subscribe_token() {
     };
     assert_eq!(refresh.sub, "s1");
     assert_eq!(refresh.token, "sub-2");
-    let channel = format!("private:spot:orders:{}", format_id(ACCOUNT));
+    let channel = format!("private:spot:orders:acc_{}", format_id(ACCOUNT));
     assert_eq!(harness.subscribe_channels(), vec![channel.clone(), channel]);
     server
         .send(
@@ -1413,7 +1414,7 @@ async fn an_unconfirmed_new_subscription_ends_while_heartbeats_keep_the_connecti
         Some(PrivateOrdersEvent::Error(Error::RealtimeSetupTimeout { channel, deadline })) => {
             assert_eq!(
                 channel,
-                format!("private:spot:orders:{}", format_id(ACCOUNT))
+                format!("private:spot:orders:acc_{}", format_id(ACCOUNT))
             );
             assert_eq!(deadline, Duration::from_secs(30));
         }
