@@ -234,7 +234,8 @@ pub trait ProfitAndLossService: Send + Sync + 'static {
     /// fees and realized PnL, with the return, maximum drawdown and Sharpe
     /// ratio of its closed days.
     /// Errors:
-    /// - INVALID_ARGUMENT: the window or subaccount is invalid.
+    /// - INVALID_ARGUMENT: the period selector is missing, the UTC interval
+    /// has invalid boundaries, or the window or subaccount is invalid.
     /// - PERMISSION_DENIED, NOT_FOUND: the account cannot be read.
     /// - UNAVAILABLE: retry the same request.
     ///

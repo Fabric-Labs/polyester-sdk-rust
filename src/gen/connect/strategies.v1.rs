@@ -254,6 +254,14 @@ pub type OwnedStopBotRequestView = ::buffa::view::OwnedView<
 pub type OwnedStopBotResponseView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::StopBotResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ResumeBotRequestView<'static>>`.
+pub type OwnedResumeBotRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ResumeBotRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ResumeBotResponseView<'static>>`.
+pub type OwnedResumeBotResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ResumeBotResponseView<'static>,
+>;
 ///Shorthand for `OwnedView<PublishStrategyVersionRequestView<'static>>`.
 pub type OwnedPublishStrategyVersionRequestView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::PublishStrategyVersionRequestView<
@@ -930,6 +938,26 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ResumeBotResponse>
+for crate::proto::strategies::v1::__buffa::view::ResumeBotResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ResumeBotResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ResumeBotResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<
     crate::proto::strategies::v1::PublishStrategyVersionResponse,
 >
@@ -1346,6 +1374,15 @@ pub const STRATEGIES_SERVICE_STOP_BOT_SPEC: ::connectrpc::Spec = ::connectrpc::S
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ResumeBot` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_RESUME_BOT_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/ResumeBot",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `PublishStrategyVersion` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -1405,7 +1442,8 @@ pub const STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC: ::connectrpc::Spec = :
 /// own subaccount, created when the user deploys it. No call creates a
 /// subaccount or deploys a bot: deploying takes the user's MFA and wallet
 /// signature on the deploy page ProposeDeploy links. StopBot stops a bot,
-/// which only ever reduces what it does. The one call that moves money,
+/// which only ever reduces what it does; ResumeBot runs a paused bot again,
+/// as its owner approved it when deploying it. The one call that moves money,
 /// ReturnBotFunds, moves a stopped bot's available balances only to its
 /// owner's own main account.
 /// Requests name no account, except the funding subaccount of ProposeDeploy:
@@ -1414,8 +1452,9 @@ pub const STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC: ::connectrpc::Spec = :
 /// API key must be scoped to the main account, and its policy must grant the
 /// call's permission: READ_STRATEGIES for reads, DRAFT_STRATEGIES to create,
 /// save, rename and delete strategies and test versions, PROPOSE_STRATEGY_DEPLOY to
-/// propose deploys, STOP_STRATEGIES to stop bots, FORK_STRATEGIES to fork community
-/// listings, RETURN_STRATEGY_BOT_FUNDS to return a stopped bot's funds. An API
+/// propose deploys, STOP_STRATEGIES to stop bots, RESUME_STRATEGY_BOTS to resume
+/// paused bots, FORK_STRATEGIES to fork community listings,
+/// RETURN_STRATEGY_BOT_FUNDS to return a stopped bot's funds. An API
 /// key scoped to a subaccount is refused
 /// (PERMISSION_DENIED, AUTH_API_KEY_ACCESS_DENIED) even when its policy grants
 /// the permission. GetStrategyReference, ListStrategyTemplates,
@@ -1427,9 +1466,10 @@ pub const STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC: ::connectrpc::Spec = :
 /// deletes strategies, tests versions, proposes deploys and stops bots with
 /// strategies:manage; a call outside the session's scopes refuses it
 /// (PERMISSION_DENIED, AUTH_SESSION_KIND_NOT_ALLOWED). No connected app
-/// deploys a bot, forks a community listing or returns a bot's funds:
-/// deploying takes the user's MFA and wallet signature, forking starts on the
-/// website or with an API key, and a return is the owner's own. Every call is
+/// deploys a bot, resumes one, forks a community listing or returns a bot's
+/// funds: deploying takes the user's MFA and wallet signature, forking starts
+/// on the website or with an API key, and resuming and a return are the
+/// owner's own. Every call is
 /// safe to retry.
 ///
 /// # Implementing handlers
@@ -1898,6 +1938,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request or page token.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
     /// an unknown one.
+    /// - DATA_LOSS: a backtest of the page has a record that can't be read; the
+    /// page is not returned, and a retry gives the same answer.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
@@ -1976,8 +2018,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// StartBacktestRequest). Every new backtest counts in the attempts of the
     /// bot's family of versions.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID or
-    /// FUNDING_INVALID.
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID
+    /// or FUNDING_BELOW_SPEND.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, WINDOW_HAS_NO_DATA or
     /// NOT_BACKTESTABLE.
@@ -2016,6 +2058,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: BACKTEST_NOT_FOUND.
+    /// - DATA_LOSS: the backtest's record can't be read; a retry gives the same
+    /// answer.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
@@ -2076,10 +2120,11 @@ pub trait StrategiesService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ExplainStrategy returns the review summary of a version: what a user
-    /// approves when deploying it.
+    /// ExplainStrategy returns the review summary of a version with the given
+    /// settings: what a user approves when deploying it with them, and the
+    /// backtest a proposal of those settings attaches.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request.
+    /// - INVALID_ARGUMENT: malformed request or SETTINGS_INVALID.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
@@ -2114,13 +2159,15 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// creates a subaccount or moves funds. The proposal records the strategy
     /// and revision it came from, and the revision's version. The version must
     /// be valid and have passed every behaviour example
-    /// (RunScenarios); its markets must be open to bots; the funding account
-    /// must hold the funding; and the caller must be under their bot cap. A
+    /// (RunScenarios); its markets must be open to bots; the funding must hold
+    /// at least the quote asset its settings spend, fees included
+    /// (ExplainStrategyResponse.required_funding); the funding account must hold
+    /// the funding; and the caller must be under their bot cap. A
     /// finished backtest will be required once backtests are available. A
     /// proposal expires 24 hours after it is recorded.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID or
-    /// FUNDING_INVALID.
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID
+    /// or FUNDING_BELOW_SPEND.
     /// - NOT_FOUND: STRATEGY_NOT_FOUND, for another account's strategy as for
     /// an unknown one; REVISION_NOT_FOUND; or FUNDING_SUBACCOUNT_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, SCENARIOS_FAILING,
@@ -2443,25 +2490,23 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// the bot didn't exist. It never takes what an open order's hold reserves:
     /// while the orders a KEEP_ORDERS stop kept stay open, the return stays
     /// RETURN_PROCESSING, naming what they hold (held), and returns it as they
-    /// fill or end. The return completes on its own; GetBotFundsReturn reads it.
+    /// fill or end. The call answers as soon as the return is recorded. Replaying
+    /// its key gives the original processing receipt, even after completion.
+    /// Read GetBotFundsReturn by return_id until RETURN_COMPLETED or
+    /// RETURN_NOTHING_MOVED. Funds that arrive later require a new key.
     /// An open return blocks nothing: the bot's subaccount can't be given to
     /// another bot while anything stays on it, whatever the return.
     /// Errors:
     /// - FAILED_PRECONDITION: BOT_NOT_STOPPED while the bot may still trade
-    /// (deploying, running, paused, stopping). Shortly after the bot reads
-    /// STOPPED, while its access is still being ended, an API-key call can
-    /// still get BOT_NOT_STOPPED: retry with the same key and the same
-    /// idempotency key after a short backoff. NOTHING_TO_RETURN when the
-    /// subaccount has no available balance, or the return under the key ended
-    /// with nothing moved.
+    /// (deploying, running, paused, stopping). Retry once it reads STOPPED.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT when the key names another bot's
     /// return.
     /// - NOT_FOUND: BOT_NOT_FOUND when the caller has no such bot.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
     /// does not grant RETURN_STRATEGY_BOT_FUNDS or the key is scoped to a
     /// subaccount; AUTH_SESSION_KIND_NOT_ALLOWED for a connected app's session.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE when the return can't be decided yet;
-    /// retry with the same key.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE when the receipt could not be
+    /// recorded or read. Retry with the same idempotency key.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2487,7 +2532,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     > + Send;
     /// GetBotFundsReturn reads one of the caller's returns of a stopped bot's
     /// funds: by the return ID ReturnBotFunds answered, or, by bot ID, the
-    /// bot's latest return, the one requested last.
+    /// bot's latest return that has started, the one requested last. By bot ID,
+    /// a return that hasn't started yet, or that ended with nothing to return
+    /// before it started, is skipped.
     /// Errors:
     /// - INVALID_ARGUMENT: neither or both of return_id and bot_id are set.
     /// - NOT_FOUND: the caller has no such return, or no return of the bot.
@@ -2579,6 +2626,60 @@ pub trait StrategiesService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::strategies::v1::StopBotResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// ResumeBot runs a PAUSED bot again: it goes on with its state, its
+    /// orders and its price levels, as they stood when it paused, on the
+    /// version, limits and funds its owner approved when deploying it; its start
+    /// handler isn't called again. A bot pauses for the reason pause_reason
+    /// gives, and resuming tells the service the owner has checked what that
+    /// reason asks. The resume is recorded before the call answers; the bot
+    /// reads PAUSED until its resumption has been reported to the service, then
+    /// RUNNING. Calling again for the same pause, under any key, returns the
+    /// resume already recorded and resumes nothing more. A resume ends only the
+    /// pause the bot read when it was called: if the bot paused again before it
+    /// took the resume, for another reason or its own once more, it stays
+    /// PAUSED with the new reason, and the owner resumes it again. A stop
+    /// recorded after a resume stands. Resuming takes no MFA.
+    /// Who may resume: the bot's owner only, with a session or an API key
+    /// scoped to the main account whose policy grants RESUME_STRATEGY_BOTS. A
+    /// member of the bot's subaccount, of any role, is refused as if the bot
+    /// didn't exist; an API key scoped to a subaccount, the bot's own included,
+    /// is refused.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request.
+    /// - NOT_FOUND: BOT_NOT_FOUND, also for a bot the caller doesn't own.
+    /// - FAILED_PRECONDITION: BOT_NOT_PAUSED while the bot is deploying or
+    /// running, a pause not yet reported to the service included;
+    /// BOT_ALREADY_STOPPING while it is being stopped; BOT_NOT_RUNNING once it
+    /// has stopped.
+    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant RESUME_STRATEGY_BOTS or the key is scoped to a
+    /// subaccount; AUTH_SESSION_KIND_NOT_ALLOWED for a session a connected app
+    /// holds on the user's behalf.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn resume_bot<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::ResumeBotRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::ResumeBotResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -3711,6 +3812,35 @@ impl<S: StrategiesService> StrategiesServiceExt for S {
             .with_spec(STRATEGIES_SERVICE_STOP_BOT_SPEC)
             .route_view(
                 STRATEGIES_SERVICE_SERVICE_NAME,
+                "ResumeBot",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::ResumeBotRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::ResumeBotRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.resume_bot(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::ResumeBotResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_RESUME_BOT_SPEC)
+            .route_view(
+                STRATEGIES_SERVICE_SERVICE_NAME,
                 "PublishStrategyVersion",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -4115,6 +4245,12 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(STRATEGIES_SERVICE_STOP_BOT_SPEC),
+                )
+            }
+            "ResumeBot" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(STRATEGIES_SERVICE_RESUME_BOT_SPEC),
                 )
             }
             "PublishStrategyVersion" => {
@@ -4790,6 +4926,27 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                     svc.stop_bot(ctx, req)
                         .await?
                         .encode::<crate::proto::strategies::v1::StopBotResponse>(format)
+                })
+            }
+            "ResumeBot" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::ResumeBotRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::ResumeBotRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::ResumeBotRequest,
+                    >::from_parts(&req, &body);
+                    svc.resume_bot(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::ResumeBotResponse,
+                        >(format)
                 })
             }
             "PublishStrategyVersion" => {
@@ -6351,6 +6508,51 @@ where
                 &self.config,
                 STRATEGIES_SERVICE_SERVICE_NAME,
                 "StopBot",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ResumeBot RPC. Sends a request to /strategies.v1.StrategiesService/ResumeBot.
+    pub async fn resume_bot(
+        &self,
+        request: crate::proto::strategies::v1::ResumeBotRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ResumeBotResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.resume_bot_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ResumeBot RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn resume_bot_with_options(
+        &self,
+        request: crate::proto::strategies::v1::ResumeBotRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ResumeBotResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ResumeBot",
                 request,
                 options,
             )

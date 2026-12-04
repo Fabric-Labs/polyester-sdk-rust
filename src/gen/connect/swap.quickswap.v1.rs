@@ -6934,6 +6934,18 @@ pub type OwnedEnrollReferralPartnerResponseView = ::buffa::view::OwnedView<
         'static,
     >,
 >;
+///Shorthand for `OwnedView<SubmitPartnershipApplicationRequestView<'static>>`.
+pub type OwnedSubmitPartnershipApplicationRequestView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<SubmitPartnershipApplicationResponseView<'static>>`.
+pub type OwnedSubmitPartnershipApplicationResponseView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<GetReferralPartnerRequestView<'static>>`.
 pub type OwnedGetReferralPartnerRequestView = ::buffa::view::OwnedView<
     crate::proto::swap::quickswap::v1::__buffa::view::GetReferralPartnerRequestView<
@@ -7034,6 +7046,34 @@ impl ::connectrpc::Encodable<
 >
 for ::buffa::view::OwnedView<
     crate::proto::swap::quickswap::v1::__buffa::view::EnrollReferralPartnerResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationResponse,
+>
+for crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationResponseView<
         'static,
     >,
 > {
@@ -7237,6 +7277,15 @@ pub const QUICK_SWAP_REFERRAL_SERVICE_ENROLL_REFERRAL_PARTNER_SPEC: ::connectrpc
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `SubmitPartnershipApplication` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const QUICK_SWAP_REFERRAL_SERVICE_SUBMIT_PARTNERSHIP_APPLICATION_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `GetReferralPartner` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -7384,13 +7433,15 @@ pub const QUICK_SWAP_REFERRAL_SERVICE_GET_REFERRAL_STATS_SPEC: ::connectrpc::Spe
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait QuickSwapReferralService: Send + Sync + 'static {
-    /// EnrollReferralPartner applies to become a referral partner. The partner
-    /// starts pending until Polyester approves it, with a random 8-character
-    /// code that can be changed. Repeating the request returns the same
-    /// partner.
+    /// EnrollReferralPartner applies to become a referral partner: the
+    /// caller's affiliate application, with the form's answers for Polyester's
+    /// review. The partner starts pending until Polyester approves it, with a
+    /// random 8-character code that can be changed. Repeating the request
+    /// returns the same partner.
     /// Errors:
     /// - FAILED_PRECONDITION: EARNINGS_ACCOUNT_INVALID.
-    /// - ALREADY_EXISTS: REFERRAL_PARTNER_EXISTS.
+    /// - ALREADY_EXISTS: REFERRAL_PARTNER_EXISTS, or PARTNER_APPLICATION_EXISTS
+    /// when the caller applied for a partnership.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -7410,6 +7461,36 @@ pub trait QuickSwapReferralService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::swap::quickswap::v1::EnrollReferralPartnerResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// SubmitPartnershipApplication applies for a business partnership with
+    /// Polyester, with the form's answers for Polyester's review. It creates no
+    /// referral partner and no referral code; Polyester answers at the email
+    /// address. Repeating the request returns the same application.
+    /// Errors:
+    /// - ALREADY_EXISTS: PARTNER_APPLICATION_EXISTS: the caller already applied
+    /// with other details, or enrolled as a referral partner.
+    /// - RESOURCE_EXHAUSTED: the caller's rate limit; retry after Retry-After.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn submit_partnership_application<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -7689,6 +7770,35 @@ impl<S: QuickSwapReferralService> QuickSwapReferralServiceExt for S {
             .with_spec(QUICK_SWAP_REFERRAL_SERVICE_ENROLL_REFERRAL_PARTNER_SPEC)
             .route_view(
                 QUICK_SWAP_REFERRAL_SERVICE_SERVICE_NAME,
+                "SubmitPartnershipApplication",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.submit_partnership_application(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(QUICK_SWAP_REFERRAL_SERVICE_SUBMIT_PARTNERSHIP_APPLICATION_SPEC)
+            .route_view(
+                QUICK_SWAP_REFERRAL_SERVICE_SERVICE_NAME,
                 "GetReferralPartner",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -7955,6 +8065,14 @@ for QuickSwapReferralServiceServer<T> {
                         ),
                 )
             }
+            "SubmitPartnershipApplication" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(
+                            QUICK_SWAP_REFERRAL_SERVICE_SUBMIT_PARTNERSHIP_APPLICATION_SPEC,
+                        ),
+                )
+            }
             "GetReferralPartner" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -8035,6 +8153,27 @@ for QuickSwapReferralServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::swap::quickswap::v1::EnrollReferralPartnerResponse,
+                        >(format)
+                })
+            }
+            "SubmitPartnershipApplication" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+                    >::from_parts(&req, &body);
+                    svc.submit_partnership_application(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationResponse,
                         >(format)
                 })
             }
@@ -8330,6 +8469,51 @@ where
                 &self.config,
                 QUICK_SWAP_REFERRAL_SERVICE_SERVICE_NAME,
                 "EnrollReferralPartner",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the SubmitPartnershipApplication RPC. Sends a request to /swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication.
+    pub async fn submit_partnership_application(
+        &self,
+        request: crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.submit_partnership_application_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the SubmitPartnershipApplication RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn submit_partnership_application_with_options(
+        &self,
+        request: crate::proto::swap::quickswap::v1::SubmitPartnershipApplicationRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::SubmitPartnershipApplicationResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                QUICK_SWAP_REFERRAL_SERVICE_SERVICE_NAME,
+                "SubmitPartnershipApplication",
                 request,
                 options,
             )

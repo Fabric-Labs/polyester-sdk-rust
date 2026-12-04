@@ -458,9 +458,7 @@ pub struct GetZippedAssetSupplyResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First bucket timestamp in seconds since Unix epoch: the window's start
-    /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-    /// UTC.
+    /// First bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 4: `start_ts_sec`
     #[serde(
@@ -470,9 +468,7 @@ pub struct GetZippedAssetSupplyResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-    /// end, or the time of the request when end_ts_sec was omitted, rounded down
-    /// to a multiple of the bucket duration.
+    /// Last bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 5: `end_ts_sec`
     #[serde(
@@ -482,10 +478,7 @@ pub struct GetZippedAssetSupplyResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub end_ts_sec: u32,
-    /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-    /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-    /// column holds exactly points values, and value i belongs to the bucket
-    /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+    /// Number of buckets represented by each value column.
     ///
     /// Field 6: `points`
     #[serde(
@@ -497,10 +490,6 @@ pub struct GetZippedAssetSupplyResponse {
     /// Total zToken supply per bucket scaled by the unified asset's
     /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
     /// Decode: total_supply_q / 10^quantity_scale.
-    /// Each value is the level at the end of its bucket, or at the window's end
-    /// for the last bucket: the last value recorded by then. A bucket with no
-    /// new record repeats the level before it, including the last one recorded
-    /// before the window; a bucket with no record at or before it is 0.
     ///
     /// Field 7: `total_supply_q`
     #[serde(
@@ -778,12 +767,7 @@ pub struct ZippedAssetSupplySeries {
     pub zipped_asset_id: u32,
     /// Total zToken supply per bucket scaled by the unified asset's
     /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
-    /// Decode: total_supply_q / 10^quantity_scale. The column holds one value per
-    /// bucket of the response's grid, like every other series of the group.
-    /// Each value is the level at the end of its bucket, or at the window's end
-    /// for the last bucket: the last value recorded by then. A bucket with no
-    /// new record repeats the level before it, including the last one recorded
-    /// before the window; a bucket with no record at or before it is 0.
+    /// Decode: total_supply_q / 10^quantity_scale.
     ///
     /// Field 2: `total_supply_q`
     #[serde(
@@ -1230,9 +1214,7 @@ pub struct GetZippedAssetSupplyGroupResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First bucket timestamp in seconds since Unix epoch: the window's start
-    /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-    /// UTC.
+    /// First bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 4: `start_ts_sec`
     #[serde(
@@ -1242,9 +1224,7 @@ pub struct GetZippedAssetSupplyGroupResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-    /// end, or the time of the request when end_ts_sec was omitted, rounded down
-    /// to a multiple of the bucket duration.
+    /// Last bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 5: `end_ts_sec`
     #[serde(
@@ -1254,10 +1234,7 @@ pub struct GetZippedAssetSupplyGroupResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub end_ts_sec: u32,
-    /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-    /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-    /// column holds exactly points values, and value i belongs to the bucket
-    /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+    /// Number of buckets represented by each value column.
     ///
     /// Field 6: `points`
     #[serde(
@@ -1765,9 +1742,7 @@ pub struct GetUnifiedAssetBalancesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub bucket: ::buffa::alloc::string::String,
-    /// First bucket timestamp in seconds since Unix epoch: the window's start
-    /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-    /// UTC.
+    /// First bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 4: `start_ts_sec`
     #[serde(
@@ -1777,9 +1752,7 @@ pub struct GetUnifiedAssetBalancesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub start_ts_sec: u32,
-    /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-    /// end, or the time of the request when end_ts_sec was omitted, rounded down
-    /// to a multiple of the bucket duration.
+    /// Last bucket timestamp in seconds since Unix epoch.
     ///
     /// Field 5: `end_ts_sec`
     #[serde(
@@ -1789,10 +1762,7 @@ pub struct GetUnifiedAssetBalancesResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub end_ts_sec: u32,
-    /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-    /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-    /// column holds exactly points values, and value i belongs to the bucket
-    /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+    /// Number of buckets represented by each value column.
     ///
     /// Field 6: `points`
     #[serde(
@@ -1804,10 +1774,6 @@ pub struct GetUnifiedAssetBalancesResponse {
     /// Total unified balance per bucket across public account surfaces, scaled by
     /// AssetConfig.quantity_scale from SpotConfig for asset_id.
     /// Decode: total_balance_q / 10^quantity_scale.
-    /// Each value is the level at the end of its bucket, or at the window's end
-    /// for the last bucket: the last value recorded by then. A bucket with no
-    /// new record repeats the level before it, including the last one recorded
-    /// before the window; a bucket with no record at or before it is 0.
     ///
     /// Field 7: `total_balance_q`
     #[serde(
@@ -2517,32 +2483,21 @@ pub mod __buffa {
             ///
             /// Field 3: `bucket`
             pub bucket: &'a str,
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             pub end_ts_sec: u32,
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             pub points: u32,
             /// Total zToken supply per bucket scaled by the unified asset's
             /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
             /// Decode: total_supply_q / 10^quantity_scale.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
             ///
             /// Field 7: `total_supply_q`
             pub total_supply_q: ::buffa::RepeatedView<'a, u64>,
@@ -2963,28 +2918,21 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             #[must_use]
             pub fn end_ts_sec(&self) -> u32 {
                 self.0.reborrow().end_ts_sec
             }
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             #[must_use]
@@ -2994,10 +2942,6 @@ pub mod __buffa {
             /// Total zToken supply per bucket scaled by the unified asset's
             /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
             /// Decode: total_supply_q / 10^quantity_scale.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
             ///
             /// Field 7: `total_supply_q`
             #[must_use]
@@ -3050,12 +2994,7 @@ pub mod __buffa {
             pub zipped_asset_id: u32,
             /// Total zToken supply per bucket scaled by the unified asset's
             /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
-            /// Decode: total_supply_q / 10^quantity_scale. The column holds one value per
-            /// bucket of the response's grid, like every other series of the group.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
+            /// Decode: total_supply_q / 10^quantity_scale.
             ///
             /// Field 2: `total_supply_q`
             pub total_supply_q: ::buffa::RepeatedView<'a, u64>,
@@ -3352,12 +3291,7 @@ pub mod __buffa {
             }
             /// Total zToken supply per bucket scaled by the unified asset's
             /// AssetConfig.quantity_scale from SpotConfig for this zipped asset.
-            /// Decode: total_supply_q / 10^quantity_scale. The column holds one value per
-            /// bucket of the response's grid, like every other series of the group.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
+            /// Decode: total_supply_q / 10^quantity_scale.
             ///
             /// Field 2: `total_supply_q`
             #[must_use]
@@ -3830,22 +3764,15 @@ pub mod __buffa {
             ///
             /// Field 3: `bucket`
             pub bucket: &'a str,
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             pub end_ts_sec: u32,
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             pub points: u32,
@@ -4253,28 +4180,21 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             #[must_use]
             pub fn end_ts_sec(&self) -> u32 {
                 self.0.reborrow().end_ts_sec
             }
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             #[must_use]
@@ -4764,32 +4684,21 @@ pub mod __buffa {
             ///
             /// Field 3: `bucket`
             pub bucket: &'a str,
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             pub start_ts_sec: u32,
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             pub end_ts_sec: u32,
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             pub points: u32,
             /// Total unified balance per bucket across public account surfaces, scaled by
             /// AssetConfig.quantity_scale from SpotConfig for asset_id.
             /// Decode: total_balance_q / 10^quantity_scale.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
             ///
             /// Field 7: `total_balance_q`
             pub total_balance_q: ::buffa::RepeatedView<'a, u64>,
@@ -5209,28 +5118,21 @@ pub mod __buffa {
             pub fn bucket(&self) -> &'_ str {
                 self.0.reborrow().bucket
             }
-            /// First bucket timestamp in seconds since Unix epoch: the window's start
-            /// rounded down to a multiple of the bucket duration. Buckets are aligned to
-            /// UTC.
+            /// First bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 4: `start_ts_sec`
             #[must_use]
             pub fn start_ts_sec(&self) -> u32 {
                 self.0.reborrow().start_ts_sec
             }
-            /// Last bucket timestamp in seconds since Unix epoch: the window's inclusive
-            /// end, or the time of the request when end_ts_sec was omitted, rounded down
-            /// to a multiple of the bucket duration.
+            /// Last bucket timestamp in seconds since Unix epoch.
             ///
             /// Field 5: `end_ts_sec`
             #[must_use]
             pub fn end_ts_sec(&self) -> u32 {
                 self.0.reborrow().end_ts_sec
             }
-            /// Number of buckets from start_ts_sec to end_ts_sec inclusive:
-            /// (end_ts_sec - start_ts_sec) / bucket duration in seconds + 1. Every value
-            /// column holds exactly points values, and value i belongs to the bucket
-            /// that starts at start_ts_sec + i * bucket duration. No bucket is omitted.
+            /// Number of buckets represented by each value column.
             ///
             /// Field 6: `points`
             #[must_use]
@@ -5240,10 +5142,6 @@ pub mod __buffa {
             /// Total unified balance per bucket across public account surfaces, scaled by
             /// AssetConfig.quantity_scale from SpotConfig for asset_id.
             /// Decode: total_balance_q / 10^quantity_scale.
-            /// Each value is the level at the end of its bucket, or at the window's end
-            /// for the last bucket: the last value recorded by then. A bucket with no
-            /// new record repeats the level before it, including the last one recorded
-            /// before the window; a bucket with no record at or before it is 0.
             ///
             /// Field 7: `total_balance_q`
             #[must_use]

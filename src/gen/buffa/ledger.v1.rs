@@ -217,6 +217,46 @@ pub enum TransferCode {
     /// accounts: credited together with the batch's other legs. Legs of one batch
     /// share its batch reference.
     INTERNAL_BATCH = 1078i32,
+    /// Funds borrowed from a lending pool to settle a trade, credited to the Trading
+    /// account.
+    LENDING_BORROW = 1080i32,
+    /// Funds supplied from the Trading account to a lending pool.
+    LENDING_SUPPLY = 1083i32,
+    /// Funds withdrawn from a lending pool to the Trading account, interest earned
+    /// included, whether you asked for them or they were withdrawn for an order or a
+    /// liquidation.
+    LENDING_WITHDRAW = 1085i32,
+    /// Repayment of borrowed funds to a lending pool from the Trading account:
+    /// interest first, then principal.
+    LENDING_REPAY = 1089i32,
+    /// Payment to a lending pool for a lending position bought in a liquidation.
+    LENDING_LIQUIDATION_PURCHASE = 1095i32,
+    /// Liquidation penalty paid from the Trading account to the lending pool's
+    /// emergency fund.
+    LENDING_LIQUIDATION_PENALTY = 1096i32,
+    /// Funds released from a lending pool's backstop to the Trading account of the
+    /// account that provided them.
+    LENDING_BACKSTOP_RELEASE = 1099i32,
+    /// Funds moved from the Trading account into a lending treasury reserve.
+    LENDING_TREASURY_RESERVE_CREDIT = 1100i32,
+    /// Lending revenue transferred to the fee treasury's trading account.
+    LENDING_REVENUE_SWEEP = 1102i32,
+    /// Funds moved from the Trading account into a lending emergency fund.
+    LENDING_EMERGENCY_FUND_CREDIT = 1105i32,
+    /// Funds drawn on a credit line from a lending pool, credited to the Trading
+    /// account.
+    LENDING_CREDIT_LINE_DRAW = 1110i32,
+    /// Funds moved from the fee treasury's trading account into a lending pool's
+    /// yield reserve.
+    LENDING_YIELD_RESERVE_CREDIT = 1111i32,
+    /// Payment to a lending pool from the Trading account toward a credit line
+    /// amount that was written off.
+    LENDING_CREDIT_LINE_RECOVERY = 1114i32,
+    /// Unused yield reserve funds of a lending pool returned to the fee treasury's
+    /// trading account.
+    LENDING_YIELD_RESERVE_RETURN = 1116i32,
+    /// Collateral moved from the Trading account when a lending position is taken over.
+    LENDING_TAKEOVER_COLLATERAL = 1118i32,
 }
 impl TransferCode {
     ///Idiomatic alias for [`Self::TRANSFER_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -294,6 +334,51 @@ impl TransferCode {
     ///Idiomatic alias for [`Self::INTERNAL_BATCH`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const InternalBatch: Self = Self::INTERNAL_BATCH;
+    ///Idiomatic alias for [`Self::LENDING_BORROW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingBorrow: Self = Self::LENDING_BORROW;
+    ///Idiomatic alias for [`Self::LENDING_SUPPLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingSupply: Self = Self::LENDING_SUPPLY;
+    ///Idiomatic alias for [`Self::LENDING_WITHDRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingWithdraw: Self = Self::LENDING_WITHDRAW;
+    ///Idiomatic alias for [`Self::LENDING_REPAY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingRepay: Self = Self::LENDING_REPAY;
+    ///Idiomatic alias for [`Self::LENDING_LIQUIDATION_PURCHASE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingLiquidationPurchase: Self = Self::LENDING_LIQUIDATION_PURCHASE;
+    ///Idiomatic alias for [`Self::LENDING_LIQUIDATION_PENALTY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingLiquidationPenalty: Self = Self::LENDING_LIQUIDATION_PENALTY;
+    ///Idiomatic alias for [`Self::LENDING_BACKSTOP_RELEASE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingBackstopRelease: Self = Self::LENDING_BACKSTOP_RELEASE;
+    ///Idiomatic alias for [`Self::LENDING_TREASURY_RESERVE_CREDIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingTreasuryReserveCredit: Self = Self::LENDING_TREASURY_RESERVE_CREDIT;
+    ///Idiomatic alias for [`Self::LENDING_REVENUE_SWEEP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingRevenueSweep: Self = Self::LENDING_REVENUE_SWEEP;
+    ///Idiomatic alias for [`Self::LENDING_EMERGENCY_FUND_CREDIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingEmergencyFundCredit: Self = Self::LENDING_EMERGENCY_FUND_CREDIT;
+    ///Idiomatic alias for [`Self::LENDING_CREDIT_LINE_DRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingCreditLineDraw: Self = Self::LENDING_CREDIT_LINE_DRAW;
+    ///Idiomatic alias for [`Self::LENDING_YIELD_RESERVE_CREDIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingYieldReserveCredit: Self = Self::LENDING_YIELD_RESERVE_CREDIT;
+    ///Idiomatic alias for [`Self::LENDING_CREDIT_LINE_RECOVERY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingCreditLineRecovery: Self = Self::LENDING_CREDIT_LINE_RECOVERY;
+    ///Idiomatic alias for [`Self::LENDING_YIELD_RESERVE_RETURN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingYieldReserveReturn: Self = Self::LENDING_YIELD_RESERVE_RETURN;
+    ///Idiomatic alias for [`Self::LENDING_TAKEOVER_COLLATERAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingTakeoverCollateral: Self = Self::LENDING_TAKEOVER_COLLATERAL;
 }
 impl ::core::default::Default for TransferCode {
     fn default() -> Self {
@@ -414,6 +499,23 @@ impl ::buffa::Enumeration for TransferCode {
             1075i32 => ::core::option::Option::Some(Self::WITHDRAW_FAILED),
             1077i32 => ::core::option::Option::Some(Self::DUST_CONVERT),
             1078i32 => ::core::option::Option::Some(Self::INTERNAL_BATCH),
+            1080i32 => ::core::option::Option::Some(Self::LENDING_BORROW),
+            1083i32 => ::core::option::Option::Some(Self::LENDING_SUPPLY),
+            1085i32 => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
+            1089i32 => ::core::option::Option::Some(Self::LENDING_REPAY),
+            1095i32 => ::core::option::Option::Some(Self::LENDING_LIQUIDATION_PURCHASE),
+            1096i32 => ::core::option::Option::Some(Self::LENDING_LIQUIDATION_PENALTY),
+            1099i32 => ::core::option::Option::Some(Self::LENDING_BACKSTOP_RELEASE),
+            1100i32 => {
+                ::core::option::Option::Some(Self::LENDING_TREASURY_RESERVE_CREDIT)
+            }
+            1102i32 => ::core::option::Option::Some(Self::LENDING_REVENUE_SWEEP),
+            1105i32 => ::core::option::Option::Some(Self::LENDING_EMERGENCY_FUND_CREDIT),
+            1110i32 => ::core::option::Option::Some(Self::LENDING_CREDIT_LINE_DRAW),
+            1111i32 => ::core::option::Option::Some(Self::LENDING_YIELD_RESERVE_CREDIT),
+            1114i32 => ::core::option::Option::Some(Self::LENDING_CREDIT_LINE_RECOVERY),
+            1116i32 => ::core::option::Option::Some(Self::LENDING_YIELD_RESERVE_RETURN),
+            1118i32 => ::core::option::Option::Some(Self::LENDING_TAKEOVER_COLLATERAL),
             _ => ::core::option::Option::None,
         }
     }
@@ -447,6 +549,21 @@ impl ::buffa::Enumeration for TransferCode {
             Self::WITHDRAW_FAILED => "WITHDRAW_FAILED",
             Self::DUST_CONVERT => "DUST_CONVERT",
             Self::INTERNAL_BATCH => "INTERNAL_BATCH",
+            Self::LENDING_BORROW => "LENDING_BORROW",
+            Self::LENDING_SUPPLY => "LENDING_SUPPLY",
+            Self::LENDING_WITHDRAW => "LENDING_WITHDRAW",
+            Self::LENDING_REPAY => "LENDING_REPAY",
+            Self::LENDING_LIQUIDATION_PURCHASE => "LENDING_LIQUIDATION_PURCHASE",
+            Self::LENDING_LIQUIDATION_PENALTY => "LENDING_LIQUIDATION_PENALTY",
+            Self::LENDING_BACKSTOP_RELEASE => "LENDING_BACKSTOP_RELEASE",
+            Self::LENDING_TREASURY_RESERVE_CREDIT => "LENDING_TREASURY_RESERVE_CREDIT",
+            Self::LENDING_REVENUE_SWEEP => "LENDING_REVENUE_SWEEP",
+            Self::LENDING_EMERGENCY_FUND_CREDIT => "LENDING_EMERGENCY_FUND_CREDIT",
+            Self::LENDING_CREDIT_LINE_DRAW => "LENDING_CREDIT_LINE_DRAW",
+            Self::LENDING_YIELD_RESERVE_CREDIT => "LENDING_YIELD_RESERVE_CREDIT",
+            Self::LENDING_CREDIT_LINE_RECOVERY => "LENDING_CREDIT_LINE_RECOVERY",
+            Self::LENDING_YIELD_RESERVE_RETURN => "LENDING_YIELD_RESERVE_RETURN",
+            Self::LENDING_TAKEOVER_COLLATERAL => "LENDING_TAKEOVER_COLLATERAL",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -498,6 +615,43 @@ impl ::buffa::Enumeration for TransferCode {
             "WITHDRAW_FAILED" => ::core::option::Option::Some(Self::WITHDRAW_FAILED),
             "DUST_CONVERT" => ::core::option::Option::Some(Self::DUST_CONVERT),
             "INTERNAL_BATCH" => ::core::option::Option::Some(Self::INTERNAL_BATCH),
+            "LENDING_BORROW" => ::core::option::Option::Some(Self::LENDING_BORROW),
+            "LENDING_SUPPLY" => ::core::option::Option::Some(Self::LENDING_SUPPLY),
+            "LENDING_WITHDRAW" => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
+            "LENDING_REPAY" => ::core::option::Option::Some(Self::LENDING_REPAY),
+            "LENDING_LIQUIDATION_PURCHASE" => {
+                ::core::option::Option::Some(Self::LENDING_LIQUIDATION_PURCHASE)
+            }
+            "LENDING_LIQUIDATION_PENALTY" => {
+                ::core::option::Option::Some(Self::LENDING_LIQUIDATION_PENALTY)
+            }
+            "LENDING_BACKSTOP_RELEASE" => {
+                ::core::option::Option::Some(Self::LENDING_BACKSTOP_RELEASE)
+            }
+            "LENDING_TREASURY_RESERVE_CREDIT" => {
+                ::core::option::Option::Some(Self::LENDING_TREASURY_RESERVE_CREDIT)
+            }
+            "LENDING_REVENUE_SWEEP" => {
+                ::core::option::Option::Some(Self::LENDING_REVENUE_SWEEP)
+            }
+            "LENDING_EMERGENCY_FUND_CREDIT" => {
+                ::core::option::Option::Some(Self::LENDING_EMERGENCY_FUND_CREDIT)
+            }
+            "LENDING_CREDIT_LINE_DRAW" => {
+                ::core::option::Option::Some(Self::LENDING_CREDIT_LINE_DRAW)
+            }
+            "LENDING_YIELD_RESERVE_CREDIT" => {
+                ::core::option::Option::Some(Self::LENDING_YIELD_RESERVE_CREDIT)
+            }
+            "LENDING_CREDIT_LINE_RECOVERY" => {
+                ::core::option::Option::Some(Self::LENDING_CREDIT_LINE_RECOVERY)
+            }
+            "LENDING_YIELD_RESERVE_RETURN" => {
+                ::core::option::Option::Some(Self::LENDING_YIELD_RESERVE_RETURN)
+            }
+            "LENDING_TAKEOVER_COLLATERAL" => {
+                ::core::option::Option::Some(Self::LENDING_TAKEOVER_COLLATERAL)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -528,6 +682,21 @@ impl ::buffa::Enumeration for TransferCode {
             Self::WITHDRAW_FAILED,
             Self::DUST_CONVERT,
             Self::INTERNAL_BATCH,
+            Self::LENDING_BORROW,
+            Self::LENDING_SUPPLY,
+            Self::LENDING_WITHDRAW,
+            Self::LENDING_REPAY,
+            Self::LENDING_LIQUIDATION_PURCHASE,
+            Self::LENDING_LIQUIDATION_PENALTY,
+            Self::LENDING_BACKSTOP_RELEASE,
+            Self::LENDING_TREASURY_RESERVE_CREDIT,
+            Self::LENDING_REVENUE_SWEEP,
+            Self::LENDING_EMERGENCY_FUND_CREDIT,
+            Self::LENDING_CREDIT_LINE_DRAW,
+            Self::LENDING_YIELD_RESERVE_CREDIT,
+            Self::LENDING_CREDIT_LINE_RECOVERY,
+            Self::LENDING_YIELD_RESERVE_RETURN,
+            Self::LENDING_TAKEOVER_COLLATERAL,
         ]
     }
 }

@@ -355,9 +355,13 @@ pub enum ProfitAndLossNotice {
     /// No USD price was available for some deposits, withdrawals or transfers,
     /// so the day's net flow and the returns that need it are omitted.
     PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED = 6i32,
-    /// Fewer than 7 daily returns are available in the period, so the Sharpe
-    /// ratio is omitted. return_days says how many there are.
+    /// Fewer than 14 usable daily returns are available for the Sharpe ratio.
+    /// The ratio is omitted; sharpe_days gives its sample size.
     PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS = 7i32,
+    /// Order history does not cover the period. Closed-sell figures are omitted.
+    PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE = 8i32,
+    /// Closed-sell figures are awaiting their first publication.
+    PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION = 9i32,
 }
 impl ProfitAndLossNotice {
     ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -384,6 +388,12 @@ impl ProfitAndLossNotice {
     ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SharpeInsufficientDays: Self = Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS;
+    ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ClosedTradeCoverageUnavailable: Self = Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ClosedTradesPendingPublication: Self = Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION;
 }
 impl ::core::default::Default for ProfitAndLossNotice {
     fn default() -> Self {
@@ -518,6 +528,16 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
                     Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS,
                 )
             }
+            8i32 => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE,
+                )
+            }
+            9i32 => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -549,6 +569,12 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
             }
             Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS => {
                 "PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS"
+            }
+            Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE => {
+                "PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE"
+            }
+            Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION => {
+                "PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION"
             }
         }
     }
@@ -590,6 +616,16 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
                     Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS,
                 )
             }
+            "PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE" => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE,
+                )
+            }
+            "PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION" => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -603,6 +639,8 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
             Self::PROFIT_AND_LOSS_NOTICE_EQUITY_UNAVAILABLE,
             Self::PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED,
             Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS,
+            Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE,
+            Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
         ]
     }
 }
@@ -2359,6 +2397,92 @@ pub struct DailyProfitAndLoss {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub net_flow_usd: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Closed sells with known cost and a USD value, including break-even sells.
+    ///
+    /// Field 12: `closed_trade_count`
+    #[serde(
+        rename = "closedTradeCount",
+        alias = "closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub closed_trade_count: ::core::option::Option<u64>,
+    /// Closed sells with strictly positive profit after their share of fees.
+    ///
+    /// Field 13: `winning_trade_count`
+    #[serde(
+        rename = "winningTradeCount",
+        alias = "winning_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub winning_trade_count: ::core::option::Option<u64>,
+    /// Completed sells for which every unit had unknown cost.
+    ///
+    /// Field 14: `untracked_closed_trade_count`
+    #[serde(
+        rename = "untrackedClosedTradeCount",
+        alias = "untracked_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub untracked_closed_trade_count: ::core::option::Option<u64>,
+    /// Completed sells whose earlier orders precede available order history.
+    ///
+    /// Field 15: `pre_coverage_closed_trade_count`
+    #[serde(
+        rename = "preCoverageClosedTradeCount",
+        alias = "pre_coverage_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pre_coverage_closed_trade_count: ::core::option::Option<u64>,
+    /// Completed known-cost sells for which a USD price was unavailable.
+    ///
+    /// Field 16: `unvalued_closed_trade_count`
+    #[serde(
+        rename = "unvaluedClosedTradeCount",
+        alias = "unvalued_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub unvalued_closed_trade_count: ::core::option::Option<u64>,
+    /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+    ///
+    /// Field 17: `win_rate_pct`
+    #[serde(
+        rename = "winRatePct",
+        alias = "win_rate_pct",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub win_rate_pct: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Largest percentage decline in the flow-adjusted return since the first
+    /// requested day, through this UTC close. Omitted before a final close,
+    /// before funding, or when equity or net flow is unavailable in the period.
+    ///
+    /// Field 18: `max_drawdown_pct`
+    #[serde(
+        rename = "maxDrawdownPct",
+        alias = "max_drawdown_pct",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub max_drawdown_pct: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Annualized Sharpe ratio at this final close, using the trailing 30 UTC
+    /// days from start_time onward. See GetTradingStatisticsResponse.sharpe.
+    ///
+    /// Field 19: `sharpe`
+    #[serde(rename = "sharpe", skip_serializing_if = "::core::option::Option::is_none")]
+    pub sharpe: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Usable daily returns in this close's Sharpe sample (0 to 30).
+    ///
+    /// Field 20: `sharpe_days`
+    #[serde(
+        rename = "sharpeDays",
+        alias = "sharpe_days",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub sharpe_days: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2377,6 +2501,18 @@ impl ::core::fmt::Debug for DailyProfitAndLoss {
             .field("start_equity_usd", &self.start_equity_usd)
             .field("end_equity_usd", &self.end_equity_usd)
             .field("net_flow_usd", &self.net_flow_usd)
+            .field("closed_trade_count", &self.closed_trade_count)
+            .field("winning_trade_count", &self.winning_trade_count)
+            .field("untracked_closed_trade_count", &self.untracked_closed_trade_count)
+            .field(
+                "pre_coverage_closed_trade_count",
+                &self.pre_coverage_closed_trade_count,
+            )
+            .field("unvalued_closed_trade_count", &self.unvalued_closed_trade_count)
+            .field("win_rate_pct", &self.win_rate_pct)
+            .field("max_drawdown_pct", &self.max_drawdown_pct)
+            .field("sharpe", &self.sharpe)
+            .field("sharpe_days", &self.sharpe_days)
             .finish()
     }
 }
@@ -2436,6 +2572,71 @@ impl DailyProfitAndLoss {
         value: impl Into<::buffa::alloc::string::String>,
     ) -> Self {
         self.net_flow_usd = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_closed_trade_count(mut self, value: u64) -> Self {
+        self.closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::winning_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_winning_trade_count(mut self, value: u64) -> Self {
+        self.winning_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::untracked_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_untracked_closed_trade_count(mut self, value: u64) -> Self {
+        self.untracked_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::pre_coverage_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_pre_coverage_closed_trade_count(mut self, value: u64) -> Self {
+        self.pre_coverage_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::unvalued_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_unvalued_closed_trade_count(mut self, value: u64) -> Self {
+        self.unvalued_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::win_rate_pct`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_win_rate_pct(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.win_rate_pct = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::max_drawdown_pct`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_max_drawdown_pct(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.max_drawdown_pct = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::sharpe`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_sharpe(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.sharpe = Some(value.into());
         self
     }
 }
@@ -2503,6 +2704,33 @@ impl ::buffa::Message for DailyProfitAndLoss {
         if let Some(ref v) = self.net_flow_usd {
             size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
         }
+        if let Some(v) = self.closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.winning_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.untracked_closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.pre_coverage_closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.unvalued_closed_trade_count {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.win_rate_pct {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.max_drawdown_pct {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.sharpe {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if self.sharpe_days != 0u32 {
+            size += 2u32 + ::buffa::types::uint32_encoded_len(self.sharpe_days) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -2554,6 +2782,33 @@ impl ::buffa::Message for DailyProfitAndLoss {
         }
         if let Some(ref v) = self.net_flow_usd {
             ::buffa::types::put_string_field(11u32, v, buf);
+        }
+        if let Some(v) = self.closed_trade_count {
+            ::buffa::types::put_uint64_field(12u32, v, buf);
+        }
+        if let Some(v) = self.winning_trade_count {
+            ::buffa::types::put_uint64_field(13u32, v, buf);
+        }
+        if let Some(v) = self.untracked_closed_trade_count {
+            ::buffa::types::put_uint64_field(14u32, v, buf);
+        }
+        if let Some(v) = self.pre_coverage_closed_trade_count {
+            ::buffa::types::put_uint64_field(15u32, v, buf);
+        }
+        if let Some(v) = self.unvalued_closed_trade_count {
+            ::buffa::types::put_uint64_field(16u32, v, buf);
+        }
+        if let Some(ref v) = self.win_rate_pct {
+            ::buffa::types::put_string_field(17u32, v, buf);
+        }
+        if let Some(ref v) = self.max_drawdown_pct {
+            ::buffa::types::put_string_field(18u32, v, buf);
+        }
+        if let Some(ref v) = self.sharpe {
+            ::buffa::types::put_string_field(19u32, v, buf);
+        }
+        if self.sharpe_days != 0u32 {
+            ::buffa::types::put_uint32_field(20u32, self.sharpe_days, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -2703,6 +2958,92 @@ impl ::buffa::Message for DailyProfitAndLoss {
                     buf,
                 )?;
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.winning_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.untracked_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pre_coverage_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.unvalued_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .win_rate_pct
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .max_drawdown_pct
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self.sharpe.get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            20u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.sharpe_days = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2722,6 +3063,15 @@ impl ::buffa::Message for DailyProfitAndLoss {
         self.start_equity_usd = ::core::option::Option::None;
         self.end_equity_usd = ::core::option::Option::None;
         self.net_flow_usd = ::core::option::Option::None;
+        self.closed_trade_count = ::core::option::Option::None;
+        self.winning_trade_count = ::core::option::Option::None;
+        self.untracked_closed_trade_count = ::core::option::Option::None;
+        self.pre_coverage_closed_trade_count = ::core::option::Option::None;
+        self.unvalued_closed_trade_count = ::core::option::Option::None;
+        self.win_rate_pct = ::core::option::Option::None;
+        self.max_drawdown_pct = ::core::option::Option::None;
+        self.sharpe = ::core::option::Option::None;
+        self.sharpe_days = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3039,8 +3389,10 @@ pub struct ListDailyProfitAndLossResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub next_page_token: ::buffa::alloc::string::String,
-    /// When the figures were last published (UTC). Trades and transfers settled
-    /// shortly before may not be included yet.
+    /// Time through which the inputs of the latest PnL publication were observed
+    /// (UTC). A sell closing can advance it after settlement and transfers are
+    /// verified, even when amounts stay the same. A burst can share one update.
+    /// Unchanged input positions keep the same timestamp for a history-only update.
     ///
     /// Field 3: `as_of`
     #[serde(
@@ -3049,6 +3401,20 @@ pub struct ListDailyProfitAndLossResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub as_of: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Time through which inputs for the closed sells were observed (UTC). Present
+    /// exactly when closed counts are present, at or before as_of. Compare both
+    /// timestamps: sells closed between them can affect realized PnL and win rate
+    /// differently.
+    ///
+    /// Field 4: `closed_trades_as_of`
+    #[serde(
+        rename = "closedTradesAsOf",
+        alias = "closed_trades_as_of",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub closed_trades_as_of: ::buffa::MessageField<
+        ::buffa_types::google::protobuf::Timestamp,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3059,6 +3425,7 @@ impl ::core::fmt::Debug for ListDailyProfitAndLossResponse {
             .field("days", &self.days)
             .field("next_page_token", &self.next_page_token)
             .field("as_of", &self.as_of)
+            .field("closed_trades_as_of", &self.closed_trades_as_of)
             .finish()
     }
 }
@@ -3108,6 +3475,14 @@ impl ::buffa::Message for ListDailyProfitAndLossResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.closed_trades_as_of.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.closed_trades_as_of.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3128,6 +3503,10 @@ impl ::buffa::Message for ListDailyProfitAndLossResponse {
         if self.as_of.is_set() {
             ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
             self.as_of.write_to(__cache, buf);
+        }
+        if self.closed_trades_as_of.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.closed_trades_as_of.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3169,6 +3548,17 @@ impl ::buffa::Message for ListDailyProfitAndLossResponse {
                     ctx,
                 )?;
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.closed_trades_as_of.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3180,6 +3570,7 @@ impl ::buffa::Message for ListDailyProfitAndLossResponse {
         self.days.clear();
         self.next_page_token.clear();
         self.as_of = ::buffa::MessageField::none();
+        self.closed_trades_as_of = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3212,9 +3603,181 @@ pub const __LIST_DAILY_PROFIT_AND_LOSS_RESPONSE_JSON_ANY: ::buffa::type_registry
     from_json: ::buffa::type_registry::any_from_json::<ListDailyProfitAndLossResponse>,
     is_wkt: false,
 };
-/// GetTradingStatisticsRequest selects the account and period.
+/// TradingStatisticsRange selects UTC days for one run of a trading strategy.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct TradingStatisticsRange {
+    /// First UTC day, inclusive, at 00:00 UTC. Must be today or earlier.
+    ///
+    /// Field 1: `start_time`
+    #[serde(
+        rename = "startTime",
+        alias = "start_time",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub start_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// First UTC day to leave out, at 00:00 UTC and after start_time.
+    /// Omit to include the latest published day. A later end is capped there.
+    ///
+    /// Field 2: `end_time`
+    #[serde(
+        rename = "endTime",
+        alias = "end_time",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub end_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for TradingStatisticsRange {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("TradingStatisticsRange")
+            .field("start_time", &self.start_time)
+            .field("end_time", &self.end_time)
+            .finish()
+    }
+}
+impl TradingStatisticsRange {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/pnl.v1.TradingStatisticsRange";
+}
+::buffa::impl_default_instance!(TradingStatisticsRange);
+impl ::buffa::MessageName for TradingStatisticsRange {
+    const PACKAGE: &'static str = "pnl.v1";
+    const NAME: &'static str = "TradingStatisticsRange";
+    const FULL_NAME: &'static str = "pnl.v1.TradingStatisticsRange";
+    const TYPE_URL: &'static str = "type.googleapis.com/pnl.v1.TradingStatisticsRange";
+}
+impl ::buffa::Message for TradingStatisticsRange {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.start_time.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.start_time.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.end_time.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.end_time.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.start_time.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.start_time.write_to(__cache, buf);
+        }
+        if self.end_time.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.end_time.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.start_time.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.end_time.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.start_time = ::buffa::MessageField::none();
+        self.end_time = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for TradingStatisticsRange {
+    const PROTO_FQN: &'static str = "pnl.v1.TradingStatisticsRange";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TradingStatisticsRange {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __TRADING_STATISTICS_RANGE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/pnl.v1.TradingStatisticsRange",
+    to_json: ::buffa::type_registry::any_to_json::<TradingStatisticsRange>,
+    from_json: ::buffa::type_registry::any_from_json::<TradingStatisticsRange>,
+    is_wkt: false,
+};
+/// GetTradingStatisticsRequest selects the account and period.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct GetTradingStatisticsRequest {
     /// Optional public subaccount ID, selected as for
@@ -3228,15 +3791,6 @@ pub struct GetTradingStatisticsRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
-    /// Period to report.
-    ///
-    /// Field 2: `window`
-    #[serde(
-        rename = "window",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
-    )]
-    pub window: ::buffa::EnumValue<ProfitAndLossWindow>,
     /// Optional product filter; PROFIT_AND_LOSS_PRODUCT_UNSPECIFIED means every
     /// product.
     ///
@@ -3257,6 +3811,10 @@ pub struct GetTradingStatisticsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub symbol_id: u32,
+    #[serde(flatten)]
+    pub period: ::core::option::Option<
+        __buffa::oneof::get_trading_statistics_request::Period,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3265,9 +3823,9 @@ impl ::core::fmt::Debug for GetTradingStatisticsRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("GetTradingStatisticsRequest")
             .field("subaccount_id", &self.subaccount_id)
-            .field("window", &self.window)
             .field("product", &self.product)
             .field("symbol_id", &self.symbol_id)
+            .field("period", &self.period)
             .finish()
     }
 }
@@ -3301,17 +3859,26 @@ impl ::buffa::Message for GetTradingStatisticsRequest {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
         if self.subaccount_id.is_some() {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
-        {
-            let val = self.window.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+        if let ::core::option::Option::Some(ref v) = self.period {
+            match v {
+                __buffa::oneof::get_trading_statistics_request::Period::Window(x) => {
+                    size += 1u32 + ::buffa::types::int32_encoded_len(x.to_i32()) as u32;
+                }
+                __buffa::oneof::get_trading_statistics_request::Period::Range(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         {
@@ -3328,7 +3895,7 @@ impl ::buffa::Message for GetTradingStatisticsRequest {
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -3336,10 +3903,19 @@ impl ::buffa::Message for GetTradingStatisticsRequest {
         if let Some(v) = self.subaccount_id {
             ::buffa::types::put_fixed64_field(1u32, v, buf);
         }
-        {
-            let val = self.window.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(2u32, val, buf);
+        if let ::core::option::Option::Some(ref v) = self.period {
+            match v {
+                __buffa::oneof::get_trading_statistics_request::Period::Window(x) => {
+                    ::buffa::types::put_int32_field(2u32, x.to_i32(), buf);
+                }
+                __buffa::oneof::get_trading_statistics_request::Period::Range(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
             }
         }
         {
@@ -3378,9 +3954,33 @@ impl ::buffa::Message for GetTradingStatisticsRequest {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.window = ::buffa::EnumValue::from(
-                    ::buffa::types::decode_int32(buf)?,
+                self.period = ::core::option::Option::Some(
+                    __buffa::oneof::get_trading_statistics_request::Period::Window(
+                        ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                    ),
                 );
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::get_trading_statistics_request::Period::Range(
+                        ref mut existing,
+                    ),
+                ) = self.period
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.period = ::core::option::Option::Some(
+                        __buffa::oneof::get_trading_statistics_request::Period::Range(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -3407,7 +4007,7 @@ impl ::buffa::Message for GetTradingStatisticsRequest {
     }
     fn clear(&mut self) {
         self.subaccount_id = ::core::option::Option::None;
-        self.window = ::buffa::EnumValue::from(0);
+        self.period = ::core::option::Option::None;
         self.product = ::buffa::EnumValue::from(0);
         self.symbol_id = 0u32;
         self.__buffa_unknown_fields.clear();
@@ -3420,6 +4020,156 @@ impl ::buffa::ExtensionSet for GetTradingStatisticsRequest {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for GetTradingStatisticsRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = GetTradingStatisticsRequest;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct GetTradingStatisticsRequest")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<GetTradingStatisticsRequest, A::Error> {
+                let mut __f_subaccount_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_product: ::core::option::Option<
+                    ::buffa::EnumValue<ProfitAndLossProduct>,
+                > = None;
+                let mut __f_symbol_id: ::core::option::Option<u32> = None;
+                let mut __oneof_period: ::core::option::Option<
+                    __buffa::oneof::get_trading_statistics_request::Period,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "subaccountId" | "subaccount_id" => {
+                            __f_subaccount_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "product" => {
+                            __f_product = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<ProfitAndLossProduct>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<ProfitAndLossProduct>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "symbolId" | "symbol_id" => {
+                            __f_symbol_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "window" => {
+                            let v: ::core::option::Option<
+                                ::buffa::EnumValue<ProfitAndLossWindow>,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            ::buffa::EnumValue<ProfitAndLossWindow>,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_period.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'period'",
+                                        ),
+                                    );
+                                }
+                                __oneof_period = Some(
+                                    __buffa::oneof::get_trading_statistics_request::Period::Window(
+                                        v,
+                                    ),
+                                );
+                            }
+                        }
+                        "range" => {
+                            let v: ::core::option::Option<TradingStatisticsRange> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            TradingStatisticsRange,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_period.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'period'",
+                                        ),
+                                    );
+                                }
+                                __oneof_period = Some(
+                                    __buffa::oneof::get_trading_statistics_request::Period::Range(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <GetTradingStatisticsRequest as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_subaccount_id {
+                    __r.subaccount_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_product {
+                    __r.product = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_symbol_id {
+                    __r.symbol_id = v;
+                }
+                __r.period = __oneof_period;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for GetTradingStatisticsRequest {
@@ -3442,6 +4192,14 @@ pub const __GET_TRADING_STATISTICS_REQUEST_JSON_ANY: ::buffa::type_registry::Jso
     from_json: ::buffa::type_registry::any_from_json::<GetTradingStatisticsRequest>,
     is_wkt: false,
 };
+pub mod get_trading_statistics_request {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::get_trading_statistics_request::Period;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::get_trading_statistics_request::Period as PeriodView;
+}
 /// GetTradingStatisticsResponse summarizes the account's trading in the
 /// period.
 #[derive(Clone, PartialEq, Default)]
@@ -3457,8 +4215,10 @@ pub struct GetTradingStatisticsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub window_start: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When the figures were last published (UTC). Trades settled shortly
-    /// before may not be included yet.
+    /// Time through which the inputs of the latest PnL publication were observed
+    /// (UTC). A sell closing can advance it after settlement and transfers are
+    /// verified, even when amounts stay the same. A burst can share one update.
+    /// Unchanged input positions keep the same timestamp for a history-only update.
     ///
     /// Field 2: `as_of`
     #[serde(
@@ -3546,17 +4306,17 @@ pub struct GetTradingStatisticsResponse {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub max_drawdown_pct: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Annualized Sharpe ratio of the daily returns: their mean divided by
-    /// their sample standard deviation, times the square root of 365, with no
-    /// risk-free rate. Signed base-10 decimal string. Omitted with notice
-    /// SHARPE_INSUFFICIENT_DAYS for fewer than 7 daily returns; omitted also
-    /// when the returns do not vary, or as return_pct is.
+    /// Annualized Sharpe ratio for the trailing 30 UTC days ending at the last
+    /// final close. Explicit ranges exclude days before start_time. The ratio
+    /// is the mean daily return divided by the sample standard deviation,
+    /// multiplied by the square root of 365 (zero risk-free rate). Signed
+    /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
+    /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
     ///
     /// Field 10: `sharpe`
     #[serde(rename = "sharpe", skip_serializing_if = "::core::option::Option::is_none")]
     pub sharpe: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Daily returns the return figures are based on: the closed days of their
-    /// period from the account's first deposit on. Today never counts.
+    /// Daily returns used for the requested period's return and drawdown.
     ///
     /// Field 11: `return_days`
     #[serde(
@@ -3566,6 +4326,124 @@ pub struct GetTradingStatisticsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub return_days: u32,
+    /// Closed sells with known cost and a USD value, including break-even sells.
+    ///
+    /// Field 12: `closed_trade_count`
+    #[serde(
+        rename = "closedTradeCount",
+        alias = "closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub closed_trade_count: ::core::option::Option<u64>,
+    /// Closed sells with strictly positive profit after their share of fees.
+    ///
+    /// Field 13: `winning_trade_count`
+    #[serde(
+        rename = "winningTradeCount",
+        alias = "winning_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub winning_trade_count: ::core::option::Option<u64>,
+    /// Completed sells for which every unit had unknown cost.
+    ///
+    /// Field 14: `untracked_closed_trade_count`
+    #[serde(
+        rename = "untrackedClosedTradeCount",
+        alias = "untracked_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub untracked_closed_trade_count: ::core::option::Option<u64>,
+    /// Completed sells whose earlier orders precede available order history.
+    ///
+    /// Field 15: `pre_coverage_closed_trade_count`
+    #[serde(
+        rename = "preCoverageClosedTradeCount",
+        alias = "pre_coverage_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub pre_coverage_closed_trade_count: ::core::option::Option<u64>,
+    /// Completed known-cost sells for which a USD price was unavailable.
+    ///
+    /// Field 16: `unvalued_closed_trade_count`
+    #[serde(
+        rename = "unvaluedClosedTradeCount",
+        alias = "unvalued_closed_trade_count",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub unvalued_closed_trade_count: ::core::option::Option<u64>,
+    /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+    ///
+    /// Field 17: `win_rate_pct`
+    #[serde(
+        rename = "winRatePct",
+        alias = "win_rate_pct",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub win_rate_pct: ::core::option::Option<::buffa::alloc::string::String>,
+    /// Highest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+    ///
+    /// Field 18: `best_closed_trade_pnl_usd`
+    #[serde(
+        rename = "bestClosedTradePnlUsd",
+        alias = "best_closed_trade_pnl_usd",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub best_closed_trade_pnl_usd: ::core::option::Option<
+        ::buffa::alloc::string::String,
+    >,
+    /// Lowest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+    ///
+    /// Field 19: `worst_closed_trade_pnl_usd`
+    #[serde(
+        rename = "worstClosedTradePnlUsd",
+        alias = "worst_closed_trade_pnl_usd",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub worst_closed_trade_pnl_usd: ::core::option::Option<
+        ::buffa::alloc::string::String,
+    >,
+    /// Time through which inputs for the closed sells were observed (UTC). Present
+    /// exactly when closed counts are present, at or before as_of. Compare both
+    /// timestamps: sells closed between them can affect realized PnL and win rate
+    /// differently.
+    ///
+    /// Field 20: `closed_trades_as_of`
+    #[serde(
+        rename = "closedTradesAsOf",
+        alias = "closed_trades_as_of",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub closed_trades_as_of: ::buffa::MessageField<
+        ::buffa_types::google::protobuf::Timestamp,
+    >,
+    /// Earliest covered time for the requested market when the interval starts
+    /// before coverage. Absent for every-market reads or an unknown start.
+    ///
+    /// Field 21: `coverage_start_time`
+    #[serde(
+        rename = "coverageStartTime",
+        alias = "coverage_start_time",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub coverage_start_time: ::buffa::MessageField<
+        ::buffa_types::google::protobuf::Timestamp,
+    >,
+    /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
+    /// return count. Days before first funding do not.
+    ///
+    /// Field 22: `sharpe_days`
+    #[serde(
+        rename = "sharpeDays",
+        alias = "sharpe_days",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub sharpe_days: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3584,6 +4462,20 @@ impl ::core::fmt::Debug for GetTradingStatisticsResponse {
             .field("max_drawdown_pct", &self.max_drawdown_pct)
             .field("sharpe", &self.sharpe)
             .field("return_days", &self.return_days)
+            .field("closed_trade_count", &self.closed_trade_count)
+            .field("winning_trade_count", &self.winning_trade_count)
+            .field("untracked_closed_trade_count", &self.untracked_closed_trade_count)
+            .field(
+                "pre_coverage_closed_trade_count",
+                &self.pre_coverage_closed_trade_count,
+            )
+            .field("unvalued_closed_trade_count", &self.unvalued_closed_trade_count)
+            .field("win_rate_pct", &self.win_rate_pct)
+            .field("best_closed_trade_pnl_usd", &self.best_closed_trade_pnl_usd)
+            .field("worst_closed_trade_pnl_usd", &self.worst_closed_trade_pnl_usd)
+            .field("closed_trades_as_of", &self.closed_trades_as_of)
+            .field("coverage_start_time", &self.coverage_start_time)
+            .field("sharpe_days", &self.sharpe_days)
             .finish()
     }
 }
@@ -3623,6 +4515,71 @@ impl GetTradingStatisticsResponse {
         value: impl Into<::buffa::alloc::string::String>,
     ) -> Self {
         self.sharpe = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_closed_trade_count(mut self, value: u64) -> Self {
+        self.closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::winning_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_winning_trade_count(mut self, value: u64) -> Self {
+        self.winning_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::untracked_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_untracked_closed_trade_count(mut self, value: u64) -> Self {
+        self.untracked_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::pre_coverage_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_pre_coverage_closed_trade_count(mut self, value: u64) -> Self {
+        self.pre_coverage_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::unvalued_closed_trade_count`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_unvalued_closed_trade_count(mut self, value: u64) -> Self {
+        self.unvalued_closed_trade_count = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::win_rate_pct`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_win_rate_pct(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.win_rate_pct = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::best_closed_trade_pnl_usd`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_best_closed_trade_pnl_usd(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.best_closed_trade_pnl_usd = Some(value.into());
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::worst_closed_trade_pnl_usd`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_worst_closed_trade_pnl_usd(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.worst_closed_trade_pnl_usd = Some(value.into());
         self
     }
 }
@@ -3695,6 +4652,49 @@ impl ::buffa::Message for GetTradingStatisticsResponse {
         if self.return_days != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.return_days) as u32;
         }
+        if let Some(v) = self.closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.winning_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.untracked_closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.pre_coverage_closed_trade_count {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.unvalued_closed_trade_count {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.win_rate_pct {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.best_closed_trade_pnl_usd {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.worst_closed_trade_pnl_usd {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        if self.closed_trades_as_of.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.closed_trades_as_of.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.coverage_start_time.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.coverage_start_time.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.sharpe_days != 0u32 {
+            size += 2u32 + ::buffa::types::uint32_encoded_len(self.sharpe_days) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3747,6 +4747,41 @@ impl ::buffa::Message for GetTradingStatisticsResponse {
         }
         if self.return_days != 0u32 {
             ::buffa::types::put_uint32_field(11u32, self.return_days, buf);
+        }
+        if let Some(v) = self.closed_trade_count {
+            ::buffa::types::put_uint64_field(12u32, v, buf);
+        }
+        if let Some(v) = self.winning_trade_count {
+            ::buffa::types::put_uint64_field(13u32, v, buf);
+        }
+        if let Some(v) = self.untracked_closed_trade_count {
+            ::buffa::types::put_uint64_field(14u32, v, buf);
+        }
+        if let Some(v) = self.pre_coverage_closed_trade_count {
+            ::buffa::types::put_uint64_field(15u32, v, buf);
+        }
+        if let Some(v) = self.unvalued_closed_trade_count {
+            ::buffa::types::put_uint64_field(16u32, v, buf);
+        }
+        if let Some(ref v) = self.win_rate_pct {
+            ::buffa::types::put_string_field(17u32, v, buf);
+        }
+        if let Some(ref v) = self.best_closed_trade_pnl_usd {
+            ::buffa::types::put_string_field(18u32, v, buf);
+        }
+        if let Some(ref v) = self.worst_closed_trade_pnl_usd {
+            ::buffa::types::put_string_field(19u32, v, buf);
+        }
+        if self.closed_trades_as_of.is_set() {
+            ::buffa::types::put_len_delimited_header(20u32, __cache.consume_next(), buf);
+            self.closed_trades_as_of.write_to(__cache, buf);
+        }
+        if self.coverage_start_time.is_set() {
+            ::buffa::types::put_len_delimited_header(21u32, __cache.consume_next(), buf);
+            self.coverage_start_time.write_to(__cache, buf);
+        }
+        if self.sharpe_days != 0u32 {
+            ::buffa::types::put_uint32_field(22u32, self.sharpe_days, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3890,6 +4925,116 @@ impl ::buffa::Message for GetTradingStatisticsResponse {
                 )?;
                 self.return_days = ::buffa::types::decode_uint32(buf)?;
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.winning_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.untracked_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pre_coverage_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.unvalued_closed_trade_count = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .win_rate_pct
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .best_closed_trade_pnl_usd
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .worst_closed_trade_pnl_usd
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            20u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.closed_trades_as_of.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            21u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.coverage_start_time.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            22u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.sharpe_days = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3909,6 +5054,17 @@ impl ::buffa::Message for GetTradingStatisticsResponse {
         self.max_drawdown_pct = ::core::option::Option::None;
         self.sharpe = ::core::option::Option::None;
         self.return_days = 0u32;
+        self.closed_trade_count = ::core::option::Option::None;
+        self.winning_trade_count = ::core::option::Option::None;
+        self.untracked_closed_trade_count = ::core::option::Option::None;
+        self.pre_coverage_closed_trade_count = ::core::option::Option::None;
+        self.unvalued_closed_trade_count = ::core::option::Option::None;
+        self.win_rate_pct = ::core::option::Option::None;
+        self.best_closed_trade_pnl_usd = ::core::option::Option::None;
+        self.worst_closed_trade_pnl_usd = ::core::option::Option::None;
+        self.closed_trades_as_of = ::buffa::MessageField::none();
+        self.coverage_start_time = ::buffa::MessageField::none();
+        self.sharpe_days = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6662,6 +7818,45 @@ pub mod __buffa {
             ///
             /// Field 11: `net_flow_usd`
             pub net_flow_usd: ::core::option::Option<&'a str>,
+            /// Closed sells with known cost and a USD value, including break-even sells.
+            ///
+            /// Field 12: `closed_trade_count`
+            pub closed_trade_count: ::core::option::Option<u64>,
+            /// Closed sells with strictly positive profit after their share of fees.
+            ///
+            /// Field 13: `winning_trade_count`
+            pub winning_trade_count: ::core::option::Option<u64>,
+            /// Completed sells for which every unit had unknown cost.
+            ///
+            /// Field 14: `untracked_closed_trade_count`
+            pub untracked_closed_trade_count: ::core::option::Option<u64>,
+            /// Completed sells whose earlier orders precede available order history.
+            ///
+            /// Field 15: `pre_coverage_closed_trade_count`
+            pub pre_coverage_closed_trade_count: ::core::option::Option<u64>,
+            /// Completed known-cost sells for which a USD price was unavailable.
+            ///
+            /// Field 16: `unvalued_closed_trade_count`
+            pub unvalued_closed_trade_count: ::core::option::Option<u64>,
+            /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+            ///
+            /// Field 17: `win_rate_pct`
+            pub win_rate_pct: ::core::option::Option<&'a str>,
+            /// Largest percentage decline in the flow-adjusted return since the first
+            /// requested day, through this UTC close. Omitted before a final close,
+            /// before funding, or when equity or net flow is unavailable in the period.
+            ///
+            /// Field 18: `max_drawdown_pct`
+            pub max_drawdown_pct: ::core::option::Option<&'a str>,
+            /// Annualized Sharpe ratio at this final close, using the trailing 30 UTC
+            /// days from start_time onward. See GetTradingStatisticsResponse.sharpe.
+            ///
+            /// Field 19: `sharpe`
+            pub sharpe: ::core::option::Option<&'a str>,
+            /// Usable daily returns in this close's Sharpe sample (0 to 30).
+            ///
+            /// Field 20: `sharpe_days`
+            pub sharpe_days: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for DailyProfitAndLossView<'a> {
@@ -6789,6 +7984,81 @@ pub mod __buffa {
                         )?;
                         view.net_flow_usd = Some(::buffa::types::borrow_str(&mut cur)?);
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.winning_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.untracked_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pre_coverage_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.unvalued_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.win_rate_pct = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.max_drawdown_pct = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.sharpe = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    20u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.sharpe_days = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     8u32 => {
                         if tag.wire_type()
                             == ::buffa::encoding::WireType::LengthDelimited
@@ -6871,6 +8141,16 @@ pub mod __buffa {
                     start_equity_usd: self.start_equity_usd.map(|s| s.to_string()),
                     end_equity_usd: self.end_equity_usd.map(|s| s.to_string()),
                     net_flow_usd: self.net_flow_usd.map(|s| s.to_string()),
+                    closed_trade_count: self.closed_trade_count,
+                    winning_trade_count: self.winning_trade_count,
+                    untracked_closed_trade_count: self.untracked_closed_trade_count,
+                    pre_coverage_closed_trade_count: self
+                        .pre_coverage_closed_trade_count,
+                    unvalued_closed_trade_count: self.unvalued_closed_trade_count,
+                    win_rate_pct: self.win_rate_pct.map(|s| s.to_string()),
+                    max_drawdown_pct: self.max_drawdown_pct.map(|s| s.to_string()),
+                    sharpe: self.sharpe.map(|s| s.to_string()),
+                    sharpe_days: self.sharpe_days,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -6941,6 +8221,36 @@ pub mod __buffa {
                 if let Some(ref v) = self.net_flow_usd {
                     size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
+                if let Some(v) = self.closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.winning_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.untracked_closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.pre_coverage_closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.unvalued_closed_trade_count {
+                    size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.win_rate_pct {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.max_drawdown_pct {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.sharpe {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if self.sharpe_days != 0u32 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint32_encoded_len(self.sharpe_days)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -6997,6 +8307,33 @@ pub mod __buffa {
                 }
                 if let Some(ref v) = self.net_flow_usd {
                     ::buffa::types::put_string_field(11u32, v, buf);
+                }
+                if let Some(v) = self.closed_trade_count {
+                    ::buffa::types::put_uint64_field(12u32, v, buf);
+                }
+                if let Some(v) = self.winning_trade_count {
+                    ::buffa::types::put_uint64_field(13u32, v, buf);
+                }
+                if let Some(v) = self.untracked_closed_trade_count {
+                    ::buffa::types::put_uint64_field(14u32, v, buf);
+                }
+                if let Some(v) = self.pre_coverage_closed_trade_count {
+                    ::buffa::types::put_uint64_field(15u32, v, buf);
+                }
+                if let Some(v) = self.unvalued_closed_trade_count {
+                    ::buffa::types::put_uint64_field(16u32, v, buf);
+                }
+                if let Some(ref v) = self.win_rate_pct {
+                    ::buffa::types::put_string_field(17u32, v, buf);
+                }
+                if let Some(ref v) = self.max_drawdown_pct {
+                    ::buffa::types::put_string_field(18u32, v, buf);
+                }
+                if let Some(ref v) = self.sharpe {
+                    ::buffa::types::put_string_field(19u32, v, buf);
+                }
+                if self.sharpe_days != 0u32 {
+                    ::buffa::types::put_uint32_field(20u32, self.sharpe_days, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -7063,6 +8400,63 @@ pub mod __buffa {
                 }
                 if let ::core::option::Option::Some(__v) = self.net_flow_usd {
                     __map.serialize_entry("netFlowUsd", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.closed_trade_count {
+                    __map
+                        .serialize_entry(
+                            "closedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.winning_trade_count {
+                    __map
+                        .serialize_entry(
+                            "winningTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .untracked_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "untrackedClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .pre_coverage_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "preCoverageClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .unvalued_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "unvaluedClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.win_rate_pct {
+                    __map.serialize_entry("winRatePct", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.max_drawdown_pct {
+                    __map.serialize_entry("maxDrawdownPct", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.sharpe {
+                    __map.serialize_entry("sharpe", __v)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.sharpe_days) {
+                    __map
+                        .serialize_entry(
+                            "sharpeDays",
+                            &::buffa::json_helpers::ProtoJson(&self.sharpe_days),
+                        )?;
                 }
                 __map.end()
             }
@@ -7266,6 +8660,74 @@ pub mod __buffa {
             #[must_use]
             pub fn net_flow_usd(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().net_flow_usd
+            }
+            /// Closed sells with known cost and a USD value, including break-even sells.
+            ///
+            /// Field 12: `closed_trade_count`
+            #[must_use]
+            pub fn closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().closed_trade_count
+            }
+            /// Closed sells with strictly positive profit after their share of fees.
+            ///
+            /// Field 13: `winning_trade_count`
+            #[must_use]
+            pub fn winning_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().winning_trade_count
+            }
+            /// Completed sells for which every unit had unknown cost.
+            ///
+            /// Field 14: `untracked_closed_trade_count`
+            #[must_use]
+            pub fn untracked_closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().untracked_closed_trade_count
+            }
+            /// Completed sells whose earlier orders precede available order history.
+            ///
+            /// Field 15: `pre_coverage_closed_trade_count`
+            #[must_use]
+            pub fn pre_coverage_closed_trade_count(
+                &self,
+            ) -> ::core::option::Option<u64> {
+                self.0.reborrow().pre_coverage_closed_trade_count
+            }
+            /// Completed known-cost sells for which a USD price was unavailable.
+            ///
+            /// Field 16: `unvalued_closed_trade_count`
+            #[must_use]
+            pub fn unvalued_closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().unvalued_closed_trade_count
+            }
+            /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+            ///
+            /// Field 17: `win_rate_pct`
+            #[must_use]
+            pub fn win_rate_pct(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().win_rate_pct
+            }
+            /// Largest percentage decline in the flow-adjusted return since the first
+            /// requested day, through this UTC close. Omitted before a final close,
+            /// before funding, or when equity or net flow is unavailable in the period.
+            ///
+            /// Field 18: `max_drawdown_pct`
+            #[must_use]
+            pub fn max_drawdown_pct(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().max_drawdown_pct
+            }
+            /// Annualized Sharpe ratio at this final close, using the trailing 30 UTC
+            /// days from start_time onward. See GetTradingStatisticsResponse.sharpe.
+            ///
+            /// Field 19: `sharpe`
+            #[must_use]
+            pub fn sharpe(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().sharpe
+            }
+            /// Usable daily returns in this close's Sharpe sample (0 to 30).
+            ///
+            /// Field 20: `sharpe_days`
+            #[must_use]
+            pub fn sharpe_days(&self) -> u32 {
+                self.0.reborrow().sharpe_days
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<DailyProfitAndLossView<'static>>>
@@ -7812,11 +9274,22 @@ pub mod __buffa {
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
-            /// When the figures were last published (UTC). Trades and transfers settled
-            /// shortly before may not be included yet.
+            /// Time through which the inputs of the latest PnL publication were observed
+            /// (UTC). A sell closing can advance it after settlement and transfers are
+            /// verified, even when amounts stay the same. A burst can share one update.
+            /// Unchanged input positions keep the same timestamp for a history-only update.
             ///
             /// Field 3: `as_of`
             pub as_of: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Time through which inputs for the closed sells were observed (UTC). Present
+            /// exactly when closed counts are present, at or before as_of. Compare both
+            /// timestamps: sells closed between them can affect realized PnL and win rate
+            /// differently.
+            ///
+            /// Field 4: `closed_trades_as_of`
+            pub closed_trades_as_of: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
@@ -7884,6 +9357,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.closed_trades_as_of.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.closed_trades_as_of = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -7942,6 +9440,14 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    closed_trades_as_of: match self.closed_trades_as_of.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -7978,6 +9484,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.closed_trades_as_of.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.closed_trades_as_of.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -8007,6 +9521,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.as_of.write_to(__cache, buf);
+                }
+                if self.closed_trades_as_of.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.closed_trades_as_of.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -8038,6 +9560,14 @@ pub mod __buffa {
                 {
                     if let ::core::option::Option::Some(__v) = self.as_of.as_option() {
                         __map.serialize_entry("asOf", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .closed_trades_as_of
+                        .as_option()
+                    {
+                        __map.serialize_entry("closedTradesAsOf", __v)?;
                     }
                 }
                 __map.end()
@@ -8159,8 +9689,10 @@ pub mod __buffa {
             pub fn next_page_token(&self) -> &'_ str {
                 self.0.reborrow().next_page_token
             }
-            /// When the figures were last published (UTC). Trades and transfers settled
-            /// shortly before may not be included yet.
+            /// Time through which the inputs of the latest PnL publication were observed
+            /// (UTC). A sell closing can advance it after settlement and transfers are
+            /// verified, even when amounts stay the same. A burst can share one update.
+            /// Unchanged input positions keep the same timestamp for a history-only update.
             ///
             /// Field 3: `as_of`
             #[must_use]
@@ -8170,6 +9702,20 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().as_of
+            }
+            /// Time through which inputs for the closed sells were observed (UTC). Present
+            /// exactly when closed counts are present, at or before as_of. Compare both
+            /// timestamps: sells closed between them can affect realized PnL and win rate
+            /// differently.
+            ///
+            /// Field 4: `closed_trades_as_of`
+            #[must_use]
+            pub fn closed_trades_as_of(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().closed_trades_as_of
             }
         }
         impl ::core::convert::From<
@@ -8208,6 +9754,398 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// TradingStatisticsRange selects UTC days for one run of a trading strategy.
+        #[derive(Clone, Debug, Default)]
+        pub struct TradingStatisticsRangeView<'a> {
+            /// First UTC day, inclusive, at 00:00 UTC. Must be today or earlier.
+            ///
+            /// Field 1: `start_time`
+            pub start_time: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// First UTC day to leave out, at 00:00 UTC and after start_time.
+            /// Omit to include the latest published day. A later end is capped there.
+            ///
+            /// Field 2: `end_time`
+            pub end_time: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for TradingStatisticsRangeView<'a> {
+            type Owned = super::super::TradingStatisticsRange;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.start_time.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.start_time = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.end_time.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.end_time = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TradingStatisticsRange,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::TradingStatisticsRange,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::TradingStatisticsRange {
+                    start_time: match self.start_time.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    end_time: match self.end_time.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for TradingStatisticsRangeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.start_time.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.start_time.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.end_time.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.end_time.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.start_time.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.start_time.write_to(__cache, buf);
+                }
+                if self.end_time.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.end_time.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for TradingStatisticsRangeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .start_time
+                        .as_option()
+                    {
+                        __map.serialize_entry("startTime", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.end_time.as_option()
+                    {
+                        __map.serialize_entry("endTime", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for TradingStatisticsRangeView<'a> {
+            const PACKAGE: &'static str = "pnl.v1";
+            const NAME: &'static str = "TradingStatisticsRange";
+            const FULL_NAME: &'static str = "pnl.v1.TradingStatisticsRange";
+            const TYPE_URL: &'static str = "type.googleapis.com/pnl.v1.TradingStatisticsRange";
+        }
+        ::buffa::impl_default_view_instance!(TradingStatisticsRangeView);
+        ::buffa::impl_view_reborrow!(TradingStatisticsRangeView);
+        /** Self-contained, `'static` owned view of a `TradingStatisticsRange` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`TradingStatisticsRangeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`TradingStatisticsRangeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct TradingStatisticsRangeOwnedView(
+            ::buffa::OwnedView<TradingStatisticsRangeView<'static>>,
+        );
+        impl TradingStatisticsRangeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TradingStatisticsRangeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TradingStatisticsRangeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::TradingStatisticsRange,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TradingStatisticsRangeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`TradingStatisticsRangeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &TradingStatisticsRangeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TradingStatisticsRange,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// First UTC day, inclusive, at 00:00 UTC. Must be today or earlier.
+            ///
+            /// Field 1: `start_time`
+            #[must_use]
+            pub fn start_time(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().start_time
+            }
+            /// First UTC day to leave out, at 00:00 UTC and after start_time.
+            /// Omit to include the latest published day. A later end is capped there.
+            ///
+            /// Field 2: `end_time`
+            #[must_use]
+            pub fn end_time(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().end_time
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<TradingStatisticsRangeView<'static>>,
+        > for TradingStatisticsRangeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<TradingStatisticsRangeView<'static>>,
+            ) -> Self {
+                TradingStatisticsRangeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<TradingStatisticsRangeOwnedView>
+        for ::buffa::OwnedView<TradingStatisticsRangeView<'static>> {
+            fn from(wrapper: TradingStatisticsRangeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<TradingStatisticsRangeView<'static>>,
+        > for TradingStatisticsRangeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<TradingStatisticsRangeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::TradingStatisticsRange {
+            type View<'a> = TradingStatisticsRangeView<'a>;
+            type ViewHandle = TradingStatisticsRangeOwnedView;
+        }
+        impl ::serde::Serialize for TradingStatisticsRangeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// GetTradingStatisticsRequest selects the account and period.
         #[derive(Clone, Debug, Default)]
         pub struct GetTradingStatisticsRequestView<'a> {
@@ -8216,10 +10154,6 @@ pub mod __buffa {
             ///
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
-            /// Period to report.
-            ///
-            /// Field 2: `window`
-            pub window: ::buffa::EnumValue<super::super::ProfitAndLossWindow>,
             /// Optional product filter; PROFIT_AND_LOSS_PRODUCT_UNSPECIFIED means every
             /// product.
             ///
@@ -8229,6 +10163,11 @@ pub mod __buffa {
             ///
             /// Field 4: `symbol_id`
             pub symbol_id: u32,
+            pub period: ::core::option::Option<
+                super::super::__buffa::view::oneof::get_trading_statistics_request::Period<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetTradingStatisticsRequestView<'a> {
@@ -8271,15 +10210,6 @@ pub mod __buffa {
                             ::buffa::types::decode_fixed64(&mut cur)?,
                         );
                     }
-                    2u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.window = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -8295,6 +10225,50 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.period = Some(
+                            super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Window(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut cur)?,
+                                ),
+                            ),
+                        );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                                ref mut existing,
+                            ),
+                        ) = view.period
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.period = Some(
+                                super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::TradingStatisticsRangeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -8326,9 +10300,33 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::GetTradingStatisticsRequest {
                     subaccount_id: self.subaccount_id,
-                    window: self.window,
                     product: self.product,
                     symbol_id: self.symbol_id,
+                    period: match self.period.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Window(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::get_trading_statistics_request::Period::Window(
+                                            *v,
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::get_trading_statistics_request::Period::Range(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -8339,17 +10337,32 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for GetTradingStatisticsRequestView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
                 if self.subaccount_id.is_some() {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
-                {
-                    let val = self.window.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                if let ::core::option::Option::Some(ref v) = self.period {
+                    match v {
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Window(
+                            x,
+                        ) => {
+                            size
+                                += 1u32
+                                    + ::buffa::types::int32_encoded_len(x.to_i32()) as u32;
+                        }
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 {
@@ -8369,7 +10382,7 @@ pub mod __buffa {
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -8377,10 +10390,23 @@ pub mod __buffa {
                 if let Some(v) = self.subaccount_id {
                     ::buffa::types::put_fixed64_field(1u32, v, buf);
                 }
-                {
-                    let val = self.window.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(2u32, val, buf);
+                if let ::core::option::Option::Some(ref v) = self.period {
+                    match v {
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Window(
+                            x,
+                        ) => {
+                            ::buffa::types::put_int32_field(2u32, x.to_i32(), buf);
+                        }
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                5u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 {
@@ -8420,9 +10446,6 @@ pub mod __buffa {
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.window) {
-                    __map.serialize_entry("window", &self.window)?;
-                }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(
                     &self.product,
                 ) {
@@ -8434,6 +10457,20 @@ pub mod __buffa {
                             "symbolId",
                             &::buffa::json_helpers::ProtoJson(&self.symbol_id),
                         )?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.period {
+                    match __ov {
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Window(
+                            v,
+                        ) => {
+                            __map.serialize_entry("window", v)?;
+                        }
+                        super::super::__buffa::view::oneof::get_trading_statistics_request::Period::Range(
+                            v,
+                        ) => {
+                            __map.serialize_entry("range", v)?;
+                        }
+                    }
                 }
                 __map.end()
             }
@@ -8543,15 +10580,6 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
-            /// Period to report.
-            ///
-            /// Field 2: `window`
-            #[must_use]
-            pub fn window(
-                &self,
-            ) -> ::buffa::EnumValue<super::super::ProfitAndLossWindow> {
-                self.0.reborrow().window
-            }
             /// Optional product filter; PROFIT_AND_LOSS_PRODUCT_UNSPECIFIED means every
             /// product.
             ///
@@ -8568,6 +10596,17 @@ pub mod __buffa {
             #[must_use]
             pub fn symbol_id(&self) -> u32 {
                 self.0.reborrow().symbol_id
+            }
+            /// Oneof `period`.
+            #[must_use]
+            pub fn period(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::get_trading_statistics_request::Period<
+                    '_,
+                >,
+            > {
+                self.0.reborrow().period.as_ref()
             }
         }
         impl ::core::convert::From<
@@ -8616,8 +10655,10 @@ pub mod __buffa {
             pub window_start: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When the figures were last published (UTC). Trades settled shortly
-            /// before may not be included yet.
+            /// Time through which the inputs of the latest PnL publication were observed
+            /// (UTC). A sell closing can advance it after settlement and transfers are
+            /// verified, even when amounts stay the same. A burst can share one update.
+            /// Unchanged input positions keep the same timestamp for a history-only update.
             ///
             /// Field 2: `as_of`
             pub as_of: ::buffa::MessageFieldView<
@@ -8666,19 +10707,72 @@ pub mod __buffa {
             ///
             /// Field 9: `max_drawdown_pct`
             pub max_drawdown_pct: ::core::option::Option<&'a str>,
-            /// Annualized Sharpe ratio of the daily returns: their mean divided by
-            /// their sample standard deviation, times the square root of 365, with no
-            /// risk-free rate. Signed base-10 decimal string. Omitted with notice
-            /// SHARPE_INSUFFICIENT_DAYS for fewer than 7 daily returns; omitted also
-            /// when the returns do not vary, or as return_pct is.
+            /// Annualized Sharpe ratio for the trailing 30 UTC days ending at the last
+            /// final close. Explicit ranges exclude days before start_time. The ratio
+            /// is the mean daily return divided by the sample standard deviation,
+            /// multiplied by the square root of 365 (zero risk-free rate). Signed
+            /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
+            /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
             ///
             /// Field 10: `sharpe`
             pub sharpe: ::core::option::Option<&'a str>,
-            /// Daily returns the return figures are based on: the closed days of their
-            /// period from the account's first deposit on. Today never counts.
+            /// Daily returns used for the requested period's return and drawdown.
             ///
             /// Field 11: `return_days`
             pub return_days: u32,
+            /// Closed sells with known cost and a USD value, including break-even sells.
+            ///
+            /// Field 12: `closed_trade_count`
+            pub closed_trade_count: ::core::option::Option<u64>,
+            /// Closed sells with strictly positive profit after their share of fees.
+            ///
+            /// Field 13: `winning_trade_count`
+            pub winning_trade_count: ::core::option::Option<u64>,
+            /// Completed sells for which every unit had unknown cost.
+            ///
+            /// Field 14: `untracked_closed_trade_count`
+            pub untracked_closed_trade_count: ::core::option::Option<u64>,
+            /// Completed sells whose earlier orders precede available order history.
+            ///
+            /// Field 15: `pre_coverage_closed_trade_count`
+            pub pre_coverage_closed_trade_count: ::core::option::Option<u64>,
+            /// Completed known-cost sells for which a USD price was unavailable.
+            ///
+            /// Field 16: `unvalued_closed_trade_count`
+            pub unvalued_closed_trade_count: ::core::option::Option<u64>,
+            /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+            ///
+            /// Field 17: `win_rate_pct`
+            pub win_rate_pct: ::core::option::Option<&'a str>,
+            /// Highest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+            ///
+            /// Field 18: `best_closed_trade_pnl_usd`
+            pub best_closed_trade_pnl_usd: ::core::option::Option<&'a str>,
+            /// Lowest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+            ///
+            /// Field 19: `worst_closed_trade_pnl_usd`
+            pub worst_closed_trade_pnl_usd: ::core::option::Option<&'a str>,
+            /// Time through which inputs for the closed sells were observed (UTC). Present
+            /// exactly when closed counts are present, at or before as_of. Compare both
+            /// timestamps: sells closed between them can affect realized PnL and win rate
+            /// differently.
+            ///
+            /// Field 20: `closed_trades_as_of`
+            pub closed_trades_as_of: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Earliest covered time for the requested market when the interval starts
+            /// before coverage. Absent for every-market reads or an unknown start.
+            ///
+            /// Field 21: `coverage_start_time`
+            pub coverage_start_time: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
+            /// return count. Days before first funding do not.
+            ///
+            /// Field 22: `sharpe_days`
+            pub sharpe_days: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetTradingStatisticsResponseView<'a> {
@@ -8820,6 +10914,133 @@ pub mod __buffa {
                         )?;
                         view.return_days = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.winning_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.untracked_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pre_coverage_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.unvalued_closed_trade_count = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.win_rate_pct = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.best_closed_trade_pnl_usd = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.worst_closed_trade_pnl_usd = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
+                    20u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.closed_trades_as_of.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.closed_trades_as_of = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    21u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.coverage_start_time.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.coverage_start_time = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    22u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.sharpe_days = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     7u32 => {
                         if tag.wire_type()
                             == ::buffa::encoding::WireType::LengthDelimited
@@ -8907,6 +11128,36 @@ pub mod __buffa {
                     max_drawdown_pct: self.max_drawdown_pct.map(|s| s.to_string()),
                     sharpe: self.sharpe.map(|s| s.to_string()),
                     return_days: self.return_days,
+                    closed_trade_count: self.closed_trade_count,
+                    winning_trade_count: self.winning_trade_count,
+                    untracked_closed_trade_count: self.untracked_closed_trade_count,
+                    pre_coverage_closed_trade_count: self
+                        .pre_coverage_closed_trade_count,
+                    unvalued_closed_trade_count: self.unvalued_closed_trade_count,
+                    win_rate_pct: self.win_rate_pct.map(|s| s.to_string()),
+                    best_closed_trade_pnl_usd: self
+                        .best_closed_trade_pnl_usd
+                        .map(|s| s.to_string()),
+                    worst_closed_trade_pnl_usd: self
+                        .worst_closed_trade_pnl_usd
+                        .map(|s| s.to_string()),
+                    closed_trades_as_of: match self.closed_trades_as_of.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    coverage_start_time: match self.coverage_start_time.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    sharpe_days: self.sharpe_days,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -8985,6 +11236,52 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.return_days)
                                 as u32;
                 }
+                if let Some(v) = self.closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.winning_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.untracked_closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.pre_coverage_closed_trade_count {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.unvalued_closed_trade_count {
+                    size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.win_rate_pct {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.best_closed_trade_pnl_usd {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.worst_closed_trade_pnl_usd {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                if self.closed_trades_as_of.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.closed_trades_as_of.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.coverage_start_time.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.coverage_start_time.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.sharpe_days != 0u32 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint32_encoded_len(self.sharpe_days)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -9046,6 +11343,49 @@ pub mod __buffa {
                 }
                 if self.return_days != 0u32 {
                     ::buffa::types::put_uint32_field(11u32, self.return_days, buf);
+                }
+                if let Some(v) = self.closed_trade_count {
+                    ::buffa::types::put_uint64_field(12u32, v, buf);
+                }
+                if let Some(v) = self.winning_trade_count {
+                    ::buffa::types::put_uint64_field(13u32, v, buf);
+                }
+                if let Some(v) = self.untracked_closed_trade_count {
+                    ::buffa::types::put_uint64_field(14u32, v, buf);
+                }
+                if let Some(v) = self.pre_coverage_closed_trade_count {
+                    ::buffa::types::put_uint64_field(15u32, v, buf);
+                }
+                if let Some(v) = self.unvalued_closed_trade_count {
+                    ::buffa::types::put_uint64_field(16u32, v, buf);
+                }
+                if let Some(ref v) = self.win_rate_pct {
+                    ::buffa::types::put_string_field(17u32, v, buf);
+                }
+                if let Some(ref v) = self.best_closed_trade_pnl_usd {
+                    ::buffa::types::put_string_field(18u32, v, buf);
+                }
+                if let Some(ref v) = self.worst_closed_trade_pnl_usd {
+                    ::buffa::types::put_string_field(19u32, v, buf);
+                }
+                if self.closed_trades_as_of.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        20u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.closed_trades_as_of.write_to(__cache, buf);
+                }
+                if self.coverage_start_time.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        21u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.coverage_start_time.write_to(__cache, buf);
+                }
+                if self.sharpe_days != 0u32 {
+                    ::buffa::types::put_uint32_field(22u32, self.sharpe_days, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -9118,6 +11458,82 @@ pub mod __buffa {
                         .serialize_entry(
                             "returnDays",
                             &::buffa::json_helpers::ProtoJson(&self.return_days),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.closed_trade_count {
+                    __map
+                        .serialize_entry(
+                            "closedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.winning_trade_count {
+                    __map
+                        .serialize_entry(
+                            "winningTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .untracked_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "untrackedClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .pre_coverage_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "preCoverageClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .unvalued_closed_trade_count
+                {
+                    __map
+                        .serialize_entry(
+                            "unvaluedClosedTradeCount",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.win_rate_pct {
+                    __map.serialize_entry("winRatePct", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.best_closed_trade_pnl_usd
+                {
+                    __map.serialize_entry("bestClosedTradePnlUsd", __v)?;
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .worst_closed_trade_pnl_usd
+                {
+                    __map.serialize_entry("worstClosedTradePnlUsd", __v)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .closed_trades_as_of
+                        .as_option()
+                    {
+                        __map.serialize_entry("closedTradesAsOf", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .coverage_start_time
+                        .as_option()
+                    {
+                        __map.serialize_entry("coverageStartTime", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.sharpe_days) {
+                    __map
+                        .serialize_entry(
+                            "sharpeDays",
+                            &::buffa::json_helpers::ProtoJson(&self.sharpe_days),
                         )?;
                 }
                 __map.end()
@@ -9231,8 +11647,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().window_start
             }
-            /// When the figures were last published (UTC). Trades settled shortly
-            /// before may not be included yet.
+            /// Time through which the inputs of the latest PnL publication were observed
+            /// (UTC). A sell closing can advance it after settlement and transfers are
+            /// verified, even when amounts stay the same. A burst can share one update.
+            /// Unchanged input positions keep the same timestamp for a history-only update.
             ///
             /// Field 2: `as_of`
             #[must_use]
@@ -9309,24 +11727,116 @@ pub mod __buffa {
             pub fn max_drawdown_pct(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().max_drawdown_pct
             }
-            /// Annualized Sharpe ratio of the daily returns: their mean divided by
-            /// their sample standard deviation, times the square root of 365, with no
-            /// risk-free rate. Signed base-10 decimal string. Omitted with notice
-            /// SHARPE_INSUFFICIENT_DAYS for fewer than 7 daily returns; omitted also
-            /// when the returns do not vary, or as return_pct is.
+            /// Annualized Sharpe ratio for the trailing 30 UTC days ending at the last
+            /// final close. Explicit ranges exclude days before start_time. The ratio
+            /// is the mean daily return divided by the sample standard deviation,
+            /// multiplied by the square root of 365 (zero risk-free rate). Signed
+            /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
+            /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
             ///
             /// Field 10: `sharpe`
             #[must_use]
             pub fn sharpe(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().sharpe
             }
-            /// Daily returns the return figures are based on: the closed days of their
-            /// period from the account's first deposit on. Today never counts.
+            /// Daily returns used for the requested period's return and drawdown.
             ///
             /// Field 11: `return_days`
             #[must_use]
             pub fn return_days(&self) -> u32 {
                 self.0.reborrow().return_days
+            }
+            /// Closed sells with known cost and a USD value, including break-even sells.
+            ///
+            /// Field 12: `closed_trade_count`
+            #[must_use]
+            pub fn closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().closed_trade_count
+            }
+            /// Closed sells with strictly positive profit after their share of fees.
+            ///
+            /// Field 13: `winning_trade_count`
+            #[must_use]
+            pub fn winning_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().winning_trade_count
+            }
+            /// Completed sells for which every unit had unknown cost.
+            ///
+            /// Field 14: `untracked_closed_trade_count`
+            #[must_use]
+            pub fn untracked_closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().untracked_closed_trade_count
+            }
+            /// Completed sells whose earlier orders precede available order history.
+            ///
+            /// Field 15: `pre_coverage_closed_trade_count`
+            #[must_use]
+            pub fn pre_coverage_closed_trade_count(
+                &self,
+            ) -> ::core::option::Option<u64> {
+                self.0.reborrow().pre_coverage_closed_trade_count
+            }
+            /// Completed known-cost sells for which a USD price was unavailable.
+            ///
+            /// Field 16: `unvalued_closed_trade_count`
+            #[must_use]
+            pub fn unvalued_closed_trade_count(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().unvalued_closed_trade_count
+            }
+            /// Winning sells as a percentage of closed_trade_count. Decimal string, absent when the count is zero or unavailable.
+            ///
+            /// Field 17: `win_rate_pct`
+            #[must_use]
+            pub fn win_rate_pct(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().win_rate_pct
+            }
+            /// Highest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+            ///
+            /// Field 18: `best_closed_trade_pnl_usd`
+            #[must_use]
+            pub fn best_closed_trade_pnl_usd(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().best_closed_trade_pnl_usd
+            }
+            /// Lowest realized profit after fees among qualifying sells. Signed decimal USD, absent when there were none.
+            ///
+            /// Field 19: `worst_closed_trade_pnl_usd`
+            #[must_use]
+            pub fn worst_closed_trade_pnl_usd(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().worst_closed_trade_pnl_usd
+            }
+            /// Time through which inputs for the closed sells were observed (UTC). Present
+            /// exactly when closed counts are present, at or before as_of. Compare both
+            /// timestamps: sells closed between them can affect realized PnL and win rate
+            /// differently.
+            ///
+            /// Field 20: `closed_trades_as_of`
+            #[must_use]
+            pub fn closed_trades_as_of(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().closed_trades_as_of
+            }
+            /// Earliest covered time for the requested market when the interval starts
+            /// before coverage. Absent for every-market reads or an unknown start.
+            ///
+            /// Field 21: `coverage_start_time`
+            #[must_use]
+            pub fn coverage_start_time(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().coverage_start_time
+            }
+            /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
+            /// return count. Days before first funding do not.
+            ///
+            /// Field 22: `sharpe_days`
+            #[must_use]
+            pub fn sharpe_days(&self) -> u32 {
+                self.0.reborrow().sharpe_days
             }
         }
         impl ::core::convert::From<
@@ -9365,6 +11875,77 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        pub mod oneof {
+            #[allow(unused_imports)]
+            use super::*;
+            pub mod get_trading_statistics_request {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Period<'a> {
+                    Window(
+                        ::buffa::EnumValue<
+                            super::super::super::super::ProfitAndLossWindow,
+                        >,
+                    ),
+                    Range(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::TradingStatisticsRangeView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                }
+            }
+        }
+    }
+    pub mod oneof {
+        #[allow(unused_imports)]
+        use super::*;
+        pub mod get_trading_statistics_request {
+            #[allow(unused_imports)]
+            use super::*;
+            /// Exactly one fixed window or explicit UTC interval is required.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Period {
+                Window(::buffa::EnumValue<super::super::super::ProfitAndLossWindow>),
+                Range(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::TradingStatisticsRange,
+                    >,
+                ),
+            }
+            impl ::buffa::Oneof for Period {}
+            impl From<super::super::super::TradingStatisticsRange> for Period {
+                fn from(v: super::super::super::TradingStatisticsRange) -> Self {
+                    Self::Range(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::TradingStatisticsRange>
+            for ::core::option::Option<Period> {
+                fn from(v: super::super::super::TradingStatisticsRange) -> Self {
+                    Self::Some(Period::from(v))
+                }
+            }
+            impl serde::Serialize for Period {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::Window(v) => {
+                            map.serialize_entry("window", v)?;
+                        }
+                        Self::Range(v) => {
+                            map.serialize_entry("range", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
     }
     /// Register this package's `Any` type entries and extension entries.
     pub fn register_types(reg: &mut ::buffa::type_registry::TypeRegistry) {
@@ -9376,6 +11957,7 @@ pub mod __buffa {
         reg.register_json_any(super::__DAILY_PROFIT_AND_LOSS_JSON_ANY);
         reg.register_json_any(super::__LIST_DAILY_PROFIT_AND_LOSS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_DAILY_PROFIT_AND_LOSS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__TRADING_STATISTICS_RANGE_JSON_ANY);
         reg.register_json_any(super::__GET_TRADING_STATISTICS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_TRADING_STATISTICS_RESPONSE_JSON_ANY);
     }
@@ -9412,6 +11994,10 @@ pub use self::__buffa::view::ListDailyProfitAndLossRequestOwnedView;
 pub use self::__buffa::view::ListDailyProfitAndLossResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::ListDailyProfitAndLossResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::TradingStatisticsRangeView;
+#[doc(inline)]
+pub use self::__buffa::view::TradingStatisticsRangeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetTradingStatisticsRequestView;
 #[doc(inline)]

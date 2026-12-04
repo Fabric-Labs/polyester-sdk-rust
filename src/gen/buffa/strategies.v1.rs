@@ -53,11 +53,11 @@ pub enum ErrorCode {
     /// not carry, such as top-of-book or trade updates, or social signals; it
     /// reads trading volume, which the price history does not include; its
     /// markets have different quote assets; or a market it needs has no
-    /// available price history at all. Only bots that trade with market orders,
-    /// including exits on watched price levels, are backtested: a bot's first
-    /// limit order ends its backtest as NOT_BACKTESTABLE. ExplainStrategy says
-    /// so for what is known before a backtest runs: the events, markets and
-    /// quote assets the bot reads. A limit order is found only while it runs.
+    /// available price history at all. Every order a bot places is
+    /// backtested: market and limit orders, exits on watched price levels,
+    /// stop-loss, take-profit and trailing stop orders, OCOs and TWAPs.
+    /// ExplainStrategy says so before a backtest runs, from the events,
+    /// markets and quote assets the bot reads.
     NOT_BACKTESTABLE = 16i32,
     /// The caller ran the most behaviour-example runs allowed per minute.
     /// retry_after says when to try again.
@@ -82,10 +82,11 @@ pub enum ErrorCode {
     SERVICE_UNAVAILABLE = 21i32,
     /// The funding subaccount is not a subaccount of the caller's main account.
     FUNDING_SUBACCOUNT_NOT_FOUND = 22i32,
-    /// The bot has already stopped.
+    /// The bot has already stopped: it can't be stopped or resumed.
     BOT_NOT_RUNNING = 23i32,
-    /// The bot is already being stopped with the other stop mode. A bot is
-    /// stopped once; its orders can still be cancelled directly.
+    /// The bot is being stopped. To StopBot: with the other stop mode; a bot is
+    /// stopped once, and its orders can still be cancelled directly. To
+    /// ResumeBot: its stop stands, and a bot being stopped is never resumed.
     BOT_ALREADY_STOPPING = 24i32,
     /// No strategy of the caller has this ID. Another account's strategy is
     /// reported the same way.
@@ -155,14 +156,21 @@ pub enum ErrorCode {
     FUNDING_SOURCE_IS_BOT = 44i32,
     /// The bot may still trade, so its funds can't be returned yet: it is
     /// deploying, running, paused or stopping, or its stop isn't complete.
-    /// Retry once the bot reads STOPPED. Shortly after the bot reads STOPPED,
-    /// while its access is still being ended, an API-key call can still get
-    /// BOT_NOT_STOPPED: retry with the same key and the same idempotency key
-    /// after a short backoff.
+    /// Retry once the bot reads STOPPED.
     BOT_NOT_STOPPED = 45i32,
-    /// The bot's subaccount has no available balance to return, or the return
-    /// under the idempotency key ended with nothing moved.
-    NOTHING_TO_RETURN = 46i32,
+    /// The bot isn't PAUSED, so there is nothing to resume: it is being
+    /// deployed or is running. A bot reads PAUSED only once its pause has been
+    /// reported to the service; until then ResumeBot answers this, and a retry
+    /// once the bot reads PAUSED resumes it.
+    BOT_NOT_PAUSED = 46i32,
+    /// The funding, or a backtest's starting balances, hold less of the bot's
+    /// quote asset than its settings spend, fees included: the total spend
+    /// setting's value, or without one the largest per-order spend setting's
+    /// value, plus the most an order's fee can hold on the bot's markets,
+    /// rounded up. A list without the quote asset holds none of it.
+    /// required_funding gives the least amount, and field_path names the
+    /// funding or starting balance at fault.
+    FUNDING_BELOW_SPEND = 47i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -300,9 +308,12 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::BOT_NOT_STOPPED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BotNotStopped: Self = Self::BOT_NOT_STOPPED;
-    ///Idiomatic alias for [`Self::NOTHING_TO_RETURN`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::BOT_NOT_PAUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const NothingToReturn: Self = Self::NOTHING_TO_RETURN;
+    pub const BotNotPaused: Self = Self::BOT_NOT_PAUSED;
+    ///Idiomatic alias for [`Self::FUNDING_BELOW_SPEND`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundingBelowSpend: Self = Self::FUNDING_BELOW_SPEND;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -445,7 +456,8 @@ impl ::buffa::Enumeration for ErrorCode {
             43i32 => ::core::option::Option::Some(Self::REPORT_LIMIT_REACHED),
             44i32 => ::core::option::Option::Some(Self::FUNDING_SOURCE_IS_BOT),
             45i32 => ::core::option::Option::Some(Self::BOT_NOT_STOPPED),
-            46i32 => ::core::option::Option::Some(Self::NOTHING_TO_RETURN),
+            46i32 => ::core::option::Option::Some(Self::BOT_NOT_PAUSED),
+            47i32 => ::core::option::Option::Some(Self::FUNDING_BELOW_SPEND),
             _ => ::core::option::Option::None,
         }
     }
@@ -501,7 +513,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::REPORT_LIMIT_REACHED => "REPORT_LIMIT_REACHED",
             Self::FUNDING_SOURCE_IS_BOT => "FUNDING_SOURCE_IS_BOT",
             Self::BOT_NOT_STOPPED => "BOT_NOT_STOPPED",
-            Self::NOTHING_TO_RETURN => "NOTHING_TO_RETURN",
+            Self::BOT_NOT_PAUSED => "BOT_NOT_PAUSED",
+            Self::FUNDING_BELOW_SPEND => "FUNDING_BELOW_SPEND",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -605,7 +618,10 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::FUNDING_SOURCE_IS_BOT)
             }
             "BOT_NOT_STOPPED" => ::core::option::Option::Some(Self::BOT_NOT_STOPPED),
-            "NOTHING_TO_RETURN" => ::core::option::Option::Some(Self::NOTHING_TO_RETURN),
+            "BOT_NOT_PAUSED" => ::core::option::Option::Some(Self::BOT_NOT_PAUSED),
+            "FUNDING_BELOW_SPEND" => {
+                ::core::option::Option::Some(Self::FUNDING_BELOW_SPEND)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -656,7 +672,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::REPORT_LIMIT_REACHED,
             Self::FUNDING_SOURCE_IS_BOT,
             Self::BOT_NOT_STOPPED,
-            Self::NOTHING_TO_RETURN,
+            Self::BOT_NOT_PAUSED,
+            Self::FUNDING_BELOW_SPEND,
         ]
     }
 }
@@ -681,16 +698,10 @@ pub enum NotBacktestableReason {
     /// it. A window without data for a market that has history elsewhere is
     /// WINDOW_HAS_NO_DATA instead.
     NO_REFERENCE_CANDLES = 4i32,
-    /// It places limit orders, which are not backtested yet.
-    PLACES_LIMIT_ORDERS = 5i32,
     /// It reads trading volume, such as a candle's volume or the VWAP
     /// indicator, which the price history a backtest replays does
     /// not include.
     READS_VOLUME = 6i32,
-    /// It places conditional orders, such as a stop-loss, a take-profit or a
-    /// trailing stop, which are not backtested yet. A backtest ends with it at
-    /// the bot's first conditional order.
-    PLACES_TRIGGERS = 7i32,
 }
 impl NotBacktestableReason {
     ///Idiomatic alias for [`Self::NOT_BACKTESTABLE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -708,15 +719,9 @@ impl NotBacktestableReason {
     ///Idiomatic alias for [`Self::NO_REFERENCE_CANDLES`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const NoReferenceCandles: Self = Self::NO_REFERENCE_CANDLES;
-    ///Idiomatic alias for [`Self::PLACES_LIMIT_ORDERS`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PlacesLimitOrders: Self = Self::PLACES_LIMIT_ORDERS;
     ///Idiomatic alias for [`Self::READS_VOLUME`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadsVolume: Self = Self::READS_VOLUME;
-    ///Idiomatic alias for [`Self::PLACES_TRIGGERS`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const PlacesTriggers: Self = Self::PLACES_TRIGGERS;
 }
 impl ::core::default::Default for NotBacktestableReason {
     fn default() -> Self {
@@ -822,9 +827,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             2i32 => ::core::option::Option::Some(Self::READS_SOCIAL_SIGNALS),
             3i32 => ::core::option::Option::Some(Self::MIXED_QUOTE_ASSETS),
             4i32 => ::core::option::Option::Some(Self::NO_REFERENCE_CANDLES),
-            5i32 => ::core::option::Option::Some(Self::PLACES_LIMIT_ORDERS),
             6i32 => ::core::option::Option::Some(Self::READS_VOLUME),
-            7i32 => ::core::option::Option::Some(Self::PLACES_TRIGGERS),
             _ => ::core::option::Option::None,
         }
     }
@@ -840,9 +843,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             Self::READS_SOCIAL_SIGNALS => "READS_SOCIAL_SIGNALS",
             Self::MIXED_QUOTE_ASSETS => "MIXED_QUOTE_ASSETS",
             Self::NO_REFERENCE_CANDLES => "NO_REFERENCE_CANDLES",
-            Self::PLACES_LIMIT_ORDERS => "PLACES_LIMIT_ORDERS",
             Self::READS_VOLUME => "READS_VOLUME",
-            Self::PLACES_TRIGGERS => "PLACES_TRIGGERS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -862,11 +863,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             "NO_REFERENCE_CANDLES" => {
                 ::core::option::Option::Some(Self::NO_REFERENCE_CANDLES)
             }
-            "PLACES_LIMIT_ORDERS" => {
-                ::core::option::Option::Some(Self::PLACES_LIMIT_ORDERS)
-            }
             "READS_VOLUME" => ::core::option::Option::Some(Self::READS_VOLUME),
-            "PLACES_TRIGGERS" => ::core::option::Option::Some(Self::PLACES_TRIGGERS),
             _ => ::core::option::Option::None,
         }
     }
@@ -877,9 +874,7 @@ impl ::buffa::Enumeration for NotBacktestableReason {
             Self::READS_SOCIAL_SIGNALS,
             Self::MIXED_QUOTE_ASSETS,
             Self::NO_REFERENCE_CANDLES,
-            Self::PLACES_LIMIT_ORDERS,
             Self::READS_VOLUME,
-            Self::PLACES_TRIGGERS,
         ]
     }
 }
@@ -2599,7 +2594,7 @@ pub struct ErrorDetail {
     pub code: ::buffa::EnumValue<ErrorCode>,
     /// Request field the error is about, as a field path such as
     /// settings\[0\].value or funding\[1\].asset. Set only with SETTINGS_INVALID,
-    /// FUNDING_INVALID and MANIFEST_TOO_LARGE.
+    /// FUNDING_INVALID, FUNDING_BELOW_SPEND and MANIFEST_TOO_LARGE.
     ///
     /// Field 2: `field_path`
     #[serde(
@@ -2705,6 +2700,16 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub listing_cap: ::buffa::MessageField<ListingCapDetail>,
+    /// The least funding of the quote asset the settings need, fees included.
+    /// Set only with FUNDING_BELOW_SPEND.
+    ///
+    /// Field 13: `required_funding`
+    #[serde(
+        rename = "requiredFunding",
+        alias = "required_funding",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub required_funding: ::buffa::MessageField<Money>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2724,6 +2729,7 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("backtest_limit", &self.backtest_limit)
             .field("notes_conflict", &self.notes_conflict)
             .field("listing_cap", &self.listing_cap)
+            .field("required_funding", &self.required_funding)
             .finish()
     }
 }
@@ -2834,6 +2840,14 @@ impl ::buffa::Message for ErrorDetail {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.required_funding.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.required_funding.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -2893,6 +2907,10 @@ impl ::buffa::Message for ErrorDetail {
         if self.listing_cap.is_set() {
             ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
             self.listing_cap.write_to(__cache, buf);
+        }
+        if self.required_funding.is_set() {
+            ::buffa::types::put_len_delimited_header(13u32, __cache.consume_next(), buf);
+            self.required_funding.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3023,6 +3041,17 @@ impl ::buffa::Message for ErrorDetail {
                     ctx,
                 )?;
             }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.required_funding.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3043,6 +3072,7 @@ impl ::buffa::Message for ErrorDetail {
         self.backtest_limit = ::buffa::MessageField::none();
         self.notes_conflict = ::buffa::MessageField::none();
         self.listing_cap = ::buffa::MessageField::none();
+        self.required_funding = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6097,9 +6127,9 @@ pub struct MoneyCard {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub max_open_gtc_orders: u32,
-    /// Loss within one UTC day the manifest declares as the bot's threshold.
-    /// Declared only: nothing pauses or stops a bot on it yet. Unset when the
-    /// manifest declares none.
+    /// Historical daily-loss threshold declared by an earlier saved version.
+    /// Daily-loss protection is unavailable. A manifest declaring this field
+    /// fails validation and must be edited before a new deployment.
     ///
     /// Field 4: `daily_loss_threshold`
     #[serde(
@@ -6418,6 +6448,17 @@ pub struct SettingField {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub maximum: ::buffa::alloc::string::String,
+    /// Whether the bot spends this amount, per order or in total. Set only on
+    /// quote settings, which then have a minimum above 0, and a per-order one
+    /// a maximum. SPEND_UNSPECIFIED for a setting the bot doesn't spend.
+    ///
+    /// Field 8: `spend`
+    #[serde(
+        rename = "spend",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub spend: ::buffa::EnumValue<setting_field::Spend>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6432,6 +6473,7 @@ impl ::core::fmt::Debug for SettingField {
             .field("default_value", &self.default_value)
             .field("minimum", &self.minimum)
             .field("maximum", &self.maximum)
+            .field("spend", &self.spend)
             .finish()
     }
 }
@@ -6482,6 +6524,12 @@ impl ::buffa::Message for SettingField {
         if !self.maximum.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.maximum) as u32;
         }
+        {
+            let val = self.spend.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6512,6 +6560,12 @@ impl ::buffa::Message for SettingField {
         }
         if !self.maximum.is_empty() {
             ::buffa::types::put_string_field(7u32, &self.maximum, buf);
+        }
+        {
+            let val = self.spend.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(8u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6575,6 +6629,15 @@ impl ::buffa::Message for SettingField {
                 )?;
                 ::buffa::types::merge_string(&mut self.maximum, buf)?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.spend = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6590,6 +6653,7 @@ impl ::buffa::Message for SettingField {
         self.default_value.clear();
         self.minimum.clear();
         self.maximum.clear();
+        self.spend = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6622,6 +6686,158 @@ pub const __SETTING_FIELD_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buf
     from_json: ::buffa::type_registry::any_from_json::<SettingField>,
     is_wkt: false,
 };
+pub mod setting_field {
+    #[allow(unused_imports)]
+    use super::*;
+    /// Spend is what a setting's amount is, when the bot spends it.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[repr(i32)]
+    pub enum Spend {
+        /// The setting is not an amount the bot spends.
+        SPEND_UNSPECIFIED = 0i32,
+        /// The amount one order spends, such as an amount per buy. Its maximum
+        /// is at most the money card's max_order.
+        PER_ORDER = 1i32,
+        /// The most the bot spends while it runs, such as a total budget. A bot
+        /// has at most one, and no per-order default above its default.
+        TOTAL = 2i32,
+    }
+    impl Spend {
+        ///Idiomatic alias for [`Self::SPEND_UNSPECIFIED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const SpendUnspecified: Self = Self::SPEND_UNSPECIFIED;
+        ///Idiomatic alias for [`Self::PER_ORDER`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const PerOrder: Self = Self::PER_ORDER;
+        ///Idiomatic alias for [`Self::TOTAL`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const Total: Self = Self::TOTAL;
+    }
+    impl ::core::default::Default for Spend {
+        fn default() -> Self {
+            Self::SPEND_UNSPECIFIED
+        }
+    }
+    impl ::serde::Serialize for Spend {
+        fn serialize<S: ::serde::Serializer>(
+            &self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            s.serialize_str(::buffa::Enumeration::proto_name(self))
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for Spend {
+        fn deserialize<D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            struct _V;
+            impl ::serde::de::Visitor<'_> for _V {
+                type Value = Spend;
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str(
+                        concat!("a string, integer, or null for ", stringify!(Spend)),
+                    )
+                }
+                fn visit_str<E: ::serde::de::Error>(
+                    self,
+                    v: &str,
+                ) -> ::core::result::Result<Spend, E> {
+                    <Spend as ::buffa::Enumeration>::from_proto_name(v)
+                        .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+                }
+                fn visit_i64<E: ::serde::de::Error>(
+                    self,
+                    v: i64,
+                ) -> ::core::result::Result<Spend, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Spend as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_u64<E: ::serde::de::Error>(
+                    self,
+                    v: u64,
+                ) -> ::core::result::Result<Spend, E> {
+                    let v32 = i32::try_from(v)
+                        .map_err(|_| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                            )
+                        })?;
+                    <Spend as ::buffa::Enumeration>::from_i32(v32)
+                        .ok_or_else(|| {
+                            ::serde::de::Error::custom(
+                                ::buffa::alloc::format!("unknown enum value {v32}"),
+                            )
+                        })
+                }
+                fn visit_unit<E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<Spend, E> {
+                    ::core::result::Result::Ok(::core::default::Default::default())
+                }
+            }
+            d.deserialize_any(_V)
+        }
+    }
+    impl ::buffa::json_helpers::ProtoElemJson for Spend {
+        fn serialize_proto_json<S: ::serde::Serializer>(
+            v: &Self,
+            s: S,
+        ) -> ::core::result::Result<S::Ok, S::Error> {
+            ::serde::Serialize::serialize(v, s)
+        }
+        fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+            d: D,
+        ) -> ::core::result::Result<Self, D::Error> {
+            <Self as ::serde::Deserialize>::deserialize(d)
+        }
+    }
+    impl ::buffa::Enumeration for Spend {
+        fn from_i32(value: i32) -> ::core::option::Option<Self> {
+            match value {
+                0i32 => ::core::option::Option::Some(Self::SPEND_UNSPECIFIED),
+                1i32 => ::core::option::Option::Some(Self::PER_ORDER),
+                2i32 => ::core::option::Option::Some(Self::TOTAL),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn to_i32(&self) -> i32 {
+            *self as i32
+        }
+        fn proto_name(&self) -> &'static str {
+            match self {
+                Self::SPEND_UNSPECIFIED => "SPEND_UNSPECIFIED",
+                Self::PER_ORDER => "PER_ORDER",
+                Self::TOTAL => "TOTAL",
+            }
+        }
+        fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+            match name {
+                "SPEND_UNSPECIFIED" => {
+                    ::core::option::Option::Some(Self::SPEND_UNSPECIFIED)
+                }
+                "PER_ORDER" => ::core::option::Option::Some(Self::PER_ORDER),
+                "TOTAL" => ::core::option::Option::Some(Self::TOTAL),
+                _ => ::core::option::Option::None,
+            }
+        }
+        fn values() -> &'static [Self] {
+            &[Self::SPEND_UNSPECIFIED, Self::PER_ORDER, Self::TOTAL]
+        }
+    }
+}
 /// VersionValidation is a version's check result: whether the bot is valid,
 /// its errors and warnings, and what it may do with money.
 #[derive(Clone, PartialEq, Default)]
@@ -9982,6 +10198,33 @@ pub struct Backtest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub not_backtestable_reason: ::buffa::EnumValue<NotBacktestableReason>,
+    /// The settings the backtest was started with, as resolved when it was
+    /// started: every setting of the version's settings form, in form order,
+    /// with its default where the request left it out, each decimal in
+    /// canonical form, without leading zeros or trailing fractional zeros. Set
+    /// whatever the status. Only a DONE backtest tested them: whether a deploy's
+    /// settings were tested is ExplainStrategyResponse.backtest. Each value
+    /// carries name and value only.
+    ///
+    /// Field 11: `settings`
+    #[serde(
+        rename = "settings",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub settings: ::buffa::alloc::vec::Vec<SettingValue>,
+    /// The simulated account's starting balances, as resolved when the
+    /// backtest was started: one per asset, sorted by asset, each amount in
+    /// canonical form. Set whatever the status.
+    ///
+    /// Field 12: `initial_balances`
+    #[serde(
+        rename = "initialBalances",
+        alias = "initial_balances",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub initial_balances: ::buffa::alloc::vec::Vec<Money>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -9999,6 +10242,8 @@ impl ::core::fmt::Debug for Backtest {
             .field("failure", &self.failure)
             .field("attempts", &self.attempts)
             .field("not_backtestable_reason", &self.not_backtestable_reason)
+            .field("settings", &self.settings)
+            .field("initial_balances", &self.initial_balances)
             .finish()
     }
 }
@@ -10083,6 +10328,22 @@ impl ::buffa::Message for Backtest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        for v in &self.settings {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.initial_balances {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -10132,6 +10393,14 @@ impl ::buffa::Message for Backtest {
             if val != 0 {
                 ::buffa::types::put_int32_field(10u32, val, buf);
             }
+        }
+        for v in &self.settings {
+            ::buffa::types::put_len_delimited_header(11u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.initial_balances {
+            ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10236,6 +10505,24 @@ impl ::buffa::Message for Backtest {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.settings.push(elem);
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.initial_balances.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -10254,6 +10541,8 @@ impl ::buffa::Message for Backtest {
         self.failure.clear();
         self.attempts = 0u32;
         self.not_backtestable_reason = ::buffa::EnumValue::from(0);
+        self.settings.clear();
+        self.initial_balances.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -10304,10 +10593,10 @@ pub mod backtest {
         /// Failed: failure says why.
         FAILED = 4i32,
         /// Ended without a result because the bot cannot be backtested on
-        /// candles, for example at its first limit order: not_backtestable_reason
-        /// says why. It is not an error, and running it again gives the same
-        /// answer. Such a bot can still be proposed and deployed without a
-        /// backtest.
+        /// candles, for example because it reads trading volume:
+        /// not_backtestable_reason says why. It is not an error, and running it
+        /// again gives the same answer. Such a bot can still be proposed and
+        /// deployed without a backtest.
         NOT_BACKTESTABLE = 5i32,
     }
     impl Status {
@@ -10497,7 +10786,8 @@ pub mod backtest {
 /// - effective settings: every setting of the version's settings form, by
 ///   name, with its default value where the request leaves it out;
 /// - effective initial balances: initial_balances, or when it is empty,
-///   1,000 of the bot's quote asset; one per asset, sorted by asset;
+///   1,000 of the bot's quote asset, or the funding its settings require when
+///   that is more (see initial_balances); one per asset, sorted by asset;
 /// - every decimal in its canonical form, without leading zeros or trailing
 ///   fractional zeros, so "50", "50.0" and "050" are the same amount.
 #[derive(Clone, PartialEq, Default)]
@@ -10529,7 +10819,11 @@ pub struct StartBacktestRequest {
     /// alone 104, and on an hourly series with an hourly schedule 208, though
     /// either of those alone keeps 365 days. Only those calls are sized: calls
     /// the bot gets from its orders and price levels can still take a backtest
-    /// past its calls, as can a bot too busy for even one day.
+    /// past its calls, as can a bot too busy for even one day. Unset also keeps
+    /// the candles the backtest reads within its 2,000,000, each candle series
+    /// keeping 10,000 for its warm-up: a bot called more often than hourly, by
+    /// its schedule or on minute candles, fills on minute candles, so on eight
+    /// markets a 30-minute schedule gets 166 days.
     ///
     /// Field 2: `start_time`
     #[serde(
@@ -10560,11 +10854,14 @@ pub struct StartBacktestRequest {
     pub settings: ::buffa::alloc::vec::Vec<SettingValue>,
     /// Starting balances of the simulated account, one per asset of the bot's
     /// markets, each amount more than 0: a zero or negative amount is
-    /// FUNDING_INVALID. Empty, whether left out or sent as an empty list, means
-    /// 1,000 of the bot's quote asset, for example 1000 USDT, whatever its
-    /// settings, such as a budget that is the amount of each buy. Part of the
-    /// backtest's identity: the same run with other balances is another
-    /// backtest.
+    /// FUNDING_INVALID. When the settings spend (SettingField.spend), the quote
+    /// asset's balance must be at least the funding a deploy of them requires
+    /// (ExplainStrategyResponse.required_funding), or it is
+    /// FUNDING_BELOW_SPEND; balances without the quote asset hold none of it.
+    /// Empty, whether left out or sent as an empty list, means 1,000 of the
+    /// bot's quote asset, for example 1000 USDT, or that required funding when
+    /// it is more. Part of the backtest's identity: the same run with other
+    /// balances is another backtest.
     ///
     /// Field 5: `initial_balances`
     #[serde(
@@ -12175,7 +12472,8 @@ pub const __BACKTEST_SUMMARY_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     from_json: ::buffa::type_registry::any_from_json::<BacktestSummary>,
     is_wkt: false,
 };
-/// ExplainStrategyRequest asks for the review summary of a version.
+/// ExplainStrategyRequest asks for the review summary of a version with
+/// given settings.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -12190,6 +12488,17 @@ pub struct ExplainStrategyRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub version_id: ::buffa::alloc::string::String,
+    /// Values for the version's settings form, at most 64, each setting once,
+    /// checked as ProposeDeploy checks them. Settings left out take their
+    /// default value, so an empty list explains the default settings.
+    ///
+    /// Field 2: `settings`
+    #[serde(
+        rename = "settings",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub settings: ::buffa::alloc::vec::Vec<SettingValue>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -12198,6 +12507,7 @@ impl ::core::fmt::Debug for ExplainStrategyRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("ExplainStrategyRequest")
             .field("version_id", &self.version_id)
+            .field("settings", &self.settings)
             .finish()
     }
 }
@@ -12222,25 +12532,37 @@ impl ::buffa::Message for ExplainStrategyRequest {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
         if !self.version_id.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.version_id) as u32;
         }
+        for v in &self.settings {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         if !self.version_id.is_empty() {
             ::buffa::types::put_string_field(1u32, &self.version_id, buf);
+        }
+        for v in &self.settings {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12262,6 +12584,15 @@ impl ::buffa::Message for ExplainStrategyRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.version_id, buf)?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.settings.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12271,6 +12602,7 @@ impl ::buffa::Message for ExplainStrategyRequest {
     }
     fn clear(&mut self) {
         self.version_id.clear();
+        self.settings.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12347,9 +12679,13 @@ pub struct ExplainStrategyResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub scenarios: ::buffa::alloc::vec::Vec<ScenarioSummary>,
-    /// The latest eligible completed backtest with the default settings: the
-    /// caller's own, finished and within retention. Omitted when there is none;
-    /// backtest_absent_reason then says why.
+    /// The latest eligible completed backtest with exactly the effective
+    /// settings: the caller's own, of this version, finished and within
+    /// retention, whose settings equal effective_settings name for name, each
+    /// decimal compared in canonical form. Its starting balances are not part
+    /// of the match. It is the backtest ProposeDeploy attaches to a proposal of
+    /// these settings. Omitted when there is none; backtest_absent_reason then
+    /// says why.
     ///
     /// Field 5: `backtest`
     #[serde(
@@ -12388,6 +12724,35 @@ pub struct ExplainStrategyResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub limitations: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
+    /// The effective settings explained: every setting of the settings form, in
+    /// form order, with its default where the request left it out, each decimal
+    /// in canonical form. backtest is the backtest of these settings. Each value
+    /// carries name and value only. Empty when a setting has neither a value nor
+    /// a default: such settings match no backtest.
+    ///
+    /// Field 9: `effective_settings`
+    #[serde(
+        rename = "effectiveSettings",
+        alias = "effective_settings",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub effective_settings: ::buffa::alloc::vec::Vec<SettingValue>,
+    /// The least funding of the quote asset the effective settings need: the
+    /// total spend setting's value, or without one the largest per-order spend
+    /// setting's value (SettingField.spend), plus the most an order's fee can
+    /// hold on the bot's markets, rounded up to the quote asset's decimals.
+    /// A limit buy holds its value plus that fee, so the funding covers it.
+    /// ProposeDeploy refuses less as FUNDING_BELOW_SPEND. Unset when no
+    /// setting is a spend, or when a setting has neither a value nor a default.
+    ///
+    /// Field 10: `required_funding`
+    #[serde(
+        rename = "requiredFunding",
+        alias = "required_funding",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub required_funding: ::buffa::MessageField<Money>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -12403,6 +12768,8 @@ impl ::core::fmt::Debug for ExplainStrategyResponse {
             .field("backtest_absent_reason", &self.backtest_absent_reason)
             .field("warnings", &self.warnings)
             .field("limitations", &self.limitations)
+            .field("effective_settings", &self.effective_settings)
+            .field("required_funding", &self.required_funding)
             .finish()
     }
 }
@@ -12478,6 +12845,22 @@ impl ::buffa::Message for ExplainStrategyResponse {
         for v in &self.limitations {
             size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
         }
+        for v in &self.effective_settings {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.required_funding.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.required_funding.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -12515,6 +12898,14 @@ impl ::buffa::Message for ExplainStrategyResponse {
         }
         for v in &self.limitations {
             ::buffa::types::put_string_field(8u32, v, buf);
+        }
+        for v in &self.effective_settings {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.required_funding.is_set() {
+            ::buffa::types::put_len_delimited_header(10u32, __cache.consume_next(), buf);
+            self.required_funding.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12597,6 +12988,26 @@ impl ::buffa::Message for ExplainStrategyResponse {
                 )?;
                 self.limitations.push(::buffa::types::decode_string(buf)?);
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.effective_settings.push(elem);
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.required_funding.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12613,6 +13024,8 @@ impl ::buffa::Message for ExplainStrategyResponse {
         self.backtest_absent_reason.clear();
         self.warnings.clear();
         self.limitations.clear();
+        self.effective_settings.clear();
+        self.required_funding = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12984,6 +13397,17 @@ pub struct DeployProposalSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub not_backtestable_reason: ::buffa::EnumValue<NotBacktestableReason>,
+    /// The least funding of the quote asset the proposal's settings need, as
+    /// ExplainStrategy computes it; the proposal's funding covers it. Unset when
+    /// no setting is a spend.
+    ///
+    /// Field 12: `required_funding`
+    #[serde(
+        rename = "requiredFunding",
+        alias = "required_funding",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub required_funding: ::buffa::MessageField<Money>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -13002,6 +13426,7 @@ impl ::core::fmt::Debug for DeployProposalSummary {
             .field("strategy_id", &self.strategy_id)
             .field("revision", &self.revision)
             .field("not_backtestable_reason", &self.not_backtestable_reason)
+            .field("required_funding", &self.required_funding)
             .finish()
     }
 }
@@ -13088,6 +13513,14 @@ impl ::buffa::Message for DeployProposalSummary {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.required_funding.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.required_funding.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -13137,6 +13570,10 @@ impl ::buffa::Message for DeployProposalSummary {
             if val != 0 {
                 ::buffa::types::put_int32_field(11u32, val, buf);
             }
+        }
+        if self.required_funding.is_set() {
+            ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
+            self.required_funding.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -13242,6 +13679,17 @@ impl ::buffa::Message for DeployProposalSummary {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.required_funding.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -13261,6 +13709,7 @@ impl ::buffa::Message for DeployProposalSummary {
         self.strategy_id = 0u64;
         self.revision = 0u64;
         self.not_backtestable_reason = ::buffa::EnumValue::from(0);
+        self.required_funding = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -13614,7 +14063,7 @@ pub struct ProposeDeployResponse {
     pub proposal_id: u64,
     /// The website page where the user reviews the proposal and deploys it.
     /// Its path names the proposal by its public ID in base58, as the website
-    /// shows every ID, for example <https://…/bots/deploy/<base58> proposal ID\>.
+    /// shows every ID, for example /bots/deploy/prop_2L.
     ///
     /// Field 2: `deploy_url`
     #[serde(
@@ -16000,9 +16449,11 @@ pub struct Bot {
     pub funding: ::buffa::MessageField<BotFunding>,
     /// Share of the time since the bot was first deployed during which it was
     /// running, as an exact decimal from 0 to 1 rounded to 6 decimal places,
-    /// for example "0.9875". A bot runs from each start to the stop the user
-    /// recorded; time it spent paused counts as running. Empty before the bot
-    /// first starts.
+    /// for example "0.9875". Each deployment of the bot runs from the moment its
+    /// start completes and the bot first runs, never from a start that failed
+    /// before it ran, until the stop the user recorded. Time it spent paused
+    /// after it ran counts as running. A bot whose start failed before it ever
+    /// ran has run for no time and reads "0". Empty before the bot first starts.
     ///
     /// Field 13: `uptime_ratio`
     #[serde(
@@ -16012,7 +16463,10 @@ pub struct Bot {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub uptime_ratio: ::buffa::alloc::string::String,
-    /// When the bot last started running. Set only while it is RUNNING.
+    /// When the bot started running: the moment its current deployment's start
+    /// completed and it first ran. After a failed start that a later start
+    /// fixed, it is that later start, not the failed one. Set only while it is
+    /// RUNNING.
     ///
     /// Field 14: `running_since`
     #[serde(
@@ -16511,12 +16965,13 @@ pub mod bot {
         /// been reported complete to the service; until then the bot reads
         /// STOPPING.
         STOPPED = 4i32,
-        /// Paused, by itself, after an environment reset, after its calls
-        /// failed too many times in a row, because it found one of its own
-        /// orders whose placement it hadn't recorded, because a trigger or OCO it
-        /// created couldn't be confirmed, or because an order of its was changed
-        /// outside it and the replacement couldn't be followed: status_reason
-        /// says why. Its orders stay.
+        /// Paused by itself, after an environment reset, because it found one of
+        /// its own orders whose placement it hadn't recorded, because a trigger or OCO it
+        /// created couldn't be confirmed, because an order of its was changed
+        /// outside it and the replacement couldn't be followed, because the
+        /// exchange reported an update of one of its orders that it couldn't read
+        /// reliably, or because it couldn't start: status_reason says why. Its orders stay. ResumeBot runs it
+        /// again, StopBot stops it.
         /// Read only once the bot's pause has been reported to the service;
         /// until then a paused bot reads RUNNING. A paused bot that is being
         /// stopped reads STOPPING.
@@ -16692,27 +17147,37 @@ pub mod bot {
         PAUSE_REASON_UNSPECIFIED = 0i32,
         /// The bot's own code paused it; status_reason carries the bot's message.
         BOT_DECIDED = 1i32,
-        /// Its calls failed too many times in a row.
-        FAILURES_IN_A_ROW = 2i32,
         /// The environment was reset, and every bot paused until its user starts
         /// it again.
-        ENVIRONMENT_RESET = 3i32,
+        ENVIRONMENT_RESET = 2i32,
         /// The bot found one of its own orders whose placement it hadn't
         /// recorded, for example after a restart, and paused so you can check its
         /// state; status_reason says so.
-        UNRECORDED_ORDER = 4i32,
+        UNRECORDED_ORDER = 3i32,
         /// The bot created a trigger or an OCO whose result the exchange could
         /// not confirm, so the bot paused rather than act without knowing whether
         /// it exists; status_reason says so. A stop that keeps the bot's orders
         /// completes, handing it to the subaccount as it may be; a stop that
         /// cancels them waits until its result is known, and the bot reads
         /// STOPPING with this reason meanwhile.
-        UNCONFIRMED_TRIGGER = 5i32,
+        UNCONFIRMED_TRIGGER = 4i32,
         /// An order of the bot was changed outside the bot, and its replacement
         /// ended where the bot couldn't follow it, so the bot paused rather than
         /// trade on orders and positions it can't account for; status_reason
         /// says so.
-        REPLACED_ORDER_UNTRACKED = 6i32,
+        REPLACED_ORDER_UNTRACKED = 5i32,
+        /// The exchange reported an update of one of the bot's orders that the
+        /// bot could not read reliably, so the bot paused rather than trade on
+        /// orders and positions it can't account for; status_reason says so.
+        ORDER_UPDATE_UNREADABLE = 6i32,
+        /// The bot couldn't start after it was deployed, or couldn't start again
+        /// after the platform restarted; status_reason says why. Its code or
+        /// manifest couldn't run, and status_reason carries the check's message;
+        /// its start-up work ran past its time limit on every try; its runtime
+        /// version is no longer supported; or the platform couldn't start it,
+        /// for example for lack of capacity.
+        /// ResumeBot tries to start it again; StopBot stops it.
+        START_FAILED = 7i32,
     }
     impl PauseReason {
         ///Idiomatic alias for [`Self::PAUSE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -16721,9 +17186,6 @@ pub mod bot {
         ///Idiomatic alias for [`Self::BOT_DECIDED`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const BotDecided: Self = Self::BOT_DECIDED;
-        ///Idiomatic alias for [`Self::FAILURES_IN_A_ROW`]; `Debug` prints the variant name.
-        #[allow(non_upper_case_globals)]
-        pub const FailuresInARow: Self = Self::FAILURES_IN_A_ROW;
         ///Idiomatic alias for [`Self::ENVIRONMENT_RESET`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const EnvironmentReset: Self = Self::ENVIRONMENT_RESET;
@@ -16736,6 +17198,12 @@ pub mod bot {
         ///Idiomatic alias for [`Self::REPLACED_ORDER_UNTRACKED`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const ReplacedOrderUntracked: Self = Self::REPLACED_ORDER_UNTRACKED;
+        ///Idiomatic alias for [`Self::ORDER_UPDATE_UNREADABLE`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const OrderUpdateUnreadable: Self = Self::ORDER_UPDATE_UNREADABLE;
+        ///Idiomatic alias for [`Self::START_FAILED`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const StartFailed: Self = Self::START_FAILED;
     }
     impl ::core::default::Default for PauseReason {
         fn default() -> Self {
@@ -16835,11 +17303,12 @@ pub mod bot {
             match value {
                 0i32 => ::core::option::Option::Some(Self::PAUSE_REASON_UNSPECIFIED),
                 1i32 => ::core::option::Option::Some(Self::BOT_DECIDED),
-                2i32 => ::core::option::Option::Some(Self::FAILURES_IN_A_ROW),
-                3i32 => ::core::option::Option::Some(Self::ENVIRONMENT_RESET),
-                4i32 => ::core::option::Option::Some(Self::UNRECORDED_ORDER),
-                5i32 => ::core::option::Option::Some(Self::UNCONFIRMED_TRIGGER),
-                6i32 => ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED),
+                2i32 => ::core::option::Option::Some(Self::ENVIRONMENT_RESET),
+                3i32 => ::core::option::Option::Some(Self::UNRECORDED_ORDER),
+                4i32 => ::core::option::Option::Some(Self::UNCONFIRMED_TRIGGER),
+                5i32 => ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED),
+                6i32 => ::core::option::Option::Some(Self::ORDER_UPDATE_UNREADABLE),
+                7i32 => ::core::option::Option::Some(Self::START_FAILED),
                 _ => ::core::option::Option::None,
             }
         }
@@ -16850,11 +17319,12 @@ pub mod bot {
             match self {
                 Self::PAUSE_REASON_UNSPECIFIED => "PAUSE_REASON_UNSPECIFIED",
                 Self::BOT_DECIDED => "BOT_DECIDED",
-                Self::FAILURES_IN_A_ROW => "FAILURES_IN_A_ROW",
                 Self::ENVIRONMENT_RESET => "ENVIRONMENT_RESET",
                 Self::UNRECORDED_ORDER => "UNRECORDED_ORDER",
                 Self::UNCONFIRMED_TRIGGER => "UNCONFIRMED_TRIGGER",
                 Self::REPLACED_ORDER_UNTRACKED => "REPLACED_ORDER_UNTRACKED",
+                Self::ORDER_UPDATE_UNREADABLE => "ORDER_UPDATE_UNREADABLE",
+                Self::START_FAILED => "START_FAILED",
             }
         }
         fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -16863,9 +17333,6 @@ pub mod bot {
                     ::core::option::Option::Some(Self::PAUSE_REASON_UNSPECIFIED)
                 }
                 "BOT_DECIDED" => ::core::option::Option::Some(Self::BOT_DECIDED),
-                "FAILURES_IN_A_ROW" => {
-                    ::core::option::Option::Some(Self::FAILURES_IN_A_ROW)
-                }
                 "ENVIRONMENT_RESET" => {
                     ::core::option::Option::Some(Self::ENVIRONMENT_RESET)
                 }
@@ -16878,6 +17345,10 @@ pub mod bot {
                 "REPLACED_ORDER_UNTRACKED" => {
                     ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED)
                 }
+                "ORDER_UPDATE_UNREADABLE" => {
+                    ::core::option::Option::Some(Self::ORDER_UPDATE_UNREADABLE)
+                }
+                "START_FAILED" => ::core::option::Option::Some(Self::START_FAILED),
                 _ => ::core::option::Option::None,
             }
         }
@@ -16885,11 +17356,12 @@ pub mod bot {
             &[
                 Self::PAUSE_REASON_UNSPECIFIED,
                 Self::BOT_DECIDED,
-                Self::FAILURES_IN_A_ROW,
                 Self::ENVIRONMENT_RESET,
                 Self::UNRECORDED_ORDER,
                 Self::UNCONFIRMED_TRIGGER,
                 Self::REPLACED_ORDER_UNTRACKED,
+                Self::ORDER_UPDATE_UNREADABLE,
+                Self::START_FAILED,
             ]
         }
     }
@@ -18711,6 +19183,302 @@ pub const __STOP_BOT_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = :
     from_json: ::buffa::type_registry::any_from_json::<StopBotResponse>,
     is_wkt: false,
 };
+/// ResumeBotRequest resumes one paused bot.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ResumeBotRequest {
+    /// Public bot ID.
+    ///
+    /// Field 1: `bot_id`
+    #[serde(
+        rename = "botId",
+        alias = "bot_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub bot_id: u64,
+    /// Client-chosen key, unique per caller, that makes the call idempotent: the
+    /// same key and request return the same resume, of the bot's run and pause
+    /// the first call resumed, with the bot's status as it stands now, and never
+    /// resume the bot a second time; another request with the same key, a
+    /// StopBot's included, is IDEMPOTENCY_CONFLICT. Required.
+    ///
+    /// Field 2: `idempotency_key`
+    #[serde(
+        rename = "idempotencyKey",
+        alias = "idempotency_key",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub idempotency_key: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ResumeBotRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ResumeBotRequest")
+            .field("bot_id", &self.bot_id)
+            .field("idempotency_key", &self.idempotency_key)
+            .finish()
+    }
+}
+impl ResumeBotRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotRequest";
+}
+::buffa::impl_default_instance!(ResumeBotRequest);
+impl ::buffa::MessageName for ResumeBotRequest {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "ResumeBotRequest";
+    const FULL_NAME: &'static str = "strategies.v1.ResumeBotRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotRequest";
+}
+impl ::buffa::Message for ResumeBotRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.bot_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.idempotency_key.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.idempotency_key) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.bot_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.bot_id, buf);
+        }
+        if !self.idempotency_key.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.idempotency_key, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.bot_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.idempotency_key, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.bot_id = 0u64;
+        self.idempotency_key.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ResumeBotRequest {
+    const PROTO_FQN: &'static str = "strategies.v1.ResumeBotRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ResumeBotRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __RESUME_BOT_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.ResumeBotRequest",
+    to_json: ::buffa::type_registry::any_to_json::<ResumeBotRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<ResumeBotRequest>,
+    is_wkt: false,
+};
+/// ResumeBotResponse is the resumed bot.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ResumeBotResponse {
+    /// The resumed bot: its ID, name, subaccount, version, creation time and
+    /// status. It reads PAUSED until the bot's resumption has been reported to
+    /// the service, and RUNNING after; STOPPING or STOPPED once a stop
+    /// followed. GetBot reads the rest of the bot.
+    ///
+    /// Field 1: `bot`
+    #[serde(
+        rename = "bot",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub bot: ::buffa::MessageField<Bot>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ResumeBotResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ResumeBotResponse").field("bot", &self.bot).finish()
+    }
+}
+impl ResumeBotResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotResponse";
+}
+::buffa::impl_default_instance!(ResumeBotResponse);
+impl ::buffa::MessageName for ResumeBotResponse {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "ResumeBotResponse";
+    const FULL_NAME: &'static str = "strategies.v1.ResumeBotResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotResponse";
+}
+impl ::buffa::Message for ResumeBotResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.bot.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.bot.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.bot.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.bot.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.bot.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.bot = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ResumeBotResponse {
+    const PROTO_FQN: &'static str = "strategies.v1.ResumeBotResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ResumeBotResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __RESUME_BOT_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.ResumeBotResponse",
+    to_json: ::buffa::type_registry::any_to_json::<ResumeBotResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<ResumeBotResponse>,
+    is_wkt: false,
+};
 /// BotFundsReturn is one return of a stopped bot's available balances to its
 /// owner's main account.
 #[derive(Clone, PartialEq, Default)]
@@ -19052,7 +19820,7 @@ pub struct ReturnBotFundsRequest {
     )]
     pub bot_id: u64,
     /// Client-chosen key, unique per caller, that makes the call idempotent: the
-    /// same key and bot return the same return, as it stands now, and never
+    /// same key and bot return the same processing receipt and never
     /// start a second one; the same key for another bot is
     /// IDEMPOTENCY_CONFLICT. Required.
     ///
@@ -19199,8 +19967,8 @@ pub const __RETURN_BOT_FUNDS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ReturnBotFundsResponse {
-    /// The return. It reads RETURN_PROCESSING while anything stays on the bot's
-    /// subaccount, then RETURN_COMPLETED.
+    /// Receipt issued when the request was recorded, with RETURN_PROCESSING
+    /// and a return_id. Read the current outcome with GetBotFundsReturn.
     ///
     /// Field 1: `funds_return`
     #[serde(
@@ -19348,8 +20116,11 @@ pub struct GetBotFundsReturnRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub return_id: u64,
-    /// Public bot ID: reads the bot's latest return, the one requested last,
-    /// such as to show it again after a page reload.
+    /// Public bot ID: reads the bot's latest return that has started, the one
+    /// requested last, such as to show it again after a page reload. A return
+    /// that hasn't started yet, usually for a few seconds after ReturnBotFunds
+    /// answers it, or that ended with nothing to return before it started, is
+    /// skipped: read it by its return_id.
     ///
     /// Field 2: `bot_id`
     #[serde(
@@ -19681,6 +20452,18 @@ pub struct GetBotResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub errors: ::buffa::alloc::vec::Vec<BotError>,
+    /// The version of the bot as this response shows it. It grows with each
+    /// change of the bot, decisions and errors included, and never repeats:
+    /// a BotUpdate on the bot's private channel at a higher version is newer
+    /// than this response, one at the same or a lower version is not.
+    ///
+    /// Field 8: `version`
+    #[serde(
+        rename = "version",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub version: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -19693,6 +20476,7 @@ impl ::core::fmt::Debug for GetBotResponse {
             .field("settings", &self.settings)
             .field("decisions", &self.decisions)
             .field("errors", &self.errors)
+            .field("version", &self.version)
             .finish()
     }
 }
@@ -19761,6 +20545,9 @@ impl ::buffa::Message for GetBotResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.version != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -19790,6 +20577,9 @@ impl ::buffa::Message for GetBotResponse {
         for v in &self.errors {
             ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
+        }
+        if self.version != 0u64 {
+            ::buffa::types::put_uint64_field(8u32, self.version, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -19853,6 +20643,13 @@ impl ::buffa::Message for GetBotResponse {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.errors.push(elem);
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.version = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -19866,6 +20663,7 @@ impl ::buffa::Message for GetBotResponse {
         self.settings.clear();
         self.decisions.clear();
         self.errors.clear();
+        self.version = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19896,6 +20694,240 @@ pub const __GET_BOT_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     type_url: "type.googleapis.com/strategies.v1.GetBotResponse",
     to_json: ::buffa::type_registry::any_to_json::<GetBotResponse>,
     from_json: ::buffa::type_registry::any_from_json::<GetBotResponse>,
+    is_wkt: false,
+};
+/// BotUpdate is a bot as GetBot shows it, sent on the bot's private channel
+/// each time it changes. Each update is the whole of what it carries, not a
+/// change to apply: keep the one with the highest version, GetBot's version
+/// included, and ignore one at the same or a lower version. The channel is
+/// per subaccount, and a later bot can take the subaccount over: an update
+/// for another bot_id is not about the bot shown.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BotUpdate {
+    /// The bot, as GetBotResponse.bot.
+    ///
+    /// Field 1: `bot`
+    #[serde(
+        rename = "bot",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub bot: ::buffa::MessageField<Bot>,
+    /// Its last decisions, newest first, from the run it is on now: at most 20,
+    /// fewer when they are large, as GetBotResponse.decisions, but without
+    /// their logs, which are always empty here. A higher version can mean new
+    /// log lines: read them with ListBotLogs.
+    ///
+    /// Field 2: `decisions`
+    #[serde(
+        rename = "decisions",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub decisions: ::buffa::alloc::vec::Vec<BotDecision>,
+    /// Its last errors, newest first, from the run it is on now: at most 20,
+    /// as GetBotResponse.errors.
+    ///
+    /// Field 3: `errors`
+    #[serde(
+        rename = "errors",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub errors: ::buffa::alloc::vec::Vec<BotError>,
+    /// The bot's version, as GetBotResponse.version: it grows with each change
+    /// and never repeats.
+    ///
+    /// Field 4: `version`
+    #[serde(
+        rename = "version",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub version: u64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BotUpdate {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BotUpdate")
+            .field("bot", &self.bot)
+            .field("decisions", &self.decisions)
+            .field("errors", &self.errors)
+            .field("version", &self.version)
+            .finish()
+    }
+}
+impl BotUpdate {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotUpdate";
+}
+::buffa::impl_default_instance!(BotUpdate);
+impl ::buffa::MessageName for BotUpdate {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "BotUpdate";
+    const FULL_NAME: &'static str = "strategies.v1.BotUpdate";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotUpdate";
+}
+impl ::buffa::Message for BotUpdate {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.bot.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.bot.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.decisions {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.errors {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.version != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.bot.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.bot.write_to(__cache, buf);
+        }
+        for v in &self.decisions {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.errors {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.version != 0u64 {
+            ::buffa::types::put_uint64_field(4u32, self.version, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.bot.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.decisions.push(elem);
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.errors.push(elem);
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.version = ::buffa::types::decode_uint64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.bot = ::buffa::MessageField::none();
+        self.decisions.clear();
+        self.errors.clear();
+        self.version = 0u64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BotUpdate {
+    const PROTO_FQN: &'static str = "strategies.v1.BotUpdate";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BotUpdate {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BOT_UPDATE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.BotUpdate",
+    to_json: ::buffa::type_registry::any_to_json::<BotUpdate>,
+    from_json: ::buffa::type_registry::any_from_json::<BotUpdate>,
     is_wkt: false,
 };
 /// ListBotVersionsRequest lists the versions one bot of the caller ran.
@@ -28225,6 +29257,26 @@ pub struct StrategyBacktest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub finished_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// The settings the backtest was started with, as Backtest.settings gives
+    /// them, whatever its status. Only a DONE backtest tested them.
+    ///
+    /// Field 7: `settings`
+    #[serde(
+        rename = "settings",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub settings: ::buffa::alloc::vec::Vec<SettingValue>,
+    /// Its starting balances, as Backtest.initial_balances gives them.
+    ///
+    /// Field 8: `initial_balances`
+    #[serde(
+        rename = "initialBalances",
+        alias = "initial_balances",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub initial_balances: ::buffa::alloc::vec::Vec<Money>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -28238,6 +29290,8 @@ impl ::core::fmt::Debug for StrategyBacktest {
             .field("window", &self.window)
             .field("created_at", &self.created_at)
             .field("finished_at", &self.finished_at)
+            .field("settings", &self.settings)
+            .field("initial_balances", &self.initial_balances)
             .finish()
     }
 }
@@ -28304,6 +29358,22 @@ impl ::buffa::Message for StrategyBacktest {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        for v in &self.settings {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.initial_balances {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -28335,6 +29405,14 @@ impl ::buffa::Message for StrategyBacktest {
         if self.finished_at.is_set() {
             ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
             self.finished_at.write_to(__cache, buf);
+        }
+        for v in &self.settings {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.initial_balances {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -28407,6 +29485,24 @@ impl ::buffa::Message for StrategyBacktest {
                     ctx,
                 )?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.settings.push(elem);
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.initial_balances.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -28421,6 +29517,8 @@ impl ::buffa::Message for StrategyBacktest {
         self.window = ::buffa::MessageField::none();
         self.created_at = ::buffa::MessageField::none();
         self.finished_at = ::buffa::MessageField::none();
+        self.settings.clear();
+        self.initial_balances.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -34401,7 +35499,7 @@ pub mod __buffa {
             pub code: ::buffa::EnumValue<super::super::ErrorCode>,
             /// Request field the error is about, as a field path such as
             /// settings\[0\].value or funding\[1\].asset. Set only with SETTINGS_INVALID,
-            /// FUNDING_INVALID and MANIFEST_TOO_LARGE.
+            /// FUNDING_INVALID, FUNDING_BELOW_SPEND and MANIFEST_TOO_LARGE.
             ///
             /// Field 2: `field_path`
             pub field_path: &'a str,
@@ -34468,6 +35566,13 @@ pub mod __buffa {
             /// Field 12: `listing_cap`
             pub listing_cap: ::buffa::MessageFieldView<
                 super::super::__buffa::view::ListingCapDetailView<'a>,
+            >,
+            /// The least funding of the quote asset the settings need, fees included.
+            /// Set only with FUNDING_BELOW_SPEND.
+            ///
+            /// Field 13: `required_funding`
+            pub required_funding: ::buffa::MessageFieldView<
+                super::super::__buffa::view::MoneyView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -34702,6 +35807,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.required_funding.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.required_funding = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     5u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -34818,6 +35948,14 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    required_funding: match self.required_funding.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Money,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -34917,6 +36055,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.required_funding.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.required_funding.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -35009,6 +36155,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.listing_cap.write_to(__cache, buf);
+                }
+                if self.required_funding.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        13u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.required_funding.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -35103,6 +36257,14 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("listingCap", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .required_funding
+                        .as_option()
+                    {
+                        __map.serialize_entry("requiredFunding", __v)?;
                     }
                 }
                 __map.end()
@@ -35208,7 +36370,7 @@ pub mod __buffa {
             }
             /// Request field the error is about, as a field path such as
             /// settings\[0\].value or funding\[1\].asset. Set only with SETTINGS_INVALID,
-            /// FUNDING_INVALID and MANIFEST_TOO_LARGE.
+            /// FUNDING_INVALID, FUNDING_BELOW_SPEND and MANIFEST_TOO_LARGE.
             ///
             /// Field 2: `field_path`
             #[must_use]
@@ -35321,6 +36483,16 @@ pub mod __buffa {
                 super::super::__buffa::view::ListingCapDetailView<'_>,
             > {
                 &self.0.reborrow().listing_cap
+            }
+            /// The least funding of the quote asset the settings need, fees included.
+            /// Set only with FUNDING_BELOW_SPEND.
+            ///
+            /// Field 13: `required_funding`
+            #[must_use]
+            pub fn required_funding(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().required_funding
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
@@ -41089,9 +42261,9 @@ pub mod __buffa {
             ///
             /// Field 3: `max_open_gtc_orders`
             pub max_open_gtc_orders: u32,
-            /// Loss within one UTC day the manifest declares as the bot's threshold.
-            /// Declared only: nothing pauses or stops a bot on it yet. Unset when the
-            /// manifest declares none.
+            /// Historical daily-loss threshold declared by an earlier saved version.
+            /// Daily-loss protection is unavailable. A manifest declaring this field
+            /// fails validation and must be edited before a new deployment.
             ///
             /// Field 4: `daily_loss_threshold`
             pub daily_loss_threshold: ::buffa::MessageFieldView<
@@ -41558,9 +42730,9 @@ pub mod __buffa {
             pub fn max_open_gtc_orders(&self) -> u32 {
                 self.0.reborrow().max_open_gtc_orders
             }
-            /// Loss within one UTC day the manifest declares as the bot's threshold.
-            /// Declared only: nothing pauses or stops a bot on it yet. Unset when the
-            /// manifest declares none.
+            /// Historical daily-loss threshold declared by an earlier saved version.
+            /// Daily-loss protection is unavailable. A manifest declaring this field
+            /// fails validation and must be edited before a new deployment.
             ///
             /// Field 4: `daily_loss_threshold`
             #[must_use]
@@ -41647,6 +42819,12 @@ pub mod __buffa {
             ///
             /// Field 7: `maximum`
             pub maximum: &'a str,
+            /// Whether the bot spends this amount, per order or in total. Set only on
+            /// quote settings, which then have a minimum above 0, and a per-order one
+            /// a maximum. SPEND_UNSPECIFIED for a setting the bot doesn't spend.
+            ///
+            /// Field 8: `spend`
+            pub spend: ::buffa::EnumValue<super::super::setting_field::Spend>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SettingFieldView<'a> {
@@ -41729,6 +42907,15 @@ pub mod __buffa {
                         )?;
                         view.maximum = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.spend = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -41765,6 +42952,7 @@ pub mod __buffa {
                     default_value: self.default_value.to_string(),
                     minimum: self.minimum.to_string(),
                     maximum: self.maximum.to_string(),
+                    spend: self.spend,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -41811,6 +42999,12 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::string_encoded_len(&self.maximum) as u32;
                 }
+                {
+                    let val = self.spend.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -41842,6 +43036,12 @@ pub mod __buffa {
                 }
                 if !self.maximum.is_empty() {
                     ::buffa::types::put_string_field(7u32, &self.maximum, buf);
+                }
+                {
+                    let val = self.spend.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(8u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -41884,6 +43084,9 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.maximum) {
                     __map.serialize_entry("maximum", self.maximum)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.spend) {
+                    __map.serialize_entry("spend", &self.spend)?;
                 }
                 __map.end()
             }
@@ -42028,6 +43231,17 @@ pub mod __buffa {
             #[must_use]
             pub fn maximum(&self) -> &'_ str {
                 self.0.reborrow().maximum
+            }
+            /// Whether the bot spends this amount, per order or in total. Set only on
+            /// quote settings, which then have a minimum above 0, and a per-order one
+            /// a maximum. SPEND_UNSPECIFIED for a setting the bot doesn't spend.
+            ///
+            /// Field 8: `spend`
+            #[must_use]
+            pub fn spend(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::setting_field::Spend> {
+                self.0.reborrow().spend
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<SettingFieldView<'static>>>
@@ -48153,6 +49367,28 @@ pub mod __buffa {
             pub not_backtestable_reason: ::buffa::EnumValue<
                 super::super::NotBacktestableReason,
             >,
+            /// The settings the backtest was started with, as resolved when it was
+            /// started: every setting of the version's settings form, in form order,
+            /// with its default where the request left it out, each decimal in
+            /// canonical form, without leading zeros or trailing fractional zeros. Set
+            /// whatever the status. Only a DONE backtest tested them: whether a deploy's
+            /// settings were tested is ExplainStrategyResponse.backtest. Each value
+            /// carries name and value only.
+            ///
+            /// Field 11: `settings`
+            pub settings: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SettingValueView<'a>,
+            >,
+            /// The simulated account's starting balances, as resolved when the
+            /// backtest was started: one per asset, sorted by asset, each amount in
+            /// canonical form. Set whatever the status.
+            ///
+            /// Field 12: `initial_balances`
+            pub initial_balances: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::MoneyView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BacktestView<'a> {
@@ -48332,6 +49568,36 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.settings
+                            .push(
+                                <super::super::__buffa::view::SettingValueView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.initial_balances
+                            .push(
+                                <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -48393,6 +49659,16 @@ pub mod __buffa {
                     failure: self.failure.to_string(),
                     attempts: self.attempts,
                     not_backtestable_reason: self.not_backtestable_reason,
+                    settings: self
+                        .settings
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    initial_balances: self
+                        .initial_balances
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -48470,6 +49746,22 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                for v in &self.settings {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.initial_balances {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -48536,6 +49828,22 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(10u32, val, buf);
                     }
+                }
+                for v in &self.settings {
+                    ::buffa::types::put_len_delimited_header(
+                        11u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.initial_balances {
+                    ::buffa::types::put_len_delimited_header(
+                        12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -48615,6 +49923,12 @@ pub mod __buffa {
                             "notBacktestableReason",
                             &self.not_backtestable_reason,
                         )?;
+                }
+                if !self.settings.is_empty() {
+                    __map.serialize_entry("settings", &*self.settings)?;
+                }
+                if !self.initial_balances.is_empty() {
+                    __map.serialize_entry("initialBalances", &*self.initial_balances)?;
                 }
                 __map.end()
             }
@@ -48797,6 +50111,35 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::NotBacktestableReason> {
                 self.0.reborrow().not_backtestable_reason
             }
+            /// The settings the backtest was started with, as resolved when it was
+            /// started: every setting of the version's settings form, in form order,
+            /// with its default where the request left it out, each decimal in
+            /// canonical form, without leading zeros or trailing fractional zeros. Set
+            /// whatever the status. Only a DONE backtest tested them: whether a deploy's
+            /// settings were tested is ExplainStrategyResponse.backtest. Each value
+            /// carries name and value only.
+            ///
+            /// Field 11: `settings`
+            #[must_use]
+            pub fn settings(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SettingValueView<'_>,
+            > {
+                &self.0.reborrow().settings
+            }
+            /// The simulated account's starting balances, as resolved when the
+            /// backtest was started: one per asset, sorted by asset, each amount in
+            /// canonical form. Set whatever the status.
+            ///
+            /// Field 12: `initial_balances`
+            #[must_use]
+            pub fn initial_balances(
+                &self,
+            ) -> &::buffa::RepeatedView<'_, super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().initial_balances
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<BacktestView<'static>>>
         for BacktestOwnedView {
@@ -48852,7 +50195,8 @@ pub mod __buffa {
         /// - effective settings: every setting of the version's settings form, by
         ///   name, with its default value where the request leaves it out;
         /// - effective initial balances: initial_balances, or when it is empty,
-        ///   1,000 of the bot's quote asset; one per asset, sorted by asset;
+        ///   1,000 of the bot's quote asset, or the funding its settings require when
+        ///   that is more (see initial_balances); one per asset, sorted by asset;
         /// - every decimal in its canonical form, without leading zeros or trailing
         ///   fractional zeros, so "50", "50.0" and "050" are the same amount.
         #[derive(Clone, Debug, Default)]
@@ -48876,7 +50220,11 @@ pub mod __buffa {
             /// alone 104, and on an hourly series with an hourly schedule 208, though
             /// either of those alone keeps 365 days. Only those calls are sized: calls
             /// the bot gets from its orders and price levels can still take a backtest
-            /// past its calls, as can a bot too busy for even one day.
+            /// past its calls, as can a bot too busy for even one day. Unset also keeps
+            /// the candles the backtest reads within its 2,000,000, each candle series
+            /// keeping 10,000 for its warm-up: a bot called more often than hourly, by
+            /// its schedule or on minute candles, fills on minute candles, so on eight
+            /// markets a 30-minute schedule gets 166 days.
             ///
             /// Field 2: `start_time`
             pub start_time: ::buffa::MessageFieldView<
@@ -48899,11 +50247,14 @@ pub mod __buffa {
             >,
             /// Starting balances of the simulated account, one per asset of the bot's
             /// markets, each amount more than 0: a zero or negative amount is
-            /// FUNDING_INVALID. Empty, whether left out or sent as an empty list, means
-            /// 1,000 of the bot's quote asset, for example 1000 USDT, whatever its
-            /// settings, such as a budget that is the amount of each buy. Part of the
-            /// backtest's identity: the same run with other balances is another
-            /// backtest.
+            /// FUNDING_INVALID. When the settings spend (SettingField.spend), the quote
+            /// asset's balance must be at least the funding a deploy of them requires
+            /// (ExplainStrategyResponse.required_funding), or it is
+            /// FUNDING_BELOW_SPEND; balances without the quote asset hold none of it.
+            /// Empty, whether left out or sent as an empty list, means 1,000 of the
+            /// bot's quote asset, for example 1000 USDT, or that required funding when
+            /// it is more. Part of the backtest's identity: the same run with other
+            /// balances is another backtest.
             ///
             /// Field 5: `initial_balances`
             pub initial_balances: ::buffa::RepeatedView<
@@ -49372,7 +50723,11 @@ pub mod __buffa {
             /// alone 104, and on an hourly series with an hourly schedule 208, though
             /// either of those alone keeps 365 days. Only those calls are sized: calls
             /// the bot gets from its orders and price levels can still take a backtest
-            /// past its calls, as can a bot too busy for even one day.
+            /// past its calls, as can a bot too busy for even one day. Unset also keeps
+            /// the candles the backtest reads within its 2,000,000, each candle series
+            /// keeping 10,000 for its warm-up: a bot called more often than hourly, by
+            /// its schedule or on minute candles, fills on minute candles, so on eight
+            /// markets a 30-minute schedule gets 166 days.
             ///
             /// Field 2: `start_time`
             #[must_use]
@@ -49410,11 +50765,14 @@ pub mod __buffa {
             }
             /// Starting balances of the simulated account, one per asset of the bot's
             /// markets, each amount more than 0: a zero or negative amount is
-            /// FUNDING_INVALID. Empty, whether left out or sent as an empty list, means
-            /// 1,000 of the bot's quote asset, for example 1000 USDT, whatever its
-            /// settings, such as a budget that is the amount of each buy. Part of the
-            /// backtest's identity: the same run with other balances is another
-            /// backtest.
+            /// FUNDING_INVALID. When the settings spend (SettingField.spend), the quote
+            /// asset's balance must be at least the funding a deploy of them requires
+            /// (ExplainStrategyResponse.required_funding), or it is
+            /// FUNDING_BELOW_SPEND; balances without the quote asset hold none of it.
+            /// Empty, whether left out or sent as an empty list, means 1,000 of the
+            /// bot's quote asset, for example 1000 USDT, or that required funding when
+            /// it is more. Part of the backtest's identity: the same run with other
+            /// balances is another backtest.
             ///
             /// Field 5: `initial_balances`
             #[must_use]
@@ -51882,13 +53240,23 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// ExplainStrategyRequest asks for the review summary of a version.
+        /// ExplainStrategyRequest asks for the review summary of a version with
+        /// given settings.
         #[derive(Clone, Debug, Default)]
         pub struct ExplainStrategyRequestView<'a> {
             /// Version to explain.
             ///
             /// Field 1: `version_id`
             pub version_id: &'a str,
+            /// Values for the version's settings form, at most 64, each setting once,
+            /// checked as ProposeDeploy checks them. Settings left out take their
+            /// default value, so an empty list explains the default settings.
+            ///
+            /// Field 2: `settings`
+            pub settings: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SettingValueView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ExplainStrategyRequestView<'a> {
@@ -51929,6 +53297,21 @@ pub mod __buffa {
                         )?;
                         view.version_id = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.settings
+                            .push(
+                                <super::super::__buffa::view::SettingValueView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -51959,6 +53342,11 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ExplainStrategyRequest {
                     version_id: self.version_id.to_string(),
+                    settings: self
+                        .settings
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -51969,7 +53357,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for ExplainStrategyRequestView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -51979,19 +53367,35 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.version_id)
                                 as u32;
                 }
+                for v in &self.settings {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 if !self.version_id.is_empty() {
                     ::buffa::types::put_string_field(1u32, &self.version_id, buf);
+                }
+                for v in &self.settings {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -52016,6 +53420,9 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.version_id) {
                     __map.serialize_entry("versionId", self.version_id)?;
+                }
+                if !self.settings.is_empty() {
+                    __map.serialize_entry("settings", &*self.settings)?;
                 }
                 __map.end()
             }
@@ -52120,6 +53527,20 @@ pub mod __buffa {
             pub fn version_id(&self) -> &'_ str {
                 self.0.reborrow().version_id
             }
+            /// Values for the version's settings form, at most 64, each setting once,
+            /// checked as ProposeDeploy checks them. Settings left out take their
+            /// default value, so an empty list explains the default settings.
+            ///
+            /// Field 2: `settings`
+            #[must_use]
+            pub fn settings(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SettingValueView<'_>,
+            > {
+                &self.0.reborrow().settings
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<ExplainStrategyRequestView<'static>>,
@@ -52186,9 +53607,13 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::ScenarioSummaryView<'a>,
             >,
-            /// The latest eligible completed backtest with the default settings: the
-            /// caller's own, finished and within retention. Omitted when there is none;
-            /// backtest_absent_reason then says why.
+            /// The latest eligible completed backtest with exactly the effective
+            /// settings: the caller's own, of this version, finished and within
+            /// retention, whose settings equal effective_settings name for name, each
+            /// decimal compared in canonical form. Its starting balances are not part
+            /// of the match. It is the backtest ProposeDeploy attaches to a proposal of
+            /// these settings. Omitted when there is none; backtest_absent_reason then
+            /// says why.
             ///
             /// Field 5: `backtest`
             pub backtest: ::buffa::MessageFieldView<
@@ -52209,6 +53634,29 @@ pub mod __buffa {
             ///
             /// Field 8: `limitations`
             pub limitations: ::buffa::RepeatedView<'a, &'a str>,
+            /// The effective settings explained: every setting of the settings form, in
+            /// form order, with its default where the request left it out, each decimal
+            /// in canonical form. backtest is the backtest of these settings. Each value
+            /// carries name and value only. Empty when a setting has neither a value nor
+            /// a default: such settings match no backtest.
+            ///
+            /// Field 9: `effective_settings`
+            pub effective_settings: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SettingValueView<'a>,
+            >,
+            /// The least funding of the quote asset the effective settings need: the
+            /// total spend setting's value, or without one the largest per-order spend
+            /// setting's value (SettingField.spend), plus the most an order's fee can
+            /// hold on the bot's markets, rounded up to the quote asset's decimals.
+            /// A limit buy holds its value plus that fee, so the funding covers it.
+            /// ProposeDeploy refuses less as FUNDING_BELOW_SPEND. Unset when no
+            /// setting is a spend, or when a setting has neither a value nor a default.
+            ///
+            /// Field 10: `required_funding`
+            pub required_funding: ::buffa::MessageFieldView<
+                super::super::__buffa::view::MoneyView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ExplainStrategyResponseView<'a> {
@@ -52308,6 +53756,31 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.required_funding.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.required_funding = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -52351,6 +53824,21 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
                         view.limitations.push(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.effective_settings
+                            .push(
+                                <super::super::__buffa::view::SettingValueView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -52415,6 +53903,19 @@ pub mod __buffa {
                         .iter()
                         .map(|s| s.to_string())
                         .collect(),
+                    effective_settings: self
+                        .effective_settings
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    required_funding: match self.required_funding.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Money,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -52480,6 +53981,22 @@ pub mod __buffa {
                 for v in &self.limitations {
                     size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
+                for v in &self.effective_settings {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.required_funding.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.required_funding.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -52539,6 +54056,22 @@ pub mod __buffa {
                 for v in &self.limitations {
                     ::buffa::types::put_string_field(8u32, v, buf);
                 }
+                for v in &self.effective_settings {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.required_funding.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        10u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.required_funding.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -52597,6 +54130,21 @@ pub mod __buffa {
                 }
                 if !self.limitations.is_empty() {
                     __map.serialize_entry("limitations", &*self.limitations)?;
+                }
+                if !self.effective_settings.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "effectiveSettings",
+                            &*self.effective_settings,
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .required_funding
+                        .as_option()
+                    {
+                        __map.serialize_entry("requiredFunding", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -52738,9 +54286,13 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().scenarios
             }
-            /// The latest eligible completed backtest with the default settings: the
-            /// caller's own, finished and within retention. Omitted when there is none;
-            /// backtest_absent_reason then says why.
+            /// The latest eligible completed backtest with exactly the effective
+            /// settings: the caller's own, of this version, finished and within
+            /// retention, whose settings equal effective_settings name for name, each
+            /// decimal compared in canonical form. Its starting balances are not part
+            /// of the match. It is the backtest ProposeDeploy attaches to a proposal of
+            /// these settings. Omitted when there is none; backtest_absent_reason then
+            /// says why.
             ///
             /// Field 5: `backtest`
             #[must_use]
@@ -52774,6 +54326,37 @@ pub mod __buffa {
             #[must_use]
             pub fn limitations(&self) -> &::buffa::RepeatedView<'_, &'_ str> {
                 &self.0.reborrow().limitations
+            }
+            /// The effective settings explained: every setting of the settings form, in
+            /// form order, with its default where the request left it out, each decimal
+            /// in canonical form. backtest is the backtest of these settings. Each value
+            /// carries name and value only. Empty when a setting has neither a value nor
+            /// a default: such settings match no backtest.
+            ///
+            /// Field 9: `effective_settings`
+            #[must_use]
+            pub fn effective_settings(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SettingValueView<'_>,
+            > {
+                &self.0.reborrow().effective_settings
+            }
+            /// The least funding of the quote asset the effective settings need: the
+            /// total spend setting's value, or without one the largest per-order spend
+            /// setting's value (SettingField.spend), plus the most an order's fee can
+            /// hold on the bot's markets, rounded up to the quote asset's decimals.
+            /// A limit buy holds its value plus that fee, so the funding covers it.
+            /// ProposeDeploy refuses less as FUNDING_BELOW_SPEND. Unset when no
+            /// setting is a spend, or when a setting has neither a value nor a default.
+            ///
+            /// Field 10: `required_funding`
+            #[must_use]
+            pub fn required_funding(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().required_funding
             }
         }
         impl ::core::convert::From<
@@ -53262,6 +54845,14 @@ pub mod __buffa {
             pub not_backtestable_reason: ::buffa::EnumValue<
                 super::super::NotBacktestableReason,
             >,
+            /// The least funding of the quote asset the proposal's settings need, as
+            /// ExplainStrategy computes it; the proposal's funding covers it. Unset when
+            /// no setting is a spend.
+            ///
+            /// Field 12: `required_funding`
+            pub required_funding: ::buffa::MessageFieldView<
+                super::super::__buffa::view::MoneyView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for DeployProposalSummaryView<'a> {
@@ -53398,6 +54989,31 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.required_funding.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.required_funding = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -53490,6 +55106,14 @@ pub mod __buffa {
                     strategy_id: self.strategy_id,
                     revision: self.revision,
                     not_backtestable_reason: self.not_backtestable_reason,
+                    required_funding: match self.required_funding.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Money,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -53570,6 +55194,14 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.required_funding.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.required_funding.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -53640,6 +55272,14 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(11u32, val, buf);
                     }
+                }
+                if self.required_funding.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.required_funding.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -53728,6 +55368,14 @@ pub mod __buffa {
                             "notBacktestableReason",
                             &self.not_backtestable_reason,
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .required_funding
+                        .as_option()
+                    {
+                        __map.serialize_entry("requiredFunding", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -53921,6 +55569,17 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::NotBacktestableReason> {
                 self.0.reborrow().not_backtestable_reason
+            }
+            /// The least funding of the quote asset the proposal's settings need, as
+            /// ExplainStrategy computes it; the proposal's funding covers it. Unset when
+            /// no setting is a spend.
+            ///
+            /// Field 12: `required_funding`
+            #[must_use]
+            pub fn required_funding(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().required_funding
             }
         }
         impl ::core::convert::From<
@@ -54510,7 +56169,7 @@ pub mod __buffa {
             pub proposal_id: u64,
             /// The website page where the user reviews the proposal and deploys it.
             /// Its path names the proposal by its public ID in base58, as the website
-            /// shows every ID, for example <https://…/bots/deploy/<base58> proposal ID\>.
+            /// shows every ID, for example /bots/deploy/prop_2L.
             ///
             /// Field 2: `deploy_url`
             pub deploy_url: &'a str,
@@ -54891,7 +56550,7 @@ pub mod __buffa {
             }
             /// The website page where the user reviews the proposal and deploys it.
             /// Its path names the proposal by its public ID in base58, as the website
-            /// shows every ID, for example <https://…/bots/deploy/<base58> proposal ID\>.
+            /// shows every ID, for example /bots/deploy/prop_2L.
             ///
             /// Field 2: `deploy_url`
             #[must_use]
@@ -58460,13 +60119,18 @@ pub mod __buffa {
             >,
             /// Share of the time since the bot was first deployed during which it was
             /// running, as an exact decimal from 0 to 1 rounded to 6 decimal places,
-            /// for example "0.9875". A bot runs from each start to the stop the user
-            /// recorded; time it spent paused counts as running. Empty before the bot
-            /// first starts.
+            /// for example "0.9875". Each deployment of the bot runs from the moment its
+            /// start completes and the bot first runs, never from a start that failed
+            /// before it ran, until the stop the user recorded. Time it spent paused
+            /// after it ran counts as running. A bot whose start failed before it ever
+            /// ran has run for no time and reads "0". Empty before the bot first starts.
             ///
             /// Field 13: `uptime_ratio`
             pub uptime_ratio: &'a str,
-            /// When the bot last started running. Set only while it is RUNNING.
+            /// When the bot started running: the moment its current deployment's start
+            /// completed and it first ran. After a failed start that a later start
+            /// fixed, it is that later start, not the failed one. Set only while it is
+            /// RUNNING.
             ///
             /// Field 14: `running_since`
             pub running_since: ::buffa::MessageFieldView<
@@ -59308,16 +60972,21 @@ pub mod __buffa {
             }
             /// Share of the time since the bot was first deployed during which it was
             /// running, as an exact decimal from 0 to 1 rounded to 6 decimal places,
-            /// for example "0.9875". A bot runs from each start to the stop the user
-            /// recorded; time it spent paused counts as running. Empty before the bot
-            /// first starts.
+            /// for example "0.9875". Each deployment of the bot runs from the moment its
+            /// start completes and the bot first runs, never from a start that failed
+            /// before it ran, until the stop the user recorded. Time it spent paused
+            /// after it ran counts as running. A bot whose start failed before it ever
+            /// ran has run for no time and reads "0". Empty before the bot first starts.
             ///
             /// Field 13: `uptime_ratio`
             #[must_use]
             pub fn uptime_ratio(&self) -> &'_ str {
                 self.0.reborrow().uptime_ratio
             }
-            /// When the bot last started running. Set only while it is RUNNING.
+            /// When the bot started running: the moment its current deployment's start
+            /// completed and it first ran. After a failed start that a later start
+            /// fixed, it is that later start, not the failed one. Set only while it is
+            /// RUNNING.
             ///
             /// Field 14: `running_since`
             #[must_use]
@@ -62950,6 +64619,626 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// ResumeBotRequest resumes one paused bot.
+        #[derive(Clone, Debug, Default)]
+        pub struct ResumeBotRequestView<'a> {
+            /// Public bot ID.
+            ///
+            /// Field 1: `bot_id`
+            pub bot_id: u64,
+            /// Client-chosen key, unique per caller, that makes the call idempotent: the
+            /// same key and request return the same resume, of the bot's run and pause
+            /// the first call resumed, with the bot's status as it stands now, and never
+            /// resume the bot a second time; another request with the same key, a
+            /// StopBot's included, is IDEMPOTENCY_CONFLICT. Required.
+            ///
+            /// Field 2: `idempotency_key`
+            pub idempotency_key: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ResumeBotRequestView<'a> {
+            type Owned = super::super::ResumeBotRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.bot_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.idempotency_key = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ResumeBotRequest {
+                    bot_id: self.bot_id,
+                    idempotency_key: self.idempotency_key.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ResumeBotRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.bot_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.idempotency_key.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.idempotency_key)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.bot_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.bot_id, buf);
+                }
+                if !self.idempotency_key.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.idempotency_key, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ResumeBotRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.bot_id) {
+                    __map
+                        .serialize_entry(
+                            "botId",
+                            &::buffa::json_helpers::ProtoJson(&self.bot_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.idempotency_key) {
+                    __map.serialize_entry("idempotencyKey", self.idempotency_key)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ResumeBotRequestView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "ResumeBotRequest";
+            const FULL_NAME: &'static str = "strategies.v1.ResumeBotRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotRequest";
+        }
+        ::buffa::impl_default_view_instance!(ResumeBotRequestView);
+        ::buffa::impl_view_reborrow!(ResumeBotRequestView);
+        /** Self-contained, `'static` owned view of a `ResumeBotRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ResumeBotRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ResumeBotRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ResumeBotRequestOwnedView(
+            ::buffa::OwnedView<ResumeBotRequestView<'static>>,
+        );
+        impl ResumeBotRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ResumeBotRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ResumeBotRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ResumeBotRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public bot ID.
+            ///
+            /// Field 1: `bot_id`
+            #[must_use]
+            pub fn bot_id(&self) -> u64 {
+                self.0.reborrow().bot_id
+            }
+            /// Client-chosen key, unique per caller, that makes the call idempotent: the
+            /// same key and request return the same resume, of the bot's run and pause
+            /// the first call resumed, with the bot's status as it stands now, and never
+            /// resume the bot a second time; another request with the same key, a
+            /// StopBot's included, is IDEMPOTENCY_CONFLICT. Required.
+            ///
+            /// Field 2: `idempotency_key`
+            #[must_use]
+            pub fn idempotency_key(&self) -> &'_ str {
+                self.0.reborrow().idempotency_key
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<ResumeBotRequestView<'static>>>
+        for ResumeBotRequestOwnedView {
+            fn from(inner: ::buffa::OwnedView<ResumeBotRequestView<'static>>) -> Self {
+                ResumeBotRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ResumeBotRequestOwnedView>
+        for ::buffa::OwnedView<ResumeBotRequestView<'static>> {
+            fn from(wrapper: ResumeBotRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<ResumeBotRequestView<'static>>>
+        for ResumeBotRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<ResumeBotRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ResumeBotRequest {
+            type View<'a> = ResumeBotRequestView<'a>;
+            type ViewHandle = ResumeBotRequestOwnedView;
+        }
+        impl ::serde::Serialize for ResumeBotRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ResumeBotResponse is the resumed bot.
+        #[derive(Clone, Debug, Default)]
+        pub struct ResumeBotResponseView<'a> {
+            /// The resumed bot: its ID, name, subaccount, version, creation time and
+            /// status. It reads PAUSED until the bot's resumption has been reported to
+            /// the service, and RUNNING after; STOPPING or STOPPED once a stop
+            /// followed. GetBot reads the rest of the bot.
+            ///
+            /// Field 1: `bot`
+            pub bot: ::buffa::MessageFieldView<super::super::__buffa::view::BotView<'a>>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ResumeBotResponseView<'a> {
+            type Owned = super::super::ResumeBotResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.bot.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.bot = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ResumeBotResponse {
+                    bot: match self.bot.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Bot,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ResumeBotResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.bot.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.bot.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.bot.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.bot.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ResumeBotResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self.bot.as_option() {
+                        __map.serialize_entry("bot", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ResumeBotResponseView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "ResumeBotResponse";
+            const FULL_NAME: &'static str = "strategies.v1.ResumeBotResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.ResumeBotResponse";
+        }
+        ::buffa::impl_default_view_instance!(ResumeBotResponseView);
+        ::buffa::impl_view_reborrow!(ResumeBotResponseView);
+        /** Self-contained, `'static` owned view of a `ResumeBotResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ResumeBotResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ResumeBotResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ResumeBotResponseOwnedView(
+            ::buffa::OwnedView<ResumeBotResponseView<'static>>,
+        );
+        impl ResumeBotResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ResumeBotResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ResumeBotResponseOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ResumeBotResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ResumeBotResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ResumeBotResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The resumed bot: its ID, name, subaccount, version, creation time and
+            /// status. It reads PAUSED until the bot's resumption has been reported to
+            /// the service, and RUNNING after; STOPPING or STOPPED once a stop
+            /// followed. GetBot reads the rest of the bot.
+            ///
+            /// Field 1: `bot`
+            #[must_use]
+            pub fn bot(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::BotView<'_>> {
+                &self.0.reborrow().bot
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<ResumeBotResponseView<'static>>>
+        for ResumeBotResponseOwnedView {
+            fn from(inner: ::buffa::OwnedView<ResumeBotResponseView<'static>>) -> Self {
+                ResumeBotResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ResumeBotResponseOwnedView>
+        for ::buffa::OwnedView<ResumeBotResponseView<'static>> {
+            fn from(wrapper: ResumeBotResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<ResumeBotResponseView<'static>>>
+        for ResumeBotResponseOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<ResumeBotResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ResumeBotResponse {
+            type View<'a> = ResumeBotResponseView<'a>;
+            type ViewHandle = ResumeBotResponseOwnedView;
+        }
+        impl ::serde::Serialize for ResumeBotResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// BotFundsReturn is one return of a stopped bot's available balances to its
         /// owner's main account.
         #[derive(Clone, Debug, Default)]
@@ -63570,7 +65859,7 @@ pub mod __buffa {
             /// Field 1: `bot_id`
             pub bot_id: u64,
             /// Client-chosen key, unique per caller, that makes the call idempotent: the
-            /// same key and bot return the same return, as it stands now, and never
+            /// same key and bot return the same processing receipt and never
             /// start a second one; the same key for another bot is
             /// IDEMPOTENCY_CONFLICT. Required.
             ///
@@ -63829,7 +66118,7 @@ pub mod __buffa {
                 self.0.reborrow().bot_id
             }
             /// Client-chosen key, unique per caller, that makes the call idempotent: the
-            /// same key and bot return the same return, as it stands now, and never
+            /// same key and bot return the same processing receipt and never
             /// start a second one; the same key for another bot is
             /// IDEMPOTENCY_CONFLICT. Required.
             ///
@@ -63876,8 +66165,8 @@ pub mod __buffa {
         /// ReturnBotFundsResponse is the return the call started or joined.
         #[derive(Clone, Debug, Default)]
         pub struct ReturnBotFundsResponseView<'a> {
-            /// The return. It reads RETURN_PROCESSING while anything stays on the bot's
-            /// subaccount, then RETURN_COMPLETED.
+            /// Receipt issued when the request was recorded, with RETURN_PROCESSING
+            /// and a return_id. Read the current outcome with GetBotFundsReturn.
             ///
             /// Field 1: `funds_return`
             pub funds_return: ::buffa::MessageFieldView<
@@ -64144,8 +66433,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The return. It reads RETURN_PROCESSING while anything stays on the bot's
-            /// subaccount, then RETURN_COMPLETED.
+            /// Receipt issued when the request was recorded, with RETURN_PROCESSING
+            /// and a return_id. Read the current outcome with GetBotFundsReturn.
             ///
             /// Field 1: `funds_return`
             #[must_use]
@@ -64201,8 +66490,11 @@ pub mod __buffa {
             ///
             /// Field 1: `return_id`
             pub return_id: u64,
-            /// Public bot ID: reads the bot's latest return, the one requested last,
-            /// such as to show it again after a page reload.
+            /// Public bot ID: reads the bot's latest return that has started, the one
+            /// requested last, such as to show it again after a page reload. A return
+            /// that hasn't started yet, usually for a few seconds after ReturnBotFunds
+            /// answers it, or that ended with nothing to return before it started, is
+            /// skipped: read it by its return_id.
             ///
             /// Field 2: `bot_id`
             pub bot_id: u64,
@@ -64461,8 +66753,11 @@ pub mod __buffa {
             pub fn return_id(&self) -> u64 {
                 self.0.reborrow().return_id
             }
-            /// Public bot ID: reads the bot's latest return, the one requested last,
-            /// such as to show it again after a page reload.
+            /// Public bot ID: reads the bot's latest return that has started, the one
+            /// requested last, such as to show it again after a page reload. A return
+            /// that hasn't started yet, usually for a few seconds after ReturnBotFunds
+            /// answers it, or that ended with nothing to return before it started, is
+            /// skipped: read it by its return_id.
             ///
             /// Field 2: `bot_id`
             #[must_use]
@@ -64870,6 +67165,13 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::BotErrorView<'a>,
             >,
+            /// The version of the bot as this response shows it. It grows with each
+            /// change of the bot, decisions and errors included, and never repeats:
+            /// a BotUpdate on the bot's private channel at a higher version is newer
+            /// than this response, one at the same or a lower version is not.
+            ///
+            /// Field 8: `version`
+            pub version: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetBotResponseView<'a> {
@@ -64952,6 +67254,13 @@ pub mod __buffa {
                                 );
                             }
                         }
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.version = ::buffa::types::decode_uint64(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -65058,6 +67367,7 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    version: self.version,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -65112,6 +67422,11 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.version != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.version) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -65163,6 +67478,9 @@ pub mod __buffa {
                     );
                     v.write_to(__cache, buf);
                 }
+                if self.version != 0u64 {
+                    ::buffa::types::put_uint64_field(8u32, self.version, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -65205,6 +67523,13 @@ pub mod __buffa {
                 }
                 if !self.errors.is_empty() {
                     __map.serialize_entry("errors", &*self.errors)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.version) {
+                    __map
+                        .serialize_entry(
+                            "version",
+                            &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
                 }
                 __map.end()
             }
@@ -65362,6 +67687,16 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().errors
             }
+            /// The version of the bot as this response shows it. It grows with each
+            /// change of the bot, decisions and errors included, and never repeats:
+            /// a BotUpdate on the bot's private channel at a higher version is newer
+            /// than this response, one at the same or a lower version is not.
+            ///
+            /// Field 8: `version`
+            #[must_use]
+            pub fn version(&self) -> u64 {
+                self.0.reborrow().version
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<GetBotResponseView<'static>>>
         for GetBotResponseOwnedView {
@@ -65386,6 +67721,465 @@ pub mod __buffa {
             type ViewHandle = GetBotResponseOwnedView;
         }
         impl ::serde::Serialize for GetBotResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BotUpdate is a bot as GetBot shows it, sent on the bot's private channel
+        /// each time it changes. Each update is the whole of what it carries, not a
+        /// change to apply: keep the one with the highest version, GetBot's version
+        /// included, and ignore one at the same or a lower version. The channel is
+        /// per subaccount, and a later bot can take the subaccount over: an update
+        /// for another bot_id is not about the bot shown.
+        #[derive(Clone, Debug, Default)]
+        pub struct BotUpdateView<'a> {
+            /// The bot, as GetBotResponse.bot.
+            ///
+            /// Field 1: `bot`
+            pub bot: ::buffa::MessageFieldView<super::super::__buffa::view::BotView<'a>>,
+            /// Its last decisions, newest first, from the run it is on now: at most 20,
+            /// fewer when they are large, as GetBotResponse.decisions, but without
+            /// their logs, which are always empty here. A higher version can mean new
+            /// log lines: read them with ListBotLogs.
+            ///
+            /// Field 2: `decisions`
+            pub decisions: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::BotDecisionView<'a>,
+            >,
+            /// Its last errors, newest first, from the run it is on now: at most 20,
+            /// as GetBotResponse.errors.
+            ///
+            /// Field 3: `errors`
+            pub errors: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::BotErrorView<'a>,
+            >,
+            /// The bot's version, as GetBotResponse.version: it grows with each change
+            /// and never repeats.
+            ///
+            /// Field 4: `version`
+            pub version: u64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BotUpdateView<'a> {
+            type Owned = super::super::BotUpdate;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.bot.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.bot = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.version = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.decisions
+                            .push(
+                                <super::super::__buffa::view::BotDecisionView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.errors
+                            .push(
+                                <super::super::__buffa::view::BotErrorView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::BotUpdate, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::BotUpdate, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BotUpdate {
+                    bot: match self.bot.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Bot,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    decisions: self
+                        .decisions
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    errors: self
+                        .errors
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    version: self.version,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BotUpdateView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.bot.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.bot.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.decisions {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.errors {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.version != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.version) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.bot.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.bot.write_to(__cache, buf);
+                }
+                for v in &self.decisions {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.errors {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.version != 0u64 {
+                    ::buffa::types::put_uint64_field(4u32, self.version, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BotUpdateView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self.bot.as_option() {
+                        __map.serialize_entry("bot", __v)?;
+                    }
+                }
+                if !self.decisions.is_empty() {
+                    __map.serialize_entry("decisions", &*self.decisions)?;
+                }
+                if !self.errors.is_empty() {
+                    __map.serialize_entry("errors", &*self.errors)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.version) {
+                    __map
+                        .serialize_entry(
+                            "version",
+                            &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BotUpdateView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "BotUpdate";
+            const FULL_NAME: &'static str = "strategies.v1.BotUpdate";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotUpdate";
+        }
+        ::buffa::impl_default_view_instance!(BotUpdateView);
+        ::buffa::impl_view_reborrow!(BotUpdateView);
+        /** Self-contained, `'static` owned view of a `BotUpdate` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BotUpdateView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BotUpdateView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BotUpdateOwnedView(::buffa::OwnedView<BotUpdateView<'static>>);
+        impl BotUpdateOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotUpdateOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotUpdateOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BotUpdate,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotUpdateOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`BotUpdateView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BotUpdateView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::BotUpdate, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The bot, as GetBotResponse.bot.
+            ///
+            /// Field 1: `bot`
+            #[must_use]
+            pub fn bot(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::BotView<'_>> {
+                &self.0.reborrow().bot
+            }
+            /// Its last decisions, newest first, from the run it is on now: at most 20,
+            /// fewer when they are large, as GetBotResponse.decisions, but without
+            /// their logs, which are always empty here. A higher version can mean new
+            /// log lines: read them with ListBotLogs.
+            ///
+            /// Field 2: `decisions`
+            #[must_use]
+            pub fn decisions(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::BotDecisionView<'_>,
+            > {
+                &self.0.reborrow().decisions
+            }
+            /// Its last errors, newest first, from the run it is on now: at most 20,
+            /// as GetBotResponse.errors.
+            ///
+            /// Field 3: `errors`
+            #[must_use]
+            pub fn errors(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::BotErrorView<'_>,
+            > {
+                &self.0.reborrow().errors
+            }
+            /// The bot's version, as GetBotResponse.version: it grows with each change
+            /// and never repeats.
+            ///
+            /// Field 4: `version`
+            #[must_use]
+            pub fn version(&self) -> u64 {
+                self.0.reborrow().version
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<BotUpdateView<'static>>>
+        for BotUpdateOwnedView {
+            fn from(inner: ::buffa::OwnedView<BotUpdateView<'static>>) -> Self {
+                BotUpdateOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BotUpdateOwnedView>
+        for ::buffa::OwnedView<BotUpdateView<'static>> {
+            fn from(wrapper: BotUpdateOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<BotUpdateView<'static>>>
+        for BotUpdateOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<BotUpdateView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BotUpdate {
+            type View<'a> = BotUpdateView<'a>;
+            type ViewHandle = BotUpdateOwnedView;
+        }
+        impl ::serde::Serialize for BotUpdateOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -80124,6 +82918,21 @@ pub mod __buffa {
             pub finished_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// The settings the backtest was started with, as Backtest.settings gives
+            /// them, whatever its status. Only a DONE backtest tested them.
+            ///
+            /// Field 7: `settings`
+            pub settings: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SettingValueView<'a>,
+            >,
+            /// Its starting balances, as Backtest.initial_balances gives them.
+            ///
+            /// Field 8: `initial_balances`
+            pub initial_balances: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::MoneyView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for StrategyBacktestView<'a> {
@@ -80271,6 +83080,36 @@ pub mod __buffa {
                             }
                         }
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.settings
+                            .push(
+                                <super::super::__buffa::view::SettingValueView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.initial_balances
+                            .push(
+                                <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -80334,6 +83173,16 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    settings: self
+                        .settings
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    initial_balances: self
+                        .initial_balances
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -80391,6 +83240,22 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                for v in &self.settings {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.initial_balances {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -80439,6 +83304,22 @@ pub mod __buffa {
                         buf,
                     );
                     self.finished_at.write_to(__cache, buf);
+                }
+                for v in &self.settings {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.initial_balances {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -80496,6 +83377,12 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("finishedAt", __v)?;
                     }
+                }
+                if !self.settings.is_empty() {
+                    __map.serialize_entry("settings", &*self.settings)?;
+                }
+                if !self.initial_balances.is_empty() {
+                    __map.serialize_entry("initialBalances", &*self.initial_balances)?;
                 }
                 __map.end()
             }
@@ -80650,6 +83537,28 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().finished_at
+            }
+            /// The settings the backtest was started with, as Backtest.settings gives
+            /// them, whatever its status. Only a DONE backtest tested them.
+            ///
+            /// Field 7: `settings`
+            #[must_use]
+            pub fn settings(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SettingValueView<'_>,
+            > {
+                &self.0.reborrow().settings
+            }
+            /// Its starting balances, as Backtest.initial_balances gives them.
+            ///
+            /// Field 8: `initial_balances`
+            #[must_use]
+            pub fn initial_balances(
+                &self,
+            ) -> &::buffa::RepeatedView<'_, super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().initial_balances
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<StrategyBacktestView<'static>>>
@@ -89372,12 +92281,15 @@ pub mod __buffa {
         reg.register_json_any(super::__GET_BOT_REQUEST_JSON_ANY);
         reg.register_json_any(super::__STOP_BOT_REQUEST_JSON_ANY);
         reg.register_json_any(super::__STOP_BOT_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__RESUME_BOT_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__RESUME_BOT_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__BOT_FUNDS_RETURN_JSON_ANY);
         reg.register_json_any(super::__RETURN_BOT_FUNDS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__RETURN_BOT_FUNDS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_BOT_FUNDS_RETURN_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_BOT_FUNDS_RETURN_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_BOT_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__BOT_UPDATE_JSON_ANY);
         reg.register_json_any(super::__LIST_BOT_VERSIONS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__BOT_VERSION_JSON_ANY);
         reg.register_json_any(super::__LIST_BOT_VERSIONS_RESPONSE_JSON_ANY);
@@ -89712,6 +92624,14 @@ pub use self::__buffa::view::StopBotResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::StopBotResponseOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::ResumeBotRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::ResumeBotRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ResumeBotResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::ResumeBotResponseOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::BotFundsReturnView;
 #[doc(inline)]
 pub use self::__buffa::view::BotFundsReturnOwnedView;
@@ -89735,6 +92655,10 @@ pub use self::__buffa::view::GetBotFundsReturnResponseOwnedView;
 pub use self::__buffa::view::GetBotResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetBotResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::BotUpdateView;
+#[doc(inline)]
+pub use self::__buffa::view::BotUpdateOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ListBotVersionsRequestView;
 #[doc(inline)]

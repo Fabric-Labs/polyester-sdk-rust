@@ -776,6 +776,7 @@ pub enum QuickSwapReason {
     /// swap_id.
     WRONG_ASSET = 13i32,
     /// The funding window ended without an eligible deposit.
+    /// A devnet reset can end the window early.
     FUNDING_WINDOW_ENDED = 15i32,
     /// A withdrawal cannot be completed and is held for review. The broker
     /// contacts Polyester broker support with the swap_id.
@@ -1763,7 +1764,9 @@ pub enum QuickSwapStatus {
     /// Terminal: the funding window ended without an eligible deposit
     /// (FUNDING_WINDOW_ENDED), or the QuickSwap never got a deposit address
     /// (DEPOSIT_ADDRESS_CONFLICT). With FUNDING_WINDOW_ENDED, terminal_at is
-    /// funding_expires_at, also after a dropped or replaced deposit. If such a
+    /// funding_expires_at, including after a dropped or replaced deposit.
+    /// If a devnet reset ends an unfunded QuickSwap early, terminal_at is the
+    /// reset time and the address is RETIRED. If a dropped or replaced
     /// deposit confirms after all, its funds are held for review: the QuickSwap
     /// becomes HELD, with that deposit ON_HOLD, the one change of a terminal
     /// status.
@@ -2039,19 +2042,24 @@ pub enum ErrorCode {
     DECIMALS_MISMATCH = 3i32,
     /// destination_address or destination_memo is not valid on the destination
     /// network, or names a QuickSwap deposit address, which never receives a
-    /// payout. A Polyester account's own deposit address is a valid
-    /// destination.
+    /// payout. Known non-wallet targets are refused. A Polyester account's own
+    /// deposit address can receive the payout. For a Polyester XRP deposit
+    /// account, destination_memo must contain the destination tag.
     DESTINATION_ADDRESS_INVALID = 4i32,
     /// return_address or return_memo is not valid on the source network, or
     /// names a deposit address on Polyester (a QuickSwap deposit address or an
-    /// account's own deposit address), which never receives a return.
+    /// account's own deposit address), which never receives a return. A known
+    /// non-wallet target or a Polyester XRP deposit account without a tag in
+    /// return_memo is also refused.
     RETURN_ADDRESS_INVALID = 5i32,
     /// The route has an intermediate asset and no refund address was supplied.
     REFUND_ADDRESS_REQUIRED = 6i32,
     /// refund_zipped_asset_id is not a withdraw route of the intermediate asset,
     /// or refund_address or refund_memo is not valid on its network, or names a
     /// deposit address on Polyester (a QuickSwap deposit address or an
-    /// account's own deposit address), which never receives a refund.
+    /// account's own deposit address), which never receives a refund. A known
+    /// non-wallet target or a Polyester XRP deposit account without a tag in
+    /// refund_memo is also refused.
     REFUND_ADDRESS_INVALID = 7i32,
     /// source_wallet is not valid on the source network.
     SOURCE_WALLET_INVALID = 8i32,
@@ -2145,7 +2153,7 @@ pub enum ErrorCode {
     /// The caller has not enrolled as a referral partner.
     REFERRAL_PARTNER_NOT_FOUND = 38i32,
     /// The caller is already a referral partner with another earnings
-    /// sub-account or display name.
+    /// sub-account, display name or application.
     REFERRAL_PARTNER_EXISTS = 39i32,
     /// The earnings sub-account is not an active sub-account of the caller, or
     /// another referral partner already uses it.
@@ -2206,6 +2214,10 @@ pub enum ErrorCode {
     /// The page_token is malformed or was returned for other filters. Start
     /// again from the first page with an empty page_token.
     PAGE_TOKEN_INVALID = 57i32,
+    /// The caller already applied to a partner program: for a partnership with
+    /// other details, or as a referral partner. An account has one
+    /// application.
+    PARTNER_APPLICATION_EXISTS = 58i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2370,6 +2382,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PageTokenInvalid: Self = Self::PAGE_TOKEN_INVALID;
+    ///Idiomatic alias for [`Self::PARTNER_APPLICATION_EXISTS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PartnerApplicationExists: Self = Self::PARTNER_APPLICATION_EXISTS;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -2519,6 +2534,7 @@ impl ::buffa::Enumeration for ErrorCode {
             55i32 => ::core::option::Option::Some(Self::INVITE_VOID),
             56i32 => ::core::option::Option::Some(Self::SOURCE_WALLET_REJECTED),
             57i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
+            58i32 => ::core::option::Option::Some(Self::PARTNER_APPLICATION_EXISTS),
             _ => ::core::option::Option::None,
         }
     }
@@ -2581,6 +2597,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::INVITE_VOID => "INVITE_VOID",
             Self::SOURCE_WALLET_REJECTED => "SOURCE_WALLET_REJECTED",
             Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
+            Self::PARTNER_APPLICATION_EXISTS => "PARTNER_APPLICATION_EXISTS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -2697,6 +2714,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "PAGE_TOKEN_INVALID" => {
                 ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID)
             }
+            "PARTNER_APPLICATION_EXISTS" => {
+                ::core::option::Option::Some(Self::PARTNER_APPLICATION_EXISTS)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2756,6 +2776,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::INVITE_VOID,
             Self::SOURCE_WALLET_REJECTED,
             Self::PAGE_TOKEN_INVALID,
+            Self::PARTNER_APPLICATION_EXISTS,
         ]
     }
 }
@@ -5251,14 +5272,15 @@ pub struct DepositInstructions {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub issued_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// End of the funding window, fixed when the address is issued (currently 7
-    /// days after issued_at). A deposit can execute only if Polyester detects it
-    /// before this time; detection time counts, not block time, and
-    /// confirmations may finish later. A deposit detected at or after this time
-    /// never executes; it is RETURN_ONLY, and so is a deposit observed after
-    /// the address retired. For an unfunded address, address_retires_at equals
-    /// this time, so there is no separate scheduled return period. Send
-    /// deposits well before this time. Never changes.
+    /// Scheduled end of the funding window, fixed when the address is issued
+    /// (currently 7 days after issued_at). A deposit can execute only if
+    /// Polyester detects it before this time; detection time counts, not block
+    /// time, and confirmations may finish later. A deposit detected at or
+    /// after this time never executes; it is RETURN_ONLY, and so is a deposit
+    /// observed after the address retired. For an unfunded address,
+    /// address_retires_at equals this time, so there is no separate scheduled
+    /// return period. Send deposits well before this time. A devnet reset can
+    /// end an unfunded QuickSwap early. This timestamp stays unchanged.
     ///
     /// Field 5: `funding_expires_at`
     #[serde(
@@ -5277,7 +5299,8 @@ pub struct DepositInstructions {
     /// records it is not listed in deposits, and nothing on any QuickSwap
     /// reports it or its return; report its transaction to Polyester broker
     /// support with the swap_id. For an unfunded address it equals
-    /// funding_expires_at.
+    /// funding_expires_at. If a devnet reset retires the address early,
+    /// this field keeps its scheduled time and address_state is RETIRED.
     /// After a deposit is accepted it is provisional, a lower bound, until
     /// Polyester releases the deposit address, which can be shortly after the
     /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -15165,7 +15188,7 @@ pub const __AFFILIATE_VAULT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::b
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct BrokerKey {
-    /// Public key ID: the part of the token between "qsk_" and the second "_".
+    /// Public key handle: ak_ followed by 32 lowercase hexadecimal digits.
     ///
     /// Field 1: `key_id`
     #[serde(
@@ -41660,6 +41683,165 @@ impl ::buffa::Enumeration for ReferralCodeAvailability {
         ]
     }
 }
+/// PartnerApplicationKind is the program a partner application is for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum PartnerApplicationKind {
+    /// No kind; never returned.
+    APPLICATION_KIND_UNSPECIFIED = 0i32,
+    /// The affiliate program: a referral partner with a referral code, applied
+    /// for with EnrollReferralPartner.
+    APPLICATION_AFFILIATE = 1i32,
+    /// A business partnership, applied for with SubmitPartnershipApplication.
+    /// It creates no referral partner and no referral code.
+    APPLICATION_PARTNERSHIP = 2i32,
+}
+impl PartnerApplicationKind {
+    ///Idiomatic alias for [`Self::APPLICATION_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApplicationKindUnspecified: Self = Self::APPLICATION_KIND_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::APPLICATION_AFFILIATE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApplicationAffiliate: Self = Self::APPLICATION_AFFILIATE;
+    ///Idiomatic alias for [`Self::APPLICATION_PARTNERSHIP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApplicationPartnership: Self = Self::APPLICATION_PARTNERSHIP;
+}
+impl ::core::default::Default for PartnerApplicationKind {
+    fn default() -> Self {
+        Self::APPLICATION_KIND_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for PartnerApplicationKind {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for PartnerApplicationKind {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = PartnerApplicationKind;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(PartnerApplicationKind)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<PartnerApplicationKind, E> {
+                <PartnerApplicationKind as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<PartnerApplicationKind, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <PartnerApplicationKind as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<PartnerApplicationKind, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <PartnerApplicationKind as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<PartnerApplicationKind, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PartnerApplicationKind {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for PartnerApplicationKind {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::APPLICATION_KIND_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::APPLICATION_AFFILIATE),
+            2i32 => ::core::option::Option::Some(Self::APPLICATION_PARTNERSHIP),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::APPLICATION_KIND_UNSPECIFIED => "APPLICATION_KIND_UNSPECIFIED",
+            Self::APPLICATION_AFFILIATE => "APPLICATION_AFFILIATE",
+            Self::APPLICATION_PARTNERSHIP => "APPLICATION_PARTNERSHIP",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "APPLICATION_KIND_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::APPLICATION_KIND_UNSPECIFIED)
+            }
+            "APPLICATION_AFFILIATE" => {
+                ::core::option::Option::Some(Self::APPLICATION_AFFILIATE)
+            }
+            "APPLICATION_PARTNERSHIP" => {
+                ::core::option::Option::Some(Self::APPLICATION_PARTNERSHIP)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::APPLICATION_KIND_UNSPECIFIED,
+            Self::APPLICATION_AFFILIATE,
+            Self::APPLICATION_PARTNERSHIP,
+        ]
+    }
+}
 /// ReferralCommissionBasis is what a referral commission is a share of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
@@ -42521,7 +42703,437 @@ pub const __REFERRAL_PARTNER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     from_json: ::buffa::type_registry::any_from_json::<ReferralPartner>,
     is_wkt: false,
 };
-/// EnrollReferralPartnerRequest applies to become a referral partner.
+/// PartnerApplicationAnswer is one question of an application form and the
+/// applicant's answer, as the form showed and collected them. Leading and
+/// trailing spaces are removed from both; at least one other character must
+/// remain in each.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PartnerApplicationAnswer {
+    /// The question, at most 100 characters.
+    ///
+    /// Field 1: `label`
+    #[serde(
+        rename = "label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub label: ::buffa::alloc::string::String,
+    /// The answer, at most 2000 characters. Several choices or links go in one
+    /// answer, for example separated by commas or new lines.
+    ///
+    /// Field 2: `value`
+    #[serde(
+        rename = "value",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub value: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PartnerApplicationAnswer {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PartnerApplicationAnswer")
+            .field("label", &self.label)
+            .field("value", &self.value)
+            .finish()
+    }
+}
+impl PartnerApplicationAnswer {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplicationAnswer";
+}
+::buffa::impl_default_instance!(PartnerApplicationAnswer);
+impl ::buffa::MessageName for PartnerApplicationAnswer {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "PartnerApplicationAnswer";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.PartnerApplicationAnswer";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplicationAnswer";
+}
+impl ::buffa::Message for PartnerApplicationAnswer {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.label.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.label) as u32;
+        }
+        if !self.value.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.label.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.label, buf);
+        }
+        if !self.value.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.value, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.label, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.value, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.label.clear();
+        self.value.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PartnerApplicationAnswer {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.PartnerApplicationAnswer";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PartnerApplicationAnswer {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PARTNER_APPLICATION_ANSWER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.PartnerApplicationAnswer",
+    to_json: ::buffa::type_registry::any_to_json::<PartnerApplicationAnswer>,
+    from_json: ::buffa::type_registry::any_from_json::<PartnerApplicationAnswer>,
+    is_wkt: false,
+};
+/// PartnerApplication is an account's application to a partner program.
+/// Polyester reviews every application. An account has at most one, for one
+/// program.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PartnerApplication {
+    /// Program applied for.
+    ///
+    /// Field 1: `kind`
+    #[serde(
+        rename = "kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub kind: ::buffa::EnumValue<PartnerApplicationKind>,
+    /// Applicant's name: the referral partner's display name for an affiliate.
+    ///
+    /// Field 2: `name`
+    #[serde(
+        rename = "name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub name: ::buffa::alloc::string::String,
+    /// Email address Polyester answers the application at.
+    ///
+    /// Field 3: `email`
+    #[serde(
+        rename = "email",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub email: ::buffa::alloc::string::String,
+    /// Telegram or Discord handles to reach the applicant; empty when none was
+    /// given.
+    ///
+    /// Field 4: `contact`
+    #[serde(
+        rename = "contact",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub contact: ::buffa::alloc::string::String,
+    /// The other answers, in the form's order.
+    ///
+    /// Field 5: `answers`
+    #[serde(
+        rename = "answers",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub answers: ::buffa::alloc::vec::Vec<PartnerApplicationAnswer>,
+    /// When the application was submitted.
+    ///
+    /// Field 6: `created_at`
+    #[serde(
+        rename = "createdAt",
+        alias = "created_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PartnerApplication {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PartnerApplication")
+            .field("kind", &self.kind)
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("contact", &self.contact)
+            .field("answers", &self.answers)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+impl PartnerApplication {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplication";
+}
+::buffa::impl_default_instance!(PartnerApplication);
+impl ::buffa::MessageName for PartnerApplication {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "PartnerApplication";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.PartnerApplication";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplication";
+}
+impl ::buffa::Message for PartnerApplication {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if !self.name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+        }
+        if !self.email.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+        }
+        if !self.contact.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.contact) as u32;
+        }
+        for v in &self.answers {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.created_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.created_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        if !self.name.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.name, buf);
+        }
+        if !self.email.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.email, buf);
+        }
+        if !self.contact.is_empty() {
+            ::buffa::types::put_string_field(4u32, &self.contact, buf);
+        }
+        for v in &self.answers {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.created_at.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.created_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.kind = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.name, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.email, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.contact, buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.answers.push(elem);
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.created_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.kind = ::buffa::EnumValue::from(0);
+        self.name.clear();
+        self.email.clear();
+        self.contact.clear();
+        self.answers.clear();
+        self.created_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PartnerApplication {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.PartnerApplication";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PartnerApplication {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PARTNER_APPLICATION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.PartnerApplication",
+    to_json: ::buffa::type_registry::any_to_json::<PartnerApplication>,
+    from_json: ::buffa::type_registry::any_from_json::<PartnerApplication>,
+    is_wkt: false,
+};
+/// EnrollReferralPartnerRequest applies to become a referral partner: an
+/// affiliate application.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -42549,6 +43161,35 @@ pub struct EnrollReferralPartnerRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub display_name: ::buffa::alloc::string::String,
+    /// Email address Polyester answers the application at, at most 254
+    /// characters; required.
+    ///
+    /// Field 3: `email`
+    #[serde(
+        rename = "email",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub email: ::buffa::alloc::string::String,
+    /// Telegram or Discord handles to reach the applicant, at most 128
+    /// characters; optional.
+    ///
+    /// Field 4: `contact`
+    #[serde(
+        rename = "contact",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub contact: ::buffa::alloc::string::String,
+    /// The form's other questions and answers, in its order, at most 20.
+    ///
+    /// Field 5: `answers`
+    #[serde(
+        rename = "answers",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub answers: ::buffa::alloc::vec::Vec<PartnerApplicationAnswer>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -42558,6 +43199,9 @@ impl ::core::fmt::Debug for EnrollReferralPartnerRequest {
         f.debug_struct("EnrollReferralPartnerRequest")
             .field("earnings_subaccount_id", &self.earnings_subaccount_id)
             .field("display_name", &self.display_name)
+            .field("email", &self.email)
+            .field("contact", &self.contact)
+            .field("answers", &self.answers)
             .finish()
     }
 }
@@ -42582,7 +43226,7 @@ impl ::buffa::Message for EnrollReferralPartnerRequest {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -42592,12 +43236,26 @@ impl ::buffa::Message for EnrollReferralPartnerRequest {
         if !self.display_name.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.display_name) as u32;
         }
+        if !self.email.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+        }
+        if !self.contact.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.contact) as u32;
+        }
+        for v in &self.answers {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -42607,6 +43265,16 @@ impl ::buffa::Message for EnrollReferralPartnerRequest {
         }
         if !self.display_name.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.display_name, buf);
+        }
+        if !self.email.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.email, buf);
+        }
+        if !self.contact.is_empty() {
+            ::buffa::types::put_string_field(4u32, &self.contact, buf);
+        }
+        for v in &self.answers {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -42635,6 +43303,29 @@ impl ::buffa::Message for EnrollReferralPartnerRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.display_name, buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.email, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.contact, buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.answers.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -42645,6 +43336,9 @@ impl ::buffa::Message for EnrollReferralPartnerRequest {
     fn clear(&mut self) {
         self.earnings_subaccount_id = 0u64;
         self.display_name.clear();
+        self.email.clear();
+        self.contact.clear();
+        self.answers.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -42812,6 +43506,356 @@ pub const __ENROLL_REFERRAL_PARTNER_RESPONSE_JSON_ANY: ::buffa::type_registry::J
     type_url: "type.googleapis.com/swap.quickswap.v1.EnrollReferralPartnerResponse",
     to_json: ::buffa::type_registry::any_to_json::<EnrollReferralPartnerResponse>,
     from_json: ::buffa::type_registry::any_from_json::<EnrollReferralPartnerResponse>,
+    is_wkt: false,
+};
+/// SubmitPartnershipApplicationRequest applies for a business partnership.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SubmitPartnershipApplicationRequest {
+    /// Applicant's full name, at most 64 characters. Leading and trailing
+    /// spaces are removed; at least one other character must remain.
+    ///
+    /// Field 1: `name`
+    #[serde(
+        rename = "name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub name: ::buffa::alloc::string::String,
+    /// Email address Polyester answers the application at, at most 254
+    /// characters; required.
+    ///
+    /// Field 2: `email`
+    #[serde(
+        rename = "email",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub email: ::buffa::alloc::string::String,
+    /// Telegram or Discord handles to reach the applicant, at most 128
+    /// characters; optional.
+    ///
+    /// Field 3: `contact`
+    #[serde(
+        rename = "contact",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub contact: ::buffa::alloc::string::String,
+    /// The form's other questions and answers, in its order, at most 20.
+    ///
+    /// Field 4: `answers`
+    #[serde(
+        rename = "answers",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub answers: ::buffa::alloc::vec::Vec<PartnerApplicationAnswer>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SubmitPartnershipApplicationRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SubmitPartnershipApplicationRequest")
+            .field("name", &self.name)
+            .field("email", &self.email)
+            .field("contact", &self.contact)
+            .field("answers", &self.answers)
+            .finish()
+    }
+}
+impl SubmitPartnershipApplicationRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+}
+::buffa::impl_default_instance!(SubmitPartnershipApplicationRequest);
+impl ::buffa::MessageName for SubmitPartnershipApplicationRequest {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "SubmitPartnershipApplicationRequest";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+}
+impl ::buffa::Message for SubmitPartnershipApplicationRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+        }
+        if !self.email.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+        }
+        if !self.contact.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.contact) as u32;
+        }
+        for v in &self.answers {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.name.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.name, buf);
+        }
+        if !self.email.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.email, buf);
+        }
+        if !self.contact.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.contact, buf);
+        }
+        for v in &self.answers {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.name, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.email, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.contact, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.answers.push(elem);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.name.clear();
+        self.email.clear();
+        self.contact.clear();
+        self.answers.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SubmitPartnershipApplicationRequest {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SubmitPartnershipApplicationRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SUBMIT_PARTNERSHIP_APPLICATION_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationRequest",
+    to_json: ::buffa::type_registry::any_to_json::<SubmitPartnershipApplicationRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<
+        SubmitPartnershipApplicationRequest,
+    >,
+    is_wkt: false,
+};
+/// SubmitPartnershipApplicationResponse returns the application.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SubmitPartnershipApplicationResponse {
+    /// The application.
+    ///
+    /// Field 1: `application`
+    #[serde(
+        rename = "application",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub application: ::buffa::MessageField<PartnerApplication>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SubmitPartnershipApplicationResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SubmitPartnershipApplicationResponse")
+            .field("application", &self.application)
+            .finish()
+    }
+}
+impl SubmitPartnershipApplicationResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+}
+::buffa::impl_default_instance!(SubmitPartnershipApplicationResponse);
+impl ::buffa::MessageName for SubmitPartnershipApplicationResponse {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "SubmitPartnershipApplicationResponse";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+}
+impl ::buffa::Message for SubmitPartnershipApplicationResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.application.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.application.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.application.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.application.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.application.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.application = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SubmitPartnershipApplicationResponse {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SubmitPartnershipApplicationResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SUBMIT_PARTNERSHIP_APPLICATION_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationResponse",
+    to_json: ::buffa::type_registry::any_to_json::<SubmitPartnershipApplicationResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<
+        SubmitPartnershipApplicationResponse,
+    >,
     is_wkt: false,
 };
 /// GetReferralPartnerRequest reads the caller's partner record.
@@ -51495,14 +52539,15 @@ pub mod __buffa {
             pub issued_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// End of the funding window, fixed when the address is issued (currently 7
-            /// days after issued_at). A deposit can execute only if Polyester detects it
-            /// before this time; detection time counts, not block time, and
-            /// confirmations may finish later. A deposit detected at or after this time
-            /// never executes; it is RETURN_ONLY, and so is a deposit observed after
-            /// the address retired. For an unfunded address, address_retires_at equals
-            /// this time, so there is no separate scheduled return period. Send
-            /// deposits well before this time. Never changes.
+            /// Scheduled end of the funding window, fixed when the address is issued
+            /// (currently 7 days after issued_at). A deposit can execute only if
+            /// Polyester detects it before this time; detection time counts, not block
+            /// time, and confirmations may finish later. A deposit detected at or
+            /// after this time never executes; it is RETURN_ONLY, and so is a deposit
+            /// observed after the address retired. For an unfunded address,
+            /// address_retires_at equals this time, so there is no separate scheduled
+            /// return period. Send deposits well before this time. A devnet reset can
+            /// end an unfunded QuickSwap early. This timestamp stays unchanged.
             ///
             /// Field 5: `funding_expires_at`
             pub funding_expires_at: ::buffa::MessageFieldView<
@@ -51516,7 +52561,8 @@ pub mod __buffa {
             /// records it is not listed in deposits, and nothing on any QuickSwap
             /// reports it or its return; report its transaction to Polyester broker
             /// support with the swap_id. For an unfunded address it equals
-            /// funding_expires_at.
+            /// funding_expires_at. If a devnet reset retires the address early,
+            /// this field keeps its scheduled time and address_state is RETIRED.
             /// After a deposit is accepted it is provisional, a lower bound, until
             /// Polyester releases the deposit address, which can be shortly after the
             /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -52069,14 +53115,15 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().issued_at
             }
-            /// End of the funding window, fixed when the address is issued (currently 7
-            /// days after issued_at). A deposit can execute only if Polyester detects it
-            /// before this time; detection time counts, not block time, and
-            /// confirmations may finish later. A deposit detected at or after this time
-            /// never executes; it is RETURN_ONLY, and so is a deposit observed after
-            /// the address retired. For an unfunded address, address_retires_at equals
-            /// this time, so there is no separate scheduled return period. Send
-            /// deposits well before this time. Never changes.
+            /// Scheduled end of the funding window, fixed when the address is issued
+            /// (currently 7 days after issued_at). A deposit can execute only if
+            /// Polyester detects it before this time; detection time counts, not block
+            /// time, and confirmations may finish later. A deposit detected at or
+            /// after this time never executes; it is RETURN_ONLY, and so is a deposit
+            /// observed after the address retired. For an unfunded address,
+            /// address_retires_at equals this time, so there is no separate scheduled
+            /// return period. Send deposits well before this time. A devnet reset can
+            /// end an unfunded QuickSwap early. This timestamp stays unchanged.
             ///
             /// Field 5: `funding_expires_at`
             #[must_use]
@@ -52095,7 +53142,8 @@ pub mod __buffa {
             /// records it is not listed in deposits, and nothing on any QuickSwap
             /// reports it or its return; report its transaction to Polyester broker
             /// support with the swap_id. For an unfunded address it equals
-            /// funding_expires_at.
+            /// funding_expires_at. If a devnet reset retires the address early,
+            /// this field keeps its scheduled time and address_state is RETIRED.
             /// After a deposit is accepted it is provisional, a lower bound, until
             /// Polyester releases the deposit address, which can be shortly after the
             /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -64569,7 +65617,7 @@ pub mod __buffa {
         /// BrokerKey is a broker API key, without its secret.
         #[derive(Clone, Debug, Default)]
         pub struct BrokerKeyView<'a> {
-            /// Public key ID: the part of the token between "qsk_" and the second "_".
+            /// Public key handle: ak_ followed by 32 lowercase hexadecimal digits.
             ///
             /// Field 1: `key_id`
             pub key_id: &'a str,
@@ -65078,7 +66126,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Public key ID: the part of the token between "qsk_" and the second "_".
+            /// Public key handle: ak_ followed by 32 lowercase hexadecimal digits.
             ///
             /// Field 1: `key_id`
             #[must_use]
@@ -112193,7 +113241,816 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// EnrollReferralPartnerRequest applies to become a referral partner.
+        /// PartnerApplicationAnswer is one question of an application form and the
+        /// applicant's answer, as the form showed and collected them. Leading and
+        /// trailing spaces are removed from both; at least one other character must
+        /// remain in each.
+        #[derive(Clone, Debug, Default)]
+        pub struct PartnerApplicationAnswerView<'a> {
+            /// The question, at most 100 characters.
+            ///
+            /// Field 1: `label`
+            pub label: &'a str,
+            /// The answer, at most 2000 characters. Several choices or links go in one
+            /// answer, for example separated by commas or new lines.
+            ///
+            /// Field 2: `value`
+            pub value: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PartnerApplicationAnswerView<'a> {
+            type Owned = super::super::PartnerApplicationAnswer;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.value = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplicationAnswer,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplicationAnswer,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PartnerApplicationAnswer {
+                    label: self.label.to_string(),
+                    value: self.value.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PartnerApplicationAnswerView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.label.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.label) as u32;
+                }
+                if !self.value.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.label.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.label, buf);
+                }
+                if !self.value.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.value, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PartnerApplicationAnswerView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.label) {
+                    __map.serialize_entry("label", self.label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.value) {
+                    __map.serialize_entry("value", self.value)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PartnerApplicationAnswerView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "PartnerApplicationAnswer";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.PartnerApplicationAnswer";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplicationAnswer";
+        }
+        ::buffa::impl_default_view_instance!(PartnerApplicationAnswerView);
+        ::buffa::impl_view_reborrow!(PartnerApplicationAnswerView);
+        /** Self-contained, `'static` owned view of a `PartnerApplicationAnswer` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PartnerApplicationAnswerView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PartnerApplicationAnswerView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PartnerApplicationAnswerOwnedView(
+            ::buffa::OwnedView<PartnerApplicationAnswerView<'static>>,
+        );
+        impl PartnerApplicationAnswerOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationAnswerOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationAnswerOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PartnerApplicationAnswer,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationAnswerOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`PartnerApplicationAnswerView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PartnerApplicationAnswerView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplicationAnswer,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The question, at most 100 characters.
+            ///
+            /// Field 1: `label`
+            #[must_use]
+            pub fn label(&self) -> &'_ str {
+                self.0.reborrow().label
+            }
+            /// The answer, at most 2000 characters. Several choices or links go in one
+            /// answer, for example separated by commas or new lines.
+            ///
+            /// Field 2: `value`
+            #[must_use]
+            pub fn value(&self) -> &'_ str {
+                self.0.reborrow().value
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<PartnerApplicationAnswerView<'static>>,
+        > for PartnerApplicationAnswerOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<PartnerApplicationAnswerView<'static>>,
+            ) -> Self {
+                PartnerApplicationAnswerOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PartnerApplicationAnswerOwnedView>
+        for ::buffa::OwnedView<PartnerApplicationAnswerView<'static>> {
+            fn from(wrapper: PartnerApplicationAnswerOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<PartnerApplicationAnswerView<'static>>,
+        > for PartnerApplicationAnswerOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<PartnerApplicationAnswerView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PartnerApplicationAnswer {
+            type View<'a> = PartnerApplicationAnswerView<'a>;
+            type ViewHandle = PartnerApplicationAnswerOwnedView;
+        }
+        impl ::serde::Serialize for PartnerApplicationAnswerOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// PartnerApplication is an account's application to a partner program.
+        /// Polyester reviews every application. An account has at most one, for one
+        /// program.
+        #[derive(Clone, Debug, Default)]
+        pub struct PartnerApplicationView<'a> {
+            /// Program applied for.
+            ///
+            /// Field 1: `kind`
+            pub kind: ::buffa::EnumValue<super::super::PartnerApplicationKind>,
+            /// Applicant's name: the referral partner's display name for an affiliate.
+            ///
+            /// Field 2: `name`
+            pub name: &'a str,
+            /// Email address Polyester answers the application at.
+            ///
+            /// Field 3: `email`
+            pub email: &'a str,
+            /// Telegram or Discord handles to reach the applicant; empty when none was
+            /// given.
+            ///
+            /// Field 4: `contact`
+            pub contact: &'a str,
+            /// The other answers, in the form's order.
+            ///
+            /// Field 5: `answers`
+            pub answers: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'a>,
+            >,
+            /// When the application was submitted.
+            ///
+            /// Field 6: `created_at`
+            pub created_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PartnerApplicationView<'a> {
+            type Owned = super::super::PartnerApplication;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.email = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.contact = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.created_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.created_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.answers
+                            .push(
+                                <super::super::__buffa::view::PartnerApplicationAnswerView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplication,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplication,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PartnerApplication {
+                    kind: self.kind,
+                    name: self.name.to_string(),
+                    email: self.email.to_string(),
+                    contact: self.contact.to_string(),
+                    answers: self
+                        .answers
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    created_at: match self.created_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PartnerApplicationView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if !self.name.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+                }
+                if !self.email.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+                }
+                if !self.contact.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.contact) as u32;
+                }
+                for v in &self.answers {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.created_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.created_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                if !self.name.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.name, buf);
+                }
+                if !self.email.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.email, buf);
+                }
+                if !self.contact.is_empty() {
+                    ::buffa::types::put_string_field(4u32, &self.contact, buf);
+                }
+                for v in &self.answers {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.created_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.created_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PartnerApplicationView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.kind) {
+                    __map.serialize_entry("kind", &self.kind)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+                    __map.serialize_entry("name", self.name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.email) {
+                    __map.serialize_entry("email", self.email)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.contact) {
+                    __map.serialize_entry("contact", self.contact)?;
+                }
+                if !self.answers.is_empty() {
+                    __map.serialize_entry("answers", &*self.answers)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .created_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("createdAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PartnerApplicationView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "PartnerApplication";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.PartnerApplication";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PartnerApplication";
+        }
+        ::buffa::impl_default_view_instance!(PartnerApplicationView);
+        ::buffa::impl_view_reborrow!(PartnerApplicationView);
+        /** Self-contained, `'static` owned view of a `PartnerApplication` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PartnerApplicationView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PartnerApplicationView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PartnerApplicationOwnedView(
+            ::buffa::OwnedView<PartnerApplicationView<'static>>,
+        );
+        impl PartnerApplicationOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PartnerApplication,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PartnerApplicationOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PartnerApplicationView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PartnerApplicationView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PartnerApplication,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Program applied for.
+            ///
+            /// Field 1: `kind`
+            #[must_use]
+            pub fn kind(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::PartnerApplicationKind> {
+                self.0.reborrow().kind
+            }
+            /// Applicant's name: the referral partner's display name for an affiliate.
+            ///
+            /// Field 2: `name`
+            #[must_use]
+            pub fn name(&self) -> &'_ str {
+                self.0.reborrow().name
+            }
+            /// Email address Polyester answers the application at.
+            ///
+            /// Field 3: `email`
+            #[must_use]
+            pub fn email(&self) -> &'_ str {
+                self.0.reborrow().email
+            }
+            /// Telegram or Discord handles to reach the applicant; empty when none was
+            /// given.
+            ///
+            /// Field 4: `contact`
+            #[must_use]
+            pub fn contact(&self) -> &'_ str {
+                self.0.reborrow().contact
+            }
+            /// The other answers, in the form's order.
+            ///
+            /// Field 5: `answers`
+            #[must_use]
+            pub fn answers(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'_>,
+            > {
+                &self.0.reborrow().answers
+            }
+            /// When the application was submitted.
+            ///
+            /// Field 6: `created_at`
+            #[must_use]
+            pub fn created_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().created_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PartnerApplicationView<'static>>>
+        for PartnerApplicationOwnedView {
+            fn from(inner: ::buffa::OwnedView<PartnerApplicationView<'static>>) -> Self {
+                PartnerApplicationOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PartnerApplicationOwnedView>
+        for ::buffa::OwnedView<PartnerApplicationView<'static>> {
+            fn from(wrapper: PartnerApplicationOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PartnerApplicationView<'static>>>
+        for PartnerApplicationOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PartnerApplicationView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PartnerApplication {
+            type View<'a> = PartnerApplicationView<'a>;
+            type ViewHandle = PartnerApplicationOwnedView;
+        }
+        impl ::serde::Serialize for PartnerApplicationOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// EnrollReferralPartnerRequest applies to become a referral partner: an
+        /// affiliate application.
         #[derive(Clone, Debug, Default)]
         pub struct EnrollReferralPartnerRequestView<'a> {
             /// Public sub-account ID of an active sub-account the caller owns, to be
@@ -112207,6 +114064,23 @@ pub mod __buffa {
             ///
             /// Field 2: `display_name`
             pub display_name: &'a str,
+            /// Email address Polyester answers the application at, at most 254
+            /// characters; required.
+            ///
+            /// Field 3: `email`
+            pub email: &'a str,
+            /// Telegram or Discord handles to reach the applicant, at most 128
+            /// characters; optional.
+            ///
+            /// Field 4: `contact`
+            pub contact: &'a str,
+            /// The form's other questions and answers, in its order, at most 20.
+            ///
+            /// Field 5: `answers`
+            pub answers: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for EnrollReferralPartnerRequestView<'a> {
@@ -112256,6 +114130,35 @@ pub mod __buffa {
                         )?;
                         view.display_name = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.email = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.contact = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.answers
+                            .push(
+                                <super::super::__buffa::view::PartnerApplicationAnswerView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -112287,6 +114190,13 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::EnrollReferralPartnerRequest {
                     earnings_subaccount_id: self.earnings_subaccount_id,
                     display_name: self.display_name.to_string(),
+                    email: self.email.to_string(),
+                    contact: self.contact.to_string(),
+                    answers: self
+                        .answers
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -112297,7 +114207,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for EnrollReferralPartnerRequestView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -112310,13 +114220,30 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.display_name)
                                 as u32;
                 }
+                if !self.email.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+                }
+                if !self.contact.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.contact) as u32;
+                }
+                for v in &self.answers {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -112330,6 +114257,20 @@ pub mod __buffa {
                 }
                 if !self.display_name.is_empty() {
                     ::buffa::types::put_string_field(2u32, &self.display_name, buf);
+                }
+                if !self.email.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.email, buf);
+                }
+                if !self.contact.is_empty() {
+                    ::buffa::types::put_string_field(4u32, &self.contact, buf);
+                }
+                for v in &self.answers {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -112365,6 +114306,15 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.display_name) {
                     __map.serialize_entry("displayName", self.display_name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.email) {
+                    __map.serialize_entry("email", self.email)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.contact) {
+                    __map.serialize_entry("contact", self.contact)?;
+                }
+                if !self.answers.is_empty() {
+                    __map.serialize_entry("answers", &*self.answers)?;
                 }
                 __map.end()
             }
@@ -112482,6 +114432,34 @@ pub mod __buffa {
             #[must_use]
             pub fn display_name(&self) -> &'_ str {
                 self.0.reborrow().display_name
+            }
+            /// Email address Polyester answers the application at, at most 254
+            /// characters; required.
+            ///
+            /// Field 3: `email`
+            #[must_use]
+            pub fn email(&self) -> &'_ str {
+                self.0.reborrow().email
+            }
+            /// Telegram or Discord handles to reach the applicant, at most 128
+            /// characters; optional.
+            ///
+            /// Field 4: `contact`
+            #[must_use]
+            pub fn contact(&self) -> &'_ str {
+                self.0.reborrow().contact
+            }
+            /// The form's other questions and answers, in its order, at most 20.
+            ///
+            /// Field 5: `answers`
+            #[must_use]
+            pub fn answers(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'_>,
+            > {
+                &self.0.reborrow().answers
             }
         }
         impl ::core::convert::From<
@@ -112833,6 +114811,738 @@ pub mod __buffa {
             type ViewHandle = EnrollReferralPartnerResponseOwnedView;
         }
         impl ::serde::Serialize for EnrollReferralPartnerResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// SubmitPartnershipApplicationRequest applies for a business partnership.
+        #[derive(Clone, Debug, Default)]
+        pub struct SubmitPartnershipApplicationRequestView<'a> {
+            /// Applicant's full name, at most 64 characters. Leading and trailing
+            /// spaces are removed; at least one other character must remain.
+            ///
+            /// Field 1: `name`
+            pub name: &'a str,
+            /// Email address Polyester answers the application at, at most 254
+            /// characters; required.
+            ///
+            /// Field 2: `email`
+            pub email: &'a str,
+            /// Telegram or Discord handles to reach the applicant, at most 128
+            /// characters; optional.
+            ///
+            /// Field 3: `contact`
+            pub contact: &'a str,
+            /// The form's other questions and answers, in its order, at most 20.
+            ///
+            /// Field 4: `answers`
+            pub answers: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a>
+        for SubmitPartnershipApplicationRequestView<'a> {
+            type Owned = super::super::SubmitPartnershipApplicationRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.email = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.contact = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.answers
+                            .push(
+                                <super::super::__buffa::view::PartnerApplicationAnswerView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SubmitPartnershipApplicationRequest {
+                    name: self.name.to_string(),
+                    email: self.email.to_string(),
+                    contact: self.contact.to_string(),
+                    answers: self
+                        .answers
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a>
+        for SubmitPartnershipApplicationRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.name.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+                }
+                if !self.email.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.email) as u32;
+                }
+                if !self.contact.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.contact) as u32;
+                }
+                for v in &self.answers {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.name.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.name, buf);
+                }
+                if !self.email.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.email, buf);
+                }
+                if !self.contact.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.contact, buf);
+                }
+                for v in &self.answers {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SubmitPartnershipApplicationRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+                    __map.serialize_entry("name", self.name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.email) {
+                    __map.serialize_entry("email", self.email)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.contact) {
+                    __map.serialize_entry("contact", self.contact)?;
+                }
+                if !self.answers.is_empty() {
+                    __map.serialize_entry("answers", &*self.answers)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SubmitPartnershipApplicationRequestView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "SubmitPartnershipApplicationRequest";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationRequest";
+        }
+        ::buffa::impl_default_view_instance!(SubmitPartnershipApplicationRequestView);
+        ::buffa::impl_view_reborrow!(SubmitPartnershipApplicationRequestView);
+        /** Self-contained, `'static` owned view of a `SubmitPartnershipApplicationRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SubmitPartnershipApplicationRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SubmitPartnershipApplicationRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SubmitPartnershipApplicationRequestOwnedView(
+            ::buffa::OwnedView<SubmitPartnershipApplicationRequestView<'static>>,
+        );
+        impl SubmitPartnershipApplicationRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SubmitPartnershipApplicationRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`SubmitPartnershipApplicationRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SubmitPartnershipApplicationRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Applicant's full name, at most 64 characters. Leading and trailing
+            /// spaces are removed; at least one other character must remain.
+            ///
+            /// Field 1: `name`
+            #[must_use]
+            pub fn name(&self) -> &'_ str {
+                self.0.reborrow().name
+            }
+            /// Email address Polyester answers the application at, at most 254
+            /// characters; required.
+            ///
+            /// Field 2: `email`
+            #[must_use]
+            pub fn email(&self) -> &'_ str {
+                self.0.reborrow().email
+            }
+            /// Telegram or Discord handles to reach the applicant, at most 128
+            /// characters; optional.
+            ///
+            /// Field 3: `contact`
+            #[must_use]
+            pub fn contact(&self) -> &'_ str {
+                self.0.reborrow().contact
+            }
+            /// The form's other questions and answers, in its order, at most 20.
+            ///
+            /// Field 4: `answers`
+            #[must_use]
+            pub fn answers(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::PartnerApplicationAnswerView<'_>,
+            > {
+                &self.0.reborrow().answers
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<SubmitPartnershipApplicationRequestView<'static>>,
+        > for SubmitPartnershipApplicationRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<
+                    SubmitPartnershipApplicationRequestView<'static>,
+                >,
+            ) -> Self {
+                SubmitPartnershipApplicationRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SubmitPartnershipApplicationRequestOwnedView>
+        for ::buffa::OwnedView<SubmitPartnershipApplicationRequestView<'static>> {
+            fn from(wrapper: SubmitPartnershipApplicationRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<SubmitPartnershipApplicationRequestView<'static>>,
+        > for SubmitPartnershipApplicationRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<SubmitPartnershipApplicationRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView
+        for super::super::SubmitPartnershipApplicationRequest {
+            type View<'a> = SubmitPartnershipApplicationRequestView<'a>;
+            type ViewHandle = SubmitPartnershipApplicationRequestOwnedView;
+        }
+        impl ::serde::Serialize for SubmitPartnershipApplicationRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// SubmitPartnershipApplicationResponse returns the application.
+        #[derive(Clone, Debug, Default)]
+        pub struct SubmitPartnershipApplicationResponseView<'a> {
+            /// The application.
+            ///
+            /// Field 1: `application`
+            pub application: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PartnerApplicationView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a>
+        for SubmitPartnershipApplicationResponseView<'a> {
+            type Owned = super::super::SubmitPartnershipApplicationResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.application.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.application = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PartnerApplicationView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SubmitPartnershipApplicationResponse {
+                    application: match self.application.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::PartnerApplication,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a>
+        for SubmitPartnershipApplicationResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.application.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.application.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.application.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.application.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize
+        for SubmitPartnershipApplicationResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .application
+                        .as_option()
+                    {
+                        __map.serialize_entry("application", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SubmitPartnershipApplicationResponseView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "SubmitPartnershipApplicationResponse";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.SubmitPartnershipApplicationResponse";
+        }
+        ::buffa::impl_default_view_instance!(SubmitPartnershipApplicationResponseView);
+        ::buffa::impl_view_reborrow!(SubmitPartnershipApplicationResponseView);
+        /** Self-contained, `'static` owned view of a `SubmitPartnershipApplicationResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SubmitPartnershipApplicationResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SubmitPartnershipApplicationResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SubmitPartnershipApplicationResponseOwnedView(
+            ::buffa::OwnedView<SubmitPartnershipApplicationResponseView<'static>>,
+        );
+        impl SubmitPartnershipApplicationResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SubmitPartnershipApplicationResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SubmitPartnershipApplicationResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`SubmitPartnershipApplicationResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SubmitPartnershipApplicationResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SubmitPartnershipApplicationResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The application.
+            ///
+            /// Field 1: `application`
+            #[must_use]
+            pub fn application(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PartnerApplicationView<'_>,
+            > {
+                &self.0.reborrow().application
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<SubmitPartnershipApplicationResponseView<'static>>,
+        > for SubmitPartnershipApplicationResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<
+                    SubmitPartnershipApplicationResponseView<'static>,
+                >,
+            ) -> Self {
+                SubmitPartnershipApplicationResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SubmitPartnershipApplicationResponseOwnedView>
+        for ::buffa::OwnedView<SubmitPartnershipApplicationResponseView<'static>> {
+            fn from(wrapper: SubmitPartnershipApplicationResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<SubmitPartnershipApplicationResponseView<'static>>,
+        > for SubmitPartnershipApplicationResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<SubmitPartnershipApplicationResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView
+        for super::super::SubmitPartnershipApplicationResponse {
+            type View<'a> = SubmitPartnershipApplicationResponseView<'a>;
+            type ViewHandle = SubmitPartnershipApplicationResponseOwnedView;
+        }
+        impl ::serde::Serialize for SubmitPartnershipApplicationResponseOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -121434,8 +124144,12 @@ pub mod __buffa {
         reg.register_json_any(super::__REFERRAL_RATES_JSON_ANY);
         reg.register_json_any(super::__REFERRAL_PROGRAM_JSON_ANY);
         reg.register_json_any(super::__REFERRAL_PARTNER_JSON_ANY);
+        reg.register_json_any(super::__PARTNER_APPLICATION_ANSWER_JSON_ANY);
+        reg.register_json_any(super::__PARTNER_APPLICATION_JSON_ANY);
         reg.register_json_any(super::__ENROLL_REFERRAL_PARTNER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__ENROLL_REFERRAL_PARTNER_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__SUBMIT_PARTNERSHIP_APPLICATION_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__SUBMIT_PARTNERSHIP_APPLICATION_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_REFERRAL_PARTNER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_REFERRAL_PARTNER_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__CHECK_REFERRAL_CODE_REQUEST_JSON_ANY);
@@ -121982,6 +124696,14 @@ pub use self::__buffa::view::ReferralPartnerView;
 #[doc(inline)]
 pub use self::__buffa::view::ReferralPartnerOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::PartnerApplicationAnswerView;
+#[doc(inline)]
+pub use self::__buffa::view::PartnerApplicationAnswerOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PartnerApplicationView;
+#[doc(inline)]
+pub use self::__buffa::view::PartnerApplicationOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::EnrollReferralPartnerRequestView;
 #[doc(inline)]
 pub use self::__buffa::view::EnrollReferralPartnerRequestOwnedView;
@@ -121989,6 +124711,14 @@ pub use self::__buffa::view::EnrollReferralPartnerRequestOwnedView;
 pub use self::__buffa::view::EnrollReferralPartnerResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::EnrollReferralPartnerResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SubmitPartnershipApplicationRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::SubmitPartnershipApplicationRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SubmitPartnershipApplicationResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::SubmitPartnershipApplicationResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetReferralPartnerRequestView;
 #[doc(inline)]

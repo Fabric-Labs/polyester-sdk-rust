@@ -9258,7 +9258,7 @@ pub const __TRADING_TO_FUNDING_BATCH_LEG_JSON_ANY: ::buffa::type_registry::JsonA
     from_json: ::buffa::type_registry::any_from_json::<TradingToFundingBatchLeg>,
     is_wkt: false,
 };
-/// CreateWalletTradingToFundingBatchRequest moves up to 10 amounts from one
+/// CreateWalletTradingToFundingBatchRequest moves up to 100 amounts from one
 /// Trading account to Funding accounts, authorized by one wallet personal_sign
 /// signature over the whole batch. The legs move together or not at all.
 ///
@@ -9302,7 +9302,7 @@ pub const __TRADING_TO_FUNDING_BATCH_LEG_JSON_ANY: ::buffa::type_registry::JsonA
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CreateWalletTradingToFundingBatchRequest {
-    /// Moves to make, in order. 1 to 10 legs. Legs may repeat an asset or a
+    /// Moves to make, in order. 1 to 100 legs. Legs may repeat an asset or a
     /// destination.
     ///
     /// Field 1: `legs`
@@ -24700,7 +24700,7 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// CreateWalletTradingToFundingBatchRequest moves up to 10 amounts from one
+        /// CreateWalletTradingToFundingBatchRequest moves up to 100 amounts from one
         /// Trading account to Funding accounts, authorized by one wallet personal_sign
         /// signature over the whole batch. The legs move together or not at all.
         ///
@@ -24742,7 +24742,7 @@ pub mod __buffa {
         /// chain ID or verifying contract is never paid.
         #[derive(Clone, Debug, Default)]
         pub struct CreateWalletTradingToFundingBatchRequestView<'a> {
-            /// Moves to make, in order. 1 to 10 legs. Legs may repeat an asset or a
+            /// Moves to make, in order. 1 to 100 legs. Legs may repeat an asset or a
             /// destination.
             ///
             /// Field 1: `legs`
@@ -25208,7 +25208,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Moves to make, in order. 1 to 10 legs. Legs may repeat an asset or a
+            /// Moves to make, in order. 1 to 100 legs. Legs may repeat an asset or a
             /// destination.
             ///
             /// Field 1: `legs`

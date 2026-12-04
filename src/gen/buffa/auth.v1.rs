@@ -346,6 +346,11 @@ pub enum PolicyAction {
     /// destination: it never moves funds anywhere else, and never takes what
     /// an open order's hold reserves. Main-account permission.
     RETURN_STRATEGY_BOT_FUNDS = 52i32,
+    /// Allow resuming the main account's paused bots (strategies.v1
+    /// ResumeBot): a bot runs again on the version, limits and funds its owner
+    /// approved when deploying it. It never deploys a bot, changes its money
+    /// rules or moves funds. Main-account permission.
+    RESUME_STRATEGY_BOTS = 53i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -495,6 +500,9 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::RETURN_STRATEGY_BOT_FUNDS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReturnStrategyBotFunds: Self = Self::RETURN_STRATEGY_BOT_FUNDS;
+    ///Idiomatic alias for [`Self::RESUME_STRATEGY_BOTS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ResumeStrategyBots: Self = Self::RESUME_STRATEGY_BOTS;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -639,6 +647,7 @@ impl ::buffa::Enumeration for PolicyAction {
             50i32 => ::core::option::Option::Some(Self::STOP_STRATEGIES),
             51i32 => ::core::option::Option::Some(Self::FORK_STRATEGIES),
             52i32 => ::core::option::Option::Some(Self::RETURN_STRATEGY_BOT_FUNDS),
+            53i32 => ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS),
             _ => ::core::option::Option::None,
         }
     }
@@ -696,6 +705,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::STOP_STRATEGIES => "STOP_STRATEGIES",
             Self::FORK_STRATEGIES => "FORK_STRATEGIES",
             Self::RETURN_STRATEGY_BOT_FUNDS => "RETURN_STRATEGY_BOT_FUNDS",
+            Self::RESUME_STRATEGY_BOTS => "RESUME_STRATEGY_BOTS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -797,6 +807,9 @@ impl ::buffa::Enumeration for PolicyAction {
             "RETURN_STRATEGY_BOT_FUNDS" => {
                 ::core::option::Option::Some(Self::RETURN_STRATEGY_BOT_FUNDS)
             }
+            "RESUME_STRATEGY_BOTS" => {
+                ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -851,6 +864,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::STOP_STRATEGIES,
             Self::FORK_STRATEGIES,
             Self::RETURN_STRATEGY_BOT_FUNDS,
+            Self::RESUME_STRATEGY_BOTS,
         ]
     }
 }
@@ -28319,8 +28333,7 @@ pub struct ActivityActor {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub username: ::buffa::alloc::string::String,
-    /// API key the actor signed the request with, as ApiKey.key_id names it, or
-    /// a QuickSwap broker key's key_id. Set for an API key actor only.
+    /// Public API-key handle of an API key actor, including a QuickSwap broker key.
     ///
     /// Field 4: `api_key_id`
     #[serde(
@@ -52564,9 +52577,12 @@ pub struct AppConnectionRequest {
     /// account as the signed-in website does: balances, orders, trades and
     /// account settings. "strategies:manage", which an app asks for only
     /// together with "account:read": Build, test and propose trading bots, and
-    /// stop running bots. It can't deploy a bot or move funds. A connected app
-    /// never moves money out of the account and never changes its security
-    /// settings.
+    /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
+    /// lets the app place, modify and cancel spot orders, including trigger
+    /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
+    /// and cancel all orders. This scope requires "account:read" and is available
+    /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
+    /// change account security settings.
     ///
     /// Field 2: `scopes`
     #[serde(
@@ -52575,7 +52591,8 @@ pub struct AppConnectionRequest {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub scopes: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
-    /// The server the app will use the account through, as an absolute URL.
+    /// Absolute URL the app requests access to. The /mcp resource offers account
+    /// reads and strategy management. Only /mcp/trade offers spot trading.
     ///
     /// Field 3: `resource`
     #[serde(
@@ -52848,7 +52865,10 @@ pub struct ConnectedApp {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub client: ::buffa::MessageField<ConnectedAppClient>,
-    /// OAuth scopes the account granted the app.
+    /// Permissions granted to this app: "account:read" for account reads,
+    /// "strategies:manage" for strategy management, and "orders:trade" to place,
+    /// modify and cancel spot orders, including trigger and OCO orders and
+    /// cancel-all. Both management and trading require "account:read".
     ///
     /// Field 3: `scopes`
     #[serde(
@@ -52857,7 +52877,8 @@ pub struct ConnectedApp {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub scopes: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
-    /// The server the app uses the account through, as an absolute URL.
+    /// Absolute URL covered by this connection. Only /mcp/trade can carry
+    /// "orders:trade". A connection to /mcp cannot trade.
     ///
     /// Field 4: `resource`
     #[serde(
@@ -56676,7 +56697,7 @@ pub enum ResolveHint {
     RESOLVE_HINT_UNSPECIFIED = 0i32,
     /// Treat query as a username. Username lookups resolve root accounts only.
     USERNAME = 1i32,
-    /// Treat query as an opaque root account or sub-account ID.
+    /// Treat query as an acc_-prefixed root account or sub-account ID.
     ID = 2i32,
     /// Treat query as an EVM smart-account address.
     SMART_ACCOUNT = 3i32,
@@ -57224,7 +57245,7 @@ pub mod resolved_account {
 pub struct ResolveAccountRequest {
     /// Free-form query typed by the user. Can be:
     /// - a username, 3 to 64 characters using letters, digits, underscore, dot, or hyphen
-    /// - an opaque root account or sub-account ID
+    /// - an acc_-prefixed root account or sub-account ID
     /// - an EVM smart-account address formatted as 0x plus 40 hex characters
     /// Maximum length is 128 characters.
     ///
@@ -104821,8 +104842,7 @@ pub mod __buffa {
             ///
             /// Field 3: `username`
             pub username: &'a str,
-            /// API key the actor signed the request with, as ApiKey.key_id names it, or
-            /// a QuickSwap broker key's key_id. Set for an API key actor only.
+            /// Public API-key handle of an API key actor, including a QuickSwap broker key.
             ///
             /// Field 4: `api_key_id`
             pub api_key_id: &'a str,
@@ -105225,8 +105245,7 @@ pub mod __buffa {
             pub fn username(&self) -> &'_ str {
                 self.0.reborrow().username
             }
-            /// API key the actor signed the request with, as ApiKey.key_id names it, or
-            /// a QuickSwap broker key's key_id. Set for an API key actor only.
+            /// Public API-key handle of an API key actor, including a QuickSwap broker key.
             ///
             /// Field 4: `api_key_id`
             #[must_use]
@@ -145164,13 +145183,17 @@ pub mod __buffa {
             /// account as the signed-in website does: balances, orders, trades and
             /// account settings. "strategies:manage", which an app asks for only
             /// together with "account:read": Build, test and propose trading bots, and
-            /// stop running bots. It can't deploy a bot or move funds. A connected app
-            /// never moves money out of the account and never changes its security
-            /// settings.
+            /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
+            /// lets the app place, modify and cancel spot orders, including trigger
+            /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
+            /// and cancel all orders. This scope requires "account:read" and is available
+            /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
+            /// change account security settings.
             ///
             /// Field 2: `scopes`
             pub scopes: ::buffa::RepeatedView<'a, &'a str>,
-            /// The server the app will use the account through, as an absolute URL.
+            /// Absolute URL the app requests access to. The /mcp resource offers account
+            /// reads and strategy management. Only /mcp/trade offers spot trading.
             ///
             /// Field 3: `resource`
             pub resource: &'a str,
@@ -145594,16 +145617,20 @@ pub mod __buffa {
             /// account as the signed-in website does: balances, orders, trades and
             /// account settings. "strategies:manage", which an app asks for only
             /// together with "account:read": Build, test and propose trading bots, and
-            /// stop running bots. It can't deploy a bot or move funds. A connected app
-            /// never moves money out of the account and never changes its security
-            /// settings.
+            /// stop running bots. It can't deploy a bot or move funds. "orders:trade"
+            /// lets the app place, modify and cancel spot orders, including trigger
+            /// and one-cancels-the-other (OCO) orders. It can pause or resume triggers
+            /// and cancel all orders. This scope requires "account:read" and is available
+            /// only on /mcp/trade. Connected apps cannot withdraw, transfer funds or
+            /// change account security settings.
             ///
             /// Field 2: `scopes`
             #[must_use]
             pub fn scopes(&self) -> &::buffa::RepeatedView<'_, &'_ str> {
                 &self.0.reborrow().scopes
             }
-            /// The server the app will use the account through, as an absolute URL.
+            /// Absolute URL the app requests access to. The /mcp resource offers account
+            /// reads and strategy management. Only /mcp/trade offers spot trading.
             ///
             /// Field 3: `resource`
             #[must_use]
@@ -145685,11 +145712,15 @@ pub mod __buffa {
             pub client: ::buffa::MessageFieldView<
                 super::super::__buffa::view::ConnectedAppClientView<'a>,
             >,
-            /// OAuth scopes the account granted the app.
+            /// Permissions granted to this app: "account:read" for account reads,
+            /// "strategies:manage" for strategy management, and "orders:trade" to place,
+            /// modify and cancel spot orders, including trigger and OCO orders and
+            /// cancel-all. Both management and trading require "account:read".
             ///
             /// Field 3: `scopes`
             pub scopes: ::buffa::RepeatedView<'a, &'a str>,
-            /// The server the app uses the account through, as an absolute URL.
+            /// Absolute URL covered by this connection. Only /mcp/trade can carry
+            /// "orders:trade". A connection to /mcp cannot trade.
             ///
             /// Field 4: `resource`
             pub resource: &'a str,
@@ -146264,14 +146295,18 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().client
             }
-            /// OAuth scopes the account granted the app.
+            /// Permissions granted to this app: "account:read" for account reads,
+            /// "strategies:manage" for strategy management, and "orders:trade" to place,
+            /// modify and cancel spot orders, including trigger and OCO orders and
+            /// cancel-all. Both management and trading require "account:read".
             ///
             /// Field 3: `scopes`
             #[must_use]
             pub fn scopes(&self) -> &::buffa::RepeatedView<'_, &'_ str> {
                 &self.0.reborrow().scopes
             }
-            /// The server the app uses the account through, as an absolute URL.
+            /// Absolute URL covered by this connection. Only /mcp/trade can carry
+            /// "orders:trade". A connection to /mcp cannot trade.
             ///
             /// Field 4: `resource`
             #[must_use]
@@ -153505,7 +153540,7 @@ pub mod __buffa {
         pub struct ResolveAccountRequestView<'a> {
             /// Free-form query typed by the user. Can be:
             /// - a username, 3 to 64 characters using letters, digits, underscore, dot, or hyphen
-            /// - an opaque root account or sub-account ID
+            /// - an acc_-prefixed root account or sub-account ID
             /// - an EVM smart-account address formatted as 0x plus 40 hex characters
             /// Maximum length is 128 characters.
             ///
@@ -153795,7 +153830,7 @@ pub mod __buffa {
             }
             /// Free-form query typed by the user. Can be:
             /// - a username, 3 to 64 characters using letters, digits, underscore, dot, or hyphen
-            /// - an opaque root account or sub-account ID
+            /// - an acc_-prefixed root account or sub-account ID
             /// - an EVM smart-account address formatted as 0x plus 40 hex characters
             /// Maximum length is 128 characters.
             ///
