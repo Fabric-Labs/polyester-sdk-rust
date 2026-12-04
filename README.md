@@ -294,9 +294,9 @@ The client connects to these URLs:
 | --- | --- |
 | REST calls and catalog loads | `api_url` |
 | Public realtime channels (`market_data.subscribe_trades`, `orderbook.subscribe_deltas`, `market_overview.subscribe`, ...) | `ws_url`, with `/connection/websocket` appended unless it is already there |
-| Private realtime channels | the same `ws_url` socket; its connection and subscription tokens come from `api_url` (`/v1/rt/token`) |
+| Private realtime channels | a socket to the same `ws_url` endpoint (each subscription opens its own); the connection token comes from `api_url` + `/v1/rt/token`, and the subscription token from `api_url` + `/v1/rt/subscribe` |
 | Managed order book and market overview (`create_subscription`) | snapshot from `api_url`, updates on `ws_url` |
-| `client.market_stream()` | `/ws/market.sbe` on the `ws_url` host; catalogs and trade backfill from `api_url` |
+| `client.market_stream()` | `ws_url` with its path kept: a trailing `/` and `/connection/websocket` are dropped, then `/ws/market.sbe` is appended (`wss://host/edge` becomes `wss://host/edge/ws/market.sbe`); catalogs and trade backfill from `api_url` |
 | Private order stream (`orders.subscribe`, or `realtime.subscribe_private_orders`) | `api_url` with its scheme changed to the websocket form (`https://` becomes `wss://`, `http://` becomes `ws://`) and `/v1/ws/private` appended; its tokens come from `api_url`, and `ws_url` is not used |
 | `tradews` sessions | the URL passed to `tradews::Config::new`, not taken from the client |
 

@@ -1,15 +1,14 @@
 //! Read-only live smoke: concurrent auth + public :proto trades subscription.
 //!
 //!   set -a && source .env && set +a
-//!   POLYESTER_ENV=testnet cargo run --example live_smoke_qa
+//!   cargo run --example live_smoke_qa
 //!
-//! `Client::from_env` selects the preset `POLYESTER_ENV` names, and the
-//! `Client::new` default when it is unset. Set `POLYESTER_API_URL` and
-//! `POLYESTER_WS_URL` together or not at all.
+//! It runs against testnet unless `POLYESTER_ENV` names another preset. A
+//! preset keeps the API and websocket URLs on the same environment.
 
 use futures_util::future::join_all;
-use polyester::Client;
 use polyester::models::SubAccountScope;
+use polyester::{Client, Config};
 use std::env;
 use std::time::{Duration, Instant};
 
@@ -29,7 +28,24 @@ async fn main() {
         std::process::exit(2);
     }
 
-    let client = match Client::from_env() {
+    let env_name = env::var("POLYESTER_ENV")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "testnet".into());
+    let environment = match polyester::environment_from_name(&env_name) {
+        Ok(environment) => environment,
+        Err(err) => {
+            eprintln!("FAIL: environment: {err}");
+            std::process::exit(2);
+        }
+    };
+    let client = match Client::new(Config {
+        environment: Some(environment),
+        api_key_id: env::var("POLYESTER_API_KEY_ID").ok(),
+        api_private_key: env::var("POLYESTER_API_PRIVATE_KEY").ok(),
+        default_account_id: polyester::auth::account_id_from_env(),
+        ..Default::default()
+    }) {
         Ok(c) => c,
         Err(err) => {
             eprintln!("FAIL: client: {err}");
