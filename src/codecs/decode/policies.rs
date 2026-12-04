@@ -295,9 +295,9 @@ mod tests {
         }
     }
 
-    /// The strategy fork and bot funds return permissions, the API-key
-    /// actions of `ForkStrategy` and `ReturnBotFunds`, read by name on both
-    /// policy kinds.
+    /// The strategy fork, bot funds return and bot resume permissions, the
+    /// API-key actions of `ForkStrategy`, `ReturnBotFunds` and `ResumeBot`,
+    /// read by name on both policy kinds.
     #[test]
     fn fork_strategies_policy_action_reads_by_name() {
         use crate::proto::auth::v1::PolicyAction;
@@ -306,6 +306,7 @@ mod tests {
             PolicyAction::READ_STRATEGIES.into(),
             PolicyAction::FORK_STRATEGIES.into(),
             PolicyAction::RETURN_STRATEGY_BOT_FUNDS.into(),
+            PolicyAction::RESUME_STRATEGY_BOTS.into(),
         ];
         let api = api_policy_from_proto(&ApiPolicyView {
             actions: actions.clone(),
@@ -323,7 +324,8 @@ mod tests {
                 &[
                     "READ_STRATEGIES",
                     "FORK_STRATEGIES",
-                    "RETURN_STRATEGY_BOT_FUNDS"
+                    "RETURN_STRATEGY_BOT_FUNDS",
+                    "RESUME_STRATEGY_BOTS"
                 ]
             );
         }
