@@ -1,6 +1,7 @@
 //! A managed stream whose startup fails while its first snapshot fetch is in
 //! flight: `start` returns that failure, at once, without waiting on the
-//! fetch. A close during that fetch still starts cleanly.
+//! fetch. A close during that fetch still starts cleanly, also after an error
+//! the stream recovers from.
 
 use crate::centrifugo::{Centrifugo, Recovery};
 use futures_util::FutureExt;
@@ -86,4 +87,36 @@ async fn close_during_the_first_fetch_starts_cleanly() {
         .unwrap();
     assert!(result.is_ok(), "start returned {result:?}");
     assert!(stream.err().is_none());
+}
+
+/// A lost connection is recorded in `err()` while the stream reconnects; it
+/// is not what stopped the stream when a close does.
+#[tokio::test]
+async fn close_after_a_dropped_connection_during_the_first_fetch_starts_cleanly() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let fetching = Arc::new(Notify::new());
+    let stream = stream_with_a_stuck_fetch(&ws, fetching.clone());
+    let starting = stream.clone();
+    let started = tokio::spawn(async move { starting.start().await });
+    ws.await_subscribed(CHANNEL).await;
+    fetching.notified().await;
+    ws.stop_confirming();
+    ws.drop_connection(CHANNEL);
+    tokio::time::timeout(WAIT, async {
+        while stream.err().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the dropped connection is recorded");
+    assert!(!stream.is_disposed());
+
+    stream.close();
+
+    let result = tokio::time::timeout(WAIT, started)
+        .await
+        .expect("start must not wait on the fetch")
+        .unwrap();
+    assert!(result.is_ok(), "start returned {result:?}");
 }
