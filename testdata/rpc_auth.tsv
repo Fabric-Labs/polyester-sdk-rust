@@ -236,6 +236,7 @@ procedure	access
 /strategies.v1.StrategiesService/PublishStrategyVersion	signed
 /strategies.v1.StrategiesService/RenameStrategy	signed
 /strategies.v1.StrategiesService/ReportCommunityStrategy	signed
+/strategies.v1.StrategiesService/ResumeBot	signed
 /strategies.v1.StrategiesService/ReturnBotFunds	signed
 /strategies.v1.StrategiesService/RunScenarios	signed
 /strategies.v1.StrategiesService/SaveDraftVersion	signed
@@ -283,6 +284,7 @@ procedure	access
 /swap.quickswap.v1.QuickSwapReferralService/ListReferralLedger	signed
 /swap.quickswap.v1.QuickSwapReferralService/ListReferredQuickSwaps	signed
 /swap.quickswap.v1.QuickSwapReferralService/SetReferralCode	signed
+/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication	signed
 /swap.quickswap.v1.QuickSwapService/CreateQuickSwap	signed
 /swap.quickswap.v1.QuickSwapService/GetQuickSwap	signed
 /swap.quickswap.v1.QuickSwapService/QuoteQuickSwap	signed
