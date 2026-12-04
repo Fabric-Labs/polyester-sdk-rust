@@ -43,7 +43,10 @@ pub use market_data::{
 };
 pub(crate) use orders::scale_order;
 pub use orders::{OrdersService, TradesService};
-pub use pnl::{ListDailyProfitAndLossOptions, ProfitAndLossOptions, ProfitAndLossService};
+pub use pnl::{
+    ListDailyProfitAndLossOptions, ProfitAndLossOptions, ProfitAndLossService,
+    TradingStatisticsOptions,
+};
 pub use policies::PoliciesService;
 pub use profile::ProfileService;
 pub use statements::{CreateStatementExportOptions, StatementsService};

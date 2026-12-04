@@ -1580,7 +1580,7 @@ pub trait WithdrawService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// Move up to 10 amounts from one Trading account to Funding accounts with
+    /// Move up to 100 amounts from one Trading account to Funding accounts with
     /// one wallet signature and one MFA check. All legs are accepted or none:
     /// a leg refused for any reason, for example insufficient funds, refuses the
     /// whole batch, and nothing moves. An accepted batch is paid as one, and if

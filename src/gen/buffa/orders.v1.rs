@@ -6351,14 +6351,14 @@ pub struct StaticPeg {
     /// One increment is the pair’s configured price increment in quote units; this count
     /// is not Q9 and does not select occupied price levels. Defaults to zero.
     ///
-    /// Field 2: `offset_ticks`
+    /// Field 2: `offset_increments`
     #[serde(
-        rename = "offsetTicks",
-        alias = "offset_ticks",
+        rename = "offsetIncrements",
+        alias = "offset_increments",
         with = "::buffa::json_helpers::int64",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
     )]
-    pub offset_ticks: i64,
+    pub offset_increments: i64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6367,7 +6367,7 @@ impl ::core::fmt::Debug for StaticPeg {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("StaticPeg")
             .field("reference", &self.reference)
-            .field("offset_ticks", &self.offset_ticks)
+            .field("offset_increments", &self.offset_increments)
             .finish()
     }
 }
@@ -6402,8 +6402,10 @@ impl ::buffa::Message for StaticPeg {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
-        if self.offset_ticks != 0i64 {
-            size += 1u32 + ::buffa::types::int64_encoded_len(self.offset_ticks) as u32;
+        if self.offset_increments != 0i64 {
+            size
+                += 1u32
+                    + ::buffa::types::int64_encoded_len(self.offset_increments) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -6421,8 +6423,8 @@ impl ::buffa::Message for StaticPeg {
                 ::buffa::types::put_int32_field(1u32, val, buf);
             }
         }
-        if self.offset_ticks != 0i64 {
-            ::buffa::types::put_int64_field(2u32, self.offset_ticks, buf);
+        if self.offset_increments != 0i64 {
+            ::buffa::types::put_int64_field(2u32, self.offset_increments, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6451,7 +6453,7 @@ impl ::buffa::Message for StaticPeg {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.offset_ticks = ::buffa::types::decode_int64(buf)?;
+                self.offset_increments = ::buffa::types::decode_int64(buf)?;
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -6462,7 +6464,7 @@ impl ::buffa::Message for StaticPeg {
     }
     fn clear(&mut self) {
         self.reference = ::buffa::EnumValue::from(0);
-        self.offset_ticks = 0i64;
+        self.offset_increments = 0i64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -30185,8 +30187,8 @@ pub mod __buffa {
             /// One increment is the pair’s configured price increment in quote units; this count
             /// is not Q9 and does not select occupied price levels. Defaults to zero.
             ///
-            /// Field 2: `offset_ticks`
-            pub offset_ticks: i64,
+            /// Field 2: `offset_increments`
+            pub offset_increments: i64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for StaticPegView<'a> {
@@ -30234,7 +30236,7 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.offset_ticks = ::buffa::types::decode_int64(&mut cur)?;
+                        view.offset_increments = ::buffa::types::decode_int64(&mut cur)?;
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -30260,7 +30262,7 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::StaticPeg {
                     reference: self.reference,
-                    offset_ticks: self.offset_ticks,
+                    offset_increments: self.offset_increments,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -30281,10 +30283,10 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
-                if self.offset_ticks != 0i64 {
+                if self.offset_increments != 0i64 {
                     size
                         += 1u32
-                            + ::buffa::types::int64_encoded_len(self.offset_ticks)
+                            + ::buffa::types::int64_encoded_len(self.offset_increments)
                                 as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -30304,8 +30306,8 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(1u32, val, buf);
                     }
                 }
-                if self.offset_ticks != 0i64 {
-                    ::buffa::types::put_int64_field(2u32, self.offset_ticks, buf);
+                if self.offset_increments != 0i64 {
+                    ::buffa::types::put_int64_field(2u32, self.offset_increments, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -30333,11 +30335,13 @@ pub mod __buffa {
                 ) {
                     __map.serialize_entry("reference", &self.reference)?;
                 }
-                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.offset_ticks) {
+                if !::buffa::json_helpers::skip_if::is_zero_i64(
+                    &self.offset_increments,
+                ) {
                     __map
                         .serialize_entry(
-                            "offsetTicks",
-                            &::buffa::json_helpers::ProtoJson(&self.offset_ticks),
+                            "offsetIncrements",
+                            &::buffa::json_helpers::ProtoJson(&self.offset_increments),
                         )?;
                 }
                 __map.end()
@@ -30442,10 +30446,10 @@ pub mod __buffa {
             /// One increment is the pair’s configured price increment in quote units; this count
             /// is not Q9 and does not select occupied price levels. Defaults to zero.
             ///
-            /// Field 2: `offset_ticks`
+            /// Field 2: `offset_increments`
             #[must_use]
-            pub fn offset_ticks(&self) -> i64 {
-                self.0.reborrow().offset_ticks
+            pub fn offset_increments(&self) -> i64 {
+                self.0.reborrow().offset_increments
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<StaticPegView<'static>>>

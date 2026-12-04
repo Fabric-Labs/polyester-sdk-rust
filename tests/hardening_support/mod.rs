@@ -71,6 +71,9 @@ pub struct ParsedRequest {
     #[allow(dead_code)]
     pub method: String,
     pub path: String,
+    /// The query string after `?`, as sent; empty without one.
+    #[allow(dead_code)]
+    pub query: String,
     /// Request headers, names in lower case, in the order sent.
     #[allow(dead_code)]
     pub headers: Vec<(String, String)>,
@@ -195,8 +198,9 @@ impl MockHttpServer {
                     let request_line = lines.next().unwrap_or("");
                     let mut parts = request_line.split_whitespace();
                     let method = parts.next().unwrap_or("").to_owned();
-                    let path = parts.next().unwrap_or("/").to_owned();
-                    let path = path.split('?').next().unwrap_or(&path).to_owned();
+                    let target = parts.next().unwrap_or("/");
+                    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+                    let (path, query) = (path.to_owned(), query.to_owned());
                     let headers = lines
                         .by_ref()
                         .take_while(|line| !line.is_empty())
@@ -211,6 +215,7 @@ impl MockHttpServer {
                     match handler(ParsedRequest {
                         method,
                         path,
+                        query,
                         headers,
                         body,
                     }) {

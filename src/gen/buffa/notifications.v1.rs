@@ -668,6 +668,8 @@ pub enum TelegramApprovalAction {
     /// Convert dust, balances too small to trade, into one asset within the
     /// trading account.
     CONVERT_DUST = 10i32,
+    /// Cancel a Swap placed by the account holder.
+    CANCEL_SWAP = 11i32,
 }
 impl TelegramApprovalAction {
     ///Idiomatic alias for [`Self::ACTION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -703,6 +705,9 @@ impl TelegramApprovalAction {
     ///Idiomatic alias for [`Self::CONVERT_DUST`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ConvertDust: Self = Self::CONVERT_DUST;
+    ///Idiomatic alias for [`Self::CANCEL_SWAP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CancelSwap: Self = Self::CANCEL_SWAP;
 }
 impl ::core::default::Default for TelegramApprovalAction {
     fn default() -> Self {
@@ -812,6 +817,7 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             8i32 => ::core::option::Option::Some(Self::RESUME_TRIGGER),
             9i32 => ::core::option::Option::Some(Self::SWAP),
             10i32 => ::core::option::Option::Some(Self::CONVERT_DUST),
+            11i32 => ::core::option::Option::Some(Self::CANCEL_SWAP),
             _ => ::core::option::Option::None,
         }
     }
@@ -831,6 +837,7 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             Self::RESUME_TRIGGER => "RESUME_TRIGGER",
             Self::SWAP => "SWAP",
             Self::CONVERT_DUST => "CONVERT_DUST",
+            Self::CANCEL_SWAP => "CANCEL_SWAP",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -848,6 +855,7 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             "RESUME_TRIGGER" => ::core::option::Option::Some(Self::RESUME_TRIGGER),
             "SWAP" => ::core::option::Option::Some(Self::SWAP),
             "CONVERT_DUST" => ::core::option::Option::Some(Self::CONVERT_DUST),
+            "CANCEL_SWAP" => ::core::option::Option::Some(Self::CANCEL_SWAP),
             _ => ::core::option::Option::None,
         }
     }
@@ -864,6 +872,7 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             Self::RESUME_TRIGGER,
             Self::SWAP,
             Self::CONVERT_DUST,
+            Self::CANCEL_SWAP,
         ]
     }
 }

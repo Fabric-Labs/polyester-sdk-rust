@@ -3802,7 +3802,9 @@ pub const __GET_INTERNAL_TRANSFER_BATCH_REQUEST_JSON_ANY: ::buffa::type_registry
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct GetInternalTransferBatchResponse {
-    /// Stable server-owned identifier of the batch.
+    /// Stable request ID assigned when the batch was accepted for processing,
+    /// even if it was later refused. Empty when a read by idempotency key
+    /// returns a batch refused before processing or an abandoned key.
     ///
     /// Field 1: `request_id`
     #[serde(
@@ -12629,7 +12631,9 @@ pub mod __buffa {
         /// the state of every leg, as BatchCreateInternalTransfers answers them.
         #[derive(Clone, Debug, Default)]
         pub struct GetInternalTransferBatchResponseView<'a> {
-            /// Stable server-owned identifier of the batch.
+            /// Stable request ID assigned when the batch was accepted for processing,
+            /// even if it was later refused. Empty when a read by idempotency key
+            /// returns a batch refused before processing or an abandoned key.
             ///
             /// Field 1: `request_id`
             pub request_id: &'a str,
@@ -12965,7 +12969,9 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Stable server-owned identifier of the batch.
+            /// Stable request ID assigned when the batch was accepted for processing,
+            /// even if it was later refused. Empty when a read by idempotency key
+            /// returns a batch refused before processing or an abandoned key.
             ///
             /// Field 1: `request_id`
             #[must_use]

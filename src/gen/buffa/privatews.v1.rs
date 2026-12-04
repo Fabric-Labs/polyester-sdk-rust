@@ -343,11 +343,9 @@ impl ::buffa::Enumeration for UnavailableReason {
 /// Authentication: the first frame is an Auth with the connect token from
 /// `GET /v1/rt/token`, within 5 seconds. Each subscription carries a token from
 /// `GET /v1/rt/subscribe?channel=<channel>`, where access to the selected
-/// channel and account is checked. Subscribe describes both channel names. `<account>` is the account's public ID written
-/// in base58: its integer value in the Bitcoin alphabet
-/// (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`), most
-/// significant digit first, with no padding; the same string the REST API
-/// shows for the account.
+/// channel and account is checked. Subscribe describes both channel names.
+/// The account suffix is exactly the REST account ID string, including its
+/// `acc_` prefix. Use the same suffix for root accounts and subaccounts.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
 #[serde(default)]
@@ -1009,7 +1007,7 @@ pub struct Subscribe {
     /// The sub-account's public ID, or the root account's. The subscribe token
     /// must be for exactly this account's channel,
     /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
-    /// for SWAPS, with the ID in base58 as ClientMessage describes.
+    /// for SWAPS, with the prefixed REST account ID as ClientMessage describes.
     ///
     /// Field 3: `account`
     #[serde(
@@ -8325,11 +8323,9 @@ pub mod __buffa {
         /// Authentication: the first frame is an Auth with the connect token from
         /// `GET /v1/rt/token`, within 5 seconds. Each subscription carries a token from
         /// `GET /v1/rt/subscribe?channel=<channel>`, where access to the selected
-        /// channel and account is checked. Subscribe describes both channel names. `<account>` is the account's public ID written
-        /// in base58: its integer value in the Bitcoin alphabet
-        /// (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`), most
-        /// significant digit first, with no padding; the same string the REST API
-        /// shows for the account.
+        /// channel and account is checked. Subscribe describes both channel names.
+        /// The account suffix is exactly the REST account ID string, including its
+        /// `acc_` prefix. Use the same suffix for root accounts and subaccounts.
         #[derive(Clone, Debug, Default)]
         pub struct ClientMessageView<'a> {
             pub op: ::core::option::Option<
@@ -9260,7 +9256,7 @@ pub mod __buffa {
             /// The sub-account's public ID, or the root account's. The subscribe token
             /// must be for exactly this account's channel,
             /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
-            /// for SWAPS, with the ID in base58 as ClientMessage describes.
+            /// for SWAPS, with the prefixed REST account ID as ClientMessage describes.
             ///
             /// Field 3: `account`
             pub account: u64,
@@ -9587,7 +9583,7 @@ pub mod __buffa {
             /// The sub-account's public ID, or the root account's. The subscribe token
             /// must be for exactly this account's channel,
             /// `private:spot:orders:<account>` for ORDERS or `private:swap:swaps:<account>`
-            /// for SWAPS, with the ID in base58 as ClientMessage describes.
+            /// for SWAPS, with the prefixed REST account ID as ClientMessage describes.
             ///
             /// Field 3: `account`
             #[must_use]

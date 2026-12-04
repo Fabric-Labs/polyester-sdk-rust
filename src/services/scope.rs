@@ -82,3 +82,14 @@ pub fn resolve_account_id(ctx: &ServiceContext, explicit: Option<&str>) -> Resul
     parse_account_id(&account, "account_id")?;
     Ok(account)
 }
+
+/// The account a private realtime channel names, resolved and checked as
+/// [`resolve_account_id`] does, in the REST spelling the channel takes:
+/// `acc_` and the base58 ID. The API refuses a channel with a bare ID.
+pub fn resolve_account_channel_id(ctx: &ServiceContext, explicit: Option<&str>) -> Result<String> {
+    let account = resolve_account_id(ctx, explicit)?;
+    Ok(format!(
+        "{}{account}",
+        crate::codecs::scalars::ACCOUNT_REF_PREFIX
+    ))
+}

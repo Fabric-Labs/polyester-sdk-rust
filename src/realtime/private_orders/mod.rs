@@ -619,8 +619,11 @@ impl Actor {
             return;
         }
         self.next_subscription += 1;
+        // The token request names the account as REST does; the subscribe
+        // frame keeps its fixed64 `account`.
         let channel = format!(
-            "private:spot:orders:{}",
+            "private:spot:orders:{}{}",
+            crate::codecs::scalars::ACCOUNT_REF_PREFIX,
             crate::codecs::scalars::format_id(account)
         );
         self.subs.insert(

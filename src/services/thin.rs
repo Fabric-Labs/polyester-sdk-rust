@@ -788,7 +788,7 @@ pub struct GetSubaccountOpts {
 
 impl SubAccountsService {
     /// Subscribe to the sub-accounts the account owns
-    /// (`private:auth:subaccounts:{account}:proto`). An API key needs
+    /// (`private:auth:subaccounts:acc_{account}:proto`). An API key needs
     /// `READ_SUBACCOUNTS`; a token refusal carries that read's error code.
     /// Sub-accounts the account holds a delegated role on are on a separate
     /// stream for signed-in sessions only, which this API-key SDK does not
@@ -797,7 +797,7 @@ impl SubAccountsService {
         &self,
         account_id: Option<&str>,
     ) -> crate::errors::Result<crate::realtime::TypedSubscription<crate::models::SubAccount>> {
-        let account = super::scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = super::scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:auth:subaccounts:{account}:proto");
         self.ctx
             .realtime
@@ -811,7 +811,7 @@ impl SubAccountsService {
         account_id: Option<&str>,
     ) -> crate::errors::Result<crate::realtime::TypedSubscription<crate::models::ApiKeySummary>>
     {
-        let account = super::scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = super::scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:auth:api-keys:{account}:proto");
         self.ctx
             .realtime
@@ -1029,7 +1029,7 @@ impl SubAccountsService {
 
 impl AddressBookService {
     /// Subscribe to invalidations of the account's own address book
-    /// (`private:auth:address-books:{account}:proto`). An API key needs
+    /// (`private:auth:address-books:acc_{account}:proto`). An API key needs
     /// `READ_ADDRESS_BOOK`; a token refusal carries that read's error code.
     /// Address books of sub-accounts read through a sub-account role are on
     /// a separate stream for signed-in sessions only.
@@ -1039,7 +1039,7 @@ impl AddressBookService {
     ) -> crate::errors::Result<
         crate::realtime::TypedSubscription<crate::models::AddressBookViewInvalidation>,
     > {
-        let account = super::scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = super::scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:auth:address-books:{account}:proto");
         self.ctx
             .realtime
@@ -1472,7 +1472,7 @@ impl TransfersService {
         account_id: Option<&str>,
     ) -> crate::errors::Result<crate::realtime::TypedSubscription<crate::models::LedgerTransfer>>
     {
-        let account = super::scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = super::scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:ledger:transfers:{account}:proto");
         self.ctx
             .realtime
@@ -1797,7 +1797,7 @@ impl LifecycleService {
         crate::realtime::TypedSubscription<crate::models::LifecycleFlowSummary>,
     > {
         if let Some(account) = account_id {
-            let account = super::scope::resolve_account_id(&self.ctx, Some(account))?;
+            let account = super::scope::resolve_account_channel_id(&self.ctx, Some(account))?;
             let channel = format!("private:chain:lifecycle:flows:{account}:proto");
             self.ctx
                 .realtime

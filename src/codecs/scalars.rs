@@ -381,6 +381,11 @@ pub fn parse_account_id(value: &str, label: &str) -> Result<u64> {
     id_to_u64(value, label)
 }
 
+/// The prefix REST puts before an account or sub-account public ID: an
+/// account is `acc_` and its base58 ID in REST bodies and in private realtime
+/// channel names.
+pub(crate) const ACCOUNT_REF_PREFIX: &str = "acc_";
+
 pub fn format_id(id: u64) -> String {
     if id == 0 {
         return bs58::encode([0u8]).into_string();
