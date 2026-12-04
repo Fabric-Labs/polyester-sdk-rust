@@ -29,6 +29,12 @@ fn notice_label(notice: &buffa::EnumValue<ProfitAndLossNotice>) -> String {
         Some(N::PROFIT_AND_LOSS_NOTICE_EQUITY_UNAVAILABLE) => "equity_unavailable",
         Some(N::PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED) => "flow_unvalued",
         Some(N::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS) => "sharpe_insufficient_days",
+        Some(N::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE) => {
+            "closed_trade_coverage_unavailable"
+        }
+        Some(N::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION) => {
+            "closed_trades_pending_publication"
+        }
         Some(N::PROFIT_AND_LOSS_NOTICE_UNSPECIFIED) | None => {
             return format!("unknown({})", notice.to_i32());
         }
@@ -85,6 +91,15 @@ fn day_from_proto(msg: &ProtoDailyProfitAndLoss) -> DailyProfitAndLoss {
         start_equity_usd: msg.start_equity_usd.clone(),
         end_equity_usd: msg.end_equity_usd.clone(),
         net_flow_usd: msg.net_flow_usd.clone(),
+        closed_trade_count: msg.closed_trade_count,
+        winning_trade_count: msg.winning_trade_count,
+        untracked_closed_trade_count: msg.untracked_closed_trade_count,
+        pre_coverage_closed_trade_count: msg.pre_coverage_closed_trade_count,
+        unvalued_closed_trade_count: msg.unvalued_closed_trade_count,
+        win_rate_pct: msg.win_rate_pct.clone(),
+        max_drawdown_pct: msg.max_drawdown_pct.clone(),
+        sharpe: msg.sharpe.clone(),
+        sharpe_days: msg.sharpe_days,
     }
 }
 
@@ -116,6 +131,7 @@ pub fn daily_profit_and_loss_page_from_proto(
         days: msg.days.iter().map(day_from_proto).collect(),
         next_page_token: msg.next_page_token.clone(),
         as_of: msg.as_of.as_option().cloned(),
+        closed_trades_as_of: msg.closed_trades_as_of.as_option().cloned(),
     }
 }
 
@@ -133,6 +149,17 @@ pub fn trading_statistics_from_proto(msg: &GetTradingStatisticsResponse) -> Trad
         max_drawdown_pct: msg.max_drawdown_pct.clone(),
         sharpe: msg.sharpe.clone(),
         return_days: msg.return_days,
+        sharpe_days: msg.sharpe_days,
+        closed_trade_count: msg.closed_trade_count,
+        winning_trade_count: msg.winning_trade_count,
+        untracked_closed_trade_count: msg.untracked_closed_trade_count,
+        pre_coverage_closed_trade_count: msg.pre_coverage_closed_trade_count,
+        unvalued_closed_trade_count: msg.unvalued_closed_trade_count,
+        win_rate_pct: msg.win_rate_pct.clone(),
+        best_closed_trade_pnl_usd: msg.best_closed_trade_pnl_usd.clone(),
+        worst_closed_trade_pnl_usd: msg.worst_closed_trade_pnl_usd.clone(),
+        closed_trades_as_of: msg.closed_trades_as_of.as_option().cloned(),
+        coverage_start_time: msg.coverage_start_time.as_option().cloned(),
     }
 }
 

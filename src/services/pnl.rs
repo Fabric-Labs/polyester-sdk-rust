@@ -15,11 +15,13 @@ use crate::connect::pnl::v1::ProfitAndLossServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::{
     DailyProfitAndLoss, DailyProfitAndLossPage, ProfitAndLoss, ProfitAndLossProduct,
-    ProfitAndLossWindow, SubAccountScope, TradingStatistics,
+    ProfitAndLossWindow, SubAccountScope, TradingStatistics, TradingStatisticsPeriod,
 };
+use crate::proto::pnl::v1::get_trading_statistics_request::Period;
 use crate::proto::pnl::v1::{
     GetProfitAndLossRequest, GetTradingStatisticsRequest, ListDailyProfitAndLossRequest,
     ProfitAndLossProduct as ProtoProduct, ProfitAndLossWindow as ProtoWindow,
+    TradingStatisticsRange,
 };
 use crate::transport::SharedTransport;
 use futures_util::Stream;
@@ -29,9 +31,8 @@ const GET_PROFIT_AND_LOSS: &str = "/pnl.v1.ProfitAndLossService/GetProfitAndLoss
 const GET_TRADING_STATISTICS: &str = "/pnl.v1.ProfitAndLossService/GetTradingStatistics";
 const LIST_DAILY_PROFIT_AND_LOSS: &str = "/pnl.v1.ProfitAndLossService/ListDailyProfitAndLoss";
 
-/// What [`ProfitAndLossService::get`] and
-/// [`ProfitAndLossService::get_trading_statistics`] read: the account, the
-/// window and optional product and market filters.
+/// What [`ProfitAndLossService::get`] reads: the account, the window and
+/// optional product and market filters.
 #[derive(Debug, Clone)]
 pub struct ProfitAndLossOptions {
     /// The period to report.
@@ -68,6 +69,44 @@ impl ProfitAndLossOptions {
     pub fn new(window: ProfitAndLossWindow) -> Self {
         Self {
             window,
+            subaccount_id: SubAccountScope::Default,
+            product: None,
+            symbol: None,
+            symbol_id: None,
+        }
+    }
+}
+
+/// What [`ProfitAndLossService::get_trading_statistics`] reads: the account,
+/// a window or an explicit range of UTC days, and optional product and
+/// market filters.
+#[derive(Debug, Clone)]
+pub struct TradingStatisticsOptions {
+    /// The period to report: a [`ProfitAndLossWindow`], or a
+    /// [`TradingStatisticsPeriod::Range`] of UTC days, for example to read
+    /// one bot run on a reused sub-account.
+    pub period: TradingStatisticsPeriod,
+    /// The account to read, as for [`ProfitAndLossOptions::subaccount_id`]:
+    /// [`SubAccountScope::Main`] names no sub-account and reads the caller's
+    /// whole account, never the main account alone.
+    pub subaccount_id: SubAccountScope,
+    /// Only this product; `None` reads every product.
+    pub product: Option<ProfitAndLossProduct>,
+    /// Only this market, such as `BTC-USDT`, as for
+    /// [`ProfitAndLossOptions::symbol`]: set at most one of `symbol` and
+    /// `symbol_id`, and never a blank name.
+    pub symbol: Option<String>,
+    /// Only this market, by symbol ID; non-zero.
+    pub symbol_id: Option<u32>,
+}
+
+impl TradingStatisticsOptions {
+    /// Read `period` (a [`ProfitAndLossWindow`] or a
+    /// [`TradingStatisticsPeriod`]) for the default account, every product
+    /// and market.
+    pub fn new(period: impl Into<TradingStatisticsPeriod>) -> Self {
+        Self {
+            period: period.into(),
             subaccount_id: SubAccountScope::Default,
             product: None,
             symbol: None,
@@ -132,40 +171,35 @@ impl ProfitAndLossService {
         )
     }
 
-    /// The account, window, product and market of a read, as the contract
-    /// spells them.
+    /// The account, product and market of a read, as the contract spells
+    /// them.
     async fn selection(
         &self,
-        opts: &ProfitAndLossOptions,
-    ) -> Result<(Option<u64>, ProtoWindow, ProtoProduct, u32)> {
+        subaccount: SubAccountScope,
+        product: Option<ProfitAndLossProduct>,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+    ) -> Result<(Option<u64>, ProtoProduct, u32)> {
         // A blank name would resolve to no market and so read every market,
         // or slip past the one-selector rule beside a symbol ID: refuse it.
-        if let Some(symbol) = opts.symbol.as_deref() {
+        if let Some(symbol) = symbol {
             if symbol.trim().is_empty() {
                 return Err(Error::validation(
                     "pnl symbol must not be blank; leave it None to read every market",
                 ));
             }
-            if opts.symbol_id.is_some() {
+            if symbol_id.is_some() {
                 return Err(Error::validation(
                     "pnl accepts symbol or symbol_id, not both",
                 ));
             }
         }
-        let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?;
-        if opts.symbol.is_some() {
+        let subaccount_id = scope::resolve_subaccount(&self.ctx, subaccount)?;
+        if symbol.is_some() {
             self.ctx.wait_for_catalogs().await?;
         }
-        let symbol_id = self
-            .ctx
-            .catalogs
-            .optional_symbol_id(opts.symbol.as_deref(), opts.symbol_id)?;
-        Ok((
-            subaccount_id,
-            window_to_proto(opts.window),
-            product_to_proto(opts.product),
-            symbol_id,
-        ))
+        let symbol_id = self.ctx.catalogs.optional_symbol_id(symbol, symbol_id)?;
+        Ok((subaccount_id, product_to_proto(product), symbol_id))
     }
 
     /// The account's PnL over a window (`GetProfitAndLoss`): realized PnL
@@ -174,10 +208,17 @@ impl ProfitAndLossService {
     /// mark and unrealized PnL. A figure that needs an unavailable price is
     /// `None`, never `"0"`, and `notices` says why.
     pub async fn get(&self, opts: ProfitAndLossOptions) -> Result<ProfitAndLoss> {
-        let (subaccount_id, window, product, symbol_id) = self.selection(&opts).await?;
+        let (subaccount_id, product, symbol_id) = self
+            .selection(
+                opts.subaccount_id,
+                opts.product,
+                opts.symbol.as_deref(),
+                opts.symbol_id,
+            )
+            .await?;
         let req = GetProfitAndLossRequest {
             subaccount_id,
-            window: window.into(),
+            window: window_to_proto(opts.window).into(),
             product: product.into(),
             symbol_id,
             ..Default::default()
@@ -192,18 +233,32 @@ impl ProfitAndLossService {
     }
 
     /// The account's trade count, volume, fees and realized PnL over a
-    /// window, with the time-weighted return, maximum drawdown and Sharpe
-    /// ratio of its closed UTC days (`GetTradingStatistics`). The return
-    /// figures cover the whole account, whatever the product and market
-    /// filters select.
+    /// window or a range of UTC days, with the time-weighted return and
+    /// maximum drawdown of its closed UTC days, the Sharpe ratio, and its
+    /// completed sells with their win rate (`GetTradingStatistics`). The
+    /// return figures cover the whole account, whatever the product and
+    /// market filters select.
+    ///
+    /// A range whose `start_time` or `end_time` is not 00:00 UTC of a day,
+    /// or whose end is not after its start, is refused with
+    /// [`Error::Validation`] before sending, as are the market selections
+    /// [`Self::get`] refuses.
     pub async fn get_trading_statistics(
         &self,
-        opts: ProfitAndLossOptions,
+        opts: TradingStatisticsOptions,
     ) -> Result<TradingStatistics> {
-        let (subaccount_id, window, product, symbol_id) = self.selection(&opts).await?;
+        let period = period_to_proto(opts.period)?;
+        let (subaccount_id, product, symbol_id) = self
+            .selection(
+                opts.subaccount_id,
+                opts.product,
+                opts.symbol.as_deref(),
+                opts.symbol_id,
+            )
+            .await?;
         let req = GetTradingStatisticsRequest {
             subaccount_id,
-            window: window.into(),
+            period: Some(period),
             product: product.into(),
             symbol_id,
             ..Default::default()
@@ -345,6 +400,35 @@ fn check_utc_midnight(op: &str, name: &str, time: SystemTime) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// The statistics period as the contract spells it: exactly one window or
+/// range, a range of whole UTC days with its end after its start.
+fn period_to_proto(period: TradingStatisticsPeriod) -> Result<Period> {
+    const OP: &str = "pnl.get_trading_statistics";
+    match period {
+        TradingStatisticsPeriod::Window(window) => Ok(Period::Window(window_to_proto(window).into())),
+        TradingStatisticsPeriod::Range {
+            start_time,
+            end_time,
+        } => {
+            check_utc_midnight(OP, "start_time", start_time)?;
+            if let Some(end) = end_time {
+                check_utc_midnight(OP, "end_time", end)?;
+                if end <= start_time {
+                    return Err(Error::validation(format!(
+                        "{OP} end_time must be after start_time"
+                    )));
+                }
+            }
+            Ok(TradingStatisticsRange {
+                start_time: timestamp_field(Some(start_time)),
+                end_time: timestamp_field(end_time),
+                ..Default::default()
+            }
+            .into())
+        }
+    }
 }
 
 fn window_to_proto(window: ProfitAndLossWindow) -> ProtoWindow {
