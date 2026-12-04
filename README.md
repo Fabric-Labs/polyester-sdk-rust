@@ -2323,6 +2323,14 @@ export. The statement covers movements from `start_time` up to
 `complete_through`, exclusive; when that is before `end_time`, request the rest
 later.
 
+A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
+writes them. From devnet 0.94.2 on, files spell them as REST does, `xfr_` and
+the base58 of the 128-bit transfer ID; older files write the decimal. The
+transfer history (`balances.list_transfers`, `transfers.list`) keeps the
+decimal, so a row never matches a transfer as text: convert with
+`codecs::parse_transfer_ref` (`xfr_…` to decimal) or
+`codecs::format_transfer_ref` (decimal to `xfr_…`) before joining.
+
 With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
 and the file appends `reporting_currency` and price, value and price time
 columns after its type's own; the parsers read them into the rows' `price`,
