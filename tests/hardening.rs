@@ -101,6 +101,8 @@ mod orders_lineage_filter;
 mod pov_triggers;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
+#[path = "private_channel_names/mod.rs"]
+mod private_channel_names;
 #[path = "public_id_strings/mod.rs"]
 mod public_id_strings;
 #[path = "public_reads_keyless/mod.rs"]
@@ -3973,7 +3975,7 @@ async fn l2_orders_subscribe_streams_over_the_private_websocket() {
         *token_requests.lock().unwrap(),
         vec![
             "GET /v1/rt/token HTTP/1.1".to_owned(),
-            format!("GET /v1/rt/subscribe?channel=private%3Aspot%3Aorders%3A{account} HTTP/1.1"),
+            format!("GET /v1/rt/subscribe?channel=private%3Aspot%3Aorders%3Aacc_{account} HTTP/1.1"),
         ]
     );
     assert_eq!(

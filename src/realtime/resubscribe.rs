@@ -459,13 +459,14 @@ mod tests {
     };
 
     fn channel(id: u64) -> String {
-        format!("private:ledger:balances:{}:proto", format_id(id))
+        format!("private:ledger:balances:acc_{}:proto", format_id(id))
     }
 
+    /// The REST list as the API answers it: each ID with its `acc_` prefix.
     fn listed_body(ids: &[u64]) -> String {
         serde_json::json!({"subaccounts": ids
             .iter()
-            .map(|id| serde_json::json!({"id": id.to_string(), "role": "VIEWER"}))
+            .map(|id| serde_json::json!({"id": format!("acc_{}", format_id(*id)), "role": "VIEWER"}))
             .collect::<Vec<_>>()})
         .to_string()
     }
@@ -1225,20 +1226,68 @@ mod tests {
         for prefix in SUBACCOUNT_CHANNEL_PREFIXES {
             for suffix in ["", ":proto"] {
                 assert_eq!(
-                    subaccount_channel_id(&format!("{prefix}{id}{suffix}")),
+                    subaccount_channel_id(&format!("{prefix}acc_{id}{suffix}")),
                     Some(SUB_ID),
+                    "{prefix}{suffix}"
+                );
+                // A bare ID names no channel the API serves.
+                assert_eq!(
+                    subaccount_channel_id(&format!("{prefix}{id}{suffix}")),
+                    None,
                     "{prefix}{suffix}"
                 );
             }
         }
         for channel in [
-            format!("private:auth:subaccounts:{id}:proto"),
-            format!("private:spot:orders:{id}"),
+            format!("private:auth:subaccounts:acc_{id}:proto"),
+            format!("private:spot:orders:acc_{id}"),
             "public:spot:trades:1:proto".to_owned(),
             "private:ledger:balances:".to_owned(),
-            format!("private:ledger:balances:{id}:other"),
+            "private:ledger:balances:acc_".to_owned(),
+            format!("private:ledger:balances:acc_acc_{id}"),
+            format!("private:ledger:balances:ord_{id}"),
+            format!("private:ledger:balances:acc_{id}:other"),
         ] {
             assert_eq!(subaccount_channel_id(&channel), None, "{channel}");
         }
+    }
+
+    /// The REST sub-account list names each sub-account as `acc_` and its
+    /// base58 ID; a decimal ID reads as before. Any other spelling (a bare
+    /// base58 ID that is not decimal, an ID of another kind, a
+    /// non-canonical or zero ID) is invalid.
+    #[test]
+    fn listed_subaccount_ids_read_the_rest_spelling() {
+        let id = format_id(SUB_ID);
+        for (value, want) in [
+            (serde_json::json!(format!("acc_{id}")), Some(SUB_ID)),
+            (serde_json::json!(SUB_ID.to_string()), Some(SUB_ID)),
+            (serde_json::json!(SUB_ID), Some(SUB_ID)),
+            (serde_json::json!(format!("ord_{id}")), None),
+            (serde_json::json!(format!("acc_acc_{id}")), None),
+            (serde_json::json!(format!("acc_1{id}")), None),
+            (serde_json::json!("acc_1"), None),
+            (serde_json::json!("acc_"), None),
+            (serde_json::json!(format!("ACC_{id}")), None),
+            (serde_json::json!(null), None),
+        ] {
+            assert_eq!(listed_subaccount_id(&value), want, "{value}");
+        }
+    }
+
+    /// A sub-account the REST list names with its `acc_` ID resumes; the
+    /// list is read once.
+    #[tokio::test]
+    async fn listed_acc_ids_resume_the_subscription() {
+        let ws = Centrifugo::spawn().await;
+        let api = ApiMock::spawn(respond(vec![SUB_ID])).await;
+        let client = client(&ws, &api, FAST);
+        let channel = channel(SUB_ID);
+        let _sub = client.subscribe_raw(&channel).await.unwrap();
+        ws.await_subscribed(&channel).await;
+        end(&ws, &channel);
+        ws.await_subscribed(&channel).await;
+        assert_eq!(api.count(LIST), 1);
+        assert_eq!(api.count(SUBSCRIBE), 2, "a fresh token");
     }
 }
