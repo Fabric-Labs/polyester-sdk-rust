@@ -1076,7 +1076,7 @@ mod tests {
                 "",
                 "",
             )],
-            request_hash: vec![7; 32].into(),
+            request_hash: vec![7; 32],
             ..Default::default()
         };
         let before = internal_transfer_batch_from_get_by_key_response(&refused("")).unwrap();
