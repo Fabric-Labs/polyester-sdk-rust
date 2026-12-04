@@ -675,6 +675,51 @@ async fn managed_start_returns_ready_with_a_snapshot_newer_than_a_gap_during_its
     assert_eq!(applied, ["snapshot 2", "x"], "applied when start returned");
 }
 
+/// A refresh_snapshot() a gap superseded mid-fetch returns Ok only once the
+/// gap's newer snapshot is applied and the stream is ready.
+#[tokio::test]
+async fn managed_refresh_snapshot_superseded_by_a_gap_returns_with_the_newer_snapshot() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    // The manual refresh's fetch and the gap's both wait to be released.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = new_managed(&ws, &[2, 3], Some(release.clone()));
+    managed.stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+    let refreshing = managed.stream.clone();
+    let refreshed = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+    ws.publish(CHANNEL, b"x");
+    wait_until(|| managed.reads.load(Ordering::SeqCst) == 1).await;
+    release.notify_one();
+    // The manual refresh's snapshot is discarded: it waits for the gap's.
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 3).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !refreshed.is_finished(),
+        "refresh_snapshot returned before the gap's snapshot"
+    );
+    release.notify_one();
+
+    tokio::time::timeout(WAIT, refreshed)
+        .await
+        .expect("refresh_snapshot returns")
+        .unwrap()
+        .expect("refresh");
+    assert!(managed.stream.is_ready());
+    assert!(managed.stream.err().is_none(), "{:?}", managed.stream.err());
+    let applied = managed.applied.lock().unwrap().clone();
+    assert_eq!(
+        applied[..3],
+        ["snapshot 1", "snapshot 3", "x"],
+        "{applied:?}"
+    );
+}
+
 async fn wait_until(done: impl Fn() -> bool) {
     tokio::time::timeout(WAIT, async {
         while !done() {
