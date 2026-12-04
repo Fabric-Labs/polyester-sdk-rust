@@ -452,7 +452,11 @@ pub struct TriggerPovDetails {
     /// configuration; 0 when the read carries none).
     pub pov_duration_ms: i64,
     /// Base quantity its slices filled so far; `None` until one fills. Kept
-    /// when the POV ends.
+    /// when the POV ends. A slice that would leave less than the market's
+    /// smallest order takes the whole remainder, so this can pass the target
+    /// share by less than one smallest order; a POV left with less than one
+    /// smallest order completes with that remainder unfilled. Compare it with
+    /// the trigger's quantity to see how much filled.
     pub executed_qty: Option<Quantity>,
     /// Exact traded volume the POV counted since its creation, an unsigned
     /// 128-bit integer as a decimal string (it can pass 64 bits), in base

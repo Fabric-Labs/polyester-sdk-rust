@@ -220,8 +220,9 @@ pub struct ActivityActor {
     /// That account's username, when it has one.
     pub username: String,
     /// The API key the actor signed with, as
-    /// [`crate::models::ApiKeySummary::key_id`] names it (`ak_…`), or a
-    /// QuickSwap broker key's ID. Set for an API key actor only.
+    /// [`crate::models::ApiKeySummary::key_id`] names it (`ak_…`). A
+    /// QuickSwap broker key is spelled the same way, `ak_` and 32 lowercase
+    /// hex digits. Set for an API key actor only.
     pub api_key_id: String,
     /// That key's kind when the event was recorded; `None` for an actor
     /// other than an API key.
@@ -406,7 +407,13 @@ pub struct ActivitySessionDetails {
     pub wallet_address: String,
     /// Why the sign-in failed, for a failed one.
     pub failure: Option<ActivitySignInFailure>,
-    /// Scopes the user granted a connected app.
+    /// Scopes the user granted a connected app, as granted: `account:read`
+    /// for account reads, `strategies:manage` for strategy management, and
+    /// `orders:trade` to place, modify and cancel spot orders (trigger and
+    /// OCO orders, pausing and resuming triggers and cancelling all orders
+    /// included). Trading needs `account:read` too and is granted only on the
+    /// `/mcp/trade` resource; no connected app can withdraw, transfer funds or
+    /// change security settings.
     pub scopes: Vec<String>,
     /// Action the session's recent MFA check was used for.
     pub elevated_action: Option<ActivityElevatedAction>,

@@ -447,9 +447,13 @@ impl InternalTransfersService {
     /// sending. A reply that breaks the contract, or names no batch or
     /// another batch than `request_id`, is an
     /// [`crate::errors::Error::ResponseContract`]: it reads by request ID only,
-    /// so the reply must echo it. An abandoned key has no request ID and
-    /// never answers this read; [`Self::abandon_batch`] with the key reads it
-    /// (`abandoned`, with no `request_id` and no legs).
+    /// so the reply must echo it. A batch keeps its request ID once it has
+    /// one, even when it is refused later. A batch refused before it received
+    /// one, and an abandoned key, never answer this read: read them by key
+    /// with [`Self::get_batch_by_key`] (an abandoned key reads `abandoned`,
+    /// with no `request_id` and no legs). A source account whose owner cannot
+    /// be verified also reads as not found here; by key it answers a
+    /// retryable `unavailable`.
     pub async fn get_batch(
         &self,
         request_id: &str,
@@ -580,9 +584,17 @@ impl InternalTransfersService {
     /// [`crate::errors::Error::ResponseContract`]: it never answers another
     /// request's batch.
     ///
+    /// A batch refused before it received a request ID can be read only this
+    /// way: it reads `refused` with an empty `request_id`. One refused later
+    /// keeps its request ID.
+    ///
     /// It needs the read permission on every source account of the batch,
-    /// not the move permission, and no MFA. An idempotency key that is empty
-    /// or over 128 characters is refused before sending. A reply that breaks
+    /// not the move permission, and no MFA. A source account the caller may
+    /// not read is refused with [`crate::errors::Error::PermissionDenied`]
+    /// (`permission_denied`), where [`Self::get_batch`] answers not found; a
+    /// source whose owner cannot be verified answers `unavailable`, which is
+    /// retryable. An idempotency key that is empty or over 128 characters is
+    /// refused before sending. A reply that breaks
     /// the contract is an [`crate::errors::Error::ResponseContract`].
     pub async fn get_batch_by_key(
         &self,

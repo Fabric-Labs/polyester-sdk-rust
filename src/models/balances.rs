@@ -227,8 +227,13 @@ pub struct LedgerTransfer {
     /// own wallet; one that failed to execute is not refunded.
     /// `FUNDING_OPENING_BALANCE` (1064) is the opening balance of a funding
     /// account, credited from a system account when its transfer history
-    /// starts: show it as an incoming balance, like a deposit. Treat a number
-    /// this SDK does not name as unclassified.
+    /// starts: show it as an incoming balance, like a deposit. The lending
+    /// codes (1080 `LENDING_BORROW` to 1118 `LENDING_TAKEOVER_COLLATERAL`)
+    /// each move a Trading balance for a lending pool, fund or reserve, shown
+    /// as a system account with no account ID. Lending interest has no
+    /// transfer of its own: a lender's arrives inside `LENDING_WITHDRAW`
+    /// (1085), and a borrower's is paid inside `LENDING_REPAY` (1089), interest
+    /// first. Treat a number this SDK does not name as unclassified.
     pub transfer_type: i32,
     pub account_code: i32,
     /// When the transfer happened, in microseconds since the Unix epoch.
