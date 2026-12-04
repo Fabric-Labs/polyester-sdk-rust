@@ -814,6 +814,93 @@ async fn managed_refresh_snapshot_dropped_mid_fetch_requests_another() {
     );
 }
 
+/// A refresh_snapshot() dropped after a gap or a request_refresh()
+/// superseded it starts no refresh of its own: the newer refresh brings the
+/// snapshot, with no extra fetch.
+#[tokio::test]
+async fn managed_refresh_snapshot_dropped_after_being_superseded_fetches_no_more() {
+    for superseded_by in ["gap", "request_refresh"] {
+        let ws = Centrifugo::spawn().await;
+        ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+        let release = Arc::new(tokio::sync::Notify::new());
+        let managed = new_managed(&ws, &[2], Some(release.clone()));
+        managed.stream.start().await.expect("start");
+        ws.await_subscribed(CHANNEL).await;
+        let refreshing = managed.stream.clone();
+        let refreshed = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+        wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+        if superseded_by == "gap" {
+            ws.drop_connection(CHANNEL);
+            ws.await_subscribed(CHANNEL).await;
+            wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+        } else {
+            managed.stream.request_refresh();
+        }
+
+        refreshed.abort();
+        let _ = refreshed.await;
+
+        wait_until(|| managed.stream.is_ready()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(
+            managed.fetches.load(Ordering::SeqCst),
+            3,
+            "superseded by {superseded_by}: start, the dropped refresh, the newer one"
+        );
+        assert!(managed.stream.is_ready(), "superseded by {superseded_by}");
+    }
+}
+
+/// refresh_snapshot() called in a timeout loop that drops each call during
+/// its slow fetch: the refreshes its drops start are no publication gaps, so
+/// they never fail the stream for not converging, and a call given the time
+/// ends with a fresh snapshot.
+#[tokio::test]
+async fn managed_refresh_snapshot_timeout_loop_keeps_the_stream_running() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let fetch_count = fetches.clone();
+    let stream: SnapshotThenStream<String, Vec<u8>> =
+        SnapshotThenStream::new(SnapshotThenStreamConfig {
+            client: RealtimeClient::new(ws.url.clone(), "", None, None),
+            channel: CHANNEL.into(),
+            decode: Arc::new(|bytes: &[u8]| Ok(bytes.to_vec())),
+            fetch_snapshot: Arc::new(move || {
+                let n = fetch_count.fetch_add(1, Ordering::SeqCst) + 1;
+                async move {
+                    if n > 1 {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                    }
+                    Ok(format!("snapshot {n}"))
+                }
+                .boxed()
+            }),
+            read_publication: Arc::new(|p| vec![p]),
+            apply_snapshot: Arc::new(|_snapshot, _pending| {}),
+            apply_live_publications: Arc::new(|_publications| {}),
+            apply_drained_publications: None,
+            max_buffered: 8,
+            on_reconnect: None,
+            on_snapshot_refresh: None,
+            on_error: None,
+        });
+    stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+
+    for _ in 0..12 {
+        let _ = tokio::time::timeout(Duration::from_millis(100), stream.refresh_snapshot()).await;
+        assert!(!stream.is_disposed(), "err() = {:?}", stream.err());
+    }
+
+    tokio::time::timeout(WAIT, stream.refresh_snapshot())
+        .await
+        .expect("refresh_snapshot returns")
+        .expect("refresh");
+    assert!(stream.is_ready());
+    assert!(!stream.is_disposed());
+}
+
 async fn wait_until(done: impl Fn() -> bool) {
     tokio::time::timeout(WAIT, async {
         while !done() {

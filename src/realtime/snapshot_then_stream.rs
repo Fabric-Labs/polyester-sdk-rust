@@ -88,23 +88,39 @@ struct Inner<TSnapshot, TPublication> {
     handles: AtomicUsize,
 }
 
-/// Requests a refresh when dropped while it holds the stream: a refresh
-/// dropped or cancelled during its own fetch would otherwise leave the stream
-/// unready with no refresh in flight.
-struct RefreshOnDrop<TSnapshot: Send + 'static, TPublication: Send + 'static>(
-    Option<Arc<Inner<TSnapshot, TPublication>>>,
-);
+/// Starts another refresh when dropped while armed, if the refresh it guards
+/// is still the current one: that refresh dropped or cancelled during its own
+/// fetch would otherwise leave the stream unready with no refresh in flight.
+/// One a gap or a request_refresh() superseded has a newer refresh in flight
+/// already. The refresh it starts is no publication gap, so it does not go
+/// through request_refresh() and its bound on repeated gaps.
+struct RefreshOnDrop<'a, TSnapshot: Send + 'static, TPublication: Send + 'static> {
+    inner: Option<Arc<Inner<TSnapshot, TPublication>>>,
+    /// The generation the guarded refresh took; 0 before it took one.
+    taken: &'a AtomicU64,
+}
 
 impl<TSnapshot: Send + 'static, TPublication: Send + 'static> Drop
-    for RefreshOnDrop<TSnapshot, TPublication>
+    for RefreshOnDrop<'_, TSnapshot, TPublication>
 {
     fn drop(&mut self) {
-        if let Some(inner) = self.0.take()
-            && !inner.disposed.load(Ordering::SeqCst)
-            && tokio::runtime::Handle::try_current().is_ok()
+        let Some(inner) = self.inner.take() else {
+            return;
+        };
+        let taken = self.taken.load(Ordering::SeqCst);
+        if taken == 0
+            || taken != inner.generation.load(Ordering::SeqCst)
+            || inner.disposed.load(Ordering::SeqCst)
         {
-            inner.request_refresh();
+            return;
         }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        runtime.spawn(async move {
+            let _refresh_guard = inner.refresh_gate.lock().await;
+            let _ = inner.refresh_snapshot_once(&AtomicU64::new(0)).await;
+        });
     }
 }
 
@@ -240,9 +256,10 @@ where
     ///
     /// The wait has no bound of its own: wrap the call in
     /// [`tokio::time::timeout`] to bound it. Dropped or cancelled during its
-    /// own fetch, `refresh_snapshot` requests another refresh, as
-    /// [`Self::request_refresh`] does, so the stream does not stay unready
-    /// with no refresh in flight.
+    /// own fetch while that refresh is still the current one, not yet
+    /// superseded by a gap or [`Self::request_refresh`], `refresh_snapshot`
+    /// starts another refresh, so the stream does not stay unready with no
+    /// refresh in flight.
     pub async fn refresh_snapshot(&self) -> Result<()> {
         self.refresh_until_applied().await
     }
@@ -269,10 +286,15 @@ where
     /// One refresh behind the gate, telling whether it applied its snapshot.
     async fn refresh_snapshot_applied(&self) -> Result<bool> {
         let _refresh_guard = self.inner.refresh_gate.lock().await;
-        // Dropped during its own fetch, it requests another refresh.
-        let mut on_drop = RefreshOnDrop(Some(self.inner.clone()));
-        let applied = self.inner.refresh_snapshot_once().await;
-        on_drop.0 = None;
+        // Dropped during its own fetch, while that refresh is current, it
+        // starts another.
+        let taken = AtomicU64::new(0);
+        let mut on_drop = RefreshOnDrop {
+            inner: Some(self.inner.clone()),
+            taken: &taken,
+        };
+        let applied = self.inner.refresh_snapshot_once(&taken).await;
+        on_drop.inner = None;
         applied
     }
 
@@ -382,12 +404,14 @@ where
 
     /// One snapshot refresh: Ok(true) when it applied its snapshot, Ok(false)
     /// when it applied none because the stream stopped or a newer refresh,
-    /// such as a gap's, superseded it.
-    async fn refresh_snapshot_once(&self) -> Result<bool> {
+    /// such as a gap's, superseded it. `taken` receives the generation it
+    /// took.
+    async fn refresh_snapshot_once(&self, taken: &AtomicU64) -> Result<bool> {
         if self.disposed.load(Ordering::SeqCst) {
             return self.overtaken().map(|()| false);
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        taken.store(generation, Ordering::SeqCst);
         self.begin_buffering();
         // Do not clear pending here: publications buffered during a failed fetch
         // must survive for the next successful refresh.
@@ -479,7 +503,7 @@ where
             attempts += 1;
             let last_error = {
                 let _refresh_guard = self.refresh_gate.lock().await;
-                self.refresh_snapshot_once().await
+                self.refresh_snapshot_once(&AtomicU64::new(0)).await
             }
             .err();
 
