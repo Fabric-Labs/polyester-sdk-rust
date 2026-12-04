@@ -201,22 +201,7 @@ where
                 return Ok(());
             }
         }
-        loop {
-            if self.refresh_snapshot_applied().await? {
-                return Ok(());
-            }
-            if self.inner.disposed.load(Ordering::SeqCst) {
-                return self.inner.overtaken();
-            }
-            // A newer refresh, such as a gap's, superseded this one: once
-            // the refreshes in flight are done (the gate serves them first),
-            // the stream is ready with a newer snapshot, or start() refreshes
-            // again.
-            drop(self.inner.refresh_gate.lock().await);
-            if self.is_ready() {
-                return Ok(());
-            }
-        }
+        self.refresh_until_applied().await
     }
 
     /// Fetch a REST snapshot and merge buffered publications.
@@ -224,11 +209,36 @@ where
     /// On failure, readiness stays false, [`Self::err`] is set, and the pending
     /// buffer is retained so a successful retry merges each buffered publication
     /// exactly once. Success clears `err`.
+    ///
+    /// A gap the stream reports meanwhile discards this refresh's snapshot,
+    /// which predates it: `refresh_snapshot` then waits for the gap's refresh
+    /// and returns `Ok` once the stream is ready with that newer snapshot.
+    /// When the stream stops, it returns what the stop does: `Ok` after a
+    /// [`Self::close`], the failure after a failure.
     pub async fn refresh_snapshot(&self) -> Result<()> {
-        self.refresh_snapshot_applied().await.map(|_| ())
+        self.refresh_until_applied().await
     }
 
-    /// `refresh_snapshot`, telling whether it applied its snapshot.
+    /// Refreshes the snapshot until one is applied: when a newer refresh,
+    /// such as a gap's, supersedes this one, it waits for the refreshes in
+    /// flight (the gate serves them first) and returns once the stream is
+    /// ready with a newer snapshot, or refreshes again.
+    async fn refresh_until_applied(&self) -> Result<()> {
+        loop {
+            if self.refresh_snapshot_applied().await? {
+                return Ok(());
+            }
+            if self.inner.disposed.load(Ordering::SeqCst) {
+                return self.inner.overtaken();
+            }
+            drop(self.inner.refresh_gate.lock().await);
+            if self.is_ready() {
+                return Ok(());
+            }
+        }
+    }
+
+    /// One refresh behind the gate, telling whether it applied its snapshot.
     async fn refresh_snapshot_applied(&self) -> Result<bool> {
         let _refresh_guard = self.inner.refresh_gate.lock().await;
         self.inner.refresh_snapshot_once().await
@@ -827,9 +837,9 @@ where
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.begin_buffering();
         let refresh = async {
-            let refresh = this.refresh_snapshot().await;
+            let refresh = this.refresh_snapshot_applied().await.map(|_| ());
             if refresh.is_err() && !self.disposed.load(Ordering::SeqCst) {
-                return this.refresh_snapshot().await;
+                return this.refresh_snapshot_applied().await.map(|_| ());
             }
             refresh
         };

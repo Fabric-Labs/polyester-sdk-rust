@@ -144,7 +144,10 @@ impl Subscription {
         Ok(())
     }
 
-    /// Refetch the REST snapshot.
+    /// Refetch the REST snapshot. A gap the stream reports meanwhile discards
+    /// that snapshot: this then waits for the gap's refresh and returns `Ok`
+    /// once the subscription is ready with that newer snapshot. See
+    /// [`crate::realtime::SnapshotThenStream::refresh_snapshot`].
     pub async fn refresh_snapshot(&self) -> Result<()> {
         self.stream.refresh_snapshot().await
     }
