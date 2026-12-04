@@ -519,9 +519,11 @@ fn csv_table<const N: usize>(file: &str, csv: &str, required: [&str; N]) -> Resu
 mod tests {
     use super::*;
 
+    /// A statement as devnet 0.94.2 writes it: `entry_id` in the REST
+    /// spelling, `xfr_` and base58.
     const STATEMENT: &str = "time,entry_id,type,account,asset,amount,fee,balance,link_id,flow_id\r\n\
-        2026-10-02T14:03:11.000000Z,27419385013475392777,deposit,funding,USDT,100,0,100,,flow_8d1f2c\r\n\
-        2026-10-03T08:12:45.123456Z,27419385013475392811,trade,trading,USDT,-5000,2.5,4997.5,77,\r\n";
+        2026-10-02T14:03:11.000000Z,xfr_26eXRnDcxksa,deposit,funding,USDT,100,0,100,,flow_8d1f2c\r\n\
+        2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktA,trade,trading,USDT,-5000,2.5,4997.5,77,\r\n";
 
     #[test]
     fn statement_rows_read_every_column_as_text() {
@@ -532,7 +534,13 @@ mod tests {
             (deposit.time.seconds, deposit.time.nanos),
             (1_790_949_791, 0)
         );
-        assert_eq!(deposit.entry_id, "27419385013475392777");
+        // Kept as written; it joins the transfer history's decimal
+        // `transfer_id` through `parse_transfer_ref`.
+        assert_eq!(deposit.entry_id, "xfr_26eXRnDcxksa");
+        assert_eq!(
+            crate::codecs::parse_transfer_ref(&deposit.entry_id).unwrap(),
+            "27419385013475392777"
+        );
         assert_eq!(deposit.kind, "deposit");
         assert_eq!(deposit.account, "funding");
         assert_eq!(deposit.link_id, "");
@@ -856,9 +864,9 @@ mod tests {
     #[test]
     fn ledger_rows_read_columns_by_header_name() {
         let csv = "side,flow_id,time,transfer_id,account,asset,type,amount,counterparty,balance,link_id,future\r\n\
-            debit,,2026-10-03T08:12:45.123456Z,27419385013475392811,trading,USDT,trade_quote,-100.5,trading_account,899.5,77,\"x,y\"\r\n\
-            debit,,2026-10-03T08:12:45.123456Z,27419385013475392812,trading,USDT,taker_fee,-0.1,fee_account,899.4,77,y\r\n\
-            credit,flow_1,2026-10-04T00:00:00.000001Z,27419385013475392900,funding,BTC,deposit,0.25,,0.25,,z\r\n";
+            debit,,2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktA,trading,USDT,trade_quote,-100.5,trading_account,899.5,77,\"x,y\"\r\n\
+            debit,,2026-10-03T08:12:45.123456Z,xfr_26eXRnDcxktB,trading,USDT,taker_fee,-0.1,fee_account,899.4,77,y\r\n\
+            credit,flow_1,2026-10-04T00:00:00.000001Z,xfr_26eXRnDcxkuh,funding,BTC,deposit,0.25,,0.25,,z\r\n";
         let rows = parse_ledger_csv(csv).unwrap();
         assert_eq!(rows.len(), 3);
         let quote = &rows[0];
@@ -880,7 +888,7 @@ mod tests {
                 quote.flow_id.as_str(),
             ),
             (
-                "27419385013475392811",
+                "xfr_26eXRnDcxktA",
                 "trading",
                 "USDT",
                 "trade_quote",

@@ -450,6 +450,69 @@ pub fn parse_decimal_input(raw: &str) -> Result<Decimal> {
 mod tests {
     use super::*;
 
+    /// The contract's `xfr` vectors (`descriptor/prefixed-public-ids.json`):
+    /// a transfer ID's REST spelling is `xfr_` and the base58 of its 128-bit
+    /// value, which ConnectRPC carries as a decimal string.
+    #[test]
+    fn transfer_refs_follow_the_contract_vectors() {
+        for (decimal, reference) in [
+            ("0", "xfr_1"),
+            ("77001", "xfr_Ptc"),
+            ("27419385013475392777", "xfr_26eXRnDcxksa"),
+            ("18446744073709551616", "xfr_jpXCZedGfVR"),
+            (
+                "340282366920938463463374607431768211455",
+                "xfr_YcVfxkQb6JRzqk5kF2tNLv",
+            ),
+        ] {
+            assert_eq!(format_transfer_ref(decimal).unwrap(), reference);
+            assert_eq!(parse_transfer_ref(reference).unwrap(), decimal);
+        }
+    }
+
+    #[test]
+    fn transfer_refs_refuse_what_the_contract_refuses() {
+        for decimal in [
+            "",
+            "01",
+            "-1",
+            "+1",
+            " 1",
+            "1 ",
+            "tb-transfer",
+            "340282366920938463463374607431768211456",
+            "xfr_1",
+        ] {
+            let err = format_transfer_ref(decimal).unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{decimal:?}: {err}");
+        }
+        for reference in [
+            "",
+            "xfr_",
+            "1",
+            "77001",
+            "Ptc",
+            "XFR_Ptc",
+            "ord_Ptc",
+            "acc_Ptc",
+            " xfr_Ptc",
+            "xfr_Ptc ",
+            "xfr_11",
+            "xfr_1Ptc",
+            "xfr_0",
+            "xfr_O",
+            "xfr_I",
+            "xfr_l",
+            "xfr_Ptc_2",
+            "xfr_YcVfxkQb6JRzqk5kF2tNLw",
+            "xfr_22222222222222222222222",
+            "xfr_\u{e9}",
+        ] {
+            let err = parse_transfer_ref(reference).unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{reference:?}: {err}");
+        }
+    }
+
     #[test]
     fn price_ticks_round_trip() {
         let ticks = parse_price_ticks_str("1.5", "price").unwrap();
