@@ -413,16 +413,10 @@ async fn fetch_listed(client: &Client) -> Result<HashSet<u64>> {
 }
 
 /// A sub-account ID of the REST list: `acc_` and its canonical base58 ID, as
-/// the API names accounts in REST, or a decimal one.
+/// the API names accounts in REST.
 fn listed_subaccount_id(id: &serde_json::Value) -> Option<u64> {
-    match id {
-        serde_json::Value::String(id) => match id.strip_prefix(ACCOUNT_REF_PREFIX) {
-            Some(public_id) => id_to_u64(public_id, "id").ok(),
-            None => id.parse::<u64>().ok(),
-        },
-        serde_json::Value::Number(id) => id.as_u64(),
-        _ => None,
-    }
+    let public_id = id.as_str()?.strip_prefix(ACCOUNT_REF_PREFIX)?;
+    id_to_u64(public_id, "id").ok()
 }
 
 fn has_role(role: &serde_json::Value) -> bool {
@@ -605,7 +599,7 @@ mod tests {
                 (
                     200,
                     serde_json::json!({"subaccounts": [
-                        {"id": SUB_ID.to_string(), "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
+                        {"id": format!("acc_{}", format_id(SUB_ID)), "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
                     ]})
                     .to_string(),
                 )
@@ -1257,16 +1251,16 @@ mod tests {
     }
 
     /// The REST sub-account list names each sub-account as `acc_` and its
-    /// base58 ID; a decimal ID reads as before. Any other spelling (a bare
-    /// base58 ID that is not decimal, an ID of another kind, a
-    /// non-canonical or zero ID) is invalid.
+    /// base58 ID. Any other spelling (a bare base58 or decimal ID, a number,
+    /// an ID of another kind, a non-canonical or zero ID) is invalid.
     #[test]
     fn listed_subaccount_ids_read_the_rest_spelling() {
         let id = format_id(SUB_ID);
         for (value, want) in [
             (serde_json::json!(format!("acc_{id}")), Some(SUB_ID)),
-            (serde_json::json!(SUB_ID.to_string()), Some(SUB_ID)),
-            (serde_json::json!(SUB_ID), Some(SUB_ID)),
+            (serde_json::json!(id), None),
+            (serde_json::json!(SUB_ID.to_string()), None),
+            (serde_json::json!(SUB_ID), None),
             (serde_json::json!(format!("ord_{id}")), None),
             (serde_json::json!(format!("acc_acc_{id}")), None),
             (serde_json::json!(format!("acc_1{id}")), None),
