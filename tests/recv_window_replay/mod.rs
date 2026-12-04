@@ -33,7 +33,7 @@ fn response(status: u16, content_type: &str, body: &str, extra: &[(&str, &str)])
 async fn me_error(script: impl Fn() -> HttpScript + Send + Sync + 'static) -> Error {
     let http = MockHttpServer::spawn(move |_| script()).await;
     Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -221,7 +221,7 @@ async fn configured_recv_window_is_sent_and_signed() {
     for window in [Some(2500u32), None] {
         let (url, join) = capture_one(EMPTY_PROTO_OK).await;
         let client = Client::new(Config {
-            api_url: url.clone(),
+            api_url: Some(url.clone()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -358,7 +358,7 @@ async fn flow_rows_carry_participation_and_the_filter_is_sent() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

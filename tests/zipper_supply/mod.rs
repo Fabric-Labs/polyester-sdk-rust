@@ -169,8 +169,8 @@ async fn deposit_withdraw_config_keeps_variant_supply() {
         });
         let refused = RefusedPort::bind();
         let client = Client::new(Config {
-            api_url,
-            ws_url: format!("ws://{}/connection/websocket", refused.addr()),
+            api_url: Some(api_url),
+            ws_url: Some(format!("ws://{}/connection/websocket", refused.addr())),
             api_key_id: Some("ak_test".into()),
             // A disposable key generated for this test.
             api_private_key: Some(polyester::auth::generate_ed25519_keypair().0),

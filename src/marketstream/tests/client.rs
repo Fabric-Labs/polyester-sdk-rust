@@ -1204,8 +1204,8 @@ async fn the_client_connects_to_its_environment_without_credentials() {
         }
     });
     let client = crate::Client::new(crate::Config {
-        api_url: format!("http://{addr}"),
-        ws_url: format!("ws://{addr}"),
+        api_url: Some(format!("http://{addr}")),
+        ws_url: Some(format!("ws://{addr}")),
         hydrate_catalogs: false,
         ..Default::default()
     })

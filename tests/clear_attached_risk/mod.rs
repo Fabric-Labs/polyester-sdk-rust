@@ -28,7 +28,7 @@ async fn risk_capture_client() -> (MockHttpServer, Client, Captured) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("risk-test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

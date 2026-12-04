@@ -32,7 +32,7 @@ async fn ws_server() -> MockWsServer {
 
 fn client(http: &MockHttpServer, config: Config) -> Client {
     Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -77,7 +77,7 @@ async fn open_flow_subscription_refuses_a_blank_account() {
     let c = client(
         &http,
         Config {
-            ws_url: ws.ws_url(),
+            ws_url: Some(ws.ws_url()),
             ..Default::default()
         },
     );
@@ -106,7 +106,7 @@ async fn private_subscriptions_refuse_a_blank_account_instead_of_the_default() {
     let c = client(
         &http,
         Config {
-            ws_url: ws.ws_url(),
+            ws_url: Some(ws.ws_url()),
             default_account_id: Some(format_id(5)),
             ..Default::default()
         },
@@ -143,7 +143,7 @@ async fn a_blank_configured_default_is_refused_not_read_as_absent() {
         let c = client(
             &http,
             Config {
-                ws_url: ws.ws_url(),
+                ws_url: Some(ws.ws_url()),
                 default_sub_account_id: Some(id.into()),
                 default_account_id: Some(id.into()),
                 ..Default::default()
@@ -330,7 +330,7 @@ async fn flow_detail_subscription_refuses_a_blank_or_padded_flow_id() {
     let c = client(
         &http,
         Config {
-            ws_url: ws.ws_url(),
+            ws_url: Some(ws.ws_url()),
             ..Default::default()
         },
     );

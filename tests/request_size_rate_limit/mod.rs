@@ -19,7 +19,7 @@ const JSON: &str = "application/json";
 
 fn api_key_client(http: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -30,7 +30,7 @@ fn api_key_client(http: &MockHttpServer) -> Client {
 
 fn public_client(http: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })

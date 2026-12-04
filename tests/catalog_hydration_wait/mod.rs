@@ -128,8 +128,8 @@ impl Stub {
     fn client(&self, hydrate_catalogs: bool) -> Arc<Client> {
         Arc::new(
             Client::new(Config {
-                api_url: self.base_url.clone(),
-                ws_url: self.ws_url.clone(),
+                api_url: Some(self.base_url.clone()),
+                ws_url: Some(self.ws_url.clone()),
                 api_key_id: Some("ak_test".into()),
                 api_private_key: Some(TEST_KEY.into()),
                 default_account_id: Some("1".into()),

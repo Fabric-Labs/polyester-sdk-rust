@@ -154,8 +154,8 @@ async fn keyless_client() -> (Client, Log, RefusedPort) {
     });
     let refused = RefusedPort::bind();
     let client = Client::new(Config {
-        api_url,
-        ws_url: format!("ws://{}/connection/websocket", refused.addr()),
+        api_url: Some(api_url),
+        ws_url: Some(format!("ws://{}/connection/websocket", refused.addr())),
         api_key_id: None,
         api_private_key: None,
         wire_format: WireFormat::Binary,

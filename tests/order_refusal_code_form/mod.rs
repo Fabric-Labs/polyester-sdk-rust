@@ -220,7 +220,7 @@ async fn client(wire: WireFormat, code: buffa::EnumValue<ErrorCode>) -> (Client,
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -438,7 +438,7 @@ async fn a_rest_problem_names_its_refusal_as_every_order_path_does() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
+        api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -488,7 +488,7 @@ async fn a_rest_5xx_problem_names_its_order_code_as_every_path_does() {
         })
         .await;
         let client = Client::new(Config {
-            api_url: http.base_url(),
+            api_url: Some(http.base_url()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,

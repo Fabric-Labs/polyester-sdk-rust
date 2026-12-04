@@ -15,7 +15,7 @@ const GET_WALLET_BALANCES_PATH: &str = "/chain.withdraw.v1.WithdrawService/GetWa
 
 fn public_client(server: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -24,7 +24,7 @@ fn public_client(server: &MockHttpServer) -> Client {
 
 fn keyed_client(server: &MockHttpServer) -> Client {
     Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,

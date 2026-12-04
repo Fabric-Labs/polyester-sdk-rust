@@ -77,8 +77,8 @@ async fn api(ts: Option<(i64, i32)>) -> MockHttpServer {
 
 fn client(http: &MockHttpServer, ws: Option<&Centrifugo>) -> Client {
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.map_or_else(|| "ws://127.0.0.1:9".to_owned(), |ws| ws.url.clone()),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.map_or_else(|| "ws://127.0.0.1:9".to_owned(), |ws| ws.url.clone())),
         hydrate_catalogs: false,
         ..Default::default()
     })

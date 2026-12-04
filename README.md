@@ -285,8 +285,10 @@ leaves the websocket on the selected environment's `websocket_url`, which is
 devnet's when no environment is selected, and overriding only `ws_url` leaves
 REST on its `api_url`. Such a client reads REST, catalogs and snapshots from
 one environment and the websocket channels from the other, so an order book can
-look frozen. A `Config` URL left empty counts as unset, and so, with an
-environment selected, does one equal to the devnet default.
+look frozen. `Config.api_url` and `Config.ws_url` are `Option<String>`: `None`,
+the default, takes the selected environment's URL, and `Some` overrides it, even
+when it is the devnet URL and the Testnet preset is selected. `Client::new`
+refuses an empty or blank `Some` with `Error::Validation`.
 
 The client connects to these URLs:
 
@@ -303,8 +305,9 @@ The client connects to these URLs:
 `Client::from_env` selects the preset named by `POLYESTER_ENV`, and devnet, the
 `Client::new` default, when it is unset or empty. `POLYESTER_API_URL` and
 `POLYESTER_WS_URL` then override one URL each, as `api_url` and `ws_url` do,
-and an empty value is ignored. Set `POLYESTER_ENV=testnet` and leave both
-unset, or set both to the same environment.
+devnet's URL included, and an empty value is ignored. Set
+`POLYESTER_ENV=testnet` and leave both unset, or set both to the same
+environment.
 
 The chain helpers do not read the client's environment.
 `PolyesterSmartAccount::new`, `predict_safe_address`,
@@ -2392,9 +2395,10 @@ A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
 writes them. From devnet 0.94.2 on, files spell them as REST does, `xfr_` and
 the base58 of the 128-bit transfer ID; older files write the decimal. The
 transfer history (`balances.list_transfers`, `transfers.list`) keeps the
-decimal, so a row never matches a transfer as text: convert with
-`codecs::parse_transfer_ref` (`xfr_…` to decimal) or
-`codecs::format_transfer_ref` (decimal to `xfr_…`) before joining.
+decimal. To join a row to a transfer, turn an `xfr_` value into the decimal
+with `codecs::parse_transfer_ref` and compare a decimal value as written:
+`parse_transfer_ref` refuses a decimal. `codecs::format_transfer_ref` turns a
+decimal into `xfr_…`.
 
 With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
 and the file appends `reporting_currency` and price, value and price time

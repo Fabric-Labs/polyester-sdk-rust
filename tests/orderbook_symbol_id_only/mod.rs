@@ -27,8 +27,8 @@ async fn book_client() -> (MockHttpServer, MockWsServer, Client) {
     })
     .await;
     let client = Client::new(Config {
-        api_url: http.base_url(),
-        ws_url: ws.ws_url(),
+        api_url: Some(http.base_url()),
+        ws_url: Some(ws.ws_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })

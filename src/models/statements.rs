@@ -78,10 +78,10 @@ pub struct StatementRow {
     /// written from devnet 0.94.2 on spells it as REST does, `xfr_` and the
     /// base58 of the 128-bit value (`xfr_26eXRnDcxksa`); an older file, as a
     /// decimal string. The transfer history
-    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal, so
-    /// join the two through [`crate::codecs::parse_transfer_ref`] or
-    /// [`crate::codecs::format_transfer_ref`]: compared as text they never
-    /// match. It is the same
+    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal: to
+    /// join the two, turn an `xfr_` value into it with
+    /// [`crate::codecs::parse_transfer_ref`] and compare a decimal value as
+    /// written, since `parse_transfer_ref` refuses one. It is the same
     /// whichever asset the export keeps. A period boundary can fall between
     /// the legs of one entry: each export then holds its own part of it,
     /// under the `transfer_id` of that part's first leg, so do not join rows
@@ -144,10 +144,11 @@ pub struct LedgerRow {
     /// Transfer identifier, kept as the file writes it: from devnet 0.94.2 on,
     /// `xfr_` and the base58 of the 128-bit value, as REST spells it; in an
     /// older file, a decimal string. The transfer history
-    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal:
-    /// join the two through [`crate::codecs::parse_transfer_ref`] or
-    /// [`crate::codecs::format_transfer_ref`]. With `account` and `side` it
-    /// identifies the row.
+    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal: to
+    /// join the two, turn an `xfr_` value into it with
+    /// [`crate::codecs::parse_transfer_ref`] and compare a decimal value as
+    /// written, since `parse_transfer_ref` refuses one. With `account` and
+    /// `side` it identifies the row.
     pub transfer_id: String,
     /// Account bucket: `funding` or `trading`.
     pub account: String,

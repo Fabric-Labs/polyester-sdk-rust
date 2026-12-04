@@ -91,7 +91,7 @@ async fn statement_export_server() -> (MockHttpServer, SeenExports) {
 async fn statement_export_download_url_and_cancel_are_signed() {
     let (server, seen) = statement_export_server().await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -135,7 +135,7 @@ async fn statement_export_download_url_and_cancel_are_signed() {
 async fn statement_export_download_url_and_cancel_refuse_before_sending() {
     let (server, seen) = statement_export_server().await;
     let signed = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
@@ -164,7 +164,7 @@ async fn statement_export_download_url_and_cancel_refuse_before_sending() {
     }
 
     let anonymous = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -213,7 +213,7 @@ async fn asset_info_is_public_and_unsigned() {
     .await;
     for key in [false, true] {
         let client = Client::new(Config {
-            api_url: server.base_url(),
+            api_url: Some(server.base_url()),
             api_key_id: key.then(|| "ak_test".into()),
             api_private_key: key.then(|| TEST_KEY.into()),
             hydrate_catalogs: false,
@@ -227,7 +227,7 @@ async fn asset_info_is_public_and_unsigned() {
         assert_eq!(infos[0].editorial.issue_price, None);
     }
     let all = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -270,7 +270,7 @@ async fn status_events_are_public_and_resend_their_filters_with_each_token() {
     })
     .await;
     let client = Client::new(Config {
-        api_url: server.base_url(),
+        api_url: Some(server.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
