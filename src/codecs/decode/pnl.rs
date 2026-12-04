@@ -302,4 +302,117 @@ mod tests {
         assert_eq!(stats.return_days, 2);
         assert_eq!(stats.notices, vec!["sharpe_insufficient_days"]);
     }
+
+    /// Both closed-sell notices read their own label, never `unknown(<n>)`.
+    #[test]
+    fn closed_trade_notices_read_their_labels() {
+        let stats = trading_statistics_from_proto(&GetTradingStatisticsResponse {
+            notices: vec![
+                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE.into(),
+                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION.into(),
+                buffa::EnumValue::from(10),
+            ],
+            ..Default::default()
+        });
+        assert_eq!(
+            stats.notices,
+            vec![
+                "closed_trade_coverage_unavailable",
+                "closed_trades_pending_publication",
+                "unknown(10)"
+            ]
+        );
+        // No closed figures before the first publication: every count, the
+        // win rate and its timestamp stay absent.
+        assert_eq!(stats.closed_trade_count, None);
+        assert_eq!(stats.winning_trade_count, None);
+        assert_eq!(stats.win_rate_pct, None);
+        assert_eq!(stats.closed_trades_as_of, None);
+        assert_eq!(stats.sharpe_days, 0);
+    }
+
+    #[test]
+    fn trading_statistics_keep_closed_sell_figures() {
+        let stats = trading_statistics_from_proto(&GetTradingStatisticsResponse {
+            as_of: ts(200),
+            closed_trade_count: Some(u64::MAX),
+            winning_trade_count: Some(0),
+            untracked_closed_trade_count: Some(1),
+            pre_coverage_closed_trade_count: Some(2),
+            unvalued_closed_trade_count: Some(3),
+            win_rate_pct: Some("0".into()),
+            best_closed_trade_pnl_usd: Some("-1".into()),
+            worst_closed_trade_pnl_usd: Some("-2.000000000000000001".into()),
+            closed_trades_as_of: ts(100),
+            coverage_start_time: ts(50),
+            sharpe_days: 30,
+            ..Default::default()
+        });
+        assert_eq!(stats.closed_trade_count, Some(u64::MAX));
+        assert_eq!(stats.winning_trade_count, Some(0));
+        assert_eq!(stats.untracked_closed_trade_count, Some(1));
+        assert_eq!(stats.pre_coverage_closed_trade_count, Some(2));
+        assert_eq!(stats.unvalued_closed_trade_count, Some(3));
+        assert_eq!(stats.win_rate_pct.as_deref(), Some("0"));
+        assert_eq!(stats.best_closed_trade_pnl_usd.as_deref(), Some("-1"));
+        assert_eq!(
+            stats.worst_closed_trade_pnl_usd.as_deref(),
+            Some("-2.000000000000000001")
+        );
+        assert_eq!(stats.closed_trades_as_of.unwrap().seconds, 100);
+        assert_eq!(stats.as_of.unwrap().seconds, 200);
+        assert_eq!(stats.coverage_start_time.unwrap().seconds, 50);
+        assert_eq!(stats.sharpe_days, 30);
+    }
+
+    #[test]
+    fn daily_page_keeps_closed_sell_figures_and_their_timestamp() {
+        let page = daily_profit_and_loss_page_from_proto(&ListDailyProfitAndLossResponse {
+            days: vec![
+                ProtoDailyProfitAndLoss {
+                    day: ts(1_795_046_400),
+                    closed_trade_count: Some(5),
+                    winning_trade_count: Some(2),
+                    untracked_closed_trade_count: Some(0),
+                    pre_coverage_closed_trade_count: Some(1),
+                    unvalued_closed_trade_count: Some(0),
+                    win_rate_pct: Some("40".into()),
+                    max_drawdown_pct: Some("3.5".into()),
+                    sharpe: Some("-0.25".into()),
+                    sharpe_days: 14,
+                    ..Default::default()
+                },
+                ProtoDailyProfitAndLoss {
+                    day: ts(1_795_132_800),
+                    notices: vec![
+                        ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE
+                            .into(),
+                    ],
+                    ..Default::default()
+                },
+            ],
+            closed_trades_as_of: ts(1_795_140_000),
+            ..Default::default()
+        });
+        assert_eq!(page.closed_trades_as_of.unwrap().seconds, 1_795_140_000);
+        let day = &page.days[0];
+        assert_eq!(day.closed_trade_count, Some(5));
+        assert_eq!(day.winning_trade_count, Some(2));
+        assert_eq!(day.untracked_closed_trade_count, Some(0));
+        assert_eq!(day.pre_coverage_closed_trade_count, Some(1));
+        assert_eq!(day.unvalued_closed_trade_count, Some(0));
+        assert_eq!(day.win_rate_pct.as_deref(), Some("40"));
+        assert_eq!(day.max_drawdown_pct.as_deref(), Some("3.5"));
+        assert_eq!(day.sharpe.as_deref(), Some("-0.25"));
+        assert_eq!(day.sharpe_days, 14);
+        let uncovered = &page.days[1];
+        assert_eq!(uncovered.closed_trade_count, None);
+        assert_eq!(uncovered.win_rate_pct, None);
+        assert_eq!(uncovered.max_drawdown_pct, None);
+        assert_eq!(uncovered.sharpe, None);
+        assert_eq!(uncovered.notices, vec!["closed_trade_coverage_unavailable"]);
+
+        let empty = daily_profit_and_loss_page_from_proto(&Default::default());
+        assert_eq!(empty.closed_trades_as_of, None);
+    }
 }

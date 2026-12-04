@@ -1,19 +1,24 @@
 //! Profit and loss through the public `pnl` service against a local server,
-//! in binary and JSON: what each read sends (account, window, product,
-//! market, days, paging), what it returns, and that a refused read sends
-//! nothing.
+//! in binary and JSON: what each read sends (account, window or range,
+//! product, market, days, paging), what it returns, and that a refused read
+//! sends nothing.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa_types::google::protobuf::Timestamp;
 use futures_util::TryStreamExt;
-use polyester::models::{ProfitAndLossProduct, ProfitAndLossWindow, SubAccountScope};
+use polyester::models::{
+    ProfitAndLossProduct, ProfitAndLossWindow, SubAccountScope, TradingStatisticsPeriod,
+};
+use polyester::proto::pnl::v1::get_trading_statistics_request::Period;
 use polyester::proto::pnl::v1::{
     DailyProfitAndLoss, GetProfitAndLossRequest, GetProfitAndLossResponse,
     GetTradingStatisticsRequest, GetTradingStatisticsResponse, HoldingProfitAndLoss,
     ListDailyProfitAndLossRequest, ListDailyProfitAndLossResponse, ProfitAndLossNotice,
     ProfitAndLossProduct as ProtoProduct, ProfitAndLossWindow as ProtoWindow,
 };
-use polyester::services::{ListDailyProfitAndLossOptions, ProfitAndLossOptions};
+use polyester::services::{
+    ListDailyProfitAndLossOptions, ProfitAndLossOptions, TradingStatisticsOptions,
+};
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error};
 use serde_json::json;
@@ -74,6 +79,25 @@ fn day(seconds: u64) -> DailyProfitAndLoss {
     }
 }
 
+/// The statistics read of the same account, product and market as `opts`,
+/// over its window.
+fn stats(opts: &ProfitAndLossOptions) -> TradingStatisticsOptions {
+    let mut out = TradingStatisticsOptions::new(opts.window);
+    out.subaccount_id = opts.subaccount_id;
+    out.product = opts.product;
+    out.symbol = opts.symbol.clone();
+    out.symbol_id = opts.symbol_id;
+    out
+}
+
+/// The window a statistics request selects, `None` for a range or none.
+fn sent_window(req: &GetTradingStatisticsRequest) -> Option<ProtoWindow> {
+    match &req.period {
+        Some(Period::Window(window)) => window.as_known(),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 struct Sent {
     gets: Vec<GetProfitAndLossRequest>,
@@ -122,10 +146,39 @@ async fn server_with_default(wire: WireFormat, default_sub_account_id: Option<St
             )
         }
         STATISTICS => {
-            log.lock()
-                .unwrap()
-                .statistics
-                .push(request(wire, &req.body));
+            let sent: GetTradingStatisticsRequest = request(wire, &req.body);
+            let ranged = matches!(sent.period, Some(Period::Range(_)));
+            log.lock().unwrap().statistics.push(sent);
+            if ranged {
+                // One bot run: no qualifying closes yet (a zero count with
+                // its timestamp), coverage from a later start, and a full
+                // Sharpe sample.
+                return answer(
+                    wire,
+                    &GetTradingStatisticsResponse {
+                        window_start: ts(NOV_1),
+                        as_of: ts(NOV_1 + 2 * DAY + 60),
+                        trade_count: 3,
+                        volume_usd: "10".into(),
+                        fees_usd: "0".into(),
+                        realized_pnl_usd: "0".into(),
+                        sharpe: Some("-0.5".into()),
+                        sharpe_days: 30,
+                        return_days: 2,
+                        closed_trade_count: Some(0),
+                        winning_trade_count: Some(0),
+                        untracked_closed_trade_count: Some(2),
+                        pre_coverage_closed_trade_count: Some(1),
+                        unvalued_closed_trade_count: Some(0),
+                        win_rate_pct: None,
+                        best_closed_trade_pnl_usd: None,
+                        worst_closed_trade_pnl_usd: None,
+                        closed_trades_as_of: ts(NOV_1 + 2 * DAY),
+                        coverage_start_time: ts(NOV_1 + DAY),
+                        ..Default::default()
+                    },
+                );
+            }
             answer(
                 wire,
                 &GetTradingStatisticsResponse {
@@ -136,6 +189,13 @@ async fn server_with_default(wire: WireFormat, default_sub_account_id: Option<St
                     return_pct: Some("9.95".into()),
                     max_drawdown_pct: Some("0".into()),
                     return_days: 2,
+                    sharpe_days: 9,
+                    closed_trade_count: Some(4),
+                    winning_trade_count: Some(3),
+                    win_rate_pct: Some("75".into()),
+                    best_closed_trade_pnl_usd: Some("2.5".into()),
+                    worst_closed_trade_pnl_usd: Some("-0.000000000000000001".into()),
+                    closed_trades_as_of: ts(NOV_1 + 60),
                     notices: vec![
                         ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS.into(),
                     ],
@@ -148,8 +208,28 @@ async fn server_with_default(wire: WireFormat, default_sub_account_id: Option<St
             // Two pages of two days: the first page continues with "p2".
             let page = if sent.page_token.is_empty() {
                 ListDailyProfitAndLossResponse {
-                    days: vec![day(NOV_1), day(NOV_1 + DAY)],
+                    days: vec![
+                        DailyProfitAndLoss {
+                            closed_trade_count: Some(0),
+                            winning_trade_count: Some(0),
+                            untracked_closed_trade_count: Some(1),
+                            pre_coverage_closed_trade_count: Some(0),
+                            unvalued_closed_trade_count: Some(0),
+                            max_drawdown_pct: Some("0".into()),
+                            sharpe: Some("1.25".into()),
+                            sharpe_days: 14,
+                            ..day(NOV_1)
+                        },
+                        DailyProfitAndLoss {
+                            notices: vec![
+                                ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION
+                                    .into(),
+                            ],
+                            ..day(NOV_1 + DAY)
+                        },
+                    ],
                     next_page_token: "p2".into(),
+                    closed_trades_as_of: ts(NOV_1 + 2 * DAY),
                     ..Default::default()
                 }
             } else {
@@ -233,7 +313,7 @@ async fn get_sends_its_selection_and_returns_exact_figures() {
 async fn trading_statistics_send_the_window_and_return_the_return_figures() {
     for wire in WIRES {
         let s = server(wire).await;
-        let mut opts = ProfitAndLossOptions::new(ProfitAndLossWindow::Days30);
+        let mut opts = TradingStatisticsOptions::new(ProfitAndLossWindow::Days30);
         opts.symbol_id = Some(3);
         let stats = s
             .client
@@ -247,9 +327,170 @@ async fn trading_statistics_send_the_window_and_return_the_return_figures() {
         assert_eq!(stats.sharpe, None, "{wire:?}");
         assert_eq!(stats.return_days, 2, "{wire:?}");
         assert_eq!(stats.notices, vec!["sharpe_insufficient_days"], "{wire:?}");
+        assert_eq!(stats.sharpe_days, 9, "{wire:?}");
+        // The completed sells and their win rate, exact.
+        assert_eq!(stats.closed_trade_count, Some(4), "{wire:?}");
+        assert_eq!(stats.winning_trade_count, Some(3), "{wire:?}");
+        assert_eq!(stats.win_rate_pct.as_deref(), Some("75"), "{wire:?}");
+        assert_eq!(
+            stats.best_closed_trade_pnl_usd.as_deref(),
+            Some("2.5"),
+            "{wire:?}"
+        );
+        assert_eq!(
+            stats.worst_closed_trade_pnl_usd.as_deref(),
+            Some("-0.000000000000000001"),
+            "{wire:?}"
+        );
+        assert_eq!(
+            stats.closed_trades_as_of.as_ref().map(|t| t.seconds),
+            Some((NOV_1 + 60) as i64),
+            "{wire:?}"
+        );
+        // Counts the reply leaves out stay absent, never 0.
+        assert_eq!(stats.untracked_closed_trade_count, None, "{wire:?}");
+        assert_eq!(stats.pre_coverage_closed_trade_count, None, "{wire:?}");
+        assert_eq!(stats.unvalued_closed_trade_count, None, "{wire:?}");
+        assert_eq!(stats.coverage_start_time, None, "{wire:?}");
         let sent = &s.sent.lock().unwrap().statistics;
-        assert_eq!(sent[0].window, ProtoWindow::PROFIT_AND_LOSS_WINDOW_DAYS_30);
+        assert_eq!(
+            sent_window(&sent[0]),
+            Some(ProtoWindow::PROFIT_AND_LOSS_WINDOW_DAYS_30),
+            "{wire:?}"
+        );
         assert_eq!(sent[0].symbol_id, 3, "{wire:?}");
+    }
+}
+
+/// A range sends its UTC days in place of a window, an open end as none, and
+/// the reply keeps a zero closed count with its timestamp distinct from an
+/// absent one.
+#[tokio::test]
+async fn trading_statistics_send_a_range_and_keep_zero_closed_counts() {
+    for wire in WIRES {
+        let s = server(wire).await;
+        let mut opts = TradingStatisticsOptions::new(TradingStatisticsPeriod::Range {
+            start_time: at(NOV_1),
+            end_time: Some(at(NOV_1 + 2 * DAY)),
+        });
+        opts.subaccount_id = SubAccountScope::Id(12);
+        let stats = s
+            .client
+            .pnl
+            .get_trading_statistics(opts)
+            .await
+            .expect("range");
+        assert_eq!(stats.closed_trade_count, Some(0), "{wire:?}");
+        assert_eq!(stats.winning_trade_count, Some(0), "{wire:?}");
+        assert_eq!(stats.untracked_closed_trade_count, Some(2), "{wire:?}");
+        assert_eq!(stats.pre_coverage_closed_trade_count, Some(1), "{wire:?}");
+        assert_eq!(stats.unvalued_closed_trade_count, Some(0), "{wire:?}");
+        assert_eq!(stats.win_rate_pct, None, "{wire:?}");
+        assert_eq!(stats.best_closed_trade_pnl_usd, None, "{wire:?}");
+        assert_eq!(stats.worst_closed_trade_pnl_usd, None, "{wire:?}");
+        assert_eq!(
+            stats.closed_trades_as_of.as_ref().map(|t| t.seconds),
+            Some((NOV_1 + 2 * DAY) as i64),
+            "{wire:?}"
+        );
+        assert_eq!(
+            stats.as_of.as_ref().map(|t| t.seconds),
+            Some((NOV_1 + 2 * DAY + 60) as i64),
+            "{wire:?}"
+        );
+        assert_eq!(
+            stats.coverage_start_time.as_ref().map(|t| t.seconds),
+            Some((NOV_1 + DAY) as i64),
+            "{wire:?}"
+        );
+        assert_eq!(stats.sharpe.as_deref(), Some("-0.5"), "{wire:?}");
+        assert_eq!(stats.sharpe_days, 30, "{wire:?}");
+        assert_eq!(stats.return_days, 2, "{wire:?}");
+
+        // An open end includes the latest published day.
+        s.client
+            .pnl
+            .get_trading_statistics(TradingStatisticsOptions::new(
+                TradingStatisticsPeriod::Range {
+                    start_time: at(NOV_1 + DAY),
+                    end_time: None,
+                },
+            ))
+            .await
+            .expect("open range");
+
+        let sent = &s.sent.lock().unwrap().statistics;
+        assert_eq!(sent.len(), 2, "{wire:?}");
+        assert_eq!(sent[0].subaccount_id, Some(12), "{wire:?}");
+        let range = |req: &GetTradingStatisticsRequest| match &req.period {
+            Some(Period::Range(range)) => (
+                range.start_time.as_option().map(|t| t.seconds),
+                range.end_time.as_option().map(|t| t.seconds),
+            ),
+            other => panic!("{wire:?}: not a range: {other:?}"),
+        };
+        assert_eq!(
+            range(&sent[0]),
+            (Some(NOV_1 as i64), Some((NOV_1 + 2 * DAY) as i64)),
+            "{wire:?}"
+        );
+        assert_eq!(
+            range(&sent[1]),
+            (Some((NOV_1 + DAY) as i64), None),
+            "{wire:?}"
+        );
+    }
+}
+
+/// A range whose days are not 00:00 UTC, or whose end is not after its
+/// start, is refused before sending.
+#[tokio::test]
+async fn invalid_statistics_ranges_are_refused_before_sending() {
+    for wire in WIRES {
+        let s = server(wire).await;
+        let range = |start: u64, end: Option<u64>| {
+            TradingStatisticsOptions::new(TradingStatisticsPeriod::Range {
+                start_time: at(start),
+                end_time: end.map(at),
+            })
+        };
+        for (opts, want) in [
+            (range(NOV_1 + 1, None), "start_time must be 00:00 UTC of a day"),
+            (
+                range(NOV_1, Some(NOV_1 + DAY + 1)),
+                "end_time must be 00:00 UTC of a day",
+            ),
+            (
+                TradingStatisticsOptions::new(TradingStatisticsPeriod::Range {
+                    start_time: at(NOV_1),
+                    end_time: Some(at(NOV_1 + DAY) + Duration::from_nanos(1)),
+                }),
+                "end_time must be 00:00 UTC of a day",
+            ),
+            (range(NOV_1, Some(NOV_1)), "end_time must be after start_time"),
+            (
+                range(NOV_1 + DAY, Some(NOV_1)),
+                "end_time must be after start_time",
+            ),
+            (
+                range(253_402_300_800, None),
+                "start_time is outside the timestamp range",
+            ),
+        ] {
+            let err = s
+                .client
+                .pnl
+                .get_trading_statistics(opts)
+                .await
+                .expect_err("refused");
+            assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
+            assert!(err.to_string().contains(want), "{wire:?}: {want}: {err}");
+        }
+        assert_eq!(
+            s.http.requests.load(Ordering::SeqCst),
+            0,
+            "{wire:?}: a refused read must send nothing"
+        );
     }
 }
 
@@ -269,6 +510,31 @@ async fn daily_pages_follow_the_token_with_the_same_days() {
         let first = s.client.pnl.list_daily(opts.clone()).await.expect("page");
         assert_eq!(first.days.len(), 2, "{wire:?}");
         assert_eq!(first.next_page_token, "p2", "{wire:?}");
+        assert_eq!(
+            first.closed_trades_as_of.as_ref().map(|t| t.seconds),
+            Some((NOV_1 + 2 * DAY) as i64),
+            "{wire:?}"
+        );
+        let closed = &first.days[0];
+        assert_eq!(closed.closed_trade_count, Some(0), "{wire:?}");
+        assert_eq!(closed.winning_trade_count, Some(0), "{wire:?}");
+        assert_eq!(closed.untracked_closed_trade_count, Some(1), "{wire:?}");
+        assert_eq!(closed.pre_coverage_closed_trade_count, Some(0), "{wire:?}");
+        assert_eq!(closed.unvalued_closed_trade_count, Some(0), "{wire:?}");
+        assert_eq!(closed.win_rate_pct, None, "{wire:?}");
+        assert_eq!(closed.max_drawdown_pct.as_deref(), Some("0"), "{wire:?}");
+        assert_eq!(closed.sharpe.as_deref(), Some("1.25"), "{wire:?}");
+        assert_eq!(closed.sharpe_days, 14, "{wire:?}");
+        // Before the first publication the closed figures are absent and the
+        // notice says why.
+        let pending = &first.days[1];
+        assert_eq!(pending.closed_trade_count, None, "{wire:?}");
+        assert_eq!(pending.max_drawdown_pct, None, "{wire:?}");
+        assert_eq!(
+            pending.notices,
+            vec!["closed_trades_pending_publication"],
+            "{wire:?}"
+        );
 
         let days: Vec<_> = s.client.pnl.daily(opts).try_collect().await.expect("days");
         assert_eq!(
@@ -404,7 +670,7 @@ async fn invalid_reads_are_refused_before_sending() {
             let err = s
                 .client
                 .pnl
-                .get_trading_statistics(opts)
+                .get_trading_statistics(stats(&opts))
                 .await
                 .expect_err("refused");
             assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
@@ -441,7 +707,7 @@ async fn account_selectors_send_the_documented_subaccount() {
             s.client.pnl.get(opts.clone()).await.expect("get");
             s.client
                 .pnl
-                .get_trading_statistics(opts)
+                .get_trading_statistics(stats(&opts))
                 .await
                 .expect("statistics");
             s.client.pnl.list_daily(days(scope)).await.expect("daily");
@@ -497,7 +763,7 @@ async fn blank_market_names_are_refused_before_sending() {
             let err = s
                 .client
                 .pnl
-                .get_trading_statistics(opts)
+                .get_trading_statistics(stats(&opts))
                 .await
                 .expect_err("refused");
             assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
