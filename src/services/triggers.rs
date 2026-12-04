@@ -1910,7 +1910,7 @@ impl TriggersService {
         &self,
         account_id: Option<&str>,
     ) -> Result<crate::realtime::TypedSubscription<Trigger>> {
-        let account = scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:spot:triggers:{account}:proto");
         // Each trigger takes its pair's symbol and base quantity scale from
         // the catalogs loaded when it arrives, as `get` and `list` do.
@@ -1937,7 +1937,7 @@ impl TriggersService {
         &self,
         account_id: Option<&str>,
     ) -> Result<crate::realtime::TypedSubscription<TriggerEvent>> {
-        let account = scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:spot:triggers:events:{account}:proto");
         self.ctx
             .realtime

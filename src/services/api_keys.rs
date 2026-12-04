@@ -96,7 +96,7 @@ impl ApiKeysService {
         &self,
         account_id: Option<&str>,
     ) -> Result<crate::realtime::TypedSubscription<ApiKeySummary>> {
-        let account = scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:auth:api-keys:{account}:proto");
         self.ctx
             .realtime

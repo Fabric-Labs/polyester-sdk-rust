@@ -125,7 +125,7 @@ impl BalancesService {
     }
 
     /// Subscribe to the account's balance stream,
-    /// `private:ledger:balances:{account}:proto`.
+    /// `private:ledger:balances:acc_{account}:proto`.
     ///
     /// Each publication is a `ledger.read.v1.BalanceUpdate` decoded as it
     /// arrived: the SDK does not buffer, reorder, merge or reconcile updates.
@@ -327,7 +327,7 @@ impl BalancesService {
         &self,
         account_id: Option<&str>,
     ) -> Result<crate::realtime::TypedSubscription<BalanceUpdate>> {
-        let account = scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:ledger:balances:{account}:proto");
         self.ctx
             .realtime

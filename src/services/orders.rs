@@ -2366,7 +2366,7 @@ impl TradesService {
         &self,
         account_id: Option<&str>,
     ) -> Result<crate::realtime::TypedSubscription<UserTrade>> {
-        let account = scope::resolve_account_id(&self.ctx, account_id)?;
+        let account = scope::resolve_account_channel_id(&self.ctx, account_id)?;
         let channel = format!("private:spot:trades:{account}:proto");
         // Each fill takes its pair's base quantity scale from the catalogs
         // loaded when it arrives, as `list` does; a member that failed to

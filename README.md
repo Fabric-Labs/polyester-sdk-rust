@@ -140,6 +140,11 @@ for a main-account key and `"SCOPE_SUBACCOUNT"` for a key bound to one
 sub-account, whose ID is `MeResult::subaccount_id`.
 `MeResult::account_channel_target()` returns the account a key's private
 channels and account reads name: the bound sub-account, else `account_id`.
+Account IDs in and out of this SDK are bare base58 public IDs; a private
+channel names the account as REST does, with its `acc_` prefix
+(`private:ledger:balances:acc_<id>:proto`), and the SDK adds it. The API
+refuses a private channel with a bare ID, so a `subscribe_raw` channel must
+carry the prefix too.
 A successful Centrifugo subscribe call means the token exchange and realtime
 handshake completed. The connection and subscription tokens are renewed on the
 same connection before they expire; a renewal the API or the server refuses is
@@ -276,8 +281,9 @@ environment variables unless you call `Client::from_env`. `from_env` also reads
 
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation.
 
-`default_account_id` is the **Account ID** string from your Profile page. Use the
-value exactly as shown in the app. Do not use an internal numeric id.
+`default_account_id` is the **Account ID** string from your Profile page: its
+base58 ID, without the `acc_` prefix REST puts before it. Do not use an
+internal numeric id.
 
 `default_account_id` is optional for public market-data calls. It is required for
 account-scoped operations such as private realtime channels, bucket transfers, and

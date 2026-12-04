@@ -6,7 +6,7 @@
 //! so many subscriptions ending together cannot flood the list or token paths.
 
 use super::{Client, auth, lock_unpoisoned};
-use crate::codecs::scalars::id_to_u64;
+use crate::codecs::scalars::{ACCOUNT_REF_PREFIX, id_to_u64};
 use crate::errors::{Error, Result, SubscriptionEndReason};
 use buffa::Message;
 use getrandom::SysRng;
@@ -23,8 +23,8 @@ const MAX_SUBACCOUNT_LIST_BYTES: usize = 4 * 1024 * 1024;
 /// A server unsubscribe code at or above this asks the client to subscribe
 /// again; a lower one ends the subscription.
 const UNSUBSCRIBE_TEMPORARY_FROM: u32 = 2500;
-/// The private channels a sub-account's access governs. The ID follows, then
-/// an optional `:proto`.
+/// The private channels a sub-account's access governs. The ID follows as
+/// `acc_` and its base58 ID, then an optional `:proto`.
 const SUBACCOUNT_CHANNEL_PREFIXES: [&str; 6] = [
     "private:ledger:balances:",
     "private:ledger:transfers:",
@@ -103,10 +103,10 @@ pub(super) fn subaccount_channel_id(channel: &str) -> Option<u64> {
         .iter()
         .find_map(|prefix| channel.strip_prefix(prefix))?;
     let rest = rest.strip_suffix(":proto").unwrap_or(rest);
-    if rest.is_empty() || rest.contains(':') {
+    if rest.contains(':') {
         return None;
     }
-    id_to_u64(rest, "account_id").ok()
+    id_to_u64(rest.strip_prefix(ACCOUNT_REF_PREFIX)?, "account_id").ok()
 }
 
 /// The sub-account whose access decides whether a subscription to `channel`
@@ -404,21 +404,25 @@ async fn fetch_listed(client: &Client) -> Result<HashSet<u64>> {
     let payload: ListResponse = serde_json::from_slice(&body).map_err(|_| invalid())?;
     let mut listed = HashSet::with_capacity(payload.subaccounts.len());
     for entry in payload.subaccounts {
-        let id = match &entry.id {
-            // The list reports IDs in decimal; a decimal with no zero digit also
-            // reads as base58, so decimal comes first.
-            serde_json::Value::String(id) => match id.parse::<u64>() {
-                Ok(id) => id,
-                Err(_) => id_to_u64(id, "id").map_err(|_| invalid())?,
-            },
-            serde_json::Value::Number(id) => id.as_u64().ok_or_else(invalid)?,
-            _ => return Err(invalid()),
-        };
+        let id = listed_subaccount_id(&entry.id).ok_or_else(invalid)?;
         if !entry.removed && has_role(&entry.role) {
             listed.insert(id);
         }
     }
     Ok(listed)
+}
+
+/// A sub-account ID of the REST list: `acc_` and its canonical base58 ID, as
+/// the API names accounts in REST, or a decimal one.
+fn listed_subaccount_id(id: &serde_json::Value) -> Option<u64> {
+    match id {
+        serde_json::Value::String(id) => match id.strip_prefix(ACCOUNT_REF_PREFIX) {
+            Some(public_id) => id_to_u64(public_id, "id").ok(),
+            None => id.parse::<u64>().ok(),
+        },
+        serde_json::Value::Number(id) => id.as_u64(),
+        _ => None,
+    }
 }
 
 fn has_role(role: &serde_json::Value) -> bool {
