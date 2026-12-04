@@ -4372,8 +4372,9 @@ mod tests {
     }
 
     /// A static peg rides on a limit order with base quantity; its offset is
-    /// a count of the pair's price increments, sent as given. A market
-    /// order, quote sizing and attached risk cannot carry one.
+    /// a count of the pair's price increments, sent as given in
+    /// `offset_increments`. A market order, quote sizing and attached risk
+    /// cannot carry one.
     #[test]
     fn static_peg_encodes_on_base_sized_limit_orders() {
         use crate::models::{OrderPeg, RiskLeg};
@@ -4386,7 +4387,7 @@ mod tests {
         let intent = wire.order.as_option().unwrap();
         let peg = intent.peg.as_option().expect("peg");
         assert_eq!(peg.reference, WirePeg::BEST_BID);
-        assert_eq!(peg.offset_ticks, 0);
+        assert_eq!(peg.offset_increments, 0);
         assert!(matches!(
             intent.execution,
             Some(order_intent::Execution::LimitGtc(_))
@@ -4398,10 +4399,11 @@ mod tests {
             p.post_only = None;
             p.time_in_force = Some(tif);
             p.peg = Some(OrderPeg::new(PegReference::BestAsk, -2));
+            assert_eq!(p.peg.unwrap().offset_increments, -2);
             let intent = client.orders.order_intent_from_params(&p).unwrap();
             let peg = intent.peg.as_option().expect("peg");
             assert_eq!(peg.reference, WirePeg::BEST_ASK);
-            assert_eq!(peg.offset_ticks, -2);
+            assert_eq!(peg.offset_increments, -2);
         }
 
         // Without a peg nothing is sent.
@@ -4450,8 +4452,18 @@ mod tests {
         let wire = client.orders.encode_preview_params(&preview).unwrap();
         let peg = wire.order.as_option().unwrap().peg.as_option().unwrap();
         assert_eq!(
-            (peg.reference, peg.offset_ticks),
+            (peg.reference, peg.offset_increments),
             (WirePeg::BEST_ASK.into(), 1)
+        );
+
+        // ConnectRPC JSON names the offset `offsetIncrements`, a signed int64
+        // as a decimal string; `offsetTicks` is gone.
+        preview.peg = Some(OrderPeg::new(PegReference::BestBid, -2));
+        let wire = client.orders.encode_preview_params(&preview).unwrap();
+        let json = serde_json::to_value(&wire).unwrap();
+        assert_eq!(
+            json["order"]["peg"],
+            serde_json::json!({"reference": "BEST_BID", "offsetIncrements": "-2"})
         );
     }
 
