@@ -45,7 +45,7 @@ fn private_client(ws: &Centrifugo, api: &ApiMock) -> RealtimeClient {
 }
 
 fn is_redirect_refusal(err: &Error) -> bool {
-    matches!(err, Error::Realtime { message, .. } if message.contains("HTTP 307: redirect not followed"))
+    matches!(err, Error::RedirectRefused { status: 307, .. })
 }
 
 /// A stream that fetches `snapshot` at once, or, when `fetching` is given,
@@ -198,4 +198,88 @@ async fn managed_stream_with_a_token_redirected_on_reconnect_ends() {
         "{err:?}"
     );
     assert_eq!(api.count(SUBSCRIBE_TOKEN), before + 1);
+}
+
+/// A managed stream whose first subscribe is refused does not start, and does
+/// not keep subscribing either.
+#[tokio::test]
+async fn managed_stream_whose_first_subscribe_is_refused_ends() {
+    let ws = Centrifugo::spawn().await;
+    let status = Arc::new(AtomicU16::new(403));
+    let api = token_api(status.clone()).await;
+    let stream = stream(private_client(&ws, &api), PRIVATE, None);
+
+    let err = stream.start().await.expect_err("refused");
+    assert!(matches!(err, Error::PermissionDenied { .. }), "{err:?}");
+    assert!(stream.is_disposed());
+    assert_eq!(
+        stream.err().map(|err| err.to_string()),
+        Some(err.to_string())
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(api.count(SUBSCRIBE_TOKEN), 1);
+}
+
+/// A refusal while a gap's refresh fetch is in flight ends the stream at once,
+/// without waiting for that fetch, which here never returns: nothing is
+/// applied after it.
+#[tokio::test]
+async fn managed_stream_refused_during_a_gap_refresh_ends() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Normal);
+    let fetches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let refreshed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let refetching = Arc::new(Notify::new());
+    let stream = {
+        let fetches = fetches.clone();
+        let refreshed = refreshed.clone();
+        let refetching = refetching.clone();
+        SnapshotThenStream::new(SnapshotThenStreamConfig {
+            client: RealtimeClient::new(ws.url.clone(), "", None, None),
+            channel: CHANNEL.into(),
+            decode: Arc::new(|bytes: &[u8]| Ok(bytes.to_vec())),
+            fetch_snapshot: Arc::new(move || {
+                if fetches.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return async { Ok("snapshot".to_owned()) }.boxed();
+                }
+                refetching.notify_one();
+                std::future::pending().boxed()
+            }),
+            read_publication: Arc::new(|p| vec![p]),
+            apply_snapshot: Arc::new(|_snapshot, _pending| {}),
+            apply_live_publications: Arc::new(|_publications| {}),
+            apply_drained_publications: None,
+            max_buffered: 8,
+            on_reconnect: None,
+            on_snapshot_refresh: Some(Arc::new(move || {
+                refreshed.fetch_add(1, Ordering::SeqCst);
+            })),
+            on_error: None,
+        })
+    };
+    stream.start().await.expect("start");
+    ws.await_subscribed(CHANNEL).await;
+
+    // A gap: the stream restarted while the connection was down.
+    ws.restart_stream(CHANNEL, "e2");
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    tokio::time::timeout(WAIT, refetching.notified())
+        .await
+        .expect("the gap refreshes the snapshot");
+
+    ws.refuse_subscribes(|_| Some(103));
+    ws.drop_connection(CHANNEL);
+
+    await_disposed(&stream).await;
+    let err = stream.err();
+    assert!(
+        matches!(&err, Some(err) if err.to_string().contains("centrifugo error 103")),
+        "{err:?}"
+    );
+    assert_eq!(
+        refreshed.load(Ordering::SeqCst),
+        1,
+        "only the first snapshot"
+    );
 }

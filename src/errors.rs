@@ -432,6 +432,22 @@ pub enum Error {
         message: String,
         problem: Option<Box<crate::problem::HttpProblem>>,
     },
+    /// A request signed with the API key was answered with an HTTP redirect,
+    /// which the SDK never follows: following it would send the signed
+    /// request, its signature, key ID and timestamp included, to the redirect
+    /// target. Asking again gets the same redirect, so it is not retryable:
+    /// point the API URL at the API's own origin. A realtime token request
+    /// returns it, and it ends the subscription that asked for the token.
+    #[error("{context}: HTTP {status}: redirect not followed")]
+    RedirectRefused {
+        /// What the request was for, such as a realtime subscription token.
+        context: String,
+        /// The redirect's HTTP status.
+        status: u16,
+        /// The redirect answer: its status and the delay it asked for. See
+        /// [`Error::answer`].
+        answer: Option<Box<AnswerMeta>>,
+    },
     #[error("{message}")]
     Realtime {
         message: String,
@@ -1497,6 +1513,15 @@ impl Error {
                 message: text(message),
                 answer,
             },
+            Self::RedirectRefused {
+                context,
+                status,
+                answer,
+            } => Self::RedirectRefused {
+                context: text(context),
+                status,
+                answer,
+            },
             // Template IDs, pair IDs and protocol positions only: nothing to
             // redact.
             Self::MarketStream(err) => Self::MarketStream(err),
@@ -1662,7 +1687,8 @@ impl Error {
             | Self::TimestampSkew { answer, .. }
             | Self::ApiKeyRejected { answer, .. }
             | Self::SessionRequired { answer, .. }
-            | Self::Realtime { answer, .. } => answer.as_deref(),
+            | Self::Realtime { answer, .. }
+            | Self::RedirectRefused { answer, .. } => answer.as_deref(),
             Self::UserOperationOutcomeUnknown { source, .. } => source.answer(),
             Self::TradeSession(crate::tradews::TradeError::Upgrade { answer, .. }) => {
                 answer.as_deref()
@@ -1697,7 +1723,8 @@ impl Error {
         match &mut self {
             Self::PermissionDenied { status, .. }
             | Self::TimestampSkew { status, .. }
-            | Self::ApiKeyRejected { status, .. } => *status = meta.status,
+            | Self::ApiKeyRejected { status, .. }
+            | Self::RedirectRefused { status, .. } => *status = meta.status,
             _ => {}
         }
         match &mut self {
@@ -1714,7 +1741,8 @@ impl Error {
             | Self::TimestampSkew { answer, .. }
             | Self::ApiKeyRejected { answer, .. }
             | Self::SessionRequired { answer, .. }
-            | Self::Realtime { answer, .. } => {
+            | Self::Realtime { answer, .. }
+            | Self::RedirectRefused { answer, .. } => {
                 if answer.is_none() {
                     *answer = Some(Box::new(meta));
                 }

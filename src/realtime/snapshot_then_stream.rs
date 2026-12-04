@@ -88,6 +88,17 @@ struct Inner<TSnapshot, TPublication> {
     handles: AtomicUsize,
 }
 
+/// What the pump does after a resume.
+enum Resume {
+    /// Keep reading the subscription.
+    Continue,
+    /// The stream stopped.
+    Stopped,
+    /// The subscription ended while a gap refreshed the snapshot: the pump
+    /// returns this.
+    Ended(Result<()>),
+}
+
 enum StopReason {
     /// `close()`, or the last public handle dropped.
     Closed,
@@ -613,6 +624,13 @@ where
                             self.connection_tx.send_replace(Some(Ok(())));
                             sub
                         }
+                        Err(err) if first => {
+                            // A stream that never connected does not start:
+                            // start() returns this error, and nothing
+                            // subscribes again.
+                            self.fail_closed(err);
+                            break;
+                        }
                         Err(err) => {
                             self.connection_tx.send_replace(Some(Err(err)));
                             if self.disposed.load(Ordering::SeqCst) {
@@ -639,12 +657,9 @@ where
                 break;
             }
             // A new subscription after one that ended starts with a gap.
-            if !first && !self.reconnected(false).await {
-                sub.close();
-                break;
-            }
+            let gap = !first;
             first = false;
-            if let Err(err) = self.pump_subscription(sub, &mut stop_rx).await
+            if let Err(err) = self.pump_subscription(sub, gap, &mut stop_rx).await
                 && !self.disposed.load(Ordering::SeqCst)
             {
                 // The server ended the channel: reconnecting cannot repair it.
@@ -675,8 +690,19 @@ where
     async fn pump_subscription(
         self: &Arc<Self>,
         mut sub: TypedSubscription<TPublication>,
+        gap: bool,
         stop_rx: &mut watch::Receiver<bool>,
     ) -> Result<()> {
+        if gap {
+            match self.reconnected(false, &mut sub).await {
+                Resume::Continue => {}
+                Resume::Stopped => {
+                    sub.close();
+                    return Ok(());
+                }
+                Resume::Ended(end) => return end,
+            }
+        }
         loop {
             let event = tokio::select! {
                 changed = stop_rx.changed() => {
@@ -689,14 +715,7 @@ where
                 event = sub.recv_result() => match event {
                     Ok(Some(event)) => event,
                     Ok(None) => return Ok(()),
-                    Err(err) => {
-                        // A reconnect refused for good ends the stream too:
-                        // subscribing again cannot change it.
-                        if sub.refused() {
-                            self.fail_closed(err.clone());
-                        }
-                        return Err(err);
-                    }
+                    Err(err) => return self.subscription_ended(&sub, err),
                 },
             };
             match event {
@@ -707,46 +726,122 @@ where
                     }
                 }
                 SubscriptionEvent::Resumed { recovered } => {
-                    if !self.reconnected(recovered).await {
-                        sub.close();
-                        return Ok(());
+                    match self.reconnected(recovered, &mut sub).await {
+                        Resume::Continue => {}
+                        Resume::Stopped => {
+                            sub.close();
+                            return Ok(());
+                        }
+                        Resume::Ended(end) => return end,
                     }
                 }
             }
         }
     }
 
-    /// Handles a resumed stream: a recovered one continues as is, a gap
-    /// refreshes the snapshot. False when the refresh failed and the stream
-    /// stopped.
-    async fn reconnected(self: &Arc<Self>, recovered: bool) -> bool {
-        if let Some(cb) = &self.on_reconnect {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
+    /// The end of `sub` as the pump reports it: refused for good, it fails
+    /// the stream, as subscribing again cannot change it.
+    fn subscription_ended(&self, sub: &TypedSubscription<TPublication>, err: Error) -> Result<()> {
+        if sub.refused() {
+            self.fail_closed(err.clone());
         }
+        Err(err)
+    }
+
+    /// Handles a resumed stream: a recovered one continues as is, a gap
+    /// refreshes the snapshot while `sub` keeps being read.
+    async fn reconnected(
+        self: &Arc<Self>,
+        recovered: bool,
+        sub: &mut TypedSubscription<TPublication>,
+    ) -> Resume {
+        self.notify_reconnect();
         if recovered {
             self.clear_error();
-            return true;
+            return Resume::Continue;
         }
-        let this = SnapshotThenStream {
-            inner: self.clone(),
-            counts_handle: false,
-        };
-        // One bounded retry, then fail-closed with err() set.
-        let mut refresh = this.refresh_snapshot().await;
-        if refresh.is_err() {
-            refresh = this.refresh_snapshot().await;
-        }
-        match refresh {
-            Ok(()) => true,
-            Err(err) => {
+        loop {
+            let (refresh, again, ended) = self.refresh_while_draining(sub).await;
+            if let Err(err) = refresh {
                 // refresh_snapshot reported a failed fetch through on_error
                 // already, so this stop reports it to the terminal callback
                 // only. A refresh a close or a failure overtook stops
                 // nothing more: the stream keeps its first stop, and its
                 // terminal callback ran at most once.
                 self.stop_after_recorded_error(err);
-                false
+                return Resume::Stopped;
             }
+            if self.disposed.load(Ordering::SeqCst) {
+                return Resume::Stopped;
+            }
+            if let Some(end) = ended {
+                return Resume::Ended(end);
+            }
+            if !again {
+                return Resume::Continue;
+            }
+        }
+    }
+
+    /// Refreshes the snapshot, with one bounded retry, while it keeps reading
+    /// `sub`: publications that arrive meanwhile are buffered and merged into
+    /// it rather than applied after it, a drop is recorded, and a gap is
+    /// returned as `again`, to refresh once more. When `sub` ends meanwhile,
+    /// its end is returned; refused for good, it fails the stream at once,
+    /// which ends a fetch still in flight rather than waiting for it.
+    async fn refresh_while_draining(
+        self: &Arc<Self>,
+        sub: &mut TypedSubscription<TPublication>,
+    ) -> (Result<()>, bool, Option<Result<()>>) {
+        let this = SnapshotThenStream {
+            inner: self.clone(),
+            counts_handle: false,
+        };
+        // Publications read from here on are buffered for this refresh.
+        self.begin_buffering();
+        let refresh = async {
+            let refresh = this.refresh_snapshot().await;
+            if refresh.is_err() && !self.disposed.load(Ordering::SeqCst) {
+                return this.refresh_snapshot().await;
+            }
+            refresh
+        };
+        tokio::pin!(refresh);
+        let mut again = false;
+        let mut ended = None;
+        let refreshed = loop {
+            if ended.is_some() {
+                break (&mut refresh).await;
+            }
+            tokio::select! {
+                biased;
+                refreshed = &mut refresh => break refreshed,
+                event = sub.recv_result() => match event {
+                    Ok(Some(SubscriptionEvent::Publication(msg))) => {
+                        if let Err(err) = self.handle_publication(msg) {
+                            ended = Some(Err(err));
+                        }
+                    }
+                    Ok(Some(SubscriptionEvent::Disconnected)) => {
+                        if let Some(err) = sub.take_dropped() {
+                            self.record_error(err);
+                        }
+                    }
+                    Ok(Some(SubscriptionEvent::Resumed { recovered })) => {
+                        self.notify_reconnect();
+                        again |= !recovered;
+                    }
+                    Ok(None) => ended = Some(Ok(())),
+                    Err(err) => ended = Some(self.subscription_ended(sub, err)),
+                },
+            }
+        };
+        (refreshed, again, ended)
+    }
+
+    fn notify_reconnect(&self) {
+        if let Some(cb) = &self.on_reconnect {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
         }
     }
 
@@ -1729,5 +1824,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// start() whose deadline passes after another stop, while it waits for
+    /// a refresh it cannot get past: `stop` stops it while `start()` waits
+    /// for the refresh gate, which ignores stops.
+    async fn start_timing_out_after(
+        stop: impl FnOnce(&SnapshotThenStream<String, u8>),
+    ) -> Result<()> {
+        let (sts, _terminal) = stream_with_a_stuck_fetch(Arc::new(tokio::sync::Notify::new()));
+        // Connected, as far as start() can tell, without a socket.
+        sts.inner.started.store(true, Ordering::SeqCst);
+        sts.inner.connected_once.store(true, Ordering::SeqCst);
+        let gate = sts.inner.refresh_gate.lock().await;
+        let starting = sts.clone();
+        let started = tokio::spawn(async move { starting.start().await });
+        tokio::task::yield_now().await;
+        stop(&sts);
+        let result = started.await.unwrap();
+        drop(gate);
+        result
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn start_timing_out_after_a_close_starts_as_the_close_does() {
+        let result = start_timing_out_after(|sts| sts.close()).await;
+        assert!(result.is_ok(), "start returned {result:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn start_timing_out_after_a_failure_returns_the_failure() {
+        let result = start_timing_out_after(|sts| sts.fail(overflow())).await;
+        assert!(
+            matches!(result, Err(Error::QueueOverflow(_))),
+            "start returned {result:?}"
+        );
     }
 }

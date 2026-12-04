@@ -2335,7 +2335,9 @@ sending); save the download under its `filename`, which ends `.csv` or `.pdf`.
 The SDK never follows an HTTP redirect. ConnectRPC calls, realtime token requests and WebSocket
 handshakes go through hyper and tungstenite clients that follow none, so a signed request's API key
 ID, timestamp and signature never reach a redirect target. A redirect answer fails the call: a
-ConnectRPC call with an `Error::Server` naming the HTTP status. Set `api_url` to the API's own origin.
+ConnectRPC call with an `Error::Server` naming the HTTP status, a realtime token request with
+`Error::RedirectRefused`, which ends the subscription that asked for the token, as a refused token
+does. Set `api_url` to the API's own origin.
 
 Classify failures with `Error::is_retryable()` and respect `Error::retry_after()`. For mutations,
 `Error::mutation_outcome_unknown()` means the first request may have committed: reconcile state
