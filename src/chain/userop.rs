@@ -255,7 +255,7 @@ fn user_operation_hash(
 /// the same bytes.
 ///
 /// ```
-/// use polyester::chain::{POLYESTER_DEVNET_ENVIRONMENT, sign_safe_user_operation};
+/// use polyester::chain::{POLYESTER_TESTNET_ENVIRONMENT, sign_safe_user_operation};
 /// use polyester::k256::ecdsa::SigningKey;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -264,7 +264,7 @@ fn user_operation_hash(
 /// let signing_key = SigningKey::from_slice(&owner_key)?;
 /// let signature = sign_safe_user_operation(
 ///     &signing_key,
-///     &POLYESTER_DEVNET_ENVIRONMENT,
+///     &POLYESTER_TESTNET_ENVIRONMENT,
 ///     "0x0000000000000000000000000000000000000001", // the Safe
 ///     alloy_primitives::U256::ZERO,                 // its EntryPoint nonce
 ///     &[],                                          // initCode

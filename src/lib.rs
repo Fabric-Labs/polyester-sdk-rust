@@ -12,6 +12,7 @@
 //! #[tokio::main]
 //! async fn main() -> polyester::Result<()> {
 //!     let client = Client::new(Config {
+//!         environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
 //!         api_key_id: Some("ak_...".into()),
 //!         api_private_key: Some("...".into()),
 //!         default_account_id: Some("...".into()),

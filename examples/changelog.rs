@@ -2,7 +2,10 @@
 //! full, breaking changes since a date, and deployment groups.
 //!
 //!   cargo run --example changelog
-//!   POLYESTER_API_URL=https://api.testnet.polyester.com cargo run --example changelog
+//!   POLYESTER_ENV=devnet cargo run --example changelog
+//!
+//! It runs against testnet unless `POLYESTER_ENV` names another preset. A
+//! preset keeps the API and websocket URLs on the same environment.
 
 use futures_util::TryStreamExt;
 use polyester::services::ListChangelogPostsOptions;
@@ -11,14 +14,15 @@ use std::time::{Duration, UNIX_EPOCH};
 
 #[tokio::main]
 async fn main() -> polyester::Result<()> {
-    let mut config = Config {
+    let env_name = std::env::var("POLYESTER_ENV")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "testnet".into());
+    let client = Client::new(Config {
+        environment: Some(polyester::environment_from_name(&env_name)?),
         hydrate_catalogs: false,
         ..Default::default()
-    };
-    if let Ok(url) = std::env::var("POLYESTER_API_URL") {
-        config.api_url = url;
-    }
-    let client = Client::new(config)?;
+    })?;
 
     let posts: Vec<_> = client
         .changelog

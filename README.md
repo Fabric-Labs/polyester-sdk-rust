@@ -234,7 +234,7 @@ use polyester::services::ListMarketOverviewOptions;
 #[tokio::main]
 async fn main() -> Result<()> {
     let client = Client::new(Config {
-        environment: Some(polyester::POLYESTER_DEVNET_ENVIRONMENT.clone()),
+        environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
         api_key_id: Some("ak_...".into()),
         api_private_key: Some("...".into()), // 64-char hex from key creation
         default_account_id: Some("YOUR_ACCOUNT_ID".into()), // Profile → Account ID
@@ -269,11 +269,51 @@ async fn main() -> Result<()> {
 | Account ID | **Profile** → **Account ID** | `default_account_id` |
 
 Pass `Config.environment` so API, websocket, RPC, and contract pins stay
-together. `POLYESTER_DEVNET_ENVIRONMENT` is the `Client::new` default.
-`POLYESTER_TESTNET_ENVIRONMENT` targets public testnet
-(`api.testnet.polyester.com`, chain `888169`). Custom / VPC endpoints use
-`create_polyester_environment` or `environment.with_urls(...)`. `api_url` /
-`ws_url` remain as transport overrides.
+together. `POLYESTER_TESTNET_ENVIRONMENT` targets public testnet
+(`api.testnet.polyester.com`, chain `888169`), which stable releases track; the
+examples in this README select it explicitly.
+`POLYESTER_DEVNET_ENVIRONMENT` is the `Client::new` default.
+
+Point the API and the websocket at the same environment: select a preset and
+leave `api_url` and `ws_url` unset, or, for a custom or VPC endpoint pair,
+build one environment and pass it as `Config.environment`. Give
+`environment.with_urls(...)` both the API and the websocket URL: a `None`
+keeps the preset's URL for it, so passing only one has the same trap.
+`create_polyester_environment` takes every URL and has no fallback. `api_url`
+and `ws_url` on `Config` each override one URL only. Overriding only `api_url`
+leaves the websocket on the selected environment's `websocket_url`, which is
+devnet's when no environment is selected, and overriding only `ws_url` leaves
+REST on its `api_url`. Such a client reads REST, catalogs and snapshots from
+one environment and the websocket channels from the other, so an order book can
+look frozen. A `Config` URL left empty counts as unset, and so, with an
+environment selected, does one equal to the devnet default.
+
+The client connects to these URLs:
+
+| Connection | URL |
+| --- | --- |
+| REST calls and catalog loads | `api_url` |
+| Public realtime channels (`market_data.subscribe_trades`, `orderbook.subscribe_deltas`, `market_overview.subscribe`, ...) | `ws_url`, with `/connection/websocket` appended unless it is already there |
+| Private realtime channels | a socket to the same `ws_url` endpoint (each subscription opens its own); the connection token comes from `api_url` + `/v1/rt/token`, and the subscription token from `api_url` + `/v1/rt/subscribe` |
+| Managed order book and market overview (`create_subscription`) | snapshot from `api_url`, updates on `ws_url` |
+| `client.market_stream()` | `ws_url` with its path kept: a trailing `/` and `/connection/websocket` are dropped, then `/ws/market.sbe` is appended (`wss://host/edge` becomes `wss://host/edge/ws/market.sbe`); catalogs and trade backfill from `api_url` |
+| Private order stream (`orders.subscribe`, or `realtime.subscribe_private_orders`) | `api_url` with its scheme changed to the websocket form (`https://` becomes `wss://`, `http://` becomes `ws://`) and `/v1/ws/private` appended; its tokens come from `api_url`, and `ws_url` is not used |
+| `tradews` sessions | the URL passed to `tradews::Config::new`, not taken from the client |
+
+`Client::from_env` selects the preset named by `POLYESTER_ENV`, and devnet, the
+`Client::new` default, when it is unset or empty. `POLYESTER_API_URL` and
+`POLYESTER_WS_URL` then override one URL each, as `api_url` and `ws_url` do,
+and an empty value is ignored. Set `POLYESTER_ENV=testnet` and leave both
+unset, or set both to the same environment.
+
+The chain helpers do not read the client's environment.
+`PolyesterSmartAccount::new`, `predict_safe_address`,
+`predict_safe_address_with_data`, `predict_polyester_smart_account_address` and
+`quote_zipper_fee` take an optional
+environment and use devnet's chain, RPC and contracts for `None`. Pass the
+Testnet preset to each: `Some(POLYESTER_TESTNET_ENVIRONMENT.clone())` to
+`PolyesterSmartAccount::new`, `Some(&POLYESTER_TESTNET_ENVIRONMENT)` to the
+others.
 
 Pass credentials on `Config` / `Client::new`. The SDK does not implicitly read
 environment variables unless you call `Client::from_env`. `from_env` also reads
@@ -320,6 +360,7 @@ line.
 use polyester::{Client, Config};
 
 let client = Client::new(Config {
+    environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
     api_key_id: Some("ak_...".into()),
     api_private_key: Some("...".into()),
     default_account_id: Some("YOUR_ACCOUNT_ID".into()),
@@ -338,6 +379,7 @@ use std::env;
 use polyester::{Client, Config};
 
 let client = Client::new(Config {
+    environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
     api_key_id: env::var("POLYESTER_API_KEY_ID").ok(),
     api_private_key: env::var("POLYESTER_API_PRIVATE_KEY").ok(),
     default_account_id: env::var("POLYESTER_ACCOUNT_ID").ok(),
@@ -351,11 +393,14 @@ let client = Client::new(Config {
 
 **Scripts and local tests only:** `Client::from_env()` loads
 `POLYESTER_API_KEY_ID`, `POLYESTER_API_PRIVATE_KEY`, and optionally
-`POLYESTER_ACCOUNT_ID` / `POLYESTER_API_URL` / `POLYESTER_WS_URL`. This is a
-convenience helper, not the primary integration pattern.
+`POLYESTER_ENV` / `POLYESTER_ACCOUNT_ID` / `POLYESTER_API_URL` /
+`POLYESTER_WS_URL`. This is a convenience helper, not the primary integration
+pattern. Set `POLYESTER_ENV=testnet` to select testnet; unset, `from_env` uses
+the `Client::new` default.
 
 ```rust,no_run
 # async fn _readme() -> Result<(), Box<dyn std::error::Error>> {
+// Run with POLYESTER_ENV=testnet.
 let client = polyester::Client::from_env()?;
 # Ok(())
 # }
@@ -479,7 +524,10 @@ whether hydration failed, or to hydrate again after a failure:
 
 ```rust,no_run
 # async fn _readme() -> Result<(), Box<dyn std::error::Error>> {
-let client = polyester::Client::from_env()?;
+let client = polyester::Client::new(polyester::Config {
+    environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
+    ..Default::default()
+})?;
 client.wait_for_catalogs().await?;
 # Ok(())
 # }
@@ -1203,6 +1251,7 @@ use polyester::{Client, Config};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::new(Config {
+        environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
         api_key_id: Some(std::env::var("POLYESTER_API_KEY_ID")?),
         api_private_key: Some(std::env::var("POLYESTER_API_PRIVATE_KEY")?),
         ..Default::default()
@@ -1353,7 +1402,7 @@ let api_changes = client
 # }
 ```
 
-`examples/changelog.rs` runs these calls against devnet.
+`examples/changelog.rs` runs these calls against testnet.
 
 ## Price alerts
 
@@ -2054,15 +2103,20 @@ if let Some(quote_id) = &quote.quote_id {
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
 use alloy_primitives::U256;
 use polyester::chain::{
-    POLYESTER_DEVNET_ENVIRONMENT, PolyesterSmartAccount, encode_trading_gateway_deposit,
+    POLYESTER_TESTNET_ENVIRONMENT, PolyesterSmartAccount, encode_trading_gateway_deposit,
 };
 use std::time::Duration;
 
 let owner_private_key = "0x...";
 let u_asset_id = "0x...";
-let account = PolyesterSmartAccount::new(owner_private_key, None, 0, Duration::from_secs(60))?;
+let account = PolyesterSmartAccount::new(
+    owner_private_key,
+    Some(POLYESTER_TESTNET_ENVIRONMENT.clone()),
+    0,
+    Duration::from_secs(60),
+)?;
 let call = encode_trading_gateway_deposit(
-    &POLYESTER_DEVNET_ENVIRONMENT.contracts.trading_gateway_address,
+    &POLYESTER_TESTNET_ENVIRONMENT.contracts.trading_gateway_address,
     u_asset_id,
     U256::from(10u64).pow(U256::from(18u64)),
 )?;
