@@ -227,6 +227,13 @@ pub(super) async fn signed_get(
             &body,
         ));
     }
+    // A signed request is never redirected: the signature, key ID and
+    // timestamp would reach the target. Asking again gets the same redirect.
+    if status.is_redirection() {
+        return refuse(Error::realtime(format!(
+            "{label}: HTTP {status_code}: {REDIRECT_NOT_FOLLOWED}"
+        )));
+    }
     if !status.is_success() {
         return refuse(Error::realtime(format!(
             "{label}: HTTP {status_code}: {}",
@@ -236,12 +243,19 @@ pub(super) async fn signed_get(
     Ok(body)
 }
 
-/// Whether the server refused this API key, as opposed to failing to answer.
+const REDIRECT_NOT_FOLLOWED: &str = "redirect not followed";
+
+/// Whether the server refused this API key, as opposed to failing to answer:
+/// it rejected the key, or redirected a request signed with it.
 pub(super) fn is_refusal(err: &Error) -> bool {
-    matches!(
-        err,
-        Error::Auth { .. } | Error::ApiKeyRejected { .. } | Error::PermissionDenied { .. }
-    )
+    match err {
+        Error::Auth { .. } | Error::ApiKeyRejected { .. } | Error::PermissionDenied { .. } => true,
+        Error::Realtime {
+            message,
+            answer: Some(answer),
+        } => (300..400).contains(&answer.status) && message.ends_with(REDIRECT_NOT_FOLLOWED),
+        _ => false,
+    }
 }
 
 /// The API gateway's rejection code from a `{"code": ...}` JSON body.

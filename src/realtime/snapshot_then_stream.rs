@@ -156,8 +156,9 @@ where
                 let err = Error::realtime(format!(
                     "snapshot-then-stream startup timed out after {timeout:?}"
                 ));
-                self.inner.fail_closed(err.clone());
-                Err(err)
+                // A stop that came first keeps its reason.
+                self.inner.fail_closed(err);
+                self.inner.overtaken()
             }
         }
     }
@@ -688,7 +689,14 @@ where
                 event = sub.recv_result() => match event {
                     Ok(Some(event)) => event,
                     Ok(None) => return Ok(()),
-                    Err(err) => return Err(err),
+                    Err(err) => {
+                        // A reconnect refused for good ends the stream too:
+                        // subscribing again cannot change it.
+                        if sub.refused() {
+                            self.fail_closed(err.clone());
+                        }
+                        return Err(err);
+                    }
                 },
             };
             match event {
