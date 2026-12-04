@@ -1706,6 +1706,17 @@ POV whose duration ended is `canceled` with `cancel_reason` `expired`, one
 whose market was disabled `pair_drain_pov`. Its slices' `OrderOrigin`
 `trigger_type` is `pov`.
 
+A slice can take more than its target share. When the target-sized slice,
+rounded down to the quantity step, would leave less than the market's smallest
+order at the limit price, and the whole remainder fits in one limit order, the
+slice asks for the whole remainder; `executed_qty` can then pass the quantity
+its share calls for by less than one smallest order. When a slice leaves less
+than the smallest order, after a partial fill or after the market's largest
+limit order filled in full, the POV completes with that remainder unfilled:
+compare `executed_qty` with `qty` to see how much filled. Read the POV
+(`triggers.get`) for its current progress, for example after a trigger event,
+which carries neither its settings nor its progress.
+
 A standalone trailing stop's `trailing_distance_bps` takes 1–9999 for a sell
 (100% would put its trigger price at zero) and 1–10000 for a buy; a sell's
 10000 fails locally with `ERROR_CODE_TRAILING_DISTANCE_INVALID`. A modify
@@ -2322,6 +2333,14 @@ other entries); a flow linked later shows in the transfer history and in a new
 export. The statement covers movements from `start_time` up to
 `complete_through`, exclusive; when that is before `end_time`, request the rest
 later.
+
+A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
+writes them. From devnet 0.94.2 on, files spell them as REST does, `xfr_` and
+the base58 of the 128-bit transfer ID; older files write the decimal. The
+transfer history (`balances.list_transfers`, `transfers.list`) keeps the
+decimal, so a row never matches a transfer as text: convert with
+`codecs::parse_transfer_ref` (`xfr_…` to decimal) or
+`codecs::format_transfer_ref` (decimal to `xfr_…`) before joining.
 
 With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
 and the file appends `reporting_currency` and price, value and price time

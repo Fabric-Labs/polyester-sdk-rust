@@ -73,9 +73,15 @@ impl StatementExportFormat {
 pub struct StatementRow {
     /// Entry time (the `time` column), in UTC to the microsecond.
     pub time: Timestamp,
-    /// Entry identifier, an unsigned 128-bit integer as a decimal string: the
-    /// `transfer_id` of the entry's first leg on the account within the
-    /// export's period, as the transfer history returns it. It is the same
+    /// Entry identifier: the transfer ID of the entry's first leg on the
+    /// account within the export's period, kept as the file writes it. A file
+    /// written from devnet 0.94.2 on spells it as REST does, `xfr_` and the
+    /// base58 of the 128-bit value (`xfr_26eXRnDcxksa`); an older file, as a
+    /// decimal string. The transfer history
+    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal, so
+    /// join the two through [`crate::codecs::parse_transfer_ref`] or
+    /// [`crate::codecs::format_transfer_ref`]: compared as text they never
+    /// match. It is the same
     /// whichever asset the export keeps. A period boundary can fall between
     /// the legs of one entry: each export then holds its own part of it,
     /// under the `transfer_id` of that part's first leg, so do not join rows
@@ -135,8 +141,12 @@ pub struct StatementRow {
 pub struct LedgerRow {
     /// Transfer time (the `time` column), in UTC to the microsecond.
     pub time: Timestamp,
-    /// Transfer identifier, an unsigned 128-bit integer as a decimal string,
-    /// as the transfer history returns it. With `account` and `side` it
+    /// Transfer identifier, kept as the file writes it: from devnet 0.94.2 on,
+    /// `xfr_` and the base58 of the 128-bit value, as REST spells it; in an
+    /// older file, a decimal string. The transfer history
+    /// ([`crate::models::LedgerTransfer::transfer_id`]) keeps the decimal:
+    /// join the two through [`crate::codecs::parse_transfer_ref`] or
+    /// [`crate::codecs::format_transfer_ref`]. With `account` and `side` it
     /// identifies the row.
     pub transfer_id: String,
     /// Account bucket: `funding` or `trading`.

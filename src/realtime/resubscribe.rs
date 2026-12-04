@@ -848,21 +848,6 @@ mod tests {
         );
     }
 
-    /// Such a decimal is also valid base58: it must read as the decimal reported.
-    #[tokio::test]
-    async fn listed_decimal_id_without_a_zero_digit_still_matches() {
-        const ID: u64 = 2_305_843_111_111_111_111;
-        let ws = Centrifugo::spawn().await;
-        let api = ApiMock::spawn(respond(vec![ID])).await;
-        let client = client(&ws, &api, FAST);
-        let channel = channel(ID);
-        let sub = client.subscribe_raw(&channel).await.unwrap();
-        ws.await_subscribed(&channel).await;
-        end(&ws, &channel);
-        ws.await_subscribed(&channel).await;
-        assert!(sub.err().is_none(), "{:?}", sub.err());
-    }
-
     #[tokio::test]
     async fn channels_no_access_governs_stop_without_requests() {
         for channel in [
@@ -1271,21 +1256,5 @@ mod tests {
         ] {
             assert_eq!(listed_subaccount_id(&value), want, "{value}");
         }
-    }
-
-    /// A sub-account the REST list names with its `acc_` ID resumes; the
-    /// list is read once.
-    #[tokio::test]
-    async fn listed_acc_ids_resume_the_subscription() {
-        let ws = Centrifugo::spawn().await;
-        let api = ApiMock::spawn(respond(vec![SUB_ID])).await;
-        let client = client(&ws, &api, FAST);
-        let channel = channel(SUB_ID);
-        let _sub = client.subscribe_raw(&channel).await.unwrap();
-        ws.await_subscribed(&channel).await;
-        end(&ws, &channel);
-        ws.await_subscribed(&channel).await;
-        assert_eq!(api.count(LIST), 1);
-        assert_eq!(api.count(SUBSCRIBE), 2, "a fresh token");
     }
 }

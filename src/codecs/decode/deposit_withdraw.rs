@@ -1061,4 +1061,36 @@ mod tests {
             );
         }
     }
+
+    /// A batch refused before it received a request ID is read only by its
+    /// idempotency key, with an empty request ID; one refused after it keeps
+    /// its request ID on both reads.
+    #[test]
+    fn a_refused_batch_read_by_key_may_have_no_request_id() {
+        let refused = |request_id: &str| GetInternalTransferBatchResponse {
+            request_id: request_id.into(),
+            status: InternalTransferBatchStatus::BATCH_REFUSED.into(),
+            legs: vec![batch_leg(
+                0,
+                InternalTransferBatchLegStatus::LEG_NOT_MOVED,
+                "",
+                "",
+            )],
+            request_hash: vec![7; 32],
+            ..Default::default()
+        };
+        let before = internal_transfer_batch_from_get_by_key_response(&refused("")).unwrap();
+        assert_eq!(
+            (before.request_id.as_str(), before.status.as_str()),
+            ("", "refused")
+        );
+        assert_eq!(before.request_hash.as_deref(), Some(&[7u8; 32][..]));
+        let after = internal_transfer_batch_from_get_by_key_response(&refused("42")).unwrap();
+        assert_eq!(
+            (after.request_id.as_str(), after.status.as_str()),
+            ("42", "refused")
+        );
+        let by_id = internal_transfer_batch_from_get_response(&refused("42")).unwrap();
+        assert_eq!(by_id.request_id, "42");
+    }
 }

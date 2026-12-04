@@ -1401,6 +1401,22 @@ mod activity_tests {
                 elevated_action: Some(ActivityElevatedAction::TelegramLink),
             })
         );
+        // A connected app's scopes are kept as granted, `orders:trade`
+        // included.
+        let granted = vec!["account:read".to_owned(), "orders:trade".to_owned()];
+        match details(pb::activity_details::Kind::Session(Box::new(
+            pb::ActivitySessionDetails {
+                method: pb::ActivitySignInMethod::ACTIVITY_SIGN_IN_CONNECTED_APP.into(),
+                scopes: granted.clone(),
+                ..Default::default()
+            },
+        ))) {
+            ActivityDetails::Session(session) => {
+                assert_eq!(session.method, Some(ActivitySignInMethod::ConnectedApp));
+                assert_eq!(session.scopes, granted);
+            }
+            other => panic!("expected session details, got {other:?}"),
+        }
         // The other sign-in methods, failures and elevated actions.
         let session = |d: pb::ActivitySessionDetails| match details(
             pb::activity_details::Kind::Session(Box::new(d)),

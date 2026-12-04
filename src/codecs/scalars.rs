@@ -386,6 +386,81 @@ pub fn parse_account_id(value: &str, label: &str) -> Result<u64> {
 /// channel names.
 pub(crate) const ACCOUNT_REF_PREFIX: &str = "acc_";
 
+/// The prefix REST puts before a transfer ID: `xfr_` and the base58 of its
+/// unsigned 128-bit value.
+const TRANSFER_REF_PREFIX: &str = "xfr_";
+
+/// A ConnectRPC transfer ID, an unsigned 128-bit integer as a decimal string
+/// (as [`crate::models::LedgerTransfer::transfer_id`] carries it), in its
+/// REST spelling: `xfr_` and the base58 of the value, as statement and ledger
+/// files written from devnet 0.94.2 on name it. `"0"` is `xfr_1`.
+///
+/// Refused with [`Error::Validation`]: anything but decimal digits, a leading
+/// zero, and a value above `u128::MAX`.
+pub fn format_transfer_ref(transfer_id: &str) -> Result<String> {
+    let bytes = transfer_id.as_bytes();
+    let canonical = !bytes.is_empty()
+        && bytes.iter().all(u8::is_ascii_digit)
+        && (bytes[0] != b'0' || bytes.len() == 1);
+    if !canonical {
+        return Err(Error::validation(format!(
+            "transfer_id {transfer_id:?} must be decimal digits without a leading zero"
+        )));
+    }
+    let mut value = transfer_id.parse::<u128>().map_err(|_| {
+        Error::validation(format!(
+            "transfer_id {transfer_id:?} is above the largest 128-bit transfer ID"
+        ))
+    })?;
+    let mut digits = Vec::new();
+    loop {
+        digits.push(BASE58_ALPHABET[(value % 58) as usize]);
+        value /= 58;
+        if value == 0 {
+            break;
+        }
+    }
+    digits.reverse();
+    Ok(format!(
+        "{TRANSFER_REF_PREFIX}{}",
+        String::from_utf8(digits).expect("the base58 alphabet is ASCII")
+    ))
+}
+
+/// A transfer ID in its REST spelling (`xfr_` and base58, as statement and
+/// ledger files written from devnet 0.94.2 on carry it) as the decimal string
+/// ConnectRPC uses, for example to match a file's row with
+/// [`crate::models::LedgerTransfer::transfer_id`]. `xfr_1` is `"0"`.
+///
+/// Refused with [`Error::Validation`]: another or no prefix (matched case
+/// by case), no digits, a character outside the base58 alphabet, a leading
+/// `1` before other digits, and a value above `u128::MAX`.
+pub fn parse_transfer_ref(reference: &str) -> Result<String> {
+    let refuse = |why: &str| {
+        Error::validation(format!(
+            "transfer reference {reference:?} {why}; expected xfr_ and a base58 ID"
+        ))
+    };
+    let digits = reference
+        .strip_prefix(TRANSFER_REF_PREFIX)
+        .ok_or_else(|| refuse("does not start with xfr_"))?;
+    if digits.is_empty() || (digits.starts_with('1') && digits.len() > 1) {
+        return Err(refuse("is not canonical"));
+    }
+    let mut value: u128 = 0;
+    for byte in digits.bytes() {
+        let digit = BASE58_ALPHABET
+            .iter()
+            .position(|&c| c == byte)
+            .ok_or_else(|| refuse("is not base58"))?;
+        value = value
+            .checked_mul(58)
+            .and_then(|v| v.checked_add(digit as u128))
+            .ok_or_else(|| refuse("is above the largest 128-bit transfer ID"))?;
+    }
+    Ok(value.to_string())
+}
+
 pub fn format_id(id: u64) -> String {
     if id == 0 {
         return bs58::encode([0u8]).into_string();
@@ -449,6 +524,69 @@ pub fn parse_decimal_input(raw: &str) -> Result<Decimal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contract's `xfr` vectors (`descriptor/prefixed-public-ids.json`):
+    /// a transfer ID's REST spelling is `xfr_` and the base58 of its 128-bit
+    /// value, which ConnectRPC carries as a decimal string.
+    #[test]
+    fn transfer_refs_follow_the_contract_vectors() {
+        for (decimal, reference) in [
+            ("0", "xfr_1"),
+            ("77001", "xfr_Ptc"),
+            ("27419385013475392777", "xfr_26eXRnDcxksa"),
+            ("18446744073709551616", "xfr_jpXCZedGfVR"),
+            (
+                "340282366920938463463374607431768211455",
+                "xfr_YcVfxkQb6JRzqk5kF2tNLv",
+            ),
+        ] {
+            assert_eq!(format_transfer_ref(decimal).unwrap(), reference);
+            assert_eq!(parse_transfer_ref(reference).unwrap(), decimal);
+        }
+    }
+
+    #[test]
+    fn transfer_refs_refuse_what_the_contract_refuses() {
+        for decimal in [
+            "",
+            "01",
+            "-1",
+            "+1",
+            " 1",
+            "1 ",
+            "tb-transfer",
+            "340282366920938463463374607431768211456",
+            "xfr_1",
+        ] {
+            let err = format_transfer_ref(decimal).unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{decimal:?}: {err}");
+        }
+        for reference in [
+            "",
+            "xfr_",
+            "1",
+            "77001",
+            "Ptc",
+            "XFR_Ptc",
+            "ord_Ptc",
+            "acc_Ptc",
+            " xfr_Ptc",
+            "xfr_Ptc ",
+            "xfr_11",
+            "xfr_1Ptc",
+            "xfr_0",
+            "xfr_O",
+            "xfr_I",
+            "xfr_l",
+            "xfr_Ptc_2",
+            "xfr_YcVfxkQb6JRzqk5kF2tNLw",
+            "xfr_22222222222222222222222",
+            "xfr_\u{e9}",
+        ] {
+            let err = parse_transfer_ref(reference).unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{reference:?}: {err}");
+        }
+    }
 
     #[test]
     fn price_ticks_round_trip() {

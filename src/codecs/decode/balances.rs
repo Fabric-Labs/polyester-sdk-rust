@@ -824,6 +824,21 @@ mod tests {
             (TransferCode::FEE_REFILL, 1073),
             (TransferCode::SYSTEM_ADJUSTMENT, 1074),
             (TransferCode::WITHDRAW_FAILED, 1075),
+            (TransferCode::LENDING_BORROW, 1080),
+            (TransferCode::LENDING_SUPPLY, 1083),
+            (TransferCode::LENDING_WITHDRAW, 1085),
+            (TransferCode::LENDING_REPAY, 1089),
+            (TransferCode::LENDING_LIQUIDATION_PURCHASE, 1095),
+            (TransferCode::LENDING_LIQUIDATION_PENALTY, 1096),
+            (TransferCode::LENDING_BACKSTOP_RELEASE, 1099),
+            (TransferCode::LENDING_TREASURY_RESERVE_CREDIT, 1100),
+            (TransferCode::LENDING_REVENUE_SWEEP, 1102),
+            (TransferCode::LENDING_EMERGENCY_FUND_CREDIT, 1105),
+            (TransferCode::LENDING_CREDIT_LINE_DRAW, 1110),
+            (TransferCode::LENDING_YIELD_RESERVE_CREDIT, 1111),
+            (TransferCode::LENDING_CREDIT_LINE_RECOVERY, 1114),
+            (TransferCode::LENDING_YIELD_RESERVE_RETURN, 1116),
+            (TransferCode::LENDING_TAKEOVER_COLLATERAL, 1118),
         ] {
             let mut row = system_adjustment_row(true);
             row.transfer_code = code.into();
