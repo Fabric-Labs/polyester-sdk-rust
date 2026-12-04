@@ -171,6 +171,9 @@ struct SubscriptionErrorState {
     /// retried error is no error of the stream, so a close while it
     /// reconnects ends cleanly.
     dropped: Option<Error>,
+    /// Set when a reconnect was refused for good, by Centrifugo or the token
+    /// API, and ended the subscription with `last`.
+    refused: bool,
     callback: Option<ErrorCallback>,
 }
 
@@ -689,7 +692,12 @@ impl Client {
                         }
                         // A refused token, channel or connection does not
                         // change by retrying: it ends the stream.
-                        if !auto_reconnect || refused || auth::is_refusal(&err) {
+                        if refused || auth::is_refusal(&err) {
+                            lock_unpoisoned(&error_task).refused = true;
+                            record_subscription_error(&error_task, err);
+                            break;
+                        }
+                        if !auto_reconnect {
                             record_subscription_error(&error_task, err);
                             break;
                         }
@@ -1244,6 +1252,11 @@ impl<T> TypedSubscription<T> {
     /// passed to [`Self::set_on_error`].
     pub fn err(&self) -> Option<Error> {
         lock_unpoisoned(&self.error_state).last.clone()
+    }
+
+    /// Whether a reconnect refused for good ended this subscription.
+    pub(crate) fn refused(&self) -> bool {
+        lock_unpoisoned(&self.error_state).refused
     }
 
     /// Takes the cause of the last connection the subscription retried.

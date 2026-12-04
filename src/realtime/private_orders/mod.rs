@@ -477,13 +477,15 @@ fn backoff(attempt: u32, jitter: &mut u64) -> Duration {
     Duration::from_millis(floor + *jitter % (ceiling - floor + 1))
 }
 
-/// Token failures that recur on every retry: rejected credentials or a bad request.
+/// Token failures that recur on every retry: rejected credentials, a redirect
+/// (never followed), or a bad request.
 fn is_terminal_token_error(error: &Error) -> bool {
     matches!(
         error,
         Error::Auth { .. }
             | Error::ApiKeyRejected { .. }
             | Error::PermissionDenied { .. }
+            | Error::RedirectRefused { .. }
             | Error::Validation(_)
     )
 }

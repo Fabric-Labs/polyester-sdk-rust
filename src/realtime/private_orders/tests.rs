@@ -974,6 +974,32 @@ async fn close_4403_is_terminal() {
     assert_eq!(harness.connect_tokens(), 1);
 }
 
+/// A token request answered with a redirect, which the SDK never follows,
+/// gets the same redirect again: it ends the stream like a refused token.
+#[tokio::test(start_paused = true)]
+async fn a_redirected_subscribe_token_is_surfaced_and_ends_the_stream() {
+    let mut harness = Harness::new();
+    *harness.transport.0.subscribe_error.lock().unwrap() = Some(Error::RedirectRefused {
+        context: "realtime subscription token".into(),
+        status: 307,
+        answer: None,
+    });
+    let mut consumer = harness.connect(ACCOUNT);
+    let mut server = harness.server().await;
+    server.auth().await;
+
+    assert!(matches!(
+        expect_error(&mut consumer).await,
+        Error::RedirectRefused { status: 307, .. }
+    ));
+    expect_disconnected(&mut consumer).await;
+    expect_end(&mut consumer).await;
+    assert_eq!(
+        harness.transport.0.subscribe_tokens.load(Ordering::SeqCst),
+        1
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_forbidden_subscribe_is_surfaced_and_ends_the_stream() {
     let mut harness = Harness::new();

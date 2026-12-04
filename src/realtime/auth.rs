@@ -227,6 +227,15 @@ pub(super) async fn signed_get(
             &body,
         ));
     }
+    // A signed request is never redirected: the signature, key ID and
+    // timestamp would reach the target. Asking again gets the same redirect.
+    if status.is_redirection() {
+        return refuse(Error::RedirectRefused {
+            context: label.to_owned(),
+            status: status_code,
+            answer: None,
+        });
+    }
     if !status.is_success() {
         return refuse(Error::realtime(format!(
             "{label}: HTTP {status_code}: {}",
@@ -236,11 +245,15 @@ pub(super) async fn signed_get(
     Ok(body)
 }
 
-/// Whether the server refused this API key, as opposed to failing to answer.
+/// Whether the server refused this API key, as opposed to failing to answer:
+/// it rejected the key, or redirected a request signed with it.
 pub(super) fn is_refusal(err: &Error) -> bool {
     matches!(
         err,
-        Error::Auth { .. } | Error::ApiKeyRejected { .. } | Error::PermissionDenied { .. }
+        Error::Auth { .. }
+            | Error::ApiKeyRejected { .. }
+            | Error::PermissionDenied { .. }
+            | Error::RedirectRefused { .. }
     )
 }
 
