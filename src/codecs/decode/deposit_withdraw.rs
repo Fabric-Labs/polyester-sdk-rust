@@ -204,9 +204,12 @@ fn credited_destination(
 
 /// Decode a batch of internal transfers sent with `requested_legs` legs.
 ///
-/// Refused with [`Error::ResponseContract`], as [`internal_transfer_batch`]
-/// says, and when the number of leg results is not the number of legs
-/// requested. The batch may have moved funds: retry it with the same
+/// Refused with [`Error::ResponseContract`] for a batch status that is unset
+/// or unknown to this SDK; an accepted or processing batch without its
+/// request ID; leg results out of request order; a leg without a status; a
+/// credited leg without its transfer ID or flow ID; a processing leg without
+/// its transfer ID; and when the number of leg results is not the number of
+/// legs requested. The batch may have moved funds: retry it with the same
 /// idempotency key, or read it with `GetInternalTransferBatch`, to learn its
 /// outcome.
 pub fn internal_transfer_batch_from_proto(
@@ -225,9 +228,9 @@ pub fn internal_transfer_batch_from_proto(
 
 /// Decode a batch of internal transfers read back by its request ID.
 ///
-/// Refused with [`Error::ResponseContract`], as [`internal_transfer_batch`]
-/// says, and when the reply has no request ID (whatever its status) or no
-/// legs: a batch has at least one leg.
+/// Refused with [`Error::ResponseContract`] for a batch's status and legs as
+/// [`internal_transfer_batch_from_proto`] says, and when the reply has no
+/// request ID (whatever its status) or no legs: a batch has at least one leg.
 pub fn internal_transfer_batch_from_get_response(
     msg: &GetInternalTransferBatchResponse,
 ) -> Result<InternalTransferBatchResult> {
@@ -242,8 +245,8 @@ pub fn internal_transfer_batch_from_get_response(
 ///
 /// `BATCH_ABANDONED` is status `abandoned` with no request ID, no legs and no
 /// fingerprint. Any other answer is the batch stored under the key, refused
-/// with [`Error::ResponseContract`] as [`internal_transfer_batch`] says and
-/// when it has no legs, with the stored request's 32-byte `request_hash`,
+/// with [`Error::ResponseContract`] for its status and legs as
+/// [`internal_transfer_batch_from_proto`] says and when it has no legs, with the stored request's 32-byte `request_hash`,
 /// refused when missing or of another length. An abandoned answer with a
 /// request ID, legs or a fingerprint is refused too.
 pub fn internal_transfer_batch_from_get_by_key_response(
@@ -290,8 +293,9 @@ pub fn internal_transfer_batch_from_get_by_key_response(
 ///
 /// `BATCH_ABANDONED` is status `abandoned` with no request ID and no legs:
 /// nothing moved under the key and nothing ever will. Any other answer is the
-/// batch submitted under the key, refused with [`Error::ResponseContract`] as
-/// [`internal_transfer_batch`] says, and when it has no legs. An abandoned
+/// batch submitted under the key, refused with [`Error::ResponseContract`]
+/// for its status and legs as [`internal_transfer_batch_from_proto`] says,
+/// and when it has no legs. An abandoned
 /// answer with a request ID or legs is refused too. Abandoning again with the
 /// same key is safe.
 pub fn internal_transfer_batch_from_abandon_response(

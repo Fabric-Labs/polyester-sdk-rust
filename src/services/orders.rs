@@ -1654,8 +1654,8 @@ impl OrdersService {
     /// unchanged: an opaque ID that carries no meaning outside the account
     /// that submitted the batch, so compare it only with other
     /// `batch_request_id` values of that account. An
-    /// item refused after admission reads `rejected` with its code; see
-    /// [`crate::models::BatchReplaceStatusItem::error_code`].
+    /// item refused after admission reads `rejected` with its code in
+    /// [`crate::models::BatchReplaceStatusItem::code`].
     ///
     /// - `unavailable` returns the retryable [`Error::AdmissionUnavailable`]
     ///   (`ERROR_CODE_UNAVAILABLE`): the status can't be established yet, so
@@ -1754,8 +1754,8 @@ impl OrdersService {
     /// Poll [`Self::get_batch_replace_status`] until no item is `admitted`:
     /// each is `working`, `rejected` or `terminal`. Returns that status.
     ///
-    /// A rejected item names its refusal in `code` and
-    /// [`crate::models::BatchReplaceStatusItem::error_code`]; its order keeps
+    /// A rejected item names its refusal in
+    /// [`code`](crate::models::BatchReplaceStatusItem::code); its order keeps
     /// its previous price and quantity under `old_order_id`, and it has no
     /// successor.
     ///

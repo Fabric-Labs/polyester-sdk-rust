@@ -106,6 +106,14 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # docs.rs builds the crate's documentation: a broken or ambiguous
+      # intra-doc link fails here rather than rendering as plain text there.
+      # docs.rs also passes `--cfg docsrs`, which needs nightly for doc_cfg.
+      - name: Rustdoc
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps --all-features
+
       # Required PR gate: unit/UI plus deterministic local HTTP/WS L2 tests.
       # Credentialed staging tests remain a separate fail-closed release job.
       - name: Test unit and local L2

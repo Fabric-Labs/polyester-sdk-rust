@@ -125,7 +125,7 @@ impl std::fmt::Debug for LoadedPairs {
 /// Configures a [`MarketStream`].
 #[derive(Clone)]
 pub struct Config {
-    /// The stream's WebSocket URL; [`url`] builds it from the API's WebSocket
+    /// The stream's WebSocket URL; [`url()`] builds it from the API's WebSocket
     /// host.
     pub url: String,
     /// Pair scales and symbols, usually the client's catalogs.
