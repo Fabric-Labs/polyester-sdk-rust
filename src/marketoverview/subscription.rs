@@ -77,7 +77,12 @@ impl Subscription {
 
     /// Refetch the REST snapshot. A gap the stream reports meanwhile discards
     /// that snapshot: this then waits for the gap's refresh and returns `Ok`
-    /// once the subscription is ready with that newer snapshot. See
+    /// once the subscription is ready with that newer snapshot. The wait has
+    /// no bound while gaps keep coming: wrap the call in
+    /// [`tokio::time::timeout`] to bound it. Dropped or cancelled during its
+    /// own fetch, while that refresh is still the current one, it starts
+    /// another refresh, so the subscription does not stay unready with no
+    /// refresh in flight. See
     /// [`crate::realtime::SnapshotThenStream::refresh_snapshot`].
     pub async fn refresh_snapshot(&self) -> Result<()> {
         self.stream.refresh_snapshot().await
