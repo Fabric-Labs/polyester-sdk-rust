@@ -426,9 +426,32 @@ struct Managed {
     applied: Arc<Mutex<Vec<String>>>,
     fetches: Arc<AtomicUsize>,
     reconnects: Arc<AtomicUsize>,
+    /// The publications read: buffered or applied.
+    reads: Arc<AtomicUsize>,
 }
 
 async fn managed(ws: &Centrifugo) -> Managed {
+    managed_holding(ws, None).await
+}
+
+/// A started managed stream whose second snapshot fetch, when `hold` is
+/// given, waits until `hold` is notified.
+async fn managed_holding(ws: &Centrifugo, hold: Option<Arc<tokio::sync::Notify>>) -> Managed {
+    let managed = new_managed(ws, &[2], hold);
+    managed.stream.start().await.expect("initial snapshot");
+    managed
+}
+
+/// A managed stream, not started, whose snapshot fetches numbered in
+/// `hold_at`, when `hold` is given, each wait until `hold` is notified.
+fn new_managed(
+    ws: &Centrifugo,
+    hold_at: &[usize],
+    hold: Option<Arc<tokio::sync::Notify>>,
+) -> Managed {
+    let hold_at = hold_at.to_vec();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let read_count = reads.clone();
     let applied: Arc<Mutex<Vec<String>>> = Arc::default();
     let fetches = Arc::new(AtomicUsize::new(0));
     let reconnects = Arc::new(AtomicUsize::new(0));
@@ -453,9 +476,19 @@ async fn managed(ws: &Centrifugo) -> Managed {
         decode: Arc::new(|bytes: &[u8]| Ok(bytes.to_vec())),
         fetch_snapshot: Arc::new(move || {
             let n = fetch_count.fetch_add(1, Ordering::SeqCst) + 1;
-            async move { Ok(format!("snapshot {n}")) }.boxed()
+            let hold = hold.clone().filter(|_| hold_at.contains(&n));
+            async move {
+                if let Some(hold) = hold {
+                    hold.notified().await;
+                }
+                Ok(format!("snapshot {n}"))
+            }
+            .boxed()
         }),
-        read_publication: Arc::new(|p| vec![p]),
+        read_publication: Arc::new(move |p| {
+            read_count.fetch_add(1, Ordering::SeqCst);
+            vec![p]
+        }),
         apply_snapshot: Arc::new(move |snapshot, pending: Vec<Vec<u8>>| {
             let mut applied = snapshot_applied.lock().unwrap();
             applied.push(snapshot);
@@ -470,12 +503,12 @@ async fn managed(ws: &Centrifugo) -> Managed {
         on_snapshot_refresh: None,
         on_error: None,
     });
-    stream.start().await.expect("initial snapshot");
     Managed {
         stream,
         applied,
         fetches,
         reconnects,
+        reads,
     }
 }
 
@@ -541,6 +574,115 @@ async fn managed_stream_reloads_after_a_gap() {
     assert_eq!(managed.reconnects.load(Ordering::SeqCst), 1);
     assert_eq!(managed.fetches.load(Ordering::SeqCst), 2, "one reload");
     assert!(managed.stream.is_ready());
+}
+
+/// A second gap while a refresh waits on its fetch discards that refresh's
+/// snapshot, which predates the gap: it is never applied, with publications
+/// after the gap merged into it. The second gap's refresh takes them.
+#[tokio::test]
+async fn managed_stream_discards_a_snapshot_older_than_a_second_gap() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = managed_holding(&ws, Some(release.clone())).await;
+    ws.await_subscribed(CHANNEL).await;
+    ws.publish(CHANNEL, b"a");
+    managed.await_applied(&["snapshot 1", "a"]).await;
+
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 2).await;
+    ws.publish(CHANNEL, b"b");
+    release.notify_one();
+
+    managed
+        .await_applied(&["snapshot 1", "a", "snapshot 3", "b"])
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    managed
+        .await_applied(&["snapshot 1", "a", "snapshot 3", "b"])
+        .await;
+}
+
+/// A gap discards a refresh `request_refresh()` began before it: its
+/// snapshot predates the publications after the gap, which go into the gap's
+/// refresh instead.
+#[tokio::test]
+async fn managed_stream_gap_discards_a_requested_refresh_in_flight() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let managed = managed_holding(&ws, Some(release.clone())).await;
+    ws.await_subscribed(CHANNEL).await;
+    managed.stream.request_refresh();
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+    ws.publish(CHANNEL, b"x");
+    wait_until(|| managed.reads.load(Ordering::SeqCst) == 1).await;
+    release.notify_one();
+
+    managed
+        .await_applied(&["snapshot 1", "snapshot 3", "x"])
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    managed
+        .await_applied(&["snapshot 1", "snapshot 3", "x"])
+        .await;
+}
+
+/// A gap during start()'s first fetch discards that fetch's snapshot:
+/// start() returns ready only once a snapshot newer than the gap is applied.
+#[tokio::test]
+async fn managed_start_returns_ready_with_a_snapshot_newer_than_a_gap_during_its_fetch() {
+    let ws = Centrifugo::spawn().await;
+    ws.keep_history(CHANNEL, "e1", Recovery::Expired);
+    let release = Arc::new(tokio::sync::Notify::new());
+    // The first fetch and the gap's both wait to be released.
+    let managed = new_managed(&ws, &[1, 2], Some(release.clone()));
+    let starting = managed.stream.clone();
+    let started = tokio::spawn(async move { starting.start().await });
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 1).await;
+
+    ws.drop_connection(CHANNEL);
+    ws.await_subscribed(CHANNEL).await;
+    wait_until(|| managed.reconnects.load(Ordering::SeqCst) == 1).await;
+    ws.publish(CHANNEL, b"x");
+    wait_until(|| managed.reads.load(Ordering::SeqCst) == 1).await;
+    release.notify_one();
+    // start()'s snapshot is discarded: it waits for the gap's.
+    wait_until(|| managed.fetches.load(Ordering::SeqCst) == 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !started.is_finished(),
+        "start returned before the gap's snapshot"
+    );
+    release.notify_one();
+
+    tokio::time::timeout(WAIT, started)
+        .await
+        .expect("start returns")
+        .unwrap()
+        .expect("start");
+    assert!(managed.stream.is_ready(), "start returned before ready");
+    let applied = managed.applied.lock().unwrap().clone();
+    assert_eq!(applied, ["snapshot 2", "x"], "applied when start returned");
+}
+
+async fn wait_until(done: impl Fn() -> bool) {
+    tokio::time::timeout(WAIT, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("in time");
 }
 
 /// A live publication that does not decode was not delivered: the

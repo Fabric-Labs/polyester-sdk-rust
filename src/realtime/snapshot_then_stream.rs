@@ -201,7 +201,22 @@ where
                 return Ok(());
             }
         }
-        self.refresh_snapshot().await
+        loop {
+            if self.refresh_snapshot_applied().await? {
+                return Ok(());
+            }
+            if self.inner.disposed.load(Ordering::SeqCst) {
+                return self.inner.overtaken();
+            }
+            // A newer refresh, such as a gap's, superseded this one: once
+            // the refreshes in flight are done (the gate serves them first),
+            // the stream is ready with a newer snapshot, or start() refreshes
+            // again.
+            drop(self.inner.refresh_gate.lock().await);
+            if self.is_ready() {
+                return Ok(());
+            }
+        }
     }
 
     /// Fetch a REST snapshot and merge buffered publications.
@@ -210,6 +225,11 @@ where
     /// buffer is retained so a successful retry merges each buffered publication
     /// exactly once. Success clears `err`.
     pub async fn refresh_snapshot(&self) -> Result<()> {
+        self.refresh_snapshot_applied().await.map(|_| ())
+    }
+
+    /// `refresh_snapshot`, telling whether it applied its snapshot.
+    async fn refresh_snapshot_applied(&self) -> Result<bool> {
         let _refresh_guard = self.inner.refresh_gate.lock().await;
         self.inner.refresh_snapshot_once().await
     }
@@ -318,9 +338,12 @@ where
         }
     }
 
-    async fn refresh_snapshot_once(&self) -> Result<()> {
+    /// One snapshot refresh: Ok(true) when it applied its snapshot, Ok(false)
+    /// when it applied none because the stream stopped or a newer refresh,
+    /// such as a gap's, superseded it.
+    async fn refresh_snapshot_once(&self) -> Result<bool> {
         if self.disposed.load(Ordering::SeqCst) {
-            return self.overtaken();
+            return self.overtaken().map(|()| false);
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.begin_buffering();
@@ -329,7 +352,7 @@ where
 
         let mut stop_rx = self.stop_tx.subscribe();
         let snapshot = match tokio::select! {
-            _ = stop_rx.changed() => return self.overtaken(),
+            _ = stop_rx.changed() => return self.overtaken().map(|()| false),
             snapshot = (self.fetch_snapshot)() => snapshot,
         } {
             Ok(snapshot) => snapshot,
@@ -342,10 +365,10 @@ where
         if self.disposed.load(Ordering::SeqCst)
             || self.generation.load(Ordering::SeqCst) != generation
         {
-            return self.overtaken();
+            return self.overtaken().map(|()| false);
         }
         let Some(buffered) = self.take_buffered_if_current(generation) else {
-            return self.overtaken();
+            return self.overtaken().map(|()| false);
         };
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             (self.apply_snapshot)(snapshot, buffered)
@@ -362,7 +385,7 @@ where
         // Buffering -> Ready under the same lock used by handle_publication.
         loop {
             let Some(buffered) = self.take_or_mark_ready(generation) else {
-                return self.overtaken();
+                return self.overtaken().map(|()| false);
             };
             if buffered.is_empty() {
                 break;
@@ -384,7 +407,7 @@ where
         if let Some(cb) = &self.on_snapshot_refresh {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
         }
-        Ok(())
+        Ok(true)
     }
 
     fn request_refresh(self: &Arc<Self>) {
@@ -785,8 +808,9 @@ where
 
     /// Refreshes the snapshot, with one bounded retry, while it keeps reading
     /// `sub`: publications that arrive meanwhile are buffered and merged into
-    /// it rather than applied after it, a drop is recorded, and a gap is
-    /// returned as `again`, to refresh once more. When `sub` ends meanwhile,
+    /// it rather than applied after it, a drop is recorded, and a gap
+    /// discards the snapshot in flight, which predates it, and is returned as
+    /// `again`, to refresh once more. When `sub` ends meanwhile,
     /// its end is returned; refused for good, it fails the stream at once,
     /// which ends a fetch still in flight rather than waiting for it.
     async fn refresh_while_draining(
@@ -797,7 +821,10 @@ where
             inner: self.clone(),
             counts_handle: false,
         };
+        // Every refresh in flight predates the gap, whoever began it, start()
+        // or request_refresh() included: its snapshot is discarded.
         // Publications read from here on are buffered for this refresh.
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.begin_buffering();
         let refresh = async {
             let refresh = this.refresh_snapshot().await;
@@ -829,7 +856,13 @@ where
                     }
                     Ok(Some(SubscriptionEvent::Resumed { recovered })) => {
                         self.notify_reconnect();
-                        again |= !recovered;
+                        if !recovered {
+                            // A further gap: the snapshot in flight predates
+                            // it. Discard it, and refresh again.
+                            self.generation.fetch_add(1, Ordering::SeqCst);
+                            self.begin_buffering();
+                            again = true;
+                        }
                     }
                     Ok(None) => ended = Some(Ok(())),
                     Err(err) => ended = Some(self.subscription_ended(sub, err)),
