@@ -1,7 +1,11 @@
 //! Read-only live smoke: concurrent auth + public :proto trades subscription.
 //!
 //!   set -a && source .env && set +a
-//!   cargo run --example live_smoke_qa
+//!   POLYESTER_ENV=testnet cargo run --example live_smoke_qa
+//!
+//! `Client::from_env` selects the preset `POLYESTER_ENV` names, and the
+//! `Client::new` default when it is unset. Set `POLYESTER_API_URL` and
+//! `POLYESTER_WS_URL` together or not at all.
 
 use futures_util::future::join_all;
 use polyester::Client;
