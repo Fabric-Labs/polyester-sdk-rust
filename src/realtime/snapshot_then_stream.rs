@@ -78,11 +78,21 @@ struct Inner<TSnapshot, TPublication> {
     refresh_worker_running: AtomicBool,
     refresh_requested: AtomicBool,
     last_error: Mutex<Option<Error>>,
+    // Why the stream stopped, set once by the first stop, before `disposed`
+    // and `stop_tx`: a stop after it changes nothing.
+    stop_reason: Mutex<Option<StopReason>>,
     stop_tx: watch::Sender<bool>,
     connection_tx: watch::Sender<Option<Result<()>>>,
     started: AtomicBool,
     connected_once: AtomicBool,
     handles: AtomicUsize,
+}
+
+enum StopReason {
+    /// `close()`, or the last public handle dropped.
+    Closed,
+    /// A failure closed the stream.
+    Failed(Error),
 }
 
 enum PublicationState<TPublication> {
@@ -126,6 +136,7 @@ where
                 refresh_worker_running: AtomicBool::new(false),
                 refresh_requested: AtomicBool::new(false),
                 last_error: Mutex::new(None),
+                stop_reason: Mutex::new(None),
                 stop_tx,
                 connection_tx,
                 started: AtomicBool::new(false),
@@ -161,10 +172,7 @@ where
         let mut connection_rx = self.inner.connection_tx.subscribe();
         loop {
             if self.inner.disposed.load(Ordering::SeqCst) {
-                return match self.err() {
-                    Some(err) => Err(err),
-                    None => Ok(()),
-                };
+                return self.inner.overtaken();
             }
             // A connection can complete its handshake and close before this
             // receiver observes the transient watch value. This latch preserves
@@ -243,9 +251,10 @@ where
 
     /// Stop the stream.
     pub fn close(&self) {
-        if self.inner.disposed.swap(true, Ordering::SeqCst) {
+        if !self.inner.claim_stop(StopReason::Closed) {
             return;
         }
+        self.inner.disposed.store(true, Ordering::SeqCst);
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
         {
             let mut publications = lock_unpoisoned(&self.inner.publications);
@@ -286,12 +295,20 @@ where
     TSnapshot: Send + 'static,
     TPublication: Send + 'static,
 {
+    /// What a refresh returns once something overtook it: the failure that
+    /// stopped the stream, if a failure was its first stop; nothing after a
+    /// close or a newer refresh. An error the stream recovers from, held in
+    /// `last_error`, never stopped it.
+    fn overtaken(&self) -> Result<()> {
+        match &*lock_unpoisoned(&self.stop_reason) {
+            Some(StopReason::Failed(err)) => Err(err.clone()),
+            Some(StopReason::Closed) | None => Ok(()),
+        }
+    }
+
     async fn refresh_snapshot_once(&self) -> Result<()> {
         if self.disposed.load(Ordering::SeqCst) {
-            return match lock_unpoisoned(&self.last_error).clone() {
-                Some(err) => Err(err),
-                None => Ok(()),
-            };
+            return self.overtaken();
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.begin_buffering();
@@ -300,7 +317,7 @@ where
 
         let mut stop_rx = self.stop_tx.subscribe();
         let snapshot = match tokio::select! {
-            _ = stop_rx.changed() => return Ok(()),
+            _ = stop_rx.changed() => return self.overtaken(),
             snapshot = (self.fetch_snapshot)() => snapshot,
         } {
             Ok(snapshot) => snapshot,
@@ -313,10 +330,10 @@ where
         if self.disposed.load(Ordering::SeqCst)
             || self.generation.load(Ordering::SeqCst) != generation
         {
-            return Ok(());
+            return self.overtaken();
         }
         let Some(buffered) = self.take_buffered_if_current(generation) else {
-            return Ok(());
+            return self.overtaken();
         };
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             (self.apply_snapshot)(snapshot, buffered)
@@ -333,7 +350,7 @@ where
         // Buffering -> Ready under the same lock used by handle_publication.
         loop {
             let Some(buffered) = self.take_or_mark_ready(generation) else {
-                return Ok(());
+                return self.overtaken();
             };
             if buffered.is_empty() {
                 break;
@@ -480,6 +497,19 @@ where
     }
 }
 
+impl<TSnapshot, TPublication> Inner<TSnapshot, TPublication> {
+    /// Records why the stream stops, if nothing stopped it yet. False when an
+    /// earlier stop already did: the first stop wins.
+    fn claim_stop(&self, reason: StopReason) -> bool {
+        let mut stop_reason = lock_unpoisoned(&self.stop_reason);
+        if stop_reason.is_some() {
+            return false;
+        }
+        *stop_reason = Some(reason);
+        true
+    }
+}
+
 impl<TSnapshot, TPublication> Drop for SnapshotThenStream<TSnapshot, TPublication> {
     fn drop(&mut self) {
         if !self.counts_handle {
@@ -490,9 +520,10 @@ impl<TSnapshot, TPublication> Drop for SnapshotThenStream<TSnapshot, TPublicatio
         if self.inner.handles.fetch_sub(1, Ordering::SeqCst) != 1 {
             return;
         }
-        if self.inner.disposed.swap(true, Ordering::SeqCst) {
+        if !self.inner.claim_stop(StopReason::Closed) {
             return;
         }
+        self.inner.disposed.store(true, Ordering::SeqCst);
         self.inner.generation.fetch_add(1, Ordering::SeqCst);
         {
             let mut publications = lock_unpoisoned(&self.inner.publications);
@@ -520,6 +551,9 @@ where
     TPublication: Send + 'static,
 {
     fn fail_closed(&self, err: Error) {
+        if !self.claim_stop(StopReason::Failed(err.clone())) {
+            return;
+        }
         self.ready.store(false, Ordering::SeqCst);
         self.disposed.store(true, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -532,6 +566,9 @@ where
     }
 
     fn stop_after_recorded_error(&self, err: Error) {
+        if !self.claim_stop(StopReason::Failed(err.clone())) {
+            return;
+        }
         self.ready.store(false, Ordering::SeqCst);
         self.disposed.store(true, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -694,9 +731,11 @@ where
         match refresh {
             Ok(()) => true,
             Err(err) => {
-                // refresh_snapshot already preserved and reported the
-                // underlying error. Stop without invoking the callback a
-                // second time for the same terminal attempt.
+                // refresh_snapshot reported a failed fetch through on_error
+                // already, so this stop reports it to the terminal callback
+                // only. A refresh a close or a failure overtook stops
+                // nothing more: the stream keeps its first stop, and its
+                // terminal callback ran at most once.
                 self.stop_after_recorded_error(err);
                 false
             }
@@ -1550,5 +1589,137 @@ mod tests {
             observer.disposed.load(Ordering::SeqCst),
             "last public handle must stop the coordinator even when tasks hold Arc references"
         );
+    }
+
+    /// A stream whose snapshot fetch never returns, with a count of its
+    /// terminal callbacks; `fetching` is notified once a fetch starts.
+    fn stream_with_a_stuck_fetch(
+        fetching: Arc<tokio::sync::Notify>,
+    ) -> (SnapshotThenStream<String, u8>, Arc<AtomicUsize>) {
+        let client = Client::new(
+            "wss://example.invalid",
+            "https://example.invalid",
+            None,
+            None,
+        );
+        let sts = SnapshotThenStream::new(SnapshotThenStreamConfig {
+            client,
+            channel: "public:test".into(),
+            decode: Arc::new(|_b| Ok(1u8)),
+            fetch_snapshot: Arc::new(move || {
+                fetching.notify_one();
+                std::future::pending().boxed()
+            }),
+            read_publication: Arc::new(|p| vec![p]),
+            apply_snapshot: Arc::new(|_s, _p| {}),
+            apply_live_publications: Arc::new(|_p| {}),
+            apply_drained_publications: None,
+            max_buffered: 8,
+            on_reconnect: None,
+            on_snapshot_refresh: None,
+            on_error: None,
+        });
+        let terminal = Arc::new(AtomicUsize::new(0));
+        let count = terminal.clone();
+        sts.set_on_terminal_error(Arc::new(move |_err| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        (sts, terminal)
+    }
+
+    fn overflow() -> Error {
+        Error::queue_overflow("snapshot recovery buffer full; recreate the subscription")
+    }
+
+    #[tokio::test]
+    async fn a_failure_after_a_close_keeps_the_close() {
+        let fetching = Arc::new(tokio::sync::Notify::new());
+        let (sts, terminal) = stream_with_a_stuck_fetch(fetching.clone());
+        let refreshing = sts.clone();
+        let refresh = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+        fetching.notified().await;
+
+        sts.close();
+        sts.fail(overflow());
+
+        let result = refresh.await.unwrap();
+        assert!(result.is_ok(), "refresh returned {result:?}");
+        assert!(sts.err().is_none(), "err() = {:?}", sts.err());
+        assert_eq!(terminal.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_close_after_a_failure_keeps_the_failure() {
+        let fetching = Arc::new(tokio::sync::Notify::new());
+        let (sts, terminal) = stream_with_a_stuck_fetch(fetching.clone());
+        let refreshing = sts.clone();
+        let refresh = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+        fetching.notified().await;
+
+        sts.fail(overflow());
+        sts.close();
+
+        let err = refresh.await.unwrap().expect_err("the failure stopped it");
+        assert!(matches!(err, Error::QueueOverflow { .. }), "{err:?}");
+        assert!(matches!(sts.err(), Some(Error::QueueOverflow { .. })));
+        assert_eq!(terminal.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_recorded_error_is_not_the_reason_a_close_stopped_the_stream() {
+        let fetching = Arc::new(tokio::sync::Notify::new());
+        let (sts, terminal) = stream_with_a_stuck_fetch(fetching.clone());
+        let refreshing = sts.clone();
+        let refresh = tokio::spawn(async move { refreshing.refresh_snapshot().await });
+        fetching.notified().await;
+
+        // A lost connection the stream would reconnect from.
+        sts.inner
+            .record_error(Error::realtime("websocket closed".to_owned()));
+        sts.close();
+
+        let result = refresh.await.unwrap();
+        assert!(result.is_ok(), "refresh returned {result:?}");
+        assert_eq!(terminal.load(Ordering::SeqCst), 0);
+    }
+
+    /// A close and a failure racing while a refresh is in flight: the refresh
+    /// returns the failure exactly when the failure stopped the stream first,
+    /// which is also exactly when the terminal callback runs.
+    #[test]
+    fn a_close_racing_a_failure_has_one_outcome() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .build()
+            .unwrap();
+        for _ in 0..1_000 {
+            let fetching = Arc::new(tokio::sync::Notify::new());
+            let (sts, terminal) = stream_with_a_stuck_fetch(fetching.clone());
+            let refreshing = sts.clone();
+            let refresh = runtime.spawn(async move { refreshing.refresh_snapshot().await });
+            runtime.block_on(fetching.notified());
+            let barrier = Arc::new(Barrier::new(2));
+            let closer = {
+                let sts = sts.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    sts.close();
+                })
+            };
+            barrier.wait();
+            sts.fail(overflow());
+            closer.join().unwrap();
+
+            let result = runtime.block_on(refresh).unwrap();
+            let failed = terminal.load(Ordering::SeqCst);
+            match result {
+                Ok(()) => assert_eq!(failed, 0, "a close won, yet the failure was reported"),
+                Err(err) => {
+                    assert!(matches!(err, Error::QueueOverflow { .. }), "{err:?}");
+                    assert_eq!(failed, 1);
+                }
+            }
+        }
     }
 }
