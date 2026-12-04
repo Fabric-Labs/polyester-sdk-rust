@@ -117,9 +117,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// The HTTP answer an error came from: its status and the delay it asked for
 /// with `Retry-After` (or `Retry-After-Ms`), in seconds. Every
-/// [`Error`] variant that can come from an answer carries it, captured once
-/// where the SDK maps the answer; an error with no answer behind it, such as
-/// a refused connection or a check made before sending, carries none.
+/// [`Error`](enum@Error) variant that can come from an answer carries it,
+/// captured once where the SDK maps the answer; an error with no answer
+/// behind it, such as a refused connection or a check made before sending,
+/// carries none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnswerMeta {
     /// The answer's HTTP status.

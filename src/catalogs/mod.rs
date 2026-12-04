@@ -672,8 +672,7 @@ impl Manager {
 
     /// Optional Connect symbol filter. Omitted (`None`) stays `0` (all
     /// symbols). A supplied display symbol is resolved and fails closed; a
-    /// blank one is refused (see [`Self::check_optional_symbol`]), never read
-    /// as every market.
+    /// blank one is refused, never read as every market.
     pub fn optional_symbol_id(&self, symbol: Option<&str>, symbol_id: Option<u32>) -> Result<u32> {
         Self::check_optional_symbol(symbol)?;
         match (Self::normalize_raw_symbol_filter(symbol), symbol_id) {

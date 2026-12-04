@@ -102,7 +102,7 @@ impl Default for TimerGate {
 /// Configures a [`TradeSession`].
 #[derive(Clone)]
 pub struct Config {
-    /// The trading WebSocket URL; [`url`] builds it from a WebSocket host.
+    /// The trading WebSocket URL; [`url()`] builds it from a WebSocket host.
     pub url: String,
     /// The API key the upgrade is signed with; the session trades for the
     /// account the key is bound to.
