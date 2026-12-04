@@ -1,6 +1,8 @@
 //! Realtime clients: Centrifugo channels and the private WebSocket order stream.
 
 mod auth;
+#[cfg(test)]
+mod capacity_tests;
 mod private_orders;
 mod protocol;
 mod renewal;
@@ -1170,7 +1172,10 @@ pub enum SubscriptionEvent<T> {
         /// marker, and none twice. False when the server could not return
         /// them (its history expired, or the stream restarted with a new
         /// epoch), the channel keeps no history, or they did not fit in the
-        /// subscription's free queue space: a gap.
+        /// subscription's free queue space, which must also hold this
+        /// marker: a gap. A set that did not fit
+        /// reports nothing through [`TypedSubscription::set_on_error`],
+        /// unlike one with a publication that did not decode.
         recovered: bool,
     },
 }
