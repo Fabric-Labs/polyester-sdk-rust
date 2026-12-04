@@ -88,6 +88,26 @@ struct Inner<TSnapshot, TPublication> {
     handles: AtomicUsize,
 }
 
+/// Requests a refresh when dropped while it holds the stream: a refresh
+/// dropped or cancelled during its own fetch would otherwise leave the stream
+/// unready with no refresh in flight.
+struct RefreshOnDrop<TSnapshot: Send + 'static, TPublication: Send + 'static>(
+    Option<Arc<Inner<TSnapshot, TPublication>>>,
+);
+
+impl<TSnapshot: Send + 'static, TPublication: Send + 'static> Drop
+    for RefreshOnDrop<TSnapshot, TPublication>
+{
+    fn drop(&mut self) {
+        if let Some(inner) = self.0.take()
+            && !inner.disposed.load(Ordering::SeqCst)
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            inner.request_refresh();
+        }
+    }
+}
+
 /// What the pump does after a resume.
 enum Resume {
     /// Keep reading the subscription.
@@ -212,9 +232,17 @@ where
     ///
     /// A gap the stream reports meanwhile discards this refresh's snapshot,
     /// which predates it: `refresh_snapshot` then waits for the gap's refresh
-    /// and returns `Ok` once the stream is ready with that newer snapshot.
-    /// When the stream stops, it returns what the stop does: `Ok` after a
-    /// [`Self::close`], the failure after a failure.
+    /// and returns `Ok` once the stream is ready with that newer snapshot. A
+    /// [`Self::request_refresh`] supersedes it the same way, and it then
+    /// waits for the requested refresh. When the stream stops, it returns
+    /// what the stop does: `Ok` after a [`Self::close`], the failure after a
+    /// failure.
+    ///
+    /// The wait has no bound of its own: wrap the call in
+    /// [`tokio::time::timeout`] to bound it. Dropped or cancelled during its
+    /// own fetch, `refresh_snapshot` requests another refresh, as
+    /// [`Self::request_refresh`] does, so the stream does not stay unready
+    /// with no refresh in flight.
     pub async fn refresh_snapshot(&self) -> Result<()> {
         self.refresh_until_applied().await
     }
@@ -241,7 +269,11 @@ where
     /// One refresh behind the gate, telling whether it applied its snapshot.
     async fn refresh_snapshot_applied(&self) -> Result<bool> {
         let _refresh_guard = self.inner.refresh_gate.lock().await;
-        self.inner.refresh_snapshot_once().await
+        // Dropped during its own fetch, it requests another refresh.
+        let mut on_drop = RefreshOnDrop(Some(self.inner.clone()));
+        let applied = self.inner.refresh_snapshot_once().await;
+        on_drop.0 = None;
+        applied
     }
 
     /// Request a snapshot refresh from a sync context (e.g. sequence gap handler).
