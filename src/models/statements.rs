@@ -242,7 +242,7 @@ pub struct BalancesRow {
     /// zero.
     pub opening_price: Option<String>,
     /// `opening_balance` valued at `opening_price`; `None` without a price
-    /// or in an unvalued file.
+    /// (or in an unvalued file), except `Some("0")` for a zero balance.
     pub opening_value: Option<String>,
     /// The sum of the valued ledger file's `value` of this bucket and
     /// asset's credit rows; `None` when one of them has no value.
@@ -253,7 +253,7 @@ pub struct BalancesRow {
     /// `opening_price` is at its start.
     pub closing_price: Option<String>,
     /// `closing_balance` valued at `closing_price`; `None` without a price
-    /// or in an unvalued file.
+    /// (or in an unvalued file), except `Some("0")` for a zero balance.
     pub closing_value: Option<String>,
     /// The change in value from price moves over the period:
     /// `closing_value = opening_value + credits_value - debits_value +

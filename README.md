@@ -2414,13 +2414,13 @@ entry at 05:37:02 is priced at the minute ending 05:37:00, and can use one
 ending 05:37:00 the day before. Its time (`price_time`, `opening_price_time`,
 `closing_price_time`) is the end of the priced minute, in UTC. A price made of
 two index prices, the asset's USDT price times USDT's USD price, carries the
-older one's minute end. A value is the amount times the price, rounded once to 18
-fractional digits. Without a price in that window, the price, value and time
+older one's minute end. A value is the amount times the price, rounded once to
+18 fractional digits. Without a price in that window, the price, value and time
 are `None`, never zero, and so are a balances row's `opening_value`,
 `closing_value`, `credits_value`, `debits_value` and `revaluation`; a zero
-amount or fee still values at `"0"`, so an unpriced account statement row with
-a zero fee has `fee_value` `"0"`. A valued export stays `queued` until the
-prices of its whole period are final.
+amount or fee still values at `"0"`, so an unpriced account statement row with a
+zero fee has `fee_value` `"0"`. A valued export stays `queued` until the prices
+of its whole period are final.
 `format: Some(StatementExportFormat::Pdf)` produces an account statement as a
 PDF (another type with `Pdf` is refused before sending); save the download
 under its `filename`, which ends `.csv` or `.pdf`.
