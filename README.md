@@ -2405,13 +2405,25 @@ and the file appends `reporting_currency` and price, value and price time
 columns after its type's own; the parsers read them into the rows' `price`,
 `value` and `price_time` fields (`fee_value` on an account statement; opening
 and closing prices and values, credit and debit values and `revaluation` on
-balances). A price is the asset's USD index price for the minute holding the
-instant, at most 24 hours old; a value is the amount times the price, rounded
-once to 18 fractional digits. Without a price, the price, value and time are
-`None`, never zero. A valued export stays `queued` until the prices of its
-whole period are final. `format: Some(StatementExportFormat::Pdf)` produces an
-account statement as a PDF (another type with `Pdf` is refused before
-sending); save the download under its `filename`, which ends `.csv` or `.pdf`.
+balances). The instant a price is for is a statement or ledger row's `time`,
+and for a balances row the period's `start_time` (opening price) or
+`complete_through` (closing price). A price is the latest available close of
+the asset's USD index price for a minute ending at or before the instant and
+at most 24 hours before the start of the UTC minute containing the instant: an
+entry at 05:37:02 is priced at the minute ending 05:37:00, and can use one
+ending 05:37:00 the day before. Its time (`price_time`, `opening_price_time`,
+`closing_price_time`) is the end of the priced minute, in UTC. A price made of
+two index prices, the asset's USDT price times USDT's USD price, carries the
+older one's minute end. A value is the amount times the price, rounded once to
+18 fractional digits. Without a price in that window, the price, value and time
+are `None`, never zero, and so are a balances row's `opening_value`,
+`closing_value`, `credits_value`, `debits_value` and `revaluation`; a zero
+amount or fee still values at `"0"`, so an unpriced account statement row with a
+zero fee has `fee_value` `"0"`. A valued export stays `queued` until the prices
+of its whole period are final.
+`format: Some(StatementExportFormat::Pdf)` produces an account statement as a
+PDF (another type with `Pdf` is refused before sending); save the download
+under its `filename`, which ends `.csv` or `.pdf`.
 
 ## Errors, retries, and withdrawal identity
 

@@ -2112,7 +2112,7 @@ fn statement_files_read_their_valued_columns() {
         "closing_price,closing_value,revaluation,opening_price_time,closing_price_time\r\n",
         "funding,BTC,1,0.5,0,1.5,1,USD,80000,80000,45000.25,0,90000.5,135000.75,10000.5,",
         "2026-11-01T00:00:00Z,2026-12-01T00:00:00Z\r\n",
-        "funding,XYZ,0,3,0,3,1,USD,,,,0,,,,,\r\n",
+        "funding,XYZ,0,3,0,3,1,USD,,0,,0,,,,,\r\n",
     ))
     .unwrap();
     let b = &balances[0];
@@ -2139,14 +2139,16 @@ fn statement_files_read_their_valued_columns() {
     );
     assert!(b.opening_price_time.is_some() && b.closing_price_time.is_some());
     let x = &balances[1];
+    // A zero opening balance values at 0 even without a price.
     assert_eq!(
         (
             x.opening_price.as_deref(),
+            x.opening_value.as_deref(),
             x.debits_value.as_deref(),
             x.closing_value.as_deref(),
             x.revaluation.as_deref()
         ),
-        (None, Some("0"), None, None)
+        (None, Some("0"), Some("0"), None, None)
     );
 
     let unvalued = parse_ledger_csv(concat!(
