@@ -130,7 +130,7 @@ pub struct StatementRow {
     /// `fee` times `price`, rounded as `value` is. `None` without a price,
     /// except `Some("0")` for a zero fee.
     pub fee_value: Option<String>,
-    /// The end, in UTC, of the minute `price` closes: an entry at 05:37:02
+    /// The end of the priced minute, in UTC: an entry at 05:37:02
     /// reads 05:37:00 of that day at the latest, and 05:37:00 of the day
     /// before at the earliest. A price made of two index prices carries the
     /// older one's minute end. `None` without a price.
@@ -199,7 +199,7 @@ pub struct LedgerRow {
     /// or away from zero for a negative amount). `Some("0")` for a zero
     /// amount even without a price; otherwise `None` without a price.
     pub value: Option<String>,
-    /// The end, in UTC, of the minute `price` closes: a movement at 05:37:02
+    /// The end of the priced minute, in UTC: a movement at 05:37:02
     /// reads 05:37:00 of that day at the latest, and 05:37:00 of the day
     /// before at the earliest. A price made of two index prices carries the
     /// older one's minute end. `None` without a price.
@@ -259,11 +259,11 @@ pub struct BalancesRow {
     /// `closing_value = opening_value + credits_value - debits_value +
     /// revaluation`. `None` when any of those has no value.
     pub revaluation: Option<String>,
-    /// The end, in UTC, of the minute `opening_price` closes; a price made
-    /// of two index prices carries the older one's minute end. `None`
-    /// without a price.
+    /// The end of `opening_price`'s priced minute, in UTC; a price made of
+    /// two index prices carries the older one's minute end. `None` without
+    /// a price.
     pub opening_price_time: Option<Timestamp>,
-    /// The end, in UTC, of the minute `closing_price` closes, as
+    /// The end of `closing_price`'s priced minute, in UTC, as
     /// `opening_price_time` is.
     pub closing_price_time: Option<Timestamp>,
 }

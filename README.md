@@ -2412,9 +2412,9 @@ the asset's USD index price for a minute ending at or before the instant and
 at most 24 hours before the start of the UTC minute containing the instant: an
 entry at 05:37:02 is priced at the minute ending 05:37:00, and can use one
 ending 05:37:00 the day before. Its time (`price_time`, `opening_price_time`,
-`closing_price_time`) is that minute's end, in UTC. A price made of two index
-prices, the asset's USDT price times USDT's USD price, carries the older one's
-minute end. A value is the amount times the price, rounded once to 18
+`closing_price_time`) is the end of the priced minute, in UTC. A price made of
+two index prices, the asset's USDT price times USDT's USD price, carries the
+older one's minute end. A value is the amount times the price, rounded once to 18
 fractional digits. Without a price in that window, the price, value and time
 are `None`, never zero, and so are a balances row's `opening_value`,
 `closing_value`, `credits_value`, `debits_value` and `revaluation`; a zero
