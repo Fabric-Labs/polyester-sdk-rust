@@ -2405,10 +2405,14 @@ and the file appends `reporting_currency` and price, value and price time
 columns after its type's own; the parsers read them into the rows' `price`,
 `value` and `price_time` fields (`fee_value` on an account statement; opening
 and closing prices and values, credit and debit values and `revaluation` on
-balances). A price is the asset's USD index price for the minute holding the
-instant, at most 24 hours old; a value is the amount times the price, rounded
-once to 18 fractional digits. Without a price, the price, value and time are
-`None`, never zero. A valued export stays `queued` until the prices of its
+balances). A price is the close of the asset's USD index price for the latest
+minute ending at or before the instant, at most 24 hours old: an entry at
+05:37:02 is priced at the minute ending 05:37:00. Its time (`price_time`,
+`opening_price_time`, `closing_price_time`) is that minute's end, in UTC. A
+price made of two index prices, the asset's USDT price times USDT's USD price,
+carries the older one's time. A value is the amount times the price, rounded
+once to 18 fractional digits. Without a price in that window, the price, value
+and time are `None`, never zero. A valued export stays `queued` until the prices of its
 whole period are final. `format: Some(StatementExportFormat::Pdf)` produces an
 account statement as a PDF (another type with `Pdf` is refused before
 sending); save the download under its `filename`, which ends `.csv` or `.pdf`.

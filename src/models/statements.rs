@@ -116,9 +116,11 @@ pub struct StatementRow {
     /// empty for an unvalued file, which has none of the columns below.
     pub reporting_currency: String,
     /// The asset's price in the reporting currency at the row's time, an
-    /// exact decimal: the close of the latest index price minute ending at
-    /// or before it, at most 24 hours old. `None` without such a price, or
-    /// in an unvalued file; never read as zero.
+    /// exact decimal: the close of the asset's USD index price for the
+    /// latest minute ending at or before that time, at most 24 hours old. A
+    /// price made of two index prices, the asset's USDT price times USDT's
+    /// USD price, is their product. `None` without a price in that window,
+    /// or in an unvalued file; never read as zero.
     pub price: Option<String>,
     /// `amount` times `price`, rounded once to 18 fractional digits (down,
     /// or away from zero for a negative amount). `Some("0")` for a zero
@@ -126,7 +128,9 @@ pub struct StatementRow {
     pub value: Option<String>,
     /// `fee` times `price`, as `value` is.
     pub fee_value: Option<String>,
-    /// The end of the price's index minute; `None` without a price.
+    /// The end, in UTC, of the minute `price` closes, so an entry at
+    /// 05:37:02 reads 05:37:00. A price made of two index prices carries
+    /// the older one's time. `None` without a price.
     pub price_time: Option<Timestamp>,
 }
 
@@ -181,15 +185,19 @@ pub struct LedgerRow {
     /// empty for an unvalued file, which has none of the columns below.
     pub reporting_currency: String,
     /// The asset's price in the reporting currency at the row's time, an
-    /// exact decimal: the close of the latest index price minute ending at
-    /// or before it, at most 24 hours old. `None` without such a price, or
-    /// in an unvalued file; never read as zero.
+    /// exact decimal: the close of the asset's USD index price for the
+    /// latest minute ending at or before that time, at most 24 hours old. A
+    /// price made of two index prices, the asset's USDT price times USDT's
+    /// USD price, is their product. `None` without a price in that window,
+    /// or in an unvalued file; never read as zero.
     pub price: Option<String>,
     /// `amount` times `price`, rounded once to 18 fractional digits (down,
     /// or away from zero for a negative amount). `Some("0")` for a zero
     /// amount even without a price; otherwise `None` without a price.
     pub value: Option<String>,
-    /// The end of the price's index minute; `None` without a price.
+    /// The end, in UTC, of the minute `price` closes, so an entry at
+    /// 05:37:02 reads 05:37:00. A price made of two index prices carries
+    /// the older one's time. `None` without a price.
     pub price_time: Option<Timestamp>,
 }
 
@@ -221,8 +229,11 @@ pub struct BalancesRow {
     /// valued ([`crate::services::CreateStatementExportOptions::reporting_currency`]);
     /// empty for an unvalued file, which has none of the columns below.
     pub reporting_currency: String,
-    /// The asset's price at the period's start, an exact decimal; `None`
-    /// without a price or in an unvalued file, never zero.
+    /// The asset's price at the period's start, an exact decimal: the close
+    /// of its USD index price for the latest minute ending at or before
+    /// `start_time`, at most 24 hours old, as [`StatementRow::price`] is.
+    /// `None` without a price in that window or in an unvalued file, never
+    /// zero.
     pub opening_price: Option<String>,
     /// `opening_balance` valued at `opening_price`.
     pub opening_value: Option<String>,
@@ -231,7 +242,8 @@ pub struct BalancesRow {
     pub credits_value: Option<String>,
     /// The same sum for its debit rows, as a positive amount.
     pub debits_value: Option<String>,
-    /// The asset's price at the period's `complete_through`.
+    /// The asset's price at the period's `complete_through`, as
+    /// `opening_price` is at its start.
     pub closing_price: Option<String>,
     /// `closing_balance` valued at `closing_price`.
     pub closing_value: Option<String>,
@@ -239,9 +251,12 @@ pub struct BalancesRow {
     /// `closing_value = opening_value + credits_value - debits_value +
     /// revaluation`. `None` when any of those has no value.
     pub revaluation: Option<String>,
-    /// The end of `opening_price`'s index minute.
+    /// The end, in UTC, of the minute `opening_price` closes; a price made
+    /// of two index prices carries the older one's time. `None` without a
+    /// price.
     pub opening_price_time: Option<Timestamp>,
-    /// The end of `closing_price`'s index minute.
+    /// The end, in UTC, of the minute `closing_price` closes, as
+    /// `opening_price_time` is.
     pub closing_price_time: Option<Timestamp>,
 }
 
