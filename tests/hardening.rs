@@ -131,6 +131,8 @@ mod stream_recovery;
 mod subaccount_get_expansions;
 #[path = "subaccount_selector/mod.rs"]
 mod subaccount_selector;
+#[path = "symbol_and_id_without_catalogs/mod.rs"]
+mod symbol_and_id_without_catalogs;
 #[path = "trigger_oco_and_batch_cancel/mod.rs"]
 mod trigger_oco_and_batch_cancel;
 #[path = "trigger_reads_and_filters/mod.rs"]
@@ -7894,7 +7896,7 @@ async fn orderbook_unknown_matching_selectors_require_catalogs() {
     let Err(polyester::Error::Validation(message)) = result else {
         panic!("expected hydration validation")
     };
-    assert!(message.contains("wait_for_catalogs"), "{message}");
+    assert!(message.contains("load the catalogs"), "{message}");
 }
 
 #[tokio::test]
