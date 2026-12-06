@@ -939,6 +939,17 @@ pub fn backoff_waited() -> Option<Duration> {
     }
 }
 
+/// Runs `fut` with the wall clock an HTTP-date `Retry-After` is counted from
+/// fixed at `now`. Needs the `test-util` feature: a test that reads such a
+/// date's delay is compiled only with it.
+#[cfg(feature = "test-util")]
+pub async fn on_wall_clock<F: std::future::Future>(
+    now: std::time::SystemTime,
+    fut: F,
+) -> F::Output {
+    polyester::test_util::with_wall_clock(now, Box::pin(fut)).await
+}
+
 /// Asserts that a read returned at once, without a backoff wait. On
 /// [`on_backoff_clock`] it waited nothing since `before` (read with
 /// [`backoff_waited`] before the read), however slow the runner; on the real

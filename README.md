@@ -2505,8 +2505,15 @@ code keeps its `Error::Api`): `is_retryable()` is false and
 `mutation_outcome_unknown()` is true. Every error that comes from an answer
 carries its answer in `answer()` (the HTTP status and the delay its
 `Retry-After` asked for) and the delay in `retry_after()`, seconds,
-`None` when none; the SDK's own read retries wait at least that long. The classifier has no operation
-context. Reads may retry a 504 explicitly; writes read back first. A client order
+`None` when none; the SDK's own read retries wait at least that long.
+`Retry-After` is read as delta-seconds (`30`) or as an HTTP-date
+(`Sun, 06 Dec 2026 15:10:30 GMT`): a date gives the time left until it,
+measured when the SDK reads the answer, and `0.0`, retry now, once it has
+passed. A date depends on the client's clock, so it is read last:
+`Retry-After-Ms` or `grpc-retry-pushback-ms` beside it wins. A missing or
+unreadable `Retry-After` falls back to those headers as before, and gives
+`None` without them. A read retry still waits at least its own backoff.
+The classifier has no operation context. Reads may retry a 504 explicitly; writes read back first. A client order
 ID supports reconciliation, not exact replay of a single create. Without one,
 read open orders before deciding whether to submit again. The SDK never
 automatically resends a create; trigger/status reads and snapshot recovery keep
@@ -2655,11 +2662,11 @@ whichever side refused, with its `rate_limit` object in `detail`; every field is
 gateway's own refusal names only `reason` and `scope` (`CLIENT_IP`, no `operation_id`); a
 service's also names the operation, the policy class and the remaining quota. The gateway's
 Connect refusal (`resource_exhausted`, "rate limit exceeded, retry later") has no detail at all.
-`retry_after` prefers `detail.retry_after_ms`, then `Retry-After` / `Retry-After-Ms` /
-`grpc-retry-pushback-ms` headers, and is `None` when the server gave no hint, as for a refusal
-of too many concurrent requests: back off on your own schedule then. A 429 problem with another
-code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be created), is an `Error::Api` that
-waiting does not resolve.
+`retry_after` prefers `detail.retry_after_ms`, then a delta-seconds `Retry-After` /
+`Retry-After-Ms` / `grpc-retry-pushback-ms` header, then an HTTP-date `Retry-After`, and is
+`None` when the server gave no hint, as for a refusal of too many concurrent requests: back off on your own schedule
+then. A 429 problem with another code, such as `AUTH_RESOURCE_EXHAUSTED` (no new account can be
+created), is an `Error::Api` that waiting does not resolve.
 
 A request body over an endpoint's size limit is refused with HTTP 413 and the problem
 `REQUEST_TOO_LARGE` on every service, before the request is authenticated. It is an `Error::Api`

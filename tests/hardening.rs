@@ -121,6 +121,9 @@ mod recv_window_replay;
 mod request_size_rate_limit;
 #[path = "reserved_client_order_id/mod.rs"]
 mod reserved_client_order_id;
+#[cfg(feature = "test-util")]
+#[path = "retry_after_http_date/mod.rs"]
+mod retry_after_http_date;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
 #[path = "signed_redirects/mod.rs"]
