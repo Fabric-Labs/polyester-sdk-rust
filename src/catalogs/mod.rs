@@ -703,8 +703,9 @@ impl Manager {
 
     /// Refuse a market name given with a market ID when the two name different
     /// markets: the catalog maps the name to another ID, or names the ID
-    /// differently. A name and an ID the catalog doesn't know pass, so the ID is
-    /// sent as before. An empty name passes.
+    /// differently. Without a loaded spot catalog nothing can check the two,
+    /// so any name with an ID is refused. With one, a name and an ID it
+    /// doesn't know pass, so the ID is sent as before. An empty name passes.
     pub(crate) fn require_symbol_matches_id(
         &self,
         symbol: Option<&str>,
@@ -714,6 +715,13 @@ impl Manager {
         let Some(symbol) = Self::normalize_raw_symbol_filter(symbol) else {
             return Ok(());
         };
+        if !self.is_spot_ready() {
+            return Err(Error::validation(format!(
+                "{label} cannot check symbol {symbol:?} against symbol_id {symbol_id} \
+                 without loaded catalogs: pass symbol or symbol_id, not both, or load \
+                 the catalogs first"
+            )));
+        }
         let canonical = self.symbol_for_symbol_id(symbol_id);
         let named = self.symbol_id_for_symbol(&symbol);
         if canonical.as_deref().is_none_or(|name| name == symbol)
