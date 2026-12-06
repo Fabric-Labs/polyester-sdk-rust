@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use buffa::{Enumeration, Message};
 use connectrpc::{ConnectError, ErrorCode, ErrorDetail};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use crate::models::{OrderFieldViolation, RateLimitDetail};
@@ -116,7 +116,13 @@ impl std::error::Error for CatalogLoadFailure {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The HTTP answer an error came from: its status and the delay it asked for
-/// with `Retry-After` (or `Retry-After-Ms`), in seconds. Every
+/// with `Retry-After` (or `Retry-After-Ms`), in seconds. `Retry-After` is
+/// read in both forms RFC 9110 allows: delta-seconds, or an HTTP-date, whose
+/// delay is the time left until that date, measured when the SDK reads the
+/// answer, and zero once the date has passed. A date is read last, after
+/// `Retry-After-Ms` and `grpc-retry-pushback-ms`, as it depends on the
+/// client's clock. A missing or unreadable `Retry-After` falls back to those
+/// headers, and gives no delay without them. Every
 /// [`Error`](enum@Error) variant that can come from an answer carries it,
 /// captured once where the SDK maps the answer; an error with no answer
 /// behind it, such as a refused connection or a check made before sending,
@@ -1701,8 +1707,12 @@ impl Error {
     /// The delay in seconds the answer behind this error asked for with
     /// `Retry-After` (or `Retry-After-Ms`), or a rate-limit detail's
     /// `retry_after_ms` first for [`Error::RateLimit`]; `None` when it named
-    /// none or there was no answer. The SDK's own retries of safe reads wait
-    /// at least this long.
+    /// none (a missing or unreadable `Retry-After` and no other delay
+    /// header) or there was no answer. A `Retry-After` HTTP-date gives the
+    /// time left until that date, measured when the SDK reads the answer, and
+    /// `Some(0.0)`, retry now, once it has passed; it is read after
+    /// `Retry-After-Ms`, which wins when both are sent. The SDK's own retries
+    /// of safe reads wait at least this long, and at least their own backoff.
     pub fn retry_after(&self) -> Option<f64> {
         match self {
             Self::RateLimit {
@@ -2584,6 +2594,47 @@ fn parse_nonnegative_f64(value: &http::HeaderValue) -> Option<f64> {
     (parsed.is_finite() && parsed >= 0.0).then_some(parsed)
 }
 
+/// The delay in seconds a clock-independent header of `headers` asks for:
+/// a delta-seconds `Retry-After`, else `Retry-After-Ms`, else
+/// `grpc-retry-pushback-ms`.
+fn retry_after_seconds_in(headers: &http::HeaderMap) -> Option<f64> {
+    if let Some(seconds) = headers.get("retry-after").and_then(parse_nonnegative_f64) {
+        return Some(seconds);
+    }
+    ["retry-after-ms", "grpc-retry-pushback-ms"]
+        .into_iter()
+        .find_map(|name| headers.get(name).and_then(parse_nonnegative_f64))
+        .map(|milliseconds| milliseconds / 1_000.0)
+}
+
+/// The delay in seconds an HTTP-date `Retry-After` of `headers` asks for
+/// (RFC 9110: IMF-fixdate, or the obsolete RFC 850 and asctime forms),
+/// measured from `now`, when the SDK reads the answer. A date already
+/// reached asks for no wait, `Some(0.0)`; no date is `None`.
+fn retry_after_date_in(headers: &http::HeaderMap, now: SystemTime) -> Option<f64> {
+    let value = headers.get("retry-after")?.to_str().ok()?;
+    let date = httpdate::parse_http_date(value.trim()).ok()?;
+    Some(
+        date.duration_since(now)
+            .map_or(0.0, |delay| delay.as_secs_f64()),
+    )
+}
+
+/// The delay in seconds the header maps of one answer ask for, the first map
+/// first. A date is read last, after every clock-independent header of every
+/// map: it depends on the client's clock agreeing with the server's, so a
+/// client a little ahead must not read an explicit `Retry-After-Ms` beside a
+/// date about to pass as no wait. `None` when none names a delay in a form it
+/// allows.
+fn retry_after_in(maps: &[&http::HeaderMap], now: SystemTime) -> Option<f64> {
+    maps.iter()
+        .find_map(|headers| retry_after_seconds_in(headers))
+        .or_else(|| {
+            maps.iter()
+                .find_map(|headers| retry_after_date_in(headers, now))
+        })
+}
+
 /// The answer metadata of an HTTP answer the SDK reads outside ConnectRPC:
 /// its status and the delay its headers ask for.
 pub(crate) fn answer_from_headers(status: u16, headers: &http::HeaderMap) -> AnswerMeta {
@@ -2594,27 +2645,14 @@ pub(crate) fn answer_from_headers(status: u16, headers: &http::HeaderMap) -> Ans
 }
 
 fn retry_after_from_headers(headers: &http::HeaderMap) -> Option<f64> {
-    if let Some(seconds) = headers.get("retry-after").and_then(parse_nonnegative_f64) {
-        return Some(seconds);
-    }
-    ["retry-after-ms", "grpc-retry-pushback-ms"]
-        .into_iter()
-        .find_map(|name| headers.get(name).and_then(parse_nonnegative_f64))
-        .map(|milliseconds| milliseconds / 1_000.0)
+    retry_after_in(&[headers], crate::services::retry_clock::wall_now())
 }
 
 fn retry_after_seconds(err: &ConnectError) -> Option<f64> {
-    for headers in [err.response_headers(), err.trailers()] {
-        if let Some(seconds) = headers.get("retry-after").and_then(parse_nonnegative_f64) {
-            return Some(seconds);
-        }
-        for name in ["retry-after-ms", "grpc-retry-pushback-ms"] {
-            if let Some(milliseconds) = headers.get(name).and_then(parse_nonnegative_f64) {
-                return Some(milliseconds / 1_000.0);
-            }
-        }
-    }
-    None
+    retry_after_in(
+        &[err.response_headers(), err.trailers()],
+        crate::services::retry_clock::wall_now(),
+    )
 }
 
 /// Map a ConnectRPC error into an SDK error.
@@ -5097,5 +5135,154 @@ mod tests {
             ),
         );
         assert!(!other.is_withdraw_destination_swap_deposit_address());
+    }
+
+    /// Sun, 06 Dec 2026 15:10:00 GMT, the wall time the HTTP-date tests fix.
+    #[cfg(feature = "test-util")]
+    fn http_date_now() -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_569_800)
+    }
+
+    /// Each `Retry-After` header and the delay it asks for at
+    /// [`http_date_now`]: delta-seconds, the three HTTP-date forms of RFC
+    /// 9110, a date already reached (no wait, which is not no header), and
+    /// values that are neither.
+    #[cfg(feature = "test-util")]
+    const RETRY_AFTER_CASES: [(Option<&str>, Option<f64>); 11] = [
+        (Some("30"), Some(30.0)),
+        (Some("Sun, 06 Dec 2026 15:11:30 GMT"), Some(90.0)),
+        (Some(" Sun, 06 Dec 2026 15:11:30 GMT "), Some(90.0)),
+        (Some("Sunday, 06-Dec-26 15:11:30 GMT"), Some(90.0)),
+        (Some("Sun Dec  6 15:11:30 2026"), Some(90.0)),
+        (Some("Sun, 06 Dec 2026 15:09:00 GMT"), Some(0.0)),
+        (Some("Sun, 06 Dec 2026 15:10:00 GMT"), Some(0.0)),
+        (None, None),
+        (Some("soon"), None),
+        (Some("Sun, 06 Dec 2026 15:11:30"), None),
+        (Some("-5"), None),
+    ];
+
+    #[cfg(feature = "test-util")]
+    fn retry_after_headers(value: Option<&str>) -> http::HeaderMap {
+        let mut headers = http::HeaderMap::new();
+        if let Some(value) = value {
+            headers.insert("retry-after", http::HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    /// A date is read after every clock-independent header: beside
+    /// `Retry-After-Ms` or `grpc-retry-pushback-ms`, in the same map or the
+    /// other one, the milliseconds win; a delta-seconds `Retry-After` still
+    /// wins over both, and a date alone keeps its delay.
+    #[cfg(feature = "test-util")]
+    #[tokio::test]
+    async fn retry_after_date_is_read_after_the_clock_independent_headers() {
+        let date = "Sun, 06 Dec 2026 15:10:01 GMT";
+        let with = |pairs: &[(&'static str, &str)]| {
+            let mut headers = http::HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, http::HeaderValue::from_str(value).unwrap());
+            }
+            headers
+        };
+        crate::services::retry_clock::wall::scope(http_date_now(), async {
+            let cases = [
+                (
+                    with(&[("retry-after", date), ("retry-after-ms", "1500")]),
+                    Some(1.5),
+                ),
+                (
+                    with(&[("retry-after", date), ("grpc-retry-pushback-ms", "2500")]),
+                    Some(2.5),
+                ),
+                (
+                    with(&[("retry-after", "3"), ("retry-after-ms", "1500")]),
+                    Some(3.0),
+                ),
+                (
+                    with(&[("retry-after", "soon"), ("retry-after-ms", "1500")]),
+                    Some(1.5),
+                ),
+                (with(&[("retry-after", date)]), Some(1.0)),
+            ];
+            for (headers, want) in &cases {
+                assert_eq!(
+                    answer_from_headers(429, headers).retry_after,
+                    *want,
+                    "{headers:?}"
+                );
+            }
+            // Over ConnectRPC, a date in the headers is read after
+            // milliseconds in the trailers.
+            let mapped = map_connect_error(
+                ConnectError::new(ErrorCode::ResourceExhausted, "slow down")
+                    .with_headers(with(&[("retry-after", date)]))
+                    .with_trailers(with(&[("retry-after-ms", "1500")])),
+            );
+            assert_eq!(mapped.retry_after(), Some(1.5));
+            for (headers, want) in cases {
+                let mapped = map_connect_error(
+                    ConnectError::new(ErrorCode::ResourceExhausted, "slow down")
+                        .with_headers(headers),
+                );
+                assert_eq!(mapped.retry_after(), want, "{mapped:?}");
+            }
+        })
+        .await;
+    }
+
+    /// An HTTP answer read outside ConnectRPC (realtime token, WebSocket
+    /// upgrade, JSON-RPC) reads both forms of `Retry-After`.
+    #[cfg(feature = "test-util")]
+    #[tokio::test]
+    async fn http_answer_reads_retry_after_in_both_forms() {
+        crate::services::retry_clock::wall::scope(http_date_now(), async {
+            for (value, want) in RETRY_AFTER_CASES {
+                let answer = answer_from_headers(503, &retry_after_headers(value));
+                assert_eq!(answer.retry_after, want, "{value:?}");
+            }
+        })
+        .await;
+    }
+
+    /// A ConnectRPC error reads both forms of `Retry-After`, in its headers
+    /// or its trailers, for its own delay and its answer's.
+    #[cfg(feature = "test-util")]
+    #[tokio::test]
+    async fn connect_error_reads_retry_after_in_both_forms() {
+        crate::services::retry_clock::wall::scope(http_date_now(), async {
+            for (value, want) in RETRY_AFTER_CASES {
+                for in_trailers in [false, true] {
+                    let mut headers = http::HeaderMap::new();
+                    headers.insert(
+                        crate::transport::ANSWER_STATUS_HEADER,
+                        http::HeaderValue::from_static("429"),
+                    );
+                    let mut err = ConnectError::new(ErrorCode::ResourceExhausted, "slow down");
+                    if in_trailers {
+                        err = err
+                            .with_headers(headers)
+                            .with_trailers(retry_after_headers(value));
+                    } else {
+                        headers.extend(retry_after_headers(value));
+                        err = err.with_headers(headers);
+                    }
+                    let mapped = map_connect_error(err);
+                    let case = format!("{value:?}, trailers: {in_trailers}");
+                    assert!(
+                        matches!(mapped, Error::RateLimit { .. }),
+                        "{case}: {mapped:?}"
+                    );
+                    assert_eq!(mapped.retry_after(), want, "{case}");
+                    assert_eq!(
+                        mapped.answer().map(|answer| answer.retry_after),
+                        Some(want),
+                        "{case}"
+                    );
+                }
+            }
+        })
+        .await;
     }
 }

@@ -129,6 +129,13 @@ pub mod test_util {
     pub fn backoff_waited() -> Option<std::time::Duration> {
         crate::services::retry_clock::backoff::now()
     }
+
+    /// Runs `fut` with the wall clock an HTTP-date `Retry-After` is counted
+    /// from fixed at `now`, so the delay such a date asks for is the same on
+    /// every run. Only errors mapped inside `fut`'s own task read it.
+    pub async fn with_wall_clock<F: Future>(now: std::time::SystemTime, fut: F) -> F::Output {
+        crate::services::retry_clock::wall::scope(now, Box::pin(fut)).await
+    }
 }
 
 pub mod problem;

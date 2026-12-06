@@ -2,8 +2,11 @@
 //! `test-util` feature, a test can count the budget on a clock that moves
 //! only by the read's own backoff waits, which are still slept
 //! (`test_util::with_backoff_clock`).
+//!
+//! It also keeps the wall clock an HTTP-date `Retry-After` is counted from,
+//! which a test can fix under the same feature (`test_util::with_wall_clock`).
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// When a read's first attempt started.
 pub(crate) struct Started {
@@ -37,6 +40,35 @@ pub(crate) async fn sleep(wait: Duration) {
     #[cfg(feature = "test-util")]
     backoff::advance(wait);
     tokio::time::sleep(wait).await;
+}
+
+/// The wall clock an HTTP-date `Retry-After` is counted from: the system's,
+/// or the one a test fixed for the current scope.
+pub(crate) fn wall_now() -> SystemTime {
+    #[cfg(feature = "test-util")]
+    if let Some(now) = wall::now() {
+        return now;
+    }
+    SystemTime::now()
+}
+
+#[cfg(feature = "test-util")]
+pub(crate) mod wall {
+    use std::future::Future;
+    use std::time::SystemTime;
+
+    tokio::task_local! {
+        static NOW: SystemTime;
+    }
+
+    /// The wall time fixed for the current scope; `None` outside one.
+    pub(crate) fn now() -> Option<SystemTime> {
+        NOW.try_with(|now| *now).ok()
+    }
+
+    pub(crate) async fn scope<F: Future>(now: SystemTime, fut: F) -> F::Output {
+        NOW.scope(now, fut).await
+    }
 }
 
 #[cfg(feature = "test-util")]
