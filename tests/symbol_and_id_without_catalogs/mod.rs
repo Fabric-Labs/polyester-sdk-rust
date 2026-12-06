@@ -1,8 +1,8 @@
-//! A read given both a market name and a market ID, by a client whose
-//! catalogs are not loaded, is refused before sending: nothing can say the
-//! two name the same market, and sending the ID alone used to answer with
-//! another market's data. With the catalogs loaded, a matching pair is sent
-//! and a conflicting one refused, as before.
+//! A read or order-book subscription given both a market name and a market
+//! ID, by a client whose catalogs are not loaded, is refused before sending:
+//! nothing can say the two name the same market, and sending the ID alone
+//! used to answer with another market's data. With the catalogs loaded, a
+//! matching pair is sent and a conflicting one refused, as before.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa::Message as _;
@@ -10,6 +10,7 @@ use polyester::models::{
     GetCandlesOpts, GetIndexPriceCandlesOpts, GetTradesOpts, ListOrderHistoryOpts,
 };
 use polyester::proto::orders::v1::{GetOrderHistoryRequest, GetOrderHistoryResponse};
+use polyester::services::CreateSubscriptionOptions;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error};
 use serde_json::json;
@@ -103,6 +104,30 @@ async fn name_and_id_without_catalogs_are_refused_before_sending() {
         .await
         .expect_err("get_candles_with");
     assert_unchecked_pair("get_candles_with", err);
+
+    let err = client
+        .market_data
+        .get_candles_columns(GetCandlesOpts {
+            symbol: symbol.clone(),
+            symbol_id,
+            timeframe: "1m".into(),
+            ..Default::default()
+        })
+        .await
+        .expect_err("get_candles_columns");
+    assert_unchecked_pair("get_candles_columns", err);
+
+    let err = client
+        .orderbook
+        .create_subscription(CreateSubscriptionOptions {
+            symbol: symbol.clone().unwrap(),
+            symbol_id,
+            ..Default::default()
+        })
+        .await
+        .err()
+        .expect("orderbook.create_subscription");
+    assert_unchecked_pair("orderbook.create_subscription", err);
 
     let err = client
         .market_data

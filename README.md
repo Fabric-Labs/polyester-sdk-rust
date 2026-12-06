@@ -577,13 +577,13 @@ Public methods may still accept display `symbol` strings. Connect is
 `symbol_id`-only except `GetSpotConfig` (which still returns both `symbol`
 and `symbol_id`). The SDK trims display symbols, resolves them through the
 hydrated catalog, and fails closed on unknown values. It does not forward raw
-symbol strings onto Connect fields that no longer exist. A read that takes
+symbol strings onto Connect fields that no longer exist. The reads that take
 both a `symbol` and a `symbol_id` (`market_data.get_trades_with`,
-`get_candles_with`, `get_index_price_candles_with`,
-`orders.list_history_with`) refuses a name and an ID for different markets
-with `Error::Validation` before sending. Without loaded catalogs it cannot
-check them, so it refuses any name given with an ID: pass one of them, or
-load the catalogs. Optional ListOpen
+`get_candles_with`, `get_candles_columns`, `get_index_price_candles_with`,
+`orders.list_history_with`), and `orderbook.create_subscription`, refuse a
+name and an ID for different markets with `Error::Validation` before
+sending. Without loaded catalogs they cannot check them, so they refuse any
+name given with an ID: pass one of them, or load the catalogs. Optional ListOpen
 limits reject an explicit `Some(0)`; other zero-means-default proto limits
 pass `0` through as the server default.
 

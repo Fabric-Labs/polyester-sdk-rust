@@ -7896,7 +7896,7 @@ async fn orderbook_unknown_matching_selectors_require_catalogs() {
     let Err(polyester::Error::Validation(message)) = result else {
         panic!("expected hydration validation")
     };
-    assert!(message.contains("wait_for_catalogs"), "{message}");
+    assert!(message.contains("load the catalogs"), "{message}");
 }
 
 #[tokio::test]

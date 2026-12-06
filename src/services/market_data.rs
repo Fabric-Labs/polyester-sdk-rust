@@ -1294,6 +1294,13 @@ impl OrderbookService {
                 "orderbook symbol {symbol:?} does not match symbol_id {symbol_id}"
             )));
         }
+        if opts.symbol_id.is_some() {
+            self.ctx.catalogs.require_symbol_matches_id(
+                Some(&symbol),
+                symbol_id,
+                "orderbook subscription",
+            )?;
+        }
         if symbol.trim().is_empty() {
             // Selected by symbol_id alone: the catalog names the pair, whose
             // quantity scale decodes the levels.
