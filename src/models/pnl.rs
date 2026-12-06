@@ -24,6 +24,14 @@
 //! closed figures, so show `closed_trades_as_of` beside the win rate. A
 //! count of `Some(0)` with its timestamp means the account had no
 //! qualifying close; `None` means the figure is not available.
+//!
+//! For daily figures, the timestamps are on each
+//! [`DailyProfitAndLossPage`] and can differ between pages. The
+//! [`crate::services::ProfitAndLossService::daily`] stream yields the days
+//! only, without them: to show a day's win rate with its
+//! `closed_trades_as_of`, page with
+//! [`crate::services::ProfitAndLossService::list_daily`] and read the
+//! timestamps of the page the day came from.
 
 use buffa_types::google::protobuf::Timestamp;
 use std::time::SystemTime;
@@ -235,7 +243,9 @@ pub struct DailyProfitAndLoss {
 
 /// One page of days ([`crate::services::ProfitAndLossService::list_daily`]),
 /// oldest first. Every day of the range is listed, days without activity
-/// included.
+/// included. `as_of` and `closed_trades_as_of` hold for this page's days
+/// and can change on the next page;
+/// [`crate::services::ProfitAndLossService::daily`] does not yield them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DailyProfitAndLossPage {
     pub days: Vec<DailyProfitAndLoss>,

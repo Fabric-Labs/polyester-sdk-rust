@@ -278,7 +278,9 @@ impl ProfitAndLossService {
     /// One page of the account's PnL per UTC day, oldest first
     /// (`ListDailyProfitAndLoss`). Every day of the range is listed, days
     /// without activity included. Pass the page's `next_page_token` to
-    /// continue, or read every day with [`Self::daily`].
+    /// continue, or read every day with [`Self::daily`]. The page's `as_of`
+    /// and `closed_trades_as_of` hold for its days only: the next page can
+    /// carry later ones.
     ///
     /// Refused before sending: a missing `start_time` or `end_time`, a bound
     /// that is not 00:00 UTC of a day, an end not after the start or more
@@ -304,6 +306,13 @@ impl ProfitAndLossService {
     /// Every day of `opts` from `opts.page_token` (or the first day) on,
     /// oldest first, fetching pages as the stream is polled. The stream ends
     /// at the first error.
+    ///
+    /// The stream yields the days only. Each page's `as_of` and
+    /// `closed_trades_as_of` are dropped, and they can change from one page
+    /// to the next. An app that shows how fresh the figures are, such as
+    /// `closed_trades_as_of` beside a day's `win_rate_pct`, pages with
+    /// [`Self::list_daily`] instead and reads the timestamps of the page each
+    /// day came from.
     pub fn daily(
         &self,
         opts: ListDailyProfitAndLossOptions,
