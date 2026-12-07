@@ -290,7 +290,7 @@ async fn dust_quote_sends_the_selected_sources() {
 #[tokio::test]
 async fn dust_refusal_with_its_sources_reads_dust_not_eligible() {
     let b64 = |bytes: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(bytes);
-    let message = "dust sources not eligible: asset 7 (tradable), asset 9 (no_balance)";
+    let message = "selected balances do not convert as dust: asset ids 7, 9";
     let body = json!({
         "code": "failed_precondition",
         "message": message,
@@ -346,6 +346,10 @@ async fn dust_refusal_with_its_sources_reads_dust_not_eligible() {
         "{err:?}"
     );
     assert!(!err.is_retryable(), "{err:?}");
-    assert!(err.to_string().contains("asset 7"), "{err}");
-    assert!(err.to_string().contains("asset 9"), "{err}");
+    // The contract's whole message comes through, after the Connect code the
+    // SDK puts before it.
+    assert!(
+        matches!(&err, Error::Api { message: got, .. } if got.ends_with(message)),
+        "{err:?}"
+    );
 }

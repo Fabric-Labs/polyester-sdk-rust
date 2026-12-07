@@ -1471,9 +1471,7 @@ impl TriggersService {
 
     /// Create a trigger. Prices/qty must be `Price` / `Quantity` wrappers.
     ///
-    /// A trigger on a disabled or halted pair is refused with
-    /// `ERROR_CODE_PAIR_DISABLED` or `ERROR_CODE_MARKET_HALTED`. A
-    /// stop-loss or take-profit with a market child whose protection price at
+    /// A stop-loss or take-profit with a market child whose protection price at
     /// its trigger price is not a positive price, such as a sell whose
     /// `max_slippage_ticks` is at or above its trigger price, is refused at
     /// creation with `ERROR_CODE_MAX_SLIPPAGE_INVALID`, for a sell as for a

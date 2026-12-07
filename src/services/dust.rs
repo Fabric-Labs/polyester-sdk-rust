@@ -125,9 +125,8 @@ impl DustConversionService {
     /// selected balances, every one a source; when the payout rounds to zero
     /// it has no `quote_id`, as without a selection. When any selected
     /// balance does not convert, the whole quote is refused with
-    /// `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message names every refused
-    /// asset ID (`no_balance` for an asset the account holds no available
-    /// Trading balance of). The per-balance reasons
+    /// `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message names the refused asset
+    /// IDs. The per-balance reasons
     /// (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API
     /// error; read the refused IDs from the message.
     pub async fn quote_selected(

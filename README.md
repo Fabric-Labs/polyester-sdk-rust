@@ -106,7 +106,8 @@ than failing), `READ_GUARD_SIGNER_STATUS` for `guard_signer.get_status`, and
 `READ_STATEMENTS` for the statement exports (`statements.create_export`,
 `get_export`, `list_exports`, `cancel_export` and `get_export_download_url`;
 `READ_BALANCES` does not grant it), `CONVERT_DUST` for
-`dust.quote`, `dust.convert`, `dust.get_conversion` and `dust.list_conversions`,
+`dust.quote`, `dust.quote_selected`, `dust.convert`, `dust.get_conversion` and
+`dust.list_conversions`,
 and `READ_FUNDING_FLOWS` for `lifecycle.list_account_flows` and
 `lifecycle.get_account_flow`. A key scoped to the main
 account also needs `READ_ADDRESS_BOOK` (or `MANAGE_ADDRESS_BOOK`) for the main
@@ -2095,8 +2096,7 @@ for leg in &batch.legs {
   selected, and the quote then lists, prices and pays only the selected
   balances. When any selected balance does not convert, the whole quote is
   refused with `ERROR_CODE_DUST_NOT_ELIGIBLE`, and the error message names
-  every refused asset ID (`no_balance` for an asset the account holds no
-  available Trading balance of). The per-balance reasons
+  the refused asset IDs. The per-balance reasons
   (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API error;
   read the refused IDs from the message.
 
