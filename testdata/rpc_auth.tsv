@@ -26,6 +26,7 @@ procedure	access
 /ai.v1.AssistantService/SendMessage	signed
 /ai.v1.AssistantService/SetModelKey	signed
 /ai.v1.AssistantService/SetTelegramApprovalLimits	signed
+/ai.v1.AssistantService/SubmitUiToolResult	signed
 /ai.v1.AssistantService/WatchRun	signed
 /alerts.v1.PriceAlertService/CancelAlert	signed
 /alerts.v1.PriceAlertService/CreateAlert	signed
@@ -207,6 +208,7 @@ procedure	access
 /rewards.v1.RewardCampaignService/AcknowledgeMyRewardAward	signed
 /rewards.v1.RewardCampaignService/ListMyRewardAwards	signed
 /rewards.v1.RewardCampaignService/SetMyRewardDestination	signed
+/strategies.v1.StrategiesService/AddBotFunds	signed
 /strategies.v1.StrategiesService/CreateStrategy	signed
 /strategies.v1.StrategiesService/DeleteStrategy	signed
 /strategies.v1.StrategiesService/DeployBot	signed
@@ -214,16 +216,21 @@ procedure	access
 /strategies.v1.StrategiesService/ForkStrategy	signed
 /strategies.v1.StrategiesService/GetBacktest	signed
 /strategies.v1.StrategiesService/GetBot	signed
+/strategies.v1.StrategiesService/GetBotFundingChange	signed
 /strategies.v1.StrategiesService/GetBotFundsReturn	signed
 /strategies.v1.StrategiesService/GetCommunityStrategy	public
+/strategies.v1.StrategiesService/GetCommunityStrategyFilm	public
 /strategies.v1.StrategiesService/GetDeployProposal	signed
 /strategies.v1.StrategiesService/GetDeployStatus	signed
 /strategies.v1.StrategiesService/GetStrategy	signed
+/strategies.v1.StrategiesService/GetStrategyFilm	signed
 /strategies.v1.StrategiesService/GetStrategyNotes	signed
 /strategies.v1.StrategiesService/GetStrategyReference	public
+/strategies.v1.StrategiesService/GetStrategyTemplateFilm	public
 /strategies.v1.StrategiesService/GetStrategyVersion	signed
 /strategies.v1.StrategiesService/ListBacktestTrades	signed
 /strategies.v1.StrategiesService/ListBacktests	signed
+/strategies.v1.StrategiesService/ListBotFundingChanges	signed
 /strategies.v1.StrategiesService/ListBotLogs	signed
 /strategies.v1.StrategiesService/ListBotVersions	signed
 /strategies.v1.StrategiesService/ListBots	signed
@@ -253,6 +260,7 @@ procedure	access
 /swap.quickswap.v1.QuickSwapBrokerService/GetQuickSwap	signed
 /swap.quickswap.v1.QuickSwapBrokerService/GetVault	signed
 /swap.quickswap.v1.QuickSwapBrokerService/InviteMember	signed
+/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity	signed
 /swap.quickswap.v1.QuickSwapBrokerService/ListKeys	signed
 /swap.quickswap.v1.QuickSwapBrokerService/ListMembers	signed
 /swap.quickswap.v1.QuickSwapBrokerService/ListMyBrokers	signed

@@ -2,8 +2,8 @@
 
 use super::limits::{
     DUST_CONVERSION_ID_MAX_LEN, DUST_PAGE_TOKEN_MAX_LEN, DUST_QUOTE_ID_MAX_LEN,
-    IDEMPOTENCY_KEY_MAX_LEN, LIST_DUST_CONVERSIONS_LIMIT_MAX, check_len, check_limit,
-    check_page_token,
+    DUST_QUOTE_SOURCES_MAX, IDEMPOTENCY_KEY_MAX_LEN, LIST_DUST_CONVERSIONS_LIMIT_MAX,
+    check_id_filter, check_len, check_limit, check_page_token,
 };
 use super::{ServiceContext, scope, unary};
 use crate::codecs::decode::{
@@ -26,9 +26,10 @@ use crate::transport::SharedTransport;
 /// conversion moves every source and credits the payout atomically, or moves
 /// nothing.
 ///
-/// A balance is dust when no open market accepts an order for it at the
-/// current index price and it is worth at most 10 USD; one conversion takes
-/// at most 20 balances worth at most 200 USD together; an account converts
+/// A balance is dust when it does not meet the estimated minimum of an
+/// immediate Market Sell on an open market at current index prices
+/// (`tradable` otherwise) and it is worth at most 10 USD; one conversion
+/// takes at most 20 balances worth at most 200 USD together; an account converts
 /// once every 6 hours (refused conversions excepted), and each target has a
 /// daily limit. The usual flow is [`Self::quote`], [`Self::convert`] within
 /// 30 seconds, then [`Self::get_conversion`] while the state is
@@ -44,7 +45,9 @@ use crate::transport::SharedTransport;
 /// `ERROR_CODE_DUST_PRICE_MOVED`, `ERROR_CODE_DUST_BALANCE_CHANGED`,
 /// `ERROR_CODE_DUST_NOT_ELIGIBLE`, `ERROR_CODE_DUST_CONVERSION_FAILED` and
 /// `ERROR_CODE_DUST_TARGET_UNAVAILABLE` mean quote again; they are final and
-/// not retryable as sent. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
+/// not retryable as sent. A refused selection of
+/// [`Self::quote_selected`] is `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message
+/// names the refused asset IDs. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
 /// 6 hours, or a conversion still processing) and
 /// `ERROR_CODE_DUST_DAILY_LIMIT` mean try much later and are not retryable;
 /// `ERROR_CODE_DUST_BUSY` is retryable shortly
@@ -96,11 +99,41 @@ impl DustConversionService {
     }
 
     /// Price the account's dust into `target_asset_id` (required, one of
-    /// [`DustBalances::targets`]). The quote is valid for 30 seconds and
-    /// reserves nothing; its `quote_id` is `None` when nothing converts.
+    /// [`DustBalances::targets`]): every eligible balance, the highest-valued
+    /// 20 first. The quote is valid for 30 seconds and reserves nothing; its
+    /// `quote_id` is `None` when nothing converts. To convert only some
+    /// balances, use [`Self::quote_selected`].
     pub async fn quote(
         &self,
         target_asset_id: u32,
+        subaccount_id: SubAccountScope,
+    ) -> Result<DustQuote> {
+        self.quote_selected(target_asset_id, &[], subaccount_id)
+            .await
+    }
+
+    /// Price only the balances of `source_asset_ids` into `target_asset_id`,
+    /// as [`Self::quote`] prices every eligible one: at most 20 distinct
+    /// positive asset IDs, sent in the order given. An empty selection is
+    /// [`Self::quote`]. More than 20 IDs, a repeated ID or ID 0 is refused
+    /// with [`Error::Validation`] before sending.
+    ///
+    /// A selected balance is judged by the same rules as without a
+    /// selection, except that the 20-balance limit applies to the selection
+    /// itself: a balance listed `source_limit` can be selected. The quote's
+    /// `balances`, `prices`, `gross_usd` and `payout` then cover only the
+    /// selected balances, every one a source; when the payout rounds to zero
+    /// it has no `quote_id`, as without a selection. When any selected
+    /// balance does not convert, the whole quote is refused with
+    /// `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message names every refused
+    /// asset ID (`no_balance` for an asset the account holds no available
+    /// Trading balance of). The per-balance reasons
+    /// (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API
+    /// error; read the refused IDs from the message.
+    pub async fn quote_selected(
+        &self,
+        target_asset_id: u32,
+        source_asset_ids: &[u32],
         subaccount_id: SubAccountScope,
     ) -> Result<DustQuote> {
         if target_asset_id == 0 {
@@ -108,9 +141,11 @@ impl DustConversionService {
                 "quote_dust_conversion target_asset_id is required",
             ));
         }
+        check_id_filter("source_asset_ids", source_asset_ids, DUST_QUOTE_SOURCES_MAX)?;
         let req = QuoteDustConversionRequest {
             subaccount_id: self.subaccount(subaccount_id)?,
             target_asset_id,
+            source_asset_ids: source_asset_ids.to_vec(),
             ..Default::default()
         };
         let client = self.client();

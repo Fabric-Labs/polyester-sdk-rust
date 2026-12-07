@@ -53,6 +53,12 @@ pub struct LifecycleFlowSummary {
     /// credited to Funding or Trading.
     pub lifecycle_reason: String,
     pub zipper_reason: Option<ZipperReasonDetails>,
+    /// The Zipper request of a deposit or withdrawal, to cross-reference the
+    /// two: an unsigned base-10 integer kept as the exact text sent, which
+    /// can pass 64 bits; `"0"` is request zero. `None` before the request is
+    /// observed and for a flow without one. Every flow read, transaction
+    /// lookup and flow update carries it.
+    pub zipper_request_id: Option<String>,
     /// How the selected account takes part in the flow, on a `list_flows` row
     /// of a list that selects an account and on every `list_account_flows`
     /// row and `get_account_flow` reply: `owner` (its deposit, withdrawal or

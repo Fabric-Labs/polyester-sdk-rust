@@ -417,7 +417,8 @@ impl TriggersService {
         )
     }
 
-    /// List triggers.
+    /// List triggers. `limit` is 1 to 1000, and 0 takes the default of 100;
+    /// above 1000 is refused before sending.
     ///
     /// Retries `unavailable` (HTTP 503) with the same request: right after a
     /// trigger change the server answers it until the change is readable,
@@ -1469,6 +1470,18 @@ impl TriggersService {
     }
 
     /// Create a trigger. Prices/qty must be `Price` / `Quantity` wrappers.
+    ///
+    /// A trigger on a disabled or halted pair is refused with
+    /// `ERROR_CODE_PAIR_DISABLED` or `ERROR_CODE_MARKET_HALTED`. A
+    /// stop-loss or take-profit with a market child whose protection price at
+    /// its trigger price is not a positive price, such as a sell whose
+    /// `max_slippage_ticks` is at or above its trigger price, is refused at
+    /// creation with `ERROR_CODE_MAX_SLIPPAGE_INVALID`, for a sell as for a
+    /// buy; it is never accepted only to fail when it fires. A market child
+    /// with no slippage cap of its own is protected by its pair's default for
+    /// its side (`defaultMarketSlippageBpsBuy` or
+    /// `defaultMarketSlippageBpsSell` of the pair in
+    /// [`crate::services::MarketDataService::get_spot_config`]).
     pub async fn create(&self, params: CreateTriggerParams) -> Result<TriggerMutationResult> {
         self.ctx.wait_for_catalogs().await?;
         let req = self.encode_create_params(&params)?;
@@ -1852,6 +1865,8 @@ impl TriggersService {
         trigger_mutation_from_modify(&resp)
     }
 
+    /// List trigger events. `limit` is 1 to 1000, and 0 takes the default of
+    /// 100; above 1000 is refused before sending.
     pub async fn list_events(
         &self,
         mut req: ListTriggerEventsRequest,

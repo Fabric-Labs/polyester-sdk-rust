@@ -245,6 +245,7 @@ fn flow_summary_from_proto(operation: &str, msg: &FlowSummaryView) -> Result<Lif
         smart_account_address: msg.smart_account_address.clone(),
         lifecycle_reason: lifecycle_reason_label(&msg.lifecycle_reason),
         zipper_reason: msg.zipper_reason.as_option().map(zipper_reason_from_proto),
+        zipper_request_id: msg.zipper_request_id.clone(),
         participation: flow_participation_label(&msg.participation),
         source_address: msg.source_address.clone(),
         destination_address: msg.destination_address.clone(),
@@ -320,6 +321,7 @@ fn flow_tx_match_from_proto(msg: &FlowTxMatchView) -> Result<LifecycleFlowSummar
         smart_account_address: msg.smart_account_address.clone(),
         lifecycle_reason: lifecycle_reason_label(&msg.lifecycle_reason),
         zipper_reason: msg.zipper_reason.as_option().map(zipper_reason_from_proto),
+        zipper_request_id: msg.zipper_request_id.clone(),
         // Transaction lookups do not report participation.
         participation: String::new(),
         source_address: msg.source_address.clone(),

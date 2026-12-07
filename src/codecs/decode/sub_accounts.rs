@@ -10,13 +10,15 @@ use crate::errors::Result as SdkResult;
 use crate::models::{
     AccountActivityEvent, AccountActivityList, ActivityAccountDetails, ActivityActor,
     ActivityActorKind, ActivityAllowlistAction, ActivityApiKeyDetails, ActivityApiKeyKind,
-    ActivityBrokerAllowlistDetails, ActivityBrokerRole, ActivityChange, ActivityDestinationDetails,
-    ActivityDetails, ActivityElevatedAction, ActivityInviteDetails, ActivityItem, ActivityItemId,
-    ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails, ActivitySecurityDetails,
-    ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod, ActivitySubaccountDetails,
-    ActivitySystemReason, GetSubaccountResult, SubAccount, SubAccountActivityEvent,
-    SubAccountActivityList, SubAccountInvite, SubAccountInvitesList, SubAccountMember,
-    SubAccountMembersList, SubAccountsList,
+    ActivityAutoWithdrawDestination, ActivityAutoWithdrawRuleDetails,
+    ActivityBridgeDepositsDetails, ActivityBrokerAllowlistDetails, ActivityBrokerRole,
+    ActivityChainConfirmation, ActivityChange, ActivityDestinationDetails, ActivityDetails,
+    ActivityElevatedAction, ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem,
+    ActivityItemId, ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails,
+    ActivitySecurityDetails, ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
+    ActivitySubaccountDetails, ActivitySystemReason, ActivityWhitelistDetails, GetSubaccountResult,
+    SubAccount, SubAccountActivityEvent, SubAccountActivityList, SubAccountInvite,
+    SubAccountInvitesList, SubAccountMember, SubAccountMembersList, SubAccountsList,
 };
 use crate::proto::auth::v1 as pb;
 use crate::proto::auth::v1::{
@@ -375,6 +377,10 @@ fn activity_system_reason(
             ActivitySystemReason::BrokerAllowlistChangeReconciling
         }
         Some(P::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED) => ActivitySystemReason::StrategyBotStopped,
+        Some(P::ACTIVITY_SYSTEM_CHAIN_CONFIRMED) => ActivitySystemReason::ChainConfirmed,
+        Some(P::ACTIVITY_SYSTEM_AUTO_WITHDRAW_RULE_PAUSED) => {
+            ActivitySystemReason::AutoWithdrawRulePaused
+        }
         None => ActivitySystemReason::Unknown(value.to_i32()),
     })
 }
@@ -583,7 +589,60 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
             challenge_purpose: d.challenge_purpose,
             recovery_codes_rotated: d.recovery_codes_rotated,
         }),
+        Kind::GuardSigner(d) => ActivityDetails::GuardSigner(ActivityGuardSignerDetails {
+            signer_address: d.signer_address.clone(),
+            previous_signer_address: d.previous_signer_address.clone(),
+            chain: chain_confirmation(&d.chain),
+        }),
+        Kind::Whitelist(d) => ActivityDetails::Whitelist(ActivityWhitelistDetails {
+            address: d.address.clone(),
+            destination_chain_id: d.destination_chain_id,
+            required: bool_change(&d.required),
+            chain: chain_confirmation(&d.chain),
+        }),
+        Kind::AutoWithdrawRule(d) => {
+            ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
+                version: uint_change(&d.version),
+                enabled: bool_change(&d.enabled),
+                destinations_added: d
+                    .destinations_added
+                    .iter()
+                    .map(auto_withdraw_destination)
+                    .collect(),
+                destinations_removed: d
+                    .destinations_removed
+                    .iter()
+                    .map(auto_withdraw_destination)
+                    .collect(),
+                schedule_changed: d.schedule_changed,
+                limits_changed: d.limits_changed,
+                pause_asset_id: d.pause_asset_id,
+                pause_reason: d.pause_reason.clone(),
+            })
+        }
+        Kind::BridgeDeposits(d) => ActivityDetails::BridgeDeposits(ActivityBridgeDepositsDetails {
+            chain: chain_confirmation(&d.chain),
+        }),
     })
+}
+
+fn chain_confirmation(
+    msg: &buffa::MessageField<pb::ActivityChainConfirmation>,
+) -> Option<ActivityChainConfirmation> {
+    msg.as_option().map(|c| ActivityChainConfirmation {
+        transaction_hash: c.transaction_hash.clone(),
+        block_time: optional_time(&c.block_time),
+    })
+}
+
+fn auto_withdraw_destination(
+    msg: &pb::ActivityAutoWithdrawDestination,
+) -> ActivityAutoWithdrawDestination {
+    ActivityAutoWithdrawDestination {
+        asset_id: msg.asset_id,
+        destination_chain_id: msg.destination_chain_id,
+        destination_address: msg.destination_address.clone(),
+    }
 }
 
 /// The actor, item and details of an event, as both activity reads decode
@@ -877,6 +936,62 @@ mod tests {
         assert_eq!(result.next_page_token, "n");
     }
 
+    /// The security categories and actions of devnet 0.94.3 read as their
+    /// own labels on both feeds, never as `unknown(<n>)`.
+    #[test]
+    fn security_categories_and_actions_read_their_labels() {
+        let events = [
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_GUARD_SIGNER,
+                ActivityEventAction::ACTIVITY_ACTION_EXPORTED,
+                "guard_signer:exported",
+            ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_WITHDRAW_WHITELIST,
+                ActivityEventAction::ACTIVITY_ACTION_ADDED,
+                "withdraw_whitelist:added",
+            ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_INTERNAL_TRANSFER_WHITELIST,
+                ActivityEventAction::ACTIVITY_ACTION_REMOVED,
+                "internal_transfer_whitelist:removed",
+            ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE,
+                ActivityEventAction::ACTIVITY_ACTION_DISABLED,
+                "auto_withdraw_rule:disabled",
+            ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_BRIDGE_DEPOSITS,
+                ActivityEventAction::ACTIVITY_ACTION_ENABLED,
+                "bridge_deposits:enabled",
+            ),
+        ];
+        let proto = |kind: ActivityEntityKind, action: ActivityEventAction| ActivityEvent {
+            created_at: Timestamp {
+                seconds: 1_796_000_000,
+                ..Default::default()
+            }
+            .into(),
+            entity_kind: kind.into(),
+            event_action: action.into(),
+            ..Default::default()
+        };
+        let account = account_activity_list_from_proto(&ListAccountActivityResponse {
+            events: events.iter().map(|(k, a, _)| proto(*k, *a)).collect(),
+            ..Default::default()
+        })
+        .unwrap();
+        let subaccount = subaccount_activity_list_from_proto(&ListSubaccountEventsResponse {
+            events: events.iter().map(|(k, a, _)| proto(*k, *a)).collect(),
+            ..Default::default()
+        });
+        for (i, (_, _, want)) in events.iter().enumerate() {
+            assert_eq!(account.events[i].event_type, *want);
+            assert_eq!(subaccount.events[i].event_type, *want);
+        }
+    }
+
     #[test]
     fn invite_direction_from_label_validates() {
         assert_eq!(
@@ -1014,12 +1129,14 @@ mod activity_tests {
     use super::*;
     use crate::models::{
         ActivityAccountDetails, ActivityActor, ActivityActorKind, ActivityAllowlistAction,
-        ActivityApiKeyDetails, ActivityApiKeyKind, ActivityBrokerAllowlistDetails,
-        ActivityBrokerRole, ActivityChange, ActivityDestinationDetails, ActivityDetails,
-        ActivityElevatedAction, ActivityInviteDetails, ActivityItem, ActivityItemId,
+        ActivityApiKeyDetails, ActivityApiKeyKind, ActivityAutoWithdrawDestination,
+        ActivityAutoWithdrawRuleDetails, ActivityBridgeDepositsDetails,
+        ActivityBrokerAllowlistDetails, ActivityBrokerRole, ActivityChainConfirmation,
+        ActivityChange, ActivityDestinationDetails, ActivityDetails, ActivityElevatedAction,
+        ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem, ActivityItemId,
         ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails, ActivitySecurityDetails,
         ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
-        ActivitySubaccountDetails, ActivitySystemReason,
+        ActivitySubaccountDetails, ActivitySystemReason, ActivityWhitelistDetails,
     };
     use crate::proto::auth::v1 as pb;
     use buffa::EnumValue;
@@ -1229,6 +1346,14 @@ mod activity_tests {
             (
                 pb::ActivitySystemReason::ACTIVITY_SYSTEM_STRATEGY_BOT_STOPPED,
                 ActivitySystemReason::StrategyBotStopped,
+            ),
+            (
+                pb::ActivitySystemReason::ACTIVITY_SYSTEM_CHAIN_CONFIRMED,
+                ActivitySystemReason::ChainConfirmed,
+            ),
+            (
+                pb::ActivitySystemReason::ACTIVITY_SYSTEM_AUTO_WITHDRAW_RULE_PAUSED,
+                ActivitySystemReason::AutoWithdrawRulePaused,
             ),
         ] {
             assert_eq!(
@@ -1831,6 +1956,187 @@ mod activity_tests {
                 })
             );
         }
+    }
+
+    fn chain(
+        hash: &str,
+        seconds: i64,
+        nanos: i32,
+    ) -> buffa::MessageField<pb::ActivityChainConfirmation> {
+        pb::ActivityChainConfirmation {
+            transaction_hash: hash.into(),
+            block_time: ts(seconds, nanos),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    const TX: &str = "0x8f3c1b2a4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8";
+
+    #[test]
+    fn guard_signer_details_read_every_field() {
+        assert_eq!(
+            details(pb::activity_details::Kind::GuardSigner(Box::new(
+                pb::ActivityGuardSignerDetails {
+                    signer_address: "0x1111111111111111111111111111111111111111".into(),
+                    previous_signer_address: "0x2222222222222222222222222222222222222222".into(),
+                    chain: chain(TX, 1_796_000_000, 123_456_789),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::GuardSigner(ActivityGuardSignerDetails {
+                signer_address: "0x1111111111111111111111111111111111111111".into(),
+                previous_signer_address: "0x2222222222222222222222222222222222222222".into(),
+                chain: Some(ActivityChainConfirmation {
+                    transaction_hash: TX.into(),
+                    block_time: Some(stamp(1_796_000_000, 123_456_789)),
+                }),
+            })
+        );
+        // A signer created or exported has no confirming transaction.
+        assert_eq!(
+            details(pb::activity_details::Kind::GuardSigner(Box::new(
+                pb::ActivityGuardSignerDetails {
+                    signer_address: "0x1111111111111111111111111111111111111111".into(),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::GuardSigner(ActivityGuardSignerDetails {
+                signer_address: "0x1111111111111111111111111111111111111111".into(),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn whitelist_details_read_every_field() {
+        assert_eq!(
+            details(pb::activity_details::Kind::Whitelist(Box::new(
+                pb::ActivityWhitelistDetails {
+                    address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(),
+                    destination_chain_id: 3,
+                    chain: chain(TX, 1_796_000_100, 0),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::Whitelist(ActivityWhitelistDetails {
+                address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(),
+                destination_chain_id: 3,
+                required: None,
+                chain: Some(ActivityChainConfirmation {
+                    transaction_hash: TX.into(),
+                    block_time: Some(stamp(1_796_000_100, 0)),
+                }),
+            })
+        );
+        // A requirement change names no address, only the before and after.
+        assert_eq!(
+            details(pb::activity_details::Kind::Whitelist(Box::new(
+                pb::ActivityWhitelistDetails {
+                    required: bool_change(false, true),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::Whitelist(ActivityWhitelistDetails {
+                required: Some(ActivityChange {
+                    from: false,
+                    to: true
+                }),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn auto_withdraw_rule_details_read_every_field() {
+        let destination = |asset_id, chain_id, address: &str| pb::ActivityAutoWithdrawDestination {
+            asset_id,
+            destination_chain_id: chain_id,
+            destination_address: address.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            details(pb::activity_details::Kind::AutoWithdrawRule(Box::new(
+                pb::ActivityAutoWithdrawRuleDetails {
+                    version: uint_change(0, 1),
+                    enabled: bool_change(false, true),
+                    destinations_added: vec![
+                        destination(2, 1, "0xaaaa"),
+                        destination(5, 8453, "0xbbbb")
+                    ],
+                    destinations_removed: vec![destination(2, 1, "0xcccc")],
+                    schedule_changed: true,
+                    limits_changed: true,
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
+                version: Some(ActivityChange { from: 0, to: 1 }),
+                enabled: Some(ActivityChange {
+                    from: false,
+                    to: true
+                }),
+                destinations_added: vec![
+                    ActivityAutoWithdrawDestination {
+                        asset_id: 2,
+                        destination_chain_id: 1,
+                        destination_address: "0xaaaa".into(),
+                    },
+                    ActivityAutoWithdrawDestination {
+                        asset_id: 5,
+                        destination_chain_id: 8453,
+                        destination_address: "0xbbbb".into(),
+                    },
+                ],
+                destinations_removed: vec![ActivityAutoWithdrawDestination {
+                    asset_id: 2,
+                    destination_chain_id: 1,
+                    destination_address: "0xcccc".into(),
+                }],
+                schedule_changed: true,
+                limits_changed: true,
+                pause_asset_id: 0,
+                pause_reason: String::new(),
+            })
+        );
+        // A rule that paused itself keeps its version and enabled state, and
+        // names the asset and the reason.
+        assert_eq!(
+            details(pb::activity_details::Kind::AutoWithdrawRule(Box::new(
+                pb::ActivityAutoWithdrawRuleDetails {
+                    pause_asset_id: 2,
+                    pause_reason: "destination_not_whitelisted".into(),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
+                pause_asset_id: 2,
+                pause_reason: "destination_not_whitelisted".into(),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn bridge_deposits_details_read_the_confirmation() {
+        assert_eq!(
+            details(pb::activity_details::Kind::BridgeDeposits(Box::new(
+                pb::ActivityBridgeDepositsDetails {
+                    chain: chain(TX, 1_796_000_200, 5),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::BridgeDeposits(ActivityBridgeDepositsDetails {
+                chain: Some(ActivityChainConfirmation {
+                    transaction_hash: TX.into(),
+                    block_time: Some(stamp(1_796_000_200, 5)),
+                }),
+            })
+        );
+        assert_eq!(
+            details(pb::activity_details::Kind::BridgeDeposits(Box::default())),
+            ActivityDetails::BridgeDeposits(ActivityBridgeDepositsDetails { chain: None })
+        );
     }
 
     /// Times keep the contract's full precision: two expiries within the

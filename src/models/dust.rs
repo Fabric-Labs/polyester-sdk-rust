@@ -15,14 +15,25 @@ pub struct DustBalance {
     /// holds), exact at 18 decimals.
     pub amount: AssetAmount,
     /// Whether the balance converts, as a lowercase label: `eligible`,
-    /// `target_asset`, `tradable` (sell or spend it instead),
-    /// `above_value_limit` (worth more than 10 USD), `no_price`,
-    /// `unsupported_asset` or `source_limit` (one conversion takes at most
-    /// 20 balances; it waits for the next). Empty when unset, `UNKNOWN(<n>)`
-    /// for a value this SDK does not know.
+    /// `target_asset`, `tradable` (it meets the estimated minimum of an
+    /// immediate Market Sell on an open market, at the market's default sell
+    /// slippage, tick, step and minimums and current index prices; the live
+    /// bid or a recent trade can give a higher or lower minimum: sell or
+    /// spend it instead), `above_value_limit` (worth more than 10 USD),
+    /// `no_price` (the balance's own asset has no current USD index price; a
+    /// missing price on another market does not block a conversion),
+    /// `unsupported_asset`, `source_limit` (one conversion takes at most 20
+    /// balances, the highest-valued first; it waits for the next, or can be
+    /// selected with
+    /// [`crate::services::DustConversionService::quote_selected`]) or
+    /// `no_balance` (the account holds no available Trading balance of a
+    /// selected asset; only a refused selection names it, and balance lists
+    /// never carry it). Empty when unset, `UNKNOWN(<n>)` for a value this SDK
+    /// does not know.
     pub eligibility: String,
     /// The balance's USD value at 18 decimals, rounded down; `None` when the
-    /// asset has no current price (never valued at zero).
+    /// asset has no current price (never valued at zero). Every priced
+    /// balance carries it, the target's included.
     pub usd_value: Option<AssetAmount>,
 }
 
@@ -44,8 +55,9 @@ pub struct DustBalances {
     /// The payout they would bring now, in the target asset at 18 decimals,
     /// after the fee.
     pub payout: AssetAmount,
-    /// Whether the target can be paid now. When false, a quote is refused
-    /// with `ERROR_CODE_DUST_TARGET_UNAVAILABLE`.
+    /// Whether the target can be paid now; false for a target without a
+    /// current USD index price. When false, a quote is refused with
+    /// `ERROR_CODE_DUST_TARGET_UNAVAILABLE`.
     pub target_available: bool,
 }
 
@@ -65,7 +77,8 @@ pub struct DustAssetPrice {
 }
 
 /// A dust conversion quote, valid for 30 seconds, from
-/// [`crate::services::DustConversionService::quote`].
+/// [`crate::services::DustConversionService::quote`] or
+/// [`crate::services::DustConversionService::quote_selected`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct DustQuote {
     /// The quote to convert with
@@ -86,7 +99,8 @@ pub struct DustQuote {
     /// down to the target's quantity precision.
     pub payout: AssetAmount,
     /// Every nonzero available Trading balance, sources and others, in asset
-    /// ID order.
+    /// ID order. For a quote of selected balances, only those, every one a
+    /// source; `gross_usd`, `payout` and `prices` then cover only them.
     pub balances: Vec<DustBalance>,
     /// Prices of the sources and the target, in asset ID order.
     pub prices: Vec<DustAssetPrice>,

@@ -29,6 +29,7 @@ fn notice_label(notice: &buffa::EnumValue<ProfitAndLossNotice>) -> String {
         Some(N::PROFIT_AND_LOSS_NOTICE_EQUITY_UNAVAILABLE) => "equity_unavailable",
         Some(N::PROFIT_AND_LOSS_NOTICE_FLOW_UNVALUED) => "flow_unvalued",
         Some(N::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS) => "sharpe_insufficient_days",
+        Some(N::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE) => "sharpe_zero_variance",
         Some(N::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE) => {
             "closed_trade_coverage_unavailable"
         }
@@ -339,7 +340,7 @@ mod tests {
                     .into(),
                 ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION
                     .into(),
-                buffa::EnumValue::from(10),
+                buffa::EnumValue::from(11),
             ],
             ..Default::default()
         });
@@ -348,7 +349,7 @@ mod tests {
             vec![
                 "closed_trade_coverage_unavailable",
                 "closed_trades_pending_publication",
-                "unknown(10)"
+                "unknown(11)"
             ]
         );
         // No closed figures before the first publication: every count, the
@@ -358,6 +359,38 @@ mod tests {
         assert_eq!(stats.win_rate_pct, None);
         assert_eq!(stats.closed_trades_as_of, None);
         assert_eq!(stats.sharpe_days, 0);
+    }
+
+    /// A full sample of identical daily returns has no Sharpe ratio: the
+    /// notice reads its own label, `sharpe` stays absent (never `"0"`) and
+    /// `sharpe_days` keeps the sample's size, on the statistics and on a day.
+    #[test]
+    fn sharpe_zero_variance_notice_reads_its_label() {
+        let stats = trading_statistics_from_proto(&GetTradingStatisticsResponse {
+            sharpe: None,
+            sharpe_days: 30,
+            notices: vec![ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE.into()],
+            ..Default::default()
+        });
+        assert_eq!(stats.notices, vec!["sharpe_zero_variance"]);
+        assert_eq!(stats.sharpe, None);
+        assert_eq!(stats.sharpe_days, 30);
+
+        let page = daily_profit_and_loss_page_from_proto(&ListDailyProfitAndLossResponse {
+            days: vec![ProtoDailyProfitAndLoss {
+                day: ts(86_400),
+                sharpe: None,
+                sharpe_days: 14,
+                notices: vec![
+                    ProfitAndLossNotice::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE.into(),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        assert_eq!(page.days[0].notices, vec!["sharpe_zero_variance"]);
+        assert_eq!(page.days[0].sharpe, None);
+        assert_eq!(page.days[0].sharpe_days, 14);
     }
 
     #[test]
