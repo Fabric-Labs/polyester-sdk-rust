@@ -391,8 +391,12 @@ struct Subscription {
     /// The last connection state consumers were told about.
     state: State,
     /// The last stale report consumers were told about, until they are told
-    /// the view caught up.
+    /// the view caught up. A resume keeps it: only the new subscription's
+    /// frames say whether it still holds.
     stale: Option<OrdersStale>,
+    /// The current server subscription sent an Unavailable, so its Ready does
+    /// not clear the stale report.
+    unavailable: bool,
     /// The current server subscription reached its read boundary (`ready`).
     ready: bool,
     /// Subscribe attempts since the subscription last delivered data; drives retry backoff.
@@ -639,6 +643,7 @@ impl Actor {
                 orders: None,
                 state: State::Pending,
                 stale: None,
+                unavailable: false,
                 ready: false,
                 retries: 0,
                 retry_at: None,
@@ -1061,21 +1066,16 @@ impl Actor {
                 s.sub = msg.sub.clone();
                 s.seq = 0;
                 s.ready = false;
+                // A stale report stays until this subscription says otherwise:
+                // it re-sends an Unavailable that still holds before its Ready.
+                s.unavailable = false;
                 s.confirmed = true;
                 s.ack_due = None;
                 let connected = s.state != State::Connected;
                 s.state = State::Connected;
-                // A new subscription reports Unavailable itself if its view is still behind.
-                let cleared = s.stale.take().is_some();
                 self.by_sub.insert(msg.sub.clone(), request.account);
                 if connected {
                     self.deliver(request.account, PrivateOrdersEvent::Connected);
-                }
-                if cleared {
-                    self.deliver(
-                        request.account,
-                        PrivateOrdersEvent::Stale(OrdersStale::default()),
-                    );
                 }
                 return;
             }
@@ -1154,18 +1154,29 @@ impl Actor {
             // A resumed subscription on a quiet account delivers no data, only this.
             (Some(Frame::Ready(_)), _) => {
                 s.retries = 0;
-                if !std::mem::replace(&mut s.ready, true) {
+                let ready = !std::mem::replace(&mut s.ready, true);
+                // No Unavailable before Ready: the subscription's view is current.
+                let cleared = !s.unavailable && s.stale.take().is_some();
+                if ready {
                     self.deliver(account, PrivateOrdersEvent::Ready);
                 }
+                if cleared {
+                    self.deliver(account, PrivateOrdersEvent::Stale(OrdersStale::default()));
+                }
             }
+            // Each Unavailable carries the whole current report and replaces the last.
             (Some(Frame::Unavailable(unavailable)), _) => {
                 let stale = orders_stale_from_proto(unavailable);
-                s.stale = Some(stale.clone());
-                self.deliver(account, PrivateOrdersEvent::Stale(stale));
+                s.unavailable = true;
+                if s.stale.as_ref() != Some(&stale) {
+                    s.stale = Some(stale.clone());
+                    self.deliver(account, PrivateOrdersEvent::Stale(stale));
+                }
             }
             (Some(Frame::Available(_)), _) => {
-                s.stale = None;
-                self.deliver(account, PrivateOrdersEvent::Stale(OrdersStale::default()));
+                if s.stale.take().is_some() {
+                    self.deliver(account, PrivateOrdersEvent::Stale(OrdersStale::default()));
+                }
             }
             (Some(Frame::SubscribeExpiring(_)), _) => self.refresh(account),
             (Some(Frame::Unsubscribed(_)), _) => {
