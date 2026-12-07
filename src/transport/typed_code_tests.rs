@@ -1,0 +1,513 @@
+//! A REST problem's typed code reads as the same service's ConnectRPC detail
+//! does: the request path names the service, so a code two services share
+//! keeps the meaning it has for the service that answered.
+
+use super::*;
+use crate::errors::map_connect_error;
+
+fn rest(status: u16, code: &str, path: &str) -> Error {
+    let body = serde_json::json!({
+        "type": "https://polyester.dev/problems/x",
+        "title": "t",
+        "status": status,
+        "code": code,
+        "detail": "d",
+    })
+    .to_string();
+    let err = classify_failed_response(
+        StatusCode::from_u16(status).expect("status"),
+        true,
+        body.as_bytes(),
+        path,
+    )
+    .expect("a problem is classified");
+    map_connect_error(answered(err, status))
+}
+
+/// `err` with the HTTP status of its answer, as the transport records it.
+fn answered(mut err: ConnectError, status: u16) -> ConnectError {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(ANSWER_STATUS_HEADER, http::HeaderValue::from(status));
+    err.set_response_headers(headers);
+    err
+}
+
+fn connect(detail: ErrorDetail) -> Error {
+    map_connect_error(answered(
+        ConnectError::new(ErrorCode::Unavailable, "d").with_detail(detail),
+        503,
+    ))
+}
+
+/// The variant, code and flags an error reads with.
+fn reading(err: &Error) -> (String, Option<String>, bool, bool) {
+    let variant = format!("{err:?}");
+    let variant = variant
+        .split([' ', '{', '('])
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let code = match err {
+        Error::Api { code, .. } | Error::AdmissionUnavailable { code, .. } => Some(code.clone()),
+        Error::Server { code, .. } => code.clone(),
+        _ => None,
+    };
+    (
+        variant,
+        code,
+        err.mutation_outcome_unknown(),
+        err.is_retryable(),
+    )
+}
+
+fn detail<M: buffa::Message>(type_name: &str, message: &M) -> ErrorDetail {
+    ErrorDetail::from_message(type_name, message)
+}
+
+fn orders(code: &str) -> ErrorDetail {
+    use crate::proto::orders::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("orders.v1.ErrorDetail", &message)
+}
+
+fn withdraw(code: &str) -> ErrorDetail {
+    use crate::proto::chain::withdraw::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("chain.withdraw.v1.ErrorDetail", &message)
+}
+
+fn transfer(code: &str) -> ErrorDetail {
+    use crate::proto::transfer::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("transfer.v1.ErrorDetail", &message)
+}
+
+fn ledger(code: &str) -> ErrorDetail {
+    use crate::proto::ledger::read::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("ledger.read.v1.ErrorDetail", &message)
+}
+
+fn claims(code: &str) -> ErrorDetail {
+    use crate::proto::claims::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("claims.v1.ErrorDetail", &message)
+}
+
+fn market_overview(code: &str) -> ErrorDetail {
+    use crate::proto::marketoverview::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    detail("marketoverview.v1.ErrorDetail", &message)
+}
+
+fn alerts(code: &str) -> ErrorDetail {
+    use crate::proto::alerts::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(code).expect(code).into(),
+        ..Default::default()
+    };
+    detail("alerts.v1.ErrorDetail", &message)
+}
+
+fn notifications(code: &str) -> ErrorDetail {
+    use crate::proto::notifications::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(code).expect(code).into(),
+        ..Default::default()
+    };
+    detail("notifications.v1.ErrorDetail", &message)
+}
+
+fn swap(code: &str) -> ErrorDetail {
+    use crate::proto::swap::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(code).expect(code).into(),
+        ..Default::default()
+    };
+    detail("swap.v1.ErrorDetail", &message)
+}
+
+fn ai(code: &str) -> ErrorDetail {
+    use crate::proto::ai::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(code).expect(code).into(),
+        ..Default::default()
+    };
+    detail("ai.v1.ErrorDetail", &message)
+}
+
+fn strategies(code: &str) -> ErrorDetail {
+    use crate::proto::strategies::v1::{ErrorCode as Code, ErrorDetail as Detail};
+    let message = Detail {
+        code: Code::from_proto_name(code).expect(code).into(),
+        ..Default::default()
+    };
+    detail("strategies.v1.ErrorDetail", &message)
+}
+
+const CREATE_ORDER: &str = "/orders.v1.OrdersService/CreateOrder";
+const CREATE_TRIGGER: &str = "/triggers.v1.TriggersService/CreateTrigger";
+const GET_TRIGGER: &str = "/triggers.v1.TriggersService/GetTrigger";
+const WITHDRAW: &str = "/chain.withdraw.v1.WithdrawService/CreateTradingWithdraw";
+const TRANSFER: &str = "/transfer.v1.InternalTransferService/CreateInternalTransfer";
+const LEDGER: &str = "/ledger.read.v1.LedgerReadService/ListTransfers";
+const CLAIMS: &str = "/claims.v1.ClaimsService/ClaimDailyReward";
+const OVERVIEW: &str = "/marketoverview.v1.MarketOverviewService/GetMarketOverview";
+const ALERTS: &str = "/alerts.v1.PriceAlertService/CreatePriceAlert";
+const NOTIFICATIONS: &str = "/notifications.v1.NotificationService/ListNotifications";
+const SWAP: &str = "/swap.v1.SwapService/CreateSwap";
+const QUICKSWAP: &str = "/swap.quickswap.v1.QuickSwapService/CreateQuickSwap";
+const AI: &str = "/ai.v1.AssistantService/StartRun";
+const STRATEGIES: &str = "/strategies.v1.StrategiesService/ReturnBotFunds";
+
+/// A REST 503 problem whose code the path's service names reads as
+/// that service's ConnectRPC `unavailable` detail: the generic codes leave a
+/// write unknown, a code whose own status is unavailable is definite and
+/// retryable, the applied or misconfigured ones are final, and any other
+/// code keeps the reading `unavailable` gives it.
+#[test]
+fn rest_unavailable_problems_read_as_the_services_connect_detail() {
+    let cases = [
+        (CREATE_ORDER, "UNAVAILABLE", orders("UNAVAILABLE")),
+        (GET_TRIGGER, "UNAVAILABLE", orders("UNAVAILABLE")),
+        (CREATE_ORDER, "UPSTREAM_ERROR", orders("UPSTREAM_ERROR")),
+        (GET_TRIGGER, "UPSTREAM_ERROR", orders("UPSTREAM_ERROR")),
+        (
+            WITHDRAW,
+            "SERVICE_UNAVAILABLE",
+            withdraw("SERVICE_UNAVAILABLE"),
+        ),
+        (
+            TRANSFER,
+            "SERVICE_UNAVAILABLE",
+            transfer("SERVICE_UNAVAILABLE"),
+        ),
+        (SWAP, "SERVICE_UNAVAILABLE", swap("SERVICE_UNAVAILABLE")),
+        (AI, "SERVICE_UNAVAILABLE", ai("SERVICE_UNAVAILABLE")),
+        (
+            STRATEGIES,
+            "SERVICE_UNAVAILABLE",
+            strategies("SERVICE_UNAVAILABLE"),
+        ),
+        (ALERTS, "SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
+        (
+            NOTIFICATIONS,
+            "SERVICE_UNAVAILABLE",
+            notifications("SERVICE_UNAVAILABLE"),
+        ),
+        (CLAIMS, "SERVICE_UNAVAILABLE", claims("SERVICE_UNAVAILABLE")),
+        (
+            CLAIMS,
+            "CLAIM_PAYOUT_UNAVAILABLE",
+            claims("CLAIM_PAYOUT_UNAVAILABLE"),
+        ),
+        (LEDGER, "UPSTREAM_ERROR", ledger("UPSTREAM_ERROR")),
+        (
+            LEDGER,
+            "WALLET_RESOLUTION_UNAVAILABLE",
+            ledger("WALLET_RESOLUTION_UNAVAILABLE"),
+        ),
+        (OVERVIEW, "UNAVAILABLE", market_overview("UNAVAILABLE")),
+        (
+            OVERVIEW,
+            "UPSTREAM_ERROR",
+            market_overview("UPSTREAM_ERROR"),
+        ),
+        (
+            WITHDRAW,
+            "ACCOUNT_SHARD_UNAVAILABLE",
+            withdraw("ACCOUNT_SHARD_UNAVAILABLE"),
+        ),
+        (
+            WITHDRAW,
+            "CHAIN_METADATA_UNAVAILABLE",
+            withdraw("CHAIN_METADATA_UNAVAILABLE"),
+        ),
+        (
+            WITHDRAW,
+            "SUPPLY_UNAVAILABLE",
+            withdraw("SUPPLY_UNAVAILABLE"),
+        ),
+        (
+            TRANSFER,
+            "CAPITAL_VIEW_UNAVAILABLE",
+            transfer("CAPITAL_VIEW_UNAVAILABLE"),
+        ),
+        (
+            CREATE_ORDER,
+            "ACCOUNT_ROUTING_INVALID",
+            orders("ACCOUNT_ROUTING_INVALID"),
+        ),
+        (
+            CREATE_ORDER,
+            "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
+            orders("QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE"),
+        ),
+        (CREATE_ORDER, "PAIR_BACKLOGGED", orders("PAIR_BACKLOGGED")),
+    ];
+    for (path, code, detail) in cases {
+        let expected = reading(&connect(detail));
+        let case = format!("{path} {code}");
+        assert_eq!(reading(&rest(503, code, path)), expected, "{case}");
+    }
+}
+
+/// A REST 502 problem reads as it always did, with any code: an unknown
+/// outcome.
+#[test]
+fn rest_502_problem_stays_unknown() {
+    for (path, code) in [
+        (WITHDRAW, "ACCOUNT_SHARD_UNAVAILABLE"),
+        (CREATE_ORDER, "PAIR_BACKLOGGED"),
+        (ALERTS, "SERVICE_UNAVAILABLE"),
+    ] {
+        let err = rest(502, code, path);
+        assert!(err.mutation_outcome_unknown(), "{path} {code}: {err:?}");
+        assert!(!err.is_retryable(), "{path} {code}: {err:?}");
+    }
+}
+
+/// A code in the contract's form that this SDK doesn't know proves nothing
+/// at a 5xx: it could be a write that may have applied.
+#[test]
+fn unrecognised_rest_code_at_5xx_stays_unknown() {
+    for code in [
+        "TRIGGER_WRITE_VERSION_MISMATCH",
+        "SOME_FUTURE_CODE",
+        "ADDRESS_UNAVAILABLE",
+    ] {
+        for path in [WITHDRAW, TRANSFER, CREATE_ORDER, QUICKSWAP] {
+            for status in [503, 500] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+                assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+                assert!(!err.is_retryable(), "{case}: {err:?}");
+            }
+        }
+    }
+}
+
+/// `UNAVAILABLE` from a service with no such code of its own is the status
+/// echoed back, not a typed code: an unknown outcome.
+#[test]
+fn rest_unavailable_echo_stays_unknown() {
+    for path in ["/auth.v1.AuthService/Me", WITHDRAW, CLAIMS] {
+        let err = rest(503, "UNAVAILABLE", path);
+        assert!(err.mutation_outcome_unknown(), "{path}: {err:?}");
+        assert!(!err.is_retryable(), "{path}: {err:?}");
+    }
+}
+
+/// A REST 4xx (other than 401 and 403) whose code is in the contract's form
+/// but newer than this SDK is a definite refusal that keeps the code as sent:
+/// a version or ID mismatch is read again and decided, never retried blindly.
+#[test]
+fn unrecognised_rest_code_at_4xx_is_a_definite_refusal() {
+    for code in ["TRIGGER_WRITE_VERSION_MISMATCH", "BOT_PAUSE_ID_MISMATCH"] {
+        for path in [GET_TRIGGER, CREATE_ORDER, STRATEGIES] {
+            for status in [409, 400, 404, 412, 422] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(
+                    matches!(&err, Error::Api { code: found, .. } if found == code),
+                    "{case}: {err:?}"
+                );
+                assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+                assert!(!err.is_retryable(), "{case}: {err:?}");
+            }
+        }
+    }
+    let err = rest(409, "ADDRESS_CONFLICT", QUICKSWAP);
+    assert!(
+        matches!(&err, Error::Api { code, .. } if code == "ADDRESS_CONFLICT"),
+        "{err:?}"
+    );
+    assert!(
+        !err.mutation_outcome_unknown() && !err.is_retryable(),
+        "{err:?}"
+    );
+}
+
+/// Over REST the request path names the service, and only that service's
+/// codes are typed (trigger calls answer with the orders codes). A code it
+/// does not define proves nothing at a 5xx, even when another service
+/// defines it: a money write stays an unknown outcome.
+#[test]
+fn rest_5xx_code_the_paths_service_does_not_define_is_unknown() {
+    for (path, code) in [
+        (CREATE_ORDER, "CONFLICT"),
+        (CREATE_TRIGGER, "CONFLICT"),
+        (CREATE_ORDER, "ACCOUNT_SHARD_UNAVAILABLE"),
+        (CREATE_TRIGGER, "CAPITAL_VIEW_UNAVAILABLE"),
+        (WITHDRAW, "QUOTE_UNAVAILABLE"),
+        (WITHDRAW, "ADDRESS_UNAVAILABLE"),
+        (TRANSFER, "QUOTE_UNAVAILABLE"),
+        (TRANSFER, "ADDRESS_UNAVAILABLE"),
+        (WITHDRAW, "PAIR_BACKLOGGED"),
+        (WITHDRAW, "OVERLOADED"),
+        (TRANSFER, "WALLET_RESOLUTION_UNAVAILABLE"),
+        ("/auth.v1.AuthService/Me", "PAIR_BACKLOGGED"),
+        (
+            "/fees.v1.FeeService/GetFeeSchedule",
+            "ACCOUNT_SHARD_UNAVAILABLE",
+        ),
+        ("/not-a-procedure", "PAIR_BACKLOGGED"),
+    ] {
+        for status in [503, 500] {
+            let case = format!("{status} {path} {code}");
+            let err = rest(status, code, path);
+            assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+        }
+    }
+}
+
+const DUST: &str = "/transfer.v1.DustConversionService/CreateDustConversion";
+const CLAIMS_STATUS: &str = "/claims.v1.ClaimsService/GetDailyClaimStatus";
+
+/// A code that is retryable by its contract is retryable only from the
+/// service that defines it: over REST the request path names the service
+/// (trigger calls answer with the orders codes). From another service it is
+/// a code that service does not define, a definite refusal at a 4xx.
+#[test]
+fn rest_retryable_code_is_retryable_only_from_its_own_service() {
+    for (status, code, path, retryable) in [
+        (400, "ACCOUNT_REPAIRING", CREATE_ORDER, true),
+        (400, "ACCOUNT_REPAIRING", GET_TRIGGER, true),
+        (400, "ACCOUNT_REPAIRING", WITHDRAW, false),
+        (400, "ACCOUNT_REPAIRING", TRANSFER, false),
+        (400, "REQUEST_DEADLINE_EXCEEDED", CREATE_TRIGGER, true),
+        (400, "REQUEST_DEADLINE_EXCEEDED", WITHDRAW, false),
+        (400, "REQUEST_DEADLINE_EXCEEDED", TRANSFER, false),
+        (429, "DUST_BUSY", DUST, true),
+        (429, "DUST_BUSY", CREATE_ORDER, false),
+        (429, "DUST_BUSY", WITHDRAW, false),
+        (400, "PRICE_UNAVAILABLE", CREATE_ORDER, false),
+        (400, "PRICE_UNAVAILABLE", WITHDRAW, false),
+        (400, "CLAIM_TEMPORARILY_UNAVAILABLE", CLAIMS_STATUS, true),
+        (400, "CLAIM_TEMPORARILY_UNAVAILABLE", CREATE_ORDER, false),
+        (400, "CLAIM_TEMPORARILY_UNAVAILABLE", TRANSFER, false),
+    ] {
+        let case = format!("{status} {path} {code}");
+        let err = rest(status, code, path);
+        assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+        assert_eq!(err.is_retryable(), retryable, "{case}: {err:?}");
+    }
+}
+
+/// An orders resource limit without retry guidance, whose own status is 429,
+/// keeps the unknown outcome a REST 503 always gave it.
+#[test]
+fn rest_503_final_resource_limit_keeps_its_reading() {
+    for code in [
+        "ACCOUNT_RESERVATION_LIMIT_REACHED",
+        "QUICKSWAP_CAPACITY_REACHED",
+        "TRIGGER_FIRE_LIMIT_REACHED",
+        "TRIGGER_LIMIT_EXCEEDED",
+    ] {
+        for path in [CREATE_ORDER, CREATE_TRIGGER] {
+            let case = format!("{path} {code}");
+            let err = rest(503, code, path);
+            assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+            assert!(
+                err.mutation_outcome_unknown() && !err.is_retryable(),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// A REST problem with a generic code of the called service is an unknown
+/// outcome before any other reading, at any status: a 401 or 403 does not
+/// make it an authentication or permission refusal, a 501 not an
+/// unimplemented call, and a 4xx not a definite refusal. `INTERNAL_ERROR`
+/// with field violations at a 500 is an unknown outcome too.
+#[test]
+fn rest_generic_code_reads_before_every_shortcut() {
+    for (path, code) in [
+        (CREATE_ORDER, "UNAVAILABLE"),
+        (CREATE_ORDER, "UPSTREAM_ERROR"),
+        (GET_TRIGGER, "UNAVAILABLE"),
+        (CREATE_ORDER, "INTERNAL_ERROR"),
+        (CREATE_TRIGGER, "INTERNAL_ERROR"),
+        (WITHDRAW, "SERVICE_UNAVAILABLE"),
+        (WITHDRAW, "INTERNAL_ERROR"),
+        (TRANSFER, "SERVICE_UNAVAILABLE"),
+        (TRANSFER, "INTERNAL_ERROR"),
+        (CLAIMS, "INTERNAL_ERROR"),
+        (SWAP, "SERVICE_UNAVAILABLE"),
+        (AI, "SERVICE_UNAVAILABLE"),
+        (STRATEGIES, "SERVICE_UNAVAILABLE"),
+    ] {
+        for status in [401, 403, 501, 400, 409, 412, 422, 500, 503] {
+            let case = format!("{status} {path} {code}");
+            let err = rest(status, code, path);
+            assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+            assert!(!err.is_retryable(), "{case}: {err:?}");
+        }
+    }
+    let body = serde_json::json!({
+        "code": "INTERNAL_ERROR",
+        "detail": "d",
+        "violations": [{"field": "price", "description": "bad"}],
+    })
+    .to_string();
+    for path in [CREATE_ORDER, WITHDRAW, TRANSFER] {
+        let err = classify_failed_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            true,
+            body.as_bytes(),
+            path,
+        )
+        .expect("classified");
+        let err = map_connect_error(answered(err, 500));
+        assert!(
+            err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{path}: {err:?}"
+        );
+    }
+}
+
+/// The claims service's `CONFLICT` is retryable only at HTTP 409.
+#[test]
+fn rest_claims_conflict_is_retryable_only_at_409() {
+    for (status, retryable) in [(409, true), (400, false), (412, false)] {
+        let err = rest(status, "CONFLICT", CLAIMS);
+        assert!(!err.mutation_outcome_unknown(), "{status}: {err:?}");
+        // A REST claims refusal names the claims service, as daily claims do.
+        let err = err.with_claims_origin();
+        assert_eq!(err.is_retryable(), retryable, "{status}: {err:?}");
+    }
+}

@@ -609,6 +609,15 @@ fn classify_failed_response(
             value: None,
             debug: serde_json::to_value(problem).ok(),
         });
+        // The service the request went to, which a REST problem's code
+        // belongs to (crate::Error::is_retryable reads it).
+        if let Some(service) = path.rsplit('/').nth(1).filter(|s| s.contains('.')) {
+            err = err.with_detail(ErrorDetail {
+                type_url: PROBLEM_SERVICE_TYPE.into(),
+                value: None,
+                debug: Some(serde_json::json!({ "service": service })),
+            });
+        }
     }
     // The claim a REST CLAIM_OUTCOME_UNKNOWN problem names, for
     // crate::Error::claim_id.
@@ -812,6 +821,26 @@ fn classify_failed_response_inner(
                 .then(|| refusal_by_status(status, &body_message))
                 .flatten();
         }
+        // A generic code of the called service is an unknown outcome before
+        // any other reading of the answer: its status, a 401 or 403 included,
+        // proves nothing.
+        if let Some(detail) = crate::errors::rest_generic_detail(path, &code, status.as_u16()) {
+            let message = parsed
+                .as_ref()
+                .and_then(|body| body.detail.clone().or_else(|| body.title.clone()))
+                .filter(|message| !message.is_empty())
+                .unwrap_or_else(|| code.clone());
+            let connect_code = match status.as_u16() {
+                502 | 503 => ErrorCode::Unavailable,
+                500.. => ErrorCode::Internal,
+                _ => refusal_code_by_status(status),
+            };
+            return Some(
+                ConnectError::new(connect_code, message)
+                    .with_http_status(status)
+                    .with_detail(detail),
+            );
+        }
         // Preserve a known mutation outcome before falling back to HTTP's
         // temporary-failure code. The Connect detail gives both paths the
         // same API error and reconciliation requirement.
@@ -851,8 +880,17 @@ fn classify_failed_response_inner(
                 ConnectError::new(ErrorCode::DeadlineExceeded, message).with_http_status(status),
             );
         }
-        if crate::errors::retryable_resource_code(&order_name)
-            || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED"
+        // Over REST the request path names the service, and only its codes
+        // are typed: trigger calls answer with the orders codes. At a 5xx
+        // other than 502 (and 504, read above), a code the called service
+        // does not define proves nothing, even when another service defines
+        // it.
+        let foreign_at_5xx = status.is_server_error()
+            && status != StatusCode::BAD_GATEWAY
+            && crate::errors::rest_code_detail(path, &code).is_none();
+        if (crate::errors::retryable_resource_code(&order_name)
+            || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED")
+            && !foreign_at_5xx
         {
             use crate::proto::orders::v1::{
                 ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail,
@@ -934,9 +972,26 @@ fn classify_failed_response_inner(
                 BARE_HTTP_ERROR_TYPE,
             ));
         }
-        let known_refusal = crate::errors::is_recognised_rest_code(&code)
-            || (status == StatusCode::TOO_MANY_REQUESTS
-                && crate::errors::is_service_code_message(&code));
+        // The typed detail the code stands for, when the service the path
+        // names has an error code of that name: a 503 answer then reads as
+        // that service's ConnectRPC `unavailable` detail does. An orders
+        // resource limit without retry guidance keeps the unknown outcome a
+        // REST 503 always gave it.
+        let service_detail = (status == StatusCode::SERVICE_UNAVAILABLE
+            && !crate::errors::final_resource_code(&order_name))
+        .then(|| crate::errors::rest_code_detail(path, &code))
+        .flatten();
+        // A code in the contract's form that this SDK does not know yet is
+        // still the server's own refusal at a 4xx other than 401 and 403: a
+        // definite refusal that keeps the code as sent. At a 5xx it proves
+        // nothing.
+        let contract_form = crate::errors::is_service_code_message(&code)
+            && status.is_client_error()
+            && !matches!(status.as_u16(), 401 | 403);
+        let known_refusal = (crate::errors::is_recognised_rest_code(&code)
+            || service_detail.is_some()
+            || contract_form)
+            && !foreign_at_5xx;
         if !known_refusal {
             // Kept for diagnosis only: the code proves nothing.
             let message = if message == code {
@@ -947,11 +1002,6 @@ fn classify_failed_response_inner(
             return Some(no_recognised_code_error(status, message));
         }
         let connect_code = match status.as_u16() {
-            400 | 413 | 422 => ErrorCode::InvalidArgument,
-            404 => ErrorCode::NotFound,
-            409 => ErrorCode::AlreadyExists,
-            412 => ErrorCode::FailedPrecondition,
-            429 => ErrorCode::ResourceExhausted,
             502 | 503 => ErrorCode::Unavailable,
             501 => {
                 return Some(sdk_marked_error(
@@ -962,9 +1012,12 @@ fn classify_failed_response_inner(
                 ));
             }
             500.. => ErrorCode::Internal,
-            _ => ErrorCode::FailedPrecondition,
+            _ => refusal_code_by_status(status),
         };
         let mut err = ConnectError::new(connect_code, message).with_http_status(status);
+        if let Some(detail) = service_detail {
+            err = err.with_detail(detail);
+        }
         // The REST code drops the enum's ERROR_CODE_ prefix.
         if code.trim_start_matches("ERROR_CODE_")
             == crate::errors::ledger_codes::STATEMENT_HISTORY_UNAVAILABLE
@@ -986,6 +1039,21 @@ fn classify_failed_response_inner(
             status,
             BARE_HTTP_ERROR_TYPE,
         ));
+    }
+    // A typed detail whose code this SDK can't name, with no code of its own,
+    // at a 4xx other than 401, 403 and 429: the server's own refusal, which
+    // keeps the code's number.
+    if !has_service_detail
+        && status.is_client_error()
+        && !matches!(status.as_u16(), 401 | 403 | 429)
+        && body_details.iter().any(crate::errors::has_future_code)
+    {
+        let mut err = ConnectError::new(refusal_code_by_status(status), body_message)
+            .with_http_status(status);
+        for detail in body_details {
+            err = err.with_detail(detail);
+        }
+        return Some(err);
     }
     if has_service_detail || !(status.is_client_error() || status.is_server_error()) {
         return None;
@@ -1022,6 +1090,18 @@ fn no_recognised_code_error(status: StatusCode, message: String) -> ConnectError
         _ => ErrorCode::Internal,
     };
     ConnectError::new(code, message).with_http_status(status)
+}
+
+/// The ConnectRPC code of a REST refusal at a 4xx status.
+fn refusal_code_by_status(status: StatusCode) -> ErrorCode {
+    match status.as_u16() {
+        400 | 413 | 422 => ErrorCode::InvalidArgument,
+        404 => ErrorCode::NotFound,
+        409 => ErrorCode::AlreadyExists,
+        412 => ErrorCode::FailedPrecondition,
+        429 => ErrorCode::ResourceExhausted,
+        _ => ErrorCode::FailedPrecondition,
+    }
 }
 
 /// The refusal a 401 or 403 makes on its status alone.
@@ -1342,9 +1422,15 @@ fn build_http_client(api_url: &str) -> Result<GatewayTransport> {
 }
 
 pub(crate) const HTTP_PROBLEM_TYPE: &str = "polyester.sdk.http_problem";
+/// Names the service a REST problem answered for, from the request path
+/// (`orders.v1.OrdersService`), in `debug.service`.
+pub(crate) const PROBLEM_SERVICE_TYPE: &str = "polyester.sdk.problem_service";
 /// Marks the `claim_id` of a REST problem (a CLAIM_OUTCOME_UNKNOWN), in
 /// `debug.claim_id`.
 pub(crate) const PROBLEM_CLAIM_ID_TYPE: &str = "polyester.sdk.problem_claim_id";
+
+#[cfg(test)]
+mod typed_code_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1470,7 +1556,14 @@ mod tests {
             ),
             (ErrorCode::Unauthenticated, 401, Some("TIMESTAMP_SKEW"))
         );
-        assert_eq!(marker(&skew), [GATEWAY_REJECTION_TYPE, HTTP_PROBLEM_TYPE]);
+        assert_eq!(
+            marker(&skew),
+            [
+                GATEWAY_REJECTION_TYPE,
+                HTTP_PROBLEM_TYPE,
+                PROBLEM_SERVICE_TYPE
+            ]
+        );
         let denied = classify(403, true, r#"{"code":"IP_NOT_ALLOWED"}"#).unwrap();
         assert_eq!(denied.code, ErrorCode::PermissionDenied);
         // A JSON body is only read for its code when it is JSON.

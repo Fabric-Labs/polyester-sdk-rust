@@ -1769,7 +1769,8 @@ async fn dust_and_export_refusals_follow_their_retry_rule() {
         assert_eq!(err.is_retryable(), retryable, "{want}: {err:?}");
         assert!(!err.mutation_outcome_unknown(), "{want}: {err:?}");
     }
-    // The same codes as REST problems.
+    // The same codes as REST problems, answered for an internal transfer
+    // service: a REST code belongs to the service the request went to.
     for (status, code, want, retryable) in [
         (429, "DUST_BUSY", "ERROR_CODE_DUST_BUSY", true),
         (
@@ -1808,7 +1809,7 @@ async fn dust_and_export_refusals_follow_their_retry_rule() {
                 .unwrap_or(HttpScript::NotFound)
         })
         .await;
-        let err = client.auth.me().await.unwrap_err();
+        let err = client.internal_transfers.get_batch("1").await.unwrap_err();
         assert!(
             matches!(&err, Error::Api { code, .. } if code == want),
             "{code}: {err:?}"

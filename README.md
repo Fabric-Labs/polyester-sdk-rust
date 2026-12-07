@@ -1242,11 +1242,12 @@ their `claims.v1.ErrorCode` in `Error::Api`'s `code`, listed in
 `errors::claim_codes`: `CLAIM_UNAVAILABLE` (no reward today),
 `SOCIAL_VERIFICATION_REQUIRED` (verify an X or Discord account first),
 `SUBACCOUNT_NOT_FOUND` and `SUBACCOUNT_INACTIVE` (the destination) and
-`CONFLICT` (retryable). `CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is
+`CONFLICT` (retryable when answered with HTTP 409, ConnectRPC `aborted`). `CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is
 temporarily unavailable. Please try again later.") and
 `CLAIM_PAYOUT_UNAVAILABLE` ("Today's claim is kept and paid automatically once
 payouts resume.") are `Error::Api` refusals with a known outcome: nothing was
-paid, `Error::mutation_outcome_unknown` is false, and neither is retryable.
+paid and `Error::mutation_outcome_unknown` is false. The first is retryable;
+the second is not, since the claim is already kept.
 
 A daily claim, run once a day:
 
@@ -1470,9 +1471,10 @@ was already used for this request; nothing was applied now): tell a retry
 from a fresh change by `outcome`, never by `revision`. `list` pages newest
 first, up to 200 per page; `all` streams every page. Refusals keep their
 contract codes (`polyester::errors::alert_codes`): `PRICE_UNAVAILABLE` changed
-nothing and is retryable; `SERVICE_UNAVAILABLE` leaves a create, update or
-cancel outcome unknown, so send it again with the same idempotency key
-(`cancel` is idempotent) or read the alerts back.
+nothing and is retryable. `SERVICE_UNAVAILABLE` answered with HTTP 503 (its
+own status) changed nothing and is retryable; with any other status it leaves
+a create, update or cancel outcome unknown, so send it again with the same
+idempotency key (`cancel` is idempotent) or read the alerts back.
 
 `AlertChannel::Telegram` needs a Telegram account linked to the account and
 an environment that offers Telegram alerts. Otherwise a `create`, or an
@@ -2441,38 +2443,45 @@ Classify failures with `Error::is_retryable()` and respect `Error::retry_after()
 `Error::mutation_outcome_unknown()` means the first request may have committed: reconcile state
 before retrying and reuse the same logical request identity.
 
-An order create, cancel or modify, or a trigger create or change, that was sent but not confirmed
-in time fails with an `Error::Api` code from `errors::order_codes::OUTCOME_UNKNOWN`: every
-`orders.v1` error code ending in `_OUTCOME_UNKNOWN` (for example
-`ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN` or `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`). It may
-still apply, so `mutation_outcome_unknown()` is true and `is_retryable()` is false: a blind retry
-can place a second order. Read the order or trigger back, and reuse the same idempotency key if you
-send it again. For `ERROR_CODE_TRIGGER_CONTROL_OUTCOME_UNKNOWN`, a cancel is safe to send again, and
-a repeat may answer `ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS` while the first is still being applied
-(wait and send it again, or read the trigger); before retrying a pause, resume or modify, read the
-trigger with `TriggersService::get_by_id`, or list an OCO's legs by its order list ID or client list
-ID. `AUTH_TEMPORARILY_UNAVAILABLE` and `ERROR_CODE_ACCOUNT_REPAIRING` are retryable and
-changed nothing, so `mutation_outcome_unknown()` is false for them. So is
-`order_codes::REQUEST_DEADLINE_EXCEEDED` (`ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`, REST 400
-`REQUEST_DEADLINE_EXCEEDED`, ConnectRPC `failed_precondition`), which refuses an order or trigger
-write whose receive window ended before it was sent on for admission; sending it again signs it with
-a fresh timestamp, and `is_request_deadline_exceeded()` reports it.
+A reply whose typed error code proves the outcome is a definite server decision:
+`mutation_outcome_unknown()` is false, and the error is retryable only where the contract says to
+retry the code. The SDK reads it this way:
 
+- A typed code whose own contract status is `unavailable`, answered as ConnectRPC `unavailable` or
+  as a REST 503 problem of the service that defines it, changed nothing and is a retryable
+  `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`, the QuickSwap broker
+  codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
+  `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE`, ledger
+  `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE` and swap `QUOTE_UNAVAILABLE`. The alert service's
+  `SERVICE_UNAVAILABLE` at HTTP 503 is a retryable `Error::Api`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID`
+  and `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE` are final.
+- A code this SDK can't name is a definite refusal, not retryable, when it comes as ConnectRPC
+  `aborted` or another refusal, or in a REST 4xx problem other than a 401 or 403: an `Error::Api`
+  that keeps the code as sent (`UNKNOWN_ERROR_CODE(<number>)` for a number). A version or ID
+  mismatch is such a refusal: read the resource again, then decide.
+- Generic codes that a service can answer after it already sent a write on are an unknown outcome
+  under every status, not retryable: orders `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`,
+  withdraw and internal transfer `ERROR_CODE_SERVICE_UNAVAILABLE`, the swap, AI assistant and
+  strategies services' `SERVICE_UNAVAILABLE` (each an `Error::Server`), and the orders, withdraw,
+  internal transfer and claims services' `ERROR_CODE_INTERNAL_ERROR`. This reading comes first: a
+  backoff hint, a permission or authentication status (a REST 401 or 403) or a not-implemented one
+  (a REST 501) does not make these codes a rate limit or a definite refusal. Send a write again only with
+  the same request or idempotency key, or read it back. A read wrote nothing and may be sent again;
+  trigger reads retry them.
 
-The retry flag is always false when the mutation outcome is unknown. This includes
-bare Connect `unavailable`, `internal` and `deadline_exceeded`, gateway 502/503
-bodies, bare or HTML 429 responses and client timeouts. Read back after an unknown outcome; retry reads explicitly. Automatic
-trigger reads, status waits and snapshot refresh use read context and can retry these
-failures within their existing budgets. Creates are never automatically resent.
+An outcome is unknown when nothing proves it: transport failures, deadlines, a 504 with or without
+a code, a REST 502, `unavailable` or `internal` without a typed code, an `*_OUTCOME_UNKNOWN` code,
+a code this SDK can't name answered as `unavailable`, `internal` or another 5xx, and a REST 5xx
+problem whose code the called service does not define (trigger calls answer with the orders codes).
+Any other typed code keeps the reading its status gives it. A code its contract says to retry, such
+as `ERROR_CODE_ACCOUNT_REPAIRING` or `ERROR_CODE_DUST_BUSY`, is retryable only from the service that
+defines it; an `Error::Api` from a REST problem names the service the request went to in its
+`metadata`, under `service`.
 
-A typed `orders.v1.ErrorDetail` carrying `UNAVAILABLE` proves a known, retryable
-orders refusal. A bare REST `UNAVAILABLE` or a Connect message with only that
-name does not establish its source: outcome unknown and non-retryable. Specific
-refusals such as `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE` and
-`RATE_LIMIT_POLICY_UNAVAILABLE` are known and retryable on typed Connect,
-code-only Connect messages and recognized REST 503 problems. A REST 502 cannot
-establish these refusals. `ACCOUNT_ROUTING_INVALID` means the trigger was not
-admitted; contact support if it persists.
+Specific admission refusals such as `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE` and
+`RATE_LIMIT_POLICY_UNAVAILABLE` are known and retryable on typed Connect, code-only Connect
+messages and recognized REST 503 problems. A REST 502 cannot establish these refusals.
+`ACCOUNT_ROUTING_INVALID` means the trigger was not admitted; contact support if it persists.
 
 `RATE_LIMIT_EXCEEDED`, `PRICE_LEVELS_EXHAUSTED` and retry-later capacity codes
 are known, retryable admission refusals; preserve and respect any server delay.
@@ -2496,8 +2505,8 @@ The resource codes without retry guidance are `ORDER_SEQUENCE_EXHAUSTED`,
 `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`: outcome known,
 non-retryable, including message-only responses.
 
-Recognized temporary order admission refusals return `Error::AdmissionUnavailable`,
-including their canonical service code and REST problem when present.
+Recognized temporary refusals return `Error::AdmissionUnavailable`, including their canonical
+service code and REST problem when present.
 
 A REST 504 returns `Error::GatewayTimeout` whatever code its body names, a
 retryable rate-limit or admission code included (only an `*_OUTCOME_UNKNOWN`

@@ -196,8 +196,7 @@ fn assert_flags(err: &Error, retryable: bool, unknown: bool, case: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_recognised_code_is_a_server_error_with_outcome_unknown() {
-    let extra: [Body; 4] = [
-        UNRECOGNISED,
+    let extra: [Body; 3] = [
         CONNECT_UNKNOWN,
         (
             "connect-data-loss",
@@ -220,17 +219,43 @@ async fn no_recognised_code_is_a_server_error_with_outcome_unknown() {
                 assert_flags(&err, false, true, &case);
                 // Not unavailable, so a read doesn't retry it either.
                 assert_eq!(calls, 1, "{case}");
-                if *name == "unrecognised" {
-                    assert!(err.to_string().contains("NOPE_NOT_A_CODE"), "{case}: {err}");
-                }
             }
+        }
+    }
+}
+
+/// A code in the contract's form that this SDK doesn't know yet is the
+/// server's own refusal at a 4xx other than 401 and 403: a definite
+/// `Error::Api` that keeps the code as sent. At a 5xx it proves nothing and
+/// is kept for diagnosis only. (It used to be an unknown outcome at a 4xx
+/// too; a reply that carries a contract code is a definite decision.)
+#[tokio::test(flavor = "multi_thread")]
+async fn unrecognised_contract_code_is_definite_only_at_a_4xx() {
+    let (name, content_type, body) = UNRECOGNISED;
+    for status in INTERNAL_STATUSES.into_iter().chain([404]) {
+        for op in OPS {
+            let case = format!("{status}/{name}/{op}");
+            let (err, calls) = call(op, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            if status < 500 {
+                assert!(
+                    matches!(&err, Error::Api { code, .. } if code == "NOPE_NOT_A_CODE"),
+                    "{case}: {err:?}"
+                );
+                assert_flags(&err, false, false, &case);
+            } else {
+                assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+                assert!(err.to_string().contains("NOPE_NOT_A_CODE"), "{case}: {err}");
+                assert_flags(&err, false, true, &case);
+            }
+            assert_eq!(calls, 1, "{case}");
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn json_404_without_a_code_is_not_a_missing_route() {
-    for (name, content_type, body) in NO_CODE_BODIES.iter().chain(&[UNRECOGNISED]) {
+    for (name, content_type, body) in NO_CODE_BODIES.iter() {
         for op in OPS {
             let case = format!("{name}/{op}");
             let (err, calls) = call(op, 404, content_type, body, None).await;
@@ -323,7 +348,6 @@ async fn rest_503_problems_read_as_connect_unavailable_and_504_stays_unknown() {
         let cases = [
             (503, "SERVICE_UNAVAILABLE", connect_unavailable),
             (503, "UPSTREAM_ERROR", connect_unavailable),
-            (503, "WALLET_RESOLUTION_UNAVAILABLE", connect_unavailable),
             (503, "DEADLINE_EXCEEDED", connect_deadline),
             (503, "deadline_exceeded", connect_deadline),
             (504, "SERVICE_UNAVAILABLE", connect_deadline),
@@ -805,17 +829,32 @@ const CODED_DETAIL_TYPES: [&str; 5] = [
     "ledger.read.v1.ErrorDetail",
 ];
 
+/// A typed detail with a code this SDK can't name and no ConnectRPC code is
+/// the server's own refusal at a 4xx: a definite `Error::Api` that keeps the
+/// code's number. At a 5xx it proves nothing. (It used to be an unknown
+/// outcome at a 4xx too.)
 #[tokio::test(flavor = "multi_thread")]
-async fn future_typed_code_with_no_connect_code_proves_nothing() {
+async fn future_typed_code_with_no_connect_code_is_definite_only_at_a_4xx() {
     for detail_type in CODED_DETAIL_TYPES {
         let body = detail_body(detail_type, &FUTURE_CODE, None);
         for status in [400, 404, 409, 500, 501, 520] {
             for op in OPS {
                 let case = format!("{detail_type}/{status}/{op}");
-                expect_server(op, status, JSON, &body, &case).await;
-                let (err, _) = call(op, status, JSON, &body, None).await;
+                if status >= 500 {
+                    expect_server(op, status, JSON, &body, &case).await;
+                }
+                let (err, calls) = call(op, status, JSON, &body, None).await;
                 let err = err.expect("error");
-                assert!(err.to_string().contains("999999"), "{case}: {err}");
+                if status >= 500 {
+                    assert!(err.to_string().contains("999999"), "{case}: {err}");
+                } else {
+                    assert!(
+                        matches!(&err, Error::Api { code, .. } if code == "UNKNOWN_ERROR_CODE(999999)"),
+                        "{case}: {err:?}"
+                    );
+                    assert_flags(&err, false, false, &case);
+                    assert_eq!(calls, 1, "{case}");
+                }
             }
         }
     }
