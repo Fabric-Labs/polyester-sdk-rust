@@ -3490,27 +3490,26 @@ pub struct ListFlowsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub sort: ::buffa::EnumValue<Sort>,
-    /// Optional product flow kind filter. Unspecified includes all kinds.
+    /// Match any listed kind. An empty list includes every kind.
     ///
-    /// Field 3: `flow_kind`
+    /// Field 3: `flow_kinds`
     #[serde(
-        rename = "flowKind",
-        alias = "flow_kind",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        rename = "flowKinds",
+        alias = "flow_kinds",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
     )]
-    pub flow_kind: ::buffa::EnumValue<FlowKind>,
-    /// Optional lifecycle state filter. Unspecified includes all states permitted
-    /// by the selected scope.
+    pub flow_kinds: ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowKind>>,
+    /// Match any listed state within scope. An empty list includes every state in scope.
     ///
-    /// Field 4: `flow_state`
+    /// Field 4: `flow_states`
     #[serde(
-        rename = "flowState",
-        alias = "flow_state",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        rename = "flowStates",
+        alias = "flow_states",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
     )]
-    pub flow_state: ::buffa::EnumValue<FlowState>,
+    pub flow_states: ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowState>>,
     /// Optional transaction reference filter. Matches source or latest activity
     /// transaction identifiers across supported chains.
     ///
@@ -3564,8 +3563,8 @@ pub struct ListFlowsRequest {
     /// Opaque keyset cursor returned by a previous response. The cursor is
     /// exclusive and bound to the request it was returned for: the account
     /// selector, participation, every filter including scope, sort direction,
-    /// and ordering timestamp. Send it with that same request; only `limit` may
-    /// change. A cursor sent with any other request is rejected as invalid.
+    /// and ordering timestamp. The order and repetition of kinds or states do
+    /// not affect the cursor. The page limit may change between requests.
     ///
     /// Field 12: `page_token`
     #[serde(
@@ -3611,8 +3610,8 @@ impl ::core::fmt::Debug for ListFlowsRequest {
         f.debug_struct("ListFlowsRequest")
             .field("limit", &self.limit)
             .field("sort", &self.sort)
-            .field("flow_kind", &self.flow_kind)
-            .field("flow_state", &self.flow_state)
+            .field("flow_kinds", &self.flow_kinds)
+            .field("flow_states", &self.flow_states)
             .field("tx_ref", &self.tx_ref)
             .field("scope", &self.scope)
             .field("polyester_chain_ids", &self.polyester_chain_ids)
@@ -3659,17 +3658,23 @@ impl ::buffa::Message for ListFlowsRequest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
-        {
-            let val = self.flow_kind.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-            }
+        if !self.flow_kinds.is_empty() {
+            let payload: u32 = self
+                .flow_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
         }
-        {
-            let val = self.flow_state.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-            }
+        if !self.flow_states.is_empty() {
+            let payload: u32 = self
+                .flow_states
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
         }
         if !self.tx_ref.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.tx_ref) as u32;
@@ -3750,16 +3755,26 @@ impl ::buffa::Message for ListFlowsRequest {
                 ::buffa::types::put_int32_field(2u32, val, buf);
             }
         }
-        {
-            let val = self.flow_kind.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(3u32, val, buf);
+        if !self.flow_kinds.is_empty() {
+            let payload: u32 = self
+                .flow_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(3u32, payload, buf);
+            for v in &self.flow_kinds {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
             }
         }
-        {
-            let val = self.flow_state.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(4u32, val, buf);
+        if !self.flow_states.is_empty() {
+            let payload: u32 = self
+                .flow_states
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+            for v in &self.flow_states {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
             }
         }
         if !self.tx_ref.is_empty() {
@@ -3856,22 +3871,80 @@ impl ::buffa::Message for ListFlowsRequest {
                 self.sort = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
             }
             3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.flow_kind = ::buffa::EnumValue::from(
-                    ::buffa::types::decode_int32(buf)?,
-                );
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.flow_kinds.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.flow_kinds
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.flow_kinds
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
             }
             4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.flow_state = ::buffa::EnumValue::from(
-                    ::buffa::types::decode_int32(buf)?,
-                );
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.flow_states.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.flow_states
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.flow_states
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
             }
             5u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -4028,8 +4101,8 @@ impl ::buffa::Message for ListFlowsRequest {
     fn clear(&mut self) {
         self.limit = 0u32;
         self.sort = ::buffa::EnumValue::from(0);
-        self.flow_kind = ::buffa::EnumValue::from(0);
-        self.flow_state = ::buffa::EnumValue::from(0);
+        self.flow_kinds.clear();
+        self.flow_states.clear();
         self.tx_ref.clear();
         self.scope = ::buffa::EnumValue::from(0);
         self.account_selector = ::core::option::Option::None;
@@ -4068,11 +4141,11 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
             ) -> ::core::result::Result<ListFlowsRequest, A::Error> {
                 let mut __f_limit: ::core::option::Option<u32> = None;
                 let mut __f_sort: ::core::option::Option<::buffa::EnumValue<Sort>> = None;
-                let mut __f_flow_kind: ::core::option::Option<
-                    ::buffa::EnumValue<FlowKind>,
+                let mut __f_flow_kinds: ::core::option::Option<
+                    ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowKind>>,
                 > = None;
-                let mut __f_flow_state: ::core::option::Option<
-                    ::buffa::EnumValue<FlowState>,
+                let mut __f_flow_states: ::core::option::Option<
+                    ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowState>>,
                 > = None;
                 let mut __f_tx_ref: ::core::option::Option<
                     ::buffa::alloc::string::String,
@@ -4136,37 +4209,41 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
                                 map.next_value_seed(_S)?
                             });
                         }
-                        "flowKind" | "flow_kind" => {
-                            __f_flow_kind = Some({
+                        "flowKinds" | "flow_kinds" => {
+                            __f_flow_kinds = Some({
                                 struct _S;
                                 impl<'de> serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::EnumValue<FlowKind>;
+                                    type Value = ::buffa::alloc::vec::Vec<
+                                        ::buffa::EnumValue<FlowKind>,
+                                    >;
                                     fn deserialize<D: serde::Deserializer<'de>>(
                                         self,
                                         d: D,
                                     ) -> ::core::result::Result<
-                                        ::buffa::EnumValue<FlowKind>,
+                                        ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowKind>>,
                                         D::Error,
                                     > {
-                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                        ::buffa::json_helpers::repeated_enum::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
                             });
                         }
-                        "flowState" | "flow_state" => {
-                            __f_flow_state = Some({
+                        "flowStates" | "flow_states" => {
+                            __f_flow_states = Some({
                                 struct _S;
                                 impl<'de> serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::EnumValue<FlowState>;
+                                    type Value = ::buffa::alloc::vec::Vec<
+                                        ::buffa::EnumValue<FlowState>,
+                                    >;
                                     fn deserialize<D: serde::Deserializer<'de>>(
                                         self,
                                         d: D,
                                     ) -> ::core::result::Result<
-                                        ::buffa::EnumValue<FlowState>,
+                                        ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowState>>,
                                         D::Error,
                                     > {
-                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                        ::buffa::json_helpers::repeated_enum::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -4354,11 +4431,11 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
                 if let ::core::option::Option::Some(v) = __f_sort {
                     __r.sort = v;
                 }
-                if let ::core::option::Option::Some(v) = __f_flow_kind {
-                    __r.flow_kind = v;
+                if let ::core::option::Option::Some(v) = __f_flow_kinds {
+                    __r.flow_kinds = v;
                 }
-                if let ::core::option::Option::Some(v) = __f_flow_state {
-                    __r.flow_state = v;
+                if let ::core::option::Option::Some(v) = __f_flow_states {
+                    __r.flow_states = v;
                 }
                 if let ::core::option::Option::Some(v) = __f_tx_ref {
                     __r.tx_ref = v;
@@ -4619,27 +4696,26 @@ pub struct ListAccountFlowsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub sort: ::buffa::EnumValue<Sort>,
-    /// Optional product flow kind filter. Unspecified includes all kinds.
+    /// Match any listed kind. An empty list includes every kind.
     ///
-    /// Field 4: `flow_kind`
+    /// Field 4: `flow_kinds`
     #[serde(
-        rename = "flowKind",
-        alias = "flow_kind",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        rename = "flowKinds",
+        alias = "flow_kinds",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
     )]
-    pub flow_kind: ::buffa::EnumValue<FlowKind>,
-    /// Optional lifecycle state filter. Unspecified includes all states permitted
-    /// by the selected scope.
+    pub flow_kinds: ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowKind>>,
+    /// Match any listed state within scope. An empty list includes every state in scope.
     ///
-    /// Field 5: `flow_state`
+    /// Field 5: `flow_states`
     #[serde(
-        rename = "flowState",
-        alias = "flow_state",
-        with = "::buffa::json_helpers::proto_enum",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        rename = "flowStates",
+        alias = "flow_states",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
     )]
-    pub flow_state: ::buffa::EnumValue<FlowState>,
+    pub flow_states: ::buffa::alloc::vec::Vec<::buffa::EnumValue<FlowState>>,
     /// Optional transaction reference filter. Matches source or latest activity
     /// transaction identifiers across supported chains.
     ///
@@ -4693,9 +4769,9 @@ pub struct ListAccountFlowsRequest {
     /// Opaque keyset cursor returned by a previous response. The cursor is
     /// exclusive and bound to the authenticated account and the request it was
     /// returned for: the subaccount, participation, every filter including
-    /// scope, sort direction, and ordering timestamp. Send it with that same
-    /// request; only `limit` may change. A cursor sent with any other request or
-    /// by another account is rejected as invalid.
+    /// scope, sort direction, and ordering timestamp. The order and repetition
+    /// of kinds or states do not affect the cursor. The page limit may change
+    /// between requests. Another account cannot use the cursor.
     ///
     /// Field 11: `page_token`
     #[serde(
@@ -4737,8 +4813,8 @@ impl ::core::fmt::Debug for ListAccountFlowsRequest {
             .field("subaccount_id", &self.subaccount_id)
             .field("limit", &self.limit)
             .field("sort", &self.sort)
-            .field("flow_kind", &self.flow_kind)
-            .field("flow_state", &self.flow_state)
+            .field("flow_kinds", &self.flow_kinds)
+            .field("flow_states", &self.flow_states)
             .field("tx_ref", &self.tx_ref)
             .field("scope", &self.scope)
             .field("polyester_chain_ids", &self.polyester_chain_ids)
@@ -4796,17 +4872,23 @@ impl ::buffa::Message for ListAccountFlowsRequest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
-        {
-            let val = self.flow_kind.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-            }
+        if !self.flow_kinds.is_empty() {
+            let payload: u32 = self
+                .flow_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
         }
-        {
-            let val = self.flow_state.to_i32();
-            if val != 0 {
-                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-            }
+        if !self.flow_states.is_empty() {
+            let payload: u32 = self
+                .flow_states
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
         }
         if !self.tx_ref.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.tx_ref) as u32;
@@ -4881,16 +4963,26 @@ impl ::buffa::Message for ListAccountFlowsRequest {
                 ::buffa::types::put_int32_field(3u32, val, buf);
             }
         }
-        {
-            let val = self.flow_kind.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(4u32, val, buf);
+        if !self.flow_kinds.is_empty() {
+            let payload: u32 = self
+                .flow_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+            for v in &self.flow_kinds {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
             }
         }
-        {
-            let val = self.flow_state.to_i32();
-            if val != 0 {
-                ::buffa::types::put_int32_field(5u32, val, buf);
+        if !self.flow_states.is_empty() {
+            let payload: u32 = self
+                .flow_states
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(5u32, payload, buf);
+            for v in &self.flow_states {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
             }
         }
         if !self.tx_ref.is_empty() {
@@ -4987,22 +5079,80 @@ impl ::buffa::Message for ListAccountFlowsRequest {
                 self.sort = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
             }
             4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.flow_kind = ::buffa::EnumValue::from(
-                    ::buffa::types::decode_int32(buf)?,
-                );
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.flow_kinds.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.flow_kinds
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.flow_kinds
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
             }
             5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.flow_state = ::buffa::EnumValue::from(
-                    ::buffa::types::decode_int32(buf)?,
-                );
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.flow_states.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.flow_states
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.flow_states
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
             }
             6u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -5149,8 +5299,8 @@ impl ::buffa::Message for ListAccountFlowsRequest {
         self.subaccount_id = ::core::option::Option::None;
         self.limit = 0u32;
         self.sort = ::buffa::EnumValue::from(0);
-        self.flow_kind = ::buffa::EnumValue::from(0);
-        self.flow_state = ::buffa::EnumValue::from(0);
+        self.flow_kinds.clear();
+        self.flow_states.clear();
         self.tx_ref.clear();
         self.scope = ::buffa::EnumValue::from(0);
         self.polyester_chain_ids.clear();
@@ -5857,6 +6007,17 @@ pub struct FlowTxMatchView {
     pub zipper_reason: ::buffa::MessageField<
         super::super::zipper::v1::ZipperReasonDetails,
     >,
+    /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+    /// Absent until the request is known, or for a flow without a Zipper request.
+    /// "0" identifies request zero.
+    ///
+    /// Field 22: `zipper_request_id`
+    #[serde(
+        rename = "zipperRequestId",
+        alias = "zipper_request_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub zipper_request_id: ::core::option::Option<::buffa::alloc::string::String>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -5883,6 +6044,7 @@ impl ::core::fmt::Debug for FlowTxMatchView {
             .field("last_activity_at_unix_ms", &self.last_activity_at_unix_ms)
             .field("smart_account_address", &self.smart_account_address)
             .field("zipper_reason", &self.zipper_reason)
+            .field("zipper_request_id", &self.zipper_request_id)
             .finish()
     }
 }
@@ -5892,6 +6054,18 @@ impl FlowTxMatchView {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.FlowTxMatchView";
+}
+impl FlowTxMatchView {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::zipper_request_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_zipper_request_id(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.zipper_request_id = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(FlowTxMatchView);
 impl ::buffa::MessageName for FlowTxMatchView {
@@ -6017,6 +6191,9 @@ impl ::buffa::Message for FlowTxMatchView {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if let Some(ref v) = self.zipper_request_id {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6101,6 +6278,9 @@ impl ::buffa::Message for FlowTxMatchView {
         if self.zipper_reason.is_set() {
             ::buffa::types::put_len_delimited_header(21u32, __cache.consume_next(), buf);
             self.zipper_reason.write_to(__cache, buf);
+        }
+        if let Some(ref v) = self.zipper_request_id {
+            ::buffa::types::put_string_field(22u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6270,6 +6450,18 @@ impl ::buffa::Message for FlowTxMatchView {
                     ctx,
                 )?;
             }
+            22u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .zipper_request_id
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6297,6 +6489,7 @@ impl ::buffa::Message for FlowTxMatchView {
         self.last_activity_at_unix_ms = 0u64;
         self.smart_account_address.clear();
         self.zipper_reason = ::buffa::MessageField::none();
+        self.zipper_request_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6852,6 +7045,17 @@ pub struct FlowSummaryView {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub participation: ::buffa::EnumValue<FlowParticipation>,
+    /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+    /// Absent until the request is known, or for a flow without a Zipper request.
+    /// "0" identifies request zero.
+    ///
+    /// Field 38: `zipper_request_id`
+    #[serde(
+        rename = "zipperRequestId",
+        alias = "zipper_request_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub zipper_request_id: ::core::option::Option<::buffa::alloc::string::String>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6889,6 +7093,7 @@ impl ::core::fmt::Debug for FlowSummaryView {
             .field("estimated_completion_unix_ms", &self.estimated_completion_unix_ms)
             .field("is_delayed", &self.is_delayed)
             .field("participation", &self.participation)
+            .field("zipper_request_id", &self.zipper_request_id)
             .finish()
     }
 }
@@ -6898,6 +7103,18 @@ impl FlowSummaryView {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.FlowSummaryView";
+}
+impl FlowSummaryView {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::zipper_request_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_zipper_request_id(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.zipper_request_id = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(FlowSummaryView);
 impl ::buffa::MessageName for FlowSummaryView {
@@ -7091,6 +7308,9 @@ impl ::buffa::Message for FlowSummaryView {
                 size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if let Some(ref v) = self.zipper_request_id {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7221,6 +7441,9 @@ impl ::buffa::Message for FlowSummaryView {
             if val != 0 {
                 ::buffa::types::put_int32_field(37u32, val, buf);
             }
+        }
+        if let Some(ref v) = self.zipper_request_id {
+            ::buffa::types::put_string_field(38u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7481,6 +7704,18 @@ impl ::buffa::Message for FlowSummaryView {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            38u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .zipper_request_id
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7519,6 +7754,7 @@ impl ::buffa::Message for FlowSummaryView {
         self.zipper_reason = ::buffa::MessageField::none();
         self.is_delayed = false;
         self.participation = ::buffa::EnumValue::from(0);
+        self.zipper_request_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -11451,15 +11687,20 @@ pub mod __buffa {
             ///
             /// Field 2: `sort`
             pub sort: ::buffa::EnumValue<super::super::Sort>,
-            /// Optional product flow kind filter. Unspecified includes all kinds.
+            /// Match any listed kind. An empty list includes every kind.
             ///
-            /// Field 3: `flow_kind`
-            pub flow_kind: ::buffa::EnumValue<super::super::FlowKind>,
-            /// Optional lifecycle state filter. Unspecified includes all states permitted
-            /// by the selected scope.
+            /// Field 3: `flow_kinds`
+            pub flow_kinds: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<super::super::FlowKind>,
+            >,
+            /// Match any listed state within scope. An empty list includes every state in scope.
             ///
-            /// Field 4: `flow_state`
-            pub flow_state: ::buffa::EnumValue<super::super::FlowState>,
+            /// Field 4: `flow_states`
+            pub flow_states: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<super::super::FlowState>,
+            >,
             /// Optional transaction reference filter. Matches source or latest activity
             /// transaction identifiers across supported chains.
             ///
@@ -11484,8 +11725,8 @@ pub mod __buffa {
             /// Opaque keyset cursor returned by a previous response. The cursor is
             /// exclusive and bound to the request it was returned for: the account
             /// selector, participation, every filter including scope, sort direction,
-            /// and ordering timestamp. Send it with that same request; only `limit` may
-            /// change. A cursor sent with any other request is rejected as invalid.
+            /// and ordering timestamp. The order and repetition of kinds or states do
+            /// not affect the cursor. The page limit may change between requests.
             ///
             /// Field 12: `page_token`
             pub page_token: &'a str,
@@ -11555,24 +11796,6 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
-                    3u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.flow_kind = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
-                    4u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.flow_state = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
                     5u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -11613,6 +11836,72 @@ pub mod __buffa {
                         view.participation = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    3u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.flow_kinds
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.flow_kinds
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.flow_kinds
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    4u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.flow_states
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.flow_states
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.flow_states
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
                     }
                     9u32 => {
                         if tag.wire_type()
@@ -11731,8 +12020,8 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::ListFlowsRequest {
                     limit: self.limit,
                     sort: self.sort,
-                    flow_kind: self.flow_kind,
-                    flow_state: self.flow_state,
+                    flow_kinds: self.flow_kinds.to_vec(),
+                    flow_states: self.flow_states.to_vec(),
                     tx_ref: self.tx_ref.to_string(),
                     scope: self.scope,
                     polyester_chain_ids: self.polyester_chain_ids.to_vec(),
@@ -11776,17 +12065,25 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
-                {
-                    let val = self.flow_kind.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-                    }
+                if !self.flow_kinds.is_empty() {
+                    let payload: u32 = self
+                        .flow_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
                 }
-                {
-                    let val = self.flow_state.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-                    }
+                if !self.flow_states.is_empty() {
+                    let payload: u32 = self
+                        .flow_states
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
                 }
                 if !self.tx_ref.is_empty() {
                     size
@@ -11876,16 +12173,26 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(2u32, val, buf);
                     }
                 }
-                {
-                    let val = self.flow_kind.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(3u32, val, buf);
+                if !self.flow_kinds.is_empty() {
+                    let payload: u32 = self
+                        .flow_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(3u32, payload, buf);
+                    for v in &self.flow_kinds {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
                     }
                 }
-                {
-                    let val = self.flow_state.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(4u32, val, buf);
+                if !self.flow_states.is_empty() {
+                    let payload: u32 = self
+                        .flow_states
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+                    for v in &self.flow_states {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
                     }
                 }
                 if !self.tx_ref.is_empty() {
@@ -11985,15 +12292,19 @@ pub mod __buffa {
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.sort) {
                     __map.serialize_entry("sort", &self.sort)?;
                 }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(
-                    &self.flow_kind,
-                ) {
-                    __map.serialize_entry("flowKind", &self.flow_kind)?;
+                if !self.flow_kinds.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "flowKinds",
+                            &::buffa::json_helpers::EnumSeqJson(&self.flow_kinds),
+                        )?;
                 }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(
-                    &self.flow_state,
-                ) {
-                    __map.serialize_entry("flowState", &self.flow_state)?;
+                if !self.flow_states.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "flowStates",
+                            &::buffa::json_helpers::EnumSeqJson(&self.flow_states),
+                        )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.tx_ref) {
                     __map.serialize_entry("txRef", self.tx_ref)?;
@@ -12157,20 +12468,26 @@ pub mod __buffa {
             pub fn sort(&self) -> ::buffa::EnumValue<super::super::Sort> {
                 self.0.reborrow().sort
             }
-            /// Optional product flow kind filter. Unspecified includes all kinds.
+            /// Match any listed kind. An empty list includes every kind.
             ///
-            /// Field 3: `flow_kind`
+            /// Field 3: `flow_kinds`
             #[must_use]
-            pub fn flow_kind(&self) -> ::buffa::EnumValue<super::super::FlowKind> {
-                self.0.reborrow().flow_kind
+            pub fn flow_kinds(
+                &self,
+            ) -> &::buffa::RepeatedView<'_, ::buffa::EnumValue<super::super::FlowKind>> {
+                &self.0.reborrow().flow_kinds
             }
-            /// Optional lifecycle state filter. Unspecified includes all states permitted
-            /// by the selected scope.
+            /// Match any listed state within scope. An empty list includes every state in scope.
             ///
-            /// Field 4: `flow_state`
+            /// Field 4: `flow_states`
             #[must_use]
-            pub fn flow_state(&self) -> ::buffa::EnumValue<super::super::FlowState> {
-                self.0.reborrow().flow_state
+            pub fn flow_states(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                ::buffa::EnumValue<super::super::FlowState>,
+            > {
+                &self.0.reborrow().flow_states
             }
             /// Optional transaction reference filter. Matches source or latest activity
             /// transaction identifiers across supported chains.
@@ -12211,8 +12528,8 @@ pub mod __buffa {
             /// Opaque keyset cursor returned by a previous response. The cursor is
             /// exclusive and bound to the request it was returned for: the account
             /// selector, participation, every filter including scope, sort direction,
-            /// and ordering timestamp. Send it with that same request; only `limit` may
-            /// change. A cursor sent with any other request is rejected as invalid.
+            /// and ordering timestamp. The order and repetition of kinds or states do
+            /// not affect the cursor. The page limit may change between requests.
             ///
             /// Field 12: `page_token`
             #[must_use]
@@ -12629,15 +12946,20 @@ pub mod __buffa {
             ///
             /// Field 3: `sort`
             pub sort: ::buffa::EnumValue<super::super::Sort>,
-            /// Optional product flow kind filter. Unspecified includes all kinds.
+            /// Match any listed kind. An empty list includes every kind.
             ///
-            /// Field 4: `flow_kind`
-            pub flow_kind: ::buffa::EnumValue<super::super::FlowKind>,
-            /// Optional lifecycle state filter. Unspecified includes all states permitted
-            /// by the selected scope.
+            /// Field 4: `flow_kinds`
+            pub flow_kinds: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<super::super::FlowKind>,
+            >,
+            /// Match any listed state within scope. An empty list includes every state in scope.
             ///
-            /// Field 5: `flow_state`
-            pub flow_state: ::buffa::EnumValue<super::super::FlowState>,
+            /// Field 5: `flow_states`
+            pub flow_states: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<super::super::FlowState>,
+            >,
             /// Optional transaction reference filter. Matches source or latest activity
             /// transaction identifiers across supported chains.
             ///
@@ -12662,9 +12984,9 @@ pub mod __buffa {
             /// Opaque keyset cursor returned by a previous response. The cursor is
             /// exclusive and bound to the authenticated account and the request it was
             /// returned for: the subaccount, participation, every filter including
-            /// scope, sort direction, and ordering timestamp. Send it with that same
-            /// request; only `limit` may change. A cursor sent with any other request or
-            /// by another account is rejected as invalid.
+            /// scope, sort direction, and ordering timestamp. The order and repetition
+            /// of kinds or states do not affect the cursor. The page limit may change
+            /// between requests. Another account cannot use the cursor.
             ///
             /// Field 11: `page_token`
             pub page_token: &'a str,
@@ -12737,24 +13059,6 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
-                    4u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.flow_kind = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
-                    5u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.flow_state = ::buffa::EnumValue::from(
-                            ::buffa::types::decode_int32(&mut cur)?,
-                        );
-                    }
                     6u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -12795,6 +13099,72 @@ pub mod __buffa {
                         view.participation = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    4u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.flow_kinds
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.flow_kinds
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.flow_kinds
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    5u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.flow_states
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.flow_states
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.flow_states
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
                     }
                     8u32 => {
                         if tag.wire_type()
@@ -12903,8 +13273,8 @@ pub mod __buffa {
                     subaccount_id: self.subaccount_id,
                     limit: self.limit,
                     sort: self.sort,
-                    flow_kind: self.flow_kind,
-                    flow_state: self.flow_state,
+                    flow_kinds: self.flow_kinds.to_vec(),
+                    flow_states: self.flow_states.to_vec(),
                     tx_ref: self.tx_ref.to_string(),
                     scope: self.scope,
                     polyester_chain_ids: self.polyester_chain_ids.to_vec(),
@@ -12939,17 +13309,25 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
-                {
-                    let val = self.flow_kind.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-                    }
+                if !self.flow_kinds.is_empty() {
+                    let payload: u32 = self
+                        .flow_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
                 }
-                {
-                    let val = self.flow_state.to_i32();
-                    if val != 0 {
-                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
-                    }
+                if !self.flow_states.is_empty() {
+                    let payload: u32 = self
+                        .flow_states
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
                 }
                 if !self.tx_ref.is_empty() {
                     size
@@ -13033,16 +13411,26 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(3u32, val, buf);
                     }
                 }
-                {
-                    let val = self.flow_kind.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(4u32, val, buf);
+                if !self.flow_kinds.is_empty() {
+                    let payload: u32 = self
+                        .flow_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+                    for v in &self.flow_kinds {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
                     }
                 }
-                {
-                    let val = self.flow_state.to_i32();
-                    if val != 0 {
-                        ::buffa::types::put_int32_field(5u32, val, buf);
+                if !self.flow_states.is_empty() {
+                    let payload: u32 = self
+                        .flow_states
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(5u32, payload, buf);
+                    for v in &self.flow_states {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
                     }
                 }
                 if !self.tx_ref.is_empty() {
@@ -13140,15 +13528,19 @@ pub mod __buffa {
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.sort) {
                     __map.serialize_entry("sort", &self.sort)?;
                 }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(
-                    &self.flow_kind,
-                ) {
-                    __map.serialize_entry("flowKind", &self.flow_kind)?;
+                if !self.flow_kinds.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "flowKinds",
+                            &::buffa::json_helpers::EnumSeqJson(&self.flow_kinds),
+                        )?;
                 }
-                if !::buffa::json_helpers::skip_if::is_default_enum_value(
-                    &self.flow_state,
-                ) {
-                    __map.serialize_entry("flowState", &self.flow_state)?;
+                if !self.flow_states.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "flowStates",
+                            &::buffa::json_helpers::EnumSeqJson(&self.flow_states),
+                        )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.tx_ref) {
                     __map.serialize_entry("txRef", self.tx_ref)?;
@@ -13314,20 +13706,26 @@ pub mod __buffa {
             pub fn sort(&self) -> ::buffa::EnumValue<super::super::Sort> {
                 self.0.reborrow().sort
             }
-            /// Optional product flow kind filter. Unspecified includes all kinds.
+            /// Match any listed kind. An empty list includes every kind.
             ///
-            /// Field 4: `flow_kind`
+            /// Field 4: `flow_kinds`
             #[must_use]
-            pub fn flow_kind(&self) -> ::buffa::EnumValue<super::super::FlowKind> {
-                self.0.reborrow().flow_kind
+            pub fn flow_kinds(
+                &self,
+            ) -> &::buffa::RepeatedView<'_, ::buffa::EnumValue<super::super::FlowKind>> {
+                &self.0.reborrow().flow_kinds
             }
-            /// Optional lifecycle state filter. Unspecified includes all states permitted
-            /// by the selected scope.
+            /// Match any listed state within scope. An empty list includes every state in scope.
             ///
-            /// Field 5: `flow_state`
+            /// Field 5: `flow_states`
             #[must_use]
-            pub fn flow_state(&self) -> ::buffa::EnumValue<super::super::FlowState> {
-                self.0.reborrow().flow_state
+            pub fn flow_states(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                ::buffa::EnumValue<super::super::FlowState>,
+            > {
+                &self.0.reborrow().flow_states
             }
             /// Optional transaction reference filter. Matches source or latest activity
             /// transaction identifiers across supported chains.
@@ -13368,9 +13766,9 @@ pub mod __buffa {
             /// Opaque keyset cursor returned by a previous response. The cursor is
             /// exclusive and bound to the authenticated account and the request it was
             /// returned for: the subaccount, participation, every filter including
-            /// scope, sort direction, and ordering timestamp. Send it with that same
-            /// request; only `limit` may change. A cursor sent with any other request or
-            /// by another account is rejected as invalid.
+            /// scope, sort direction, and ordering timestamp. The order and repetition
+            /// of kinds or states do not affect the cursor. The page limit may change
+            /// between requests. Another account cannot use the cursor.
             ///
             /// Field 11: `page_token`
             #[must_use]
@@ -14492,6 +14890,12 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+            /// Absent until the request is known, or for a flow without a Zipper request.
+            /// "0" identifies request zero.
+            ///
+            /// Field 22: `zipper_request_id`
+            pub zipper_request_id: ::core::option::Option<&'a str>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for FlowTxMatchViewView<'a> {
@@ -14730,6 +15134,15 @@ pub mod __buffa {
                             }
                         }
                     }
+                    22u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.zipper_request_id = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -14799,6 +15212,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    zipper_request_id: self.zipper_request_id.map(|s| s.to_string()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -14930,6 +15344,9 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if let Some(ref v) = self.zipper_request_id {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -15047,6 +15464,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.zipper_reason.write_to(__cache, buf);
+                }
+                if let Some(ref v) = self.zipper_request_id {
+                    ::buffa::types::put_string_field(22u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -15181,6 +15601,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("zipperReason", __v)?;
                     }
+                }
+                if let ::core::option::Option::Some(__v) = self.zipper_request_id {
+                    __map.serialize_entry("zipperRequestId", __v)?;
                 }
                 __map.end()
             }
@@ -15435,6 +15858,15 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().zipper_reason
+            }
+            /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+            /// Absent until the request is known, or for a flow without a Zipper request.
+            /// "0" identifies request zero.
+            ///
+            /// Field 22: `zipper_request_id`
+            #[must_use]
+            pub fn zipper_request_id(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().zipper_request_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<FlowTxMatchViewView<'static>>>
@@ -16004,6 +16436,12 @@ pub mod __buffa {
             ///
             /// Field 37: `participation`
             pub participation: ::buffa::EnumValue<super::super::FlowParticipation>,
+            /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+            /// Absent until the request is known, or for a flow without a Zipper request.
+            /// "0" identifies request zero.
+            ///
+            /// Field 38: `zipper_request_id`
+            pub zipper_request_id: ::core::option::Option<&'a str>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for FlowSummaryViewView<'a> {
@@ -16362,6 +16800,15 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    38u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.zipper_request_id = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
                     26u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -16475,6 +16922,7 @@ pub mod __buffa {
                     estimated_completion_unix_ms: self.estimated_completion_unix_ms,
                     is_delayed: self.is_delayed,
                     participation: self.participation,
+                    zipper_request_id: self.zipper_request_id.map(|s| s.to_string()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -16678,6 +17126,9 @@ pub mod __buffa {
                         size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if let Some(ref v) = self.zipper_request_id {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -16865,6 +17316,9 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(37u32, val, buf);
                     }
+                }
+                if let Some(ref v) = self.zipper_request_id {
+                    ::buffa::types::put_string_field(38u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17084,6 +17538,9 @@ pub mod __buffa {
                     &self.participation,
                 ) {
                     __map.serialize_entry("participation", &self.participation)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.zipper_request_id {
+                    __map.serialize_entry("zipperRequestId", __v)?;
                 }
                 __map.end()
             }
@@ -17457,6 +17914,15 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::FlowParticipation> {
                 self.0.reborrow().participation
+            }
+            /// Zipper request ID as an unsigned base-10 integer with no leading zeros.
+            /// Absent until the request is known, or for a flow without a Zipper request.
+            /// "0" identifies request zero.
+            ///
+            /// Field 38: `zipper_request_id`
+            #[must_use]
+            pub fn zipper_request_id(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().zipper_request_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<FlowSummaryViewView<'static>>>

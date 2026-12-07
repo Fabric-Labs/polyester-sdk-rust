@@ -277,7 +277,11 @@ impl ProfitAndLossService {
 
     /// One page of the account's PnL per UTC day, oldest first
     /// (`ListDailyProfitAndLoss`). Every day of the range is listed, days
-    /// without activity included. Pass the page's `next_page_token` to
+    /// without activity included. Days after the current UTC day are not
+    /// listed: a range that runs past today ends with today, and one that
+    /// starts after today returns no days and no `next_page_token`, which is
+    /// not an error. The range checks below apply to the bounds as sent,
+    /// whatever day it is. Pass the page's `next_page_token` to
     /// continue, or read every day with [`Self::daily`]. The page's `as_of`
     /// and `closed_trades_as_of` hold for its days only: the next page can
     /// carry later ones.
@@ -305,7 +309,8 @@ impl ProfitAndLossService {
 
     /// Every day of `opts` from `opts.page_token` (or the first day) on,
     /// oldest first, fetching pages as the stream is polled. The stream ends
-    /// at the first error.
+    /// at the first error. Days after the current UTC day are not listed, so
+    /// a range that starts after today yields nothing.
     ///
     /// The stream yields the days only. Each page's `as_of` and
     /// `closed_trades_as_of` are dropped, and they can change from one page

@@ -246,6 +246,34 @@ pub type OwnedGetBotFundsReturnRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetBotFundsReturnResponseView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::GetBotFundsReturnResponseView<'static>,
 >;
+///Shorthand for `OwnedView<AddBotFundsRequestView<'static>>`.
+pub type OwnedAddBotFundsRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::AddBotFundsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<AddBotFundsResponseView<'static>>`.
+pub type OwnedAddBotFundsResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::AddBotFundsResponseView<'static>,
+>;
+///Shorthand for `OwnedView<GetBotFundingChangeRequestView<'static>>`.
+pub type OwnedGetBotFundingChangeRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetBotFundingChangeResponseView<'static>>`.
+pub type OwnedGetBotFundingChangeResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ListBotFundingChangesRequestView<'static>>`.
+pub type OwnedListBotFundingChangesRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListBotFundingChangesResponseView<'static>>`.
+pub type OwnedListBotFundingChangesResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<StopBotRequestView<'static>>`.
 pub type OwnedStopBotRequestView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::StopBotRequestView<'static>,
@@ -321,6 +349,38 @@ pub type OwnedGetCommunityStrategyRequestView = ::buffa::view::OwnedView<
 ///Shorthand for `OwnedView<GetCommunityStrategyResponseView<'static>>`.
 pub type OwnedGetCommunityStrategyResponseView = ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyResponseView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetStrategyFilmRequestView<'static>>`.
+pub type OwnedGetStrategyFilmRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyFilmRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetStrategyFilmResponseView<'static>>`.
+pub type OwnedGetStrategyFilmResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyFilmResponseView<'static>,
+>;
+///Shorthand for `OwnedView<GetStrategyTemplateFilmRequestView<'static>>`.
+pub type OwnedGetStrategyTemplateFilmRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetStrategyTemplateFilmResponseView<'static>>`.
+pub type OwnedGetStrategyTemplateFilmResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmResponseView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetCommunityStrategyFilmRequestView<'static>>`.
+pub type OwnedGetCommunityStrategyFilmRequestView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetCommunityStrategyFilmResponseView<'static>>`.
+pub type OwnedGetCommunityStrategyFilmResponseView = ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmResponseView<
         'static,
     >,
 >;
@@ -918,6 +978,68 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::AddBotFundsResponse>
+for crate::proto::strategies::v1::__buffa::view::AddBotFundsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::AddBotFundsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::AddBotFundsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetBotFundingChangeResponse>
+for crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetBotFundingChangeResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotFundingChangesResponse>
+for crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::ListBotFundingChangesResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::strategies::v1::StopBotResponse>
 for crate::proto::strategies::v1::__buffa::view::StopBotResponseView<'_> {
     fn encode(
@@ -1092,6 +1214,82 @@ for crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyResponseVie
 impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetCommunityStrategyResponse>
 for ::buffa::view::OwnedView<
     crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetStrategyFilmResponse>
+for crate::proto::strategies::v1::__buffa::view::GetStrategyFilmResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::strategies::v1::GetStrategyFilmResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyFilmResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::strategies::v1::GetStrategyTemplateFilmResponse,
+>
+for crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::strategies::v1::GetStrategyTemplateFilmResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::strategies::v1::GetCommunityStrategyFilmResponse,
+>
+for crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::strategies::v1::GetCommunityStrategyFilmResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmResponseView<
         'static,
     >,
 > {
@@ -1365,6 +1563,33 @@ pub const STRATEGIES_SERVICE_GET_BOT_FUNDS_RETURN_SPEC: ::connectrpc::Spec = ::c
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `AddBotFunds` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_ADD_BOT_FUNDS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/AddBotFunds",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetBotFundingChange` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_GET_BOT_FUNDING_CHANGE_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/GetBotFundingChange",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListBotFundingChanges` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_LIST_BOT_FUNDING_CHANGES_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/ListBotFundingChanges",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `StopBot` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -1434,6 +1659,33 @@ pub const STRATEGIES_SERVICE_FORK_STRATEGY_SPEC: ::connectrpc::Spec = ::connectr
 /// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
 pub const STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/strategies.v1.StrategiesService/GetCommunityStrategy",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetStrategyFilm` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_GET_STRATEGY_FILM_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/GetStrategyFilm",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetStrategyTemplateFilm` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_GET_STRATEGY_TEMPLATE_FILM_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/GetStrategyTemplateFilm",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetCommunityStrategyFilm` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_FILM_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/strategies.v1.StrategiesService/GetCommunityStrategyFilm",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -1579,8 +1831,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// CreateStrategy creates a strategy of the caller: blank, from a bot
     /// template, or as a copy of one of the caller's own versions. A template
     /// is checked and saved as revision 1, valid or not; a copied version is
-    /// saved as revision 1 as it is. A blank strategy has no revision until its
-    /// first SaveDraftVersion. An account has at most 100 strategies.
+    /// saved as revision 1 as it is; a valid revision 1 has its behaviour
+    /// examples run as a SaveDraftVersion's revision does. A blank strategy has
+    /// no revision until its first SaveDraftVersion. An account has at most
+    /// 100 strategies.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, or MANIFEST_TOO_LARGE for a
     /// template.
@@ -1622,7 +1876,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// revision, so two writers never overwrite each other. A save whose
     /// content is the current revision's adds no revision and returns the
     /// current revision, renaming the strategy if its name is new. Saving a
-    /// version the strategy already keeps never checks it again.
+    /// version the strategy already keeps never checks it again. When the save
+    /// of a version that validates commits, a run of its behaviour examples is
+    /// queued and runs asynchronously, without counting in the scenario run
+    /// limit: the revision's scenarios state is RUNNING until it has a result.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, RUNTIME_VERSION_UNSUPPORTED or
     /// MANIFEST_TOO_LARGE.
@@ -1971,7 +2228,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// quantity and minimum notional) are the exchange's when the version first
     /// runs, unless an example's `observe.markets` says otherwise, and the
     /// record keeps them: a version's recorded results stay the same, and a new
-    /// version runs on the rules current then.
+    /// version runs on the rules current then. Saving a version that validates
+    /// queues a run of its examples (SaveDraftVersion). A call while a run of
+    /// the version is in progress waits for its result; a call after it
+    /// answers from its record without counting toward the per-minute limit.
     /// One exception: when a call takes longer than allowed or the runtime fails
     /// on a run, its results are returned but not recorded, and the affected
     /// example's error says to run the examples again. The next call runs them
@@ -2563,6 +2823,142 @@ pub trait StrategiesService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
+    /// AddBotFunds moves funds from the caller's main account into one of their
+    /// bots while it runs or is paused. It records the change and sends its one
+    /// transfer in the call, and answers the change: FUNDING_CHANGE_COMPLETED
+    /// once the credit is confirmed in the bot's subaccount, else
+    /// FUNDING_CHANGE_PROCESSING, which settles by itself, or
+    /// FUNDING_CHANGE_REFUSED with its reason. A completed change's delivery
+    /// says whether the bot received a balance update covering the credit. One
+    /// change of a bot is open at a time, until its funds are final and, when
+    /// it completed, its delivery too.
+    /// With total_budget, the change also asks to raise the bot's total
+    /// budget setting, the version's one setting whose spend is total: the
+    /// quote asset added must cover the raise, fees included, which
+    /// required_funding gives. The bot takes the new budget with the balance
+    /// update covering the credit, or keeps the one it had if it can no
+    /// longer take it. Delivery describes the balance update only: DELIVERED
+    /// doesn't confirm the budget, and NOT_DELIVERED leaves it as it was.
+    /// GetBot's settings show the budget the bot runs; the change's
+    /// total_budget_before and total_budget_requested record the request. Its
+    /// other settings don't change. validate_only runs every check, recording
+    /// and moving nothing: it answers required_funding when the funding covers
+    /// the raise, and fails with FUNDING_BELOW_SPEND, whose ErrorDetail
+    /// carries required_funding, when it doesn't.
+    /// Only the bot's owner calls it, on their own session, recently
+    /// MFA-elevated (MFA_RECENT). API keys and sessions a connected app holds
+    /// are refused. The funds come from the main account only.
+    /// A key used before answers its change as it stands, whatever the bot's
+    /// state since, and sends nothing. A refusal by the transfer is a
+    /// FUNDING_CHANGE_REFUSED change, not an error.
+    /// Errors:
+    /// - INVALID_ARGUMENT: a malformed request; FUNDING_INVALID, with
+    /// field_path, for an asset twice, an asset the bot's markets don't trade
+    /// or funds can't move, an amount of zero, or more than 18 decimal places;
+    /// SETTINGS_INVALID at total_budget when the bot has no total budget
+    /// setting, or the value isn't in its quote asset, above its current
+    /// value, within its minimum and maximum, and a plain decimal of at most
+    /// 28 digits; FUNDING_BELOW_SPEND, with required_funding, when the quote
+    /// asset added doesn't cover the raise.
+    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT when the key names another
+    /// request.
+    /// - PERMISSION_DENIED: MFA_ELEVATION_REQUIRED; or
+    /// AUTH_SESSION_KIND_NOT_ALLOWED for an API key or a session a connected
+    /// app holds on the user's behalf.
+    /// - NOT_FOUND: BOT_NOT_FOUND when the caller has no such bot.
+    /// - FAILED_PRECONDITION: BOT_NOT_RUNNING when the bot never started, or is
+    /// stopping or stopped; BOT_FUNDING_CLOSED when it can't take added funds;
+    /// FUNDING_CHANGE_IN_PROGRESS while another change of the bot is open, or
+    /// completed with its delivery pending;
+    /// INSUFFICIENT_FUNDS, with shortfall, when the main account's available
+    /// balance is below the amount. Nothing was recorded or moved.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE, also when the bot's total budget
+    /// changed while a raise was checked; retry with the same idempotency
+    /// key.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn add_bot_funds<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::AddBotFundsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::AddBotFundsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetBotFundingChange reads one of the caller's funding changes: by the
+    /// change ID AddBotFunds answered, or, by bot ID, the bot's latest change,
+    /// the one requested last.
+    /// Errors:
+    /// - INVALID_ARGUMENT: neither or both of change_id and bot_id are set.
+    /// - NOT_FOUND: the caller has no such change, or no change of the bot.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_bot_funding_change<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::GetBotFundingChangeRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::GetBotFundingChangeResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// ListBotFundingChanges lists one of the caller's bots' funding changes,
+    /// newest requested first.
+    /// Errors:
+    /// - INVALID_ARGUMENT: a malformed request or page token.
+    /// - NOT_FOUND: BOT_NOT_FOUND when the caller has no such bot.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_bot_funding_changes<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::ListBotFundingChangesRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::ListBotFundingChangesResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
     /// StopBot stops a bot: it makes no new decisions. KEEP_ORDERS hands its
     /// open orders, protective stop-losses included, to its subaccount: they
     /// stay in the book as the subaccount's own orders, which the bot no longer
@@ -2840,8 +3236,9 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// ForkStrategy copies a public community listing's published version into
     /// a new strategy of the caller, as its revision 1, and records the
     /// listing as its origin. The copy is the caller's own: its behaviour
-    /// examples and backtests are the caller's to run, and nothing the
-    /// listing's author does later changes it. Forking one's own listing makes
+    /// examples run for the caller as a SaveDraftVersion's revision's do, its
+    /// backtests are the caller's to run, and nothing the listing's author
+    /// does later changes it. Forking one's own listing makes
     /// a copy as a duplicate does, and isn't counted as a fork. An account has
     /// at most 100 strategies.
     /// Errors:
@@ -2905,6 +3302,105 @@ pub trait StrategiesService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::strategies::v1::GetCommunityStrategyResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetStrategyFilm returns the explanation film of one of the caller's
+    /// versions with the given settings, or why there is none. A film is an
+    /// illustration on simulated prices, never market history: every figure in
+    /// it comes from one simulated run of the bot, and its captions are checked
+    /// against that run. Reading a film never starts making one. The answer is
+    /// never cached by shared caches.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, or
+    /// RUNTIME_VERSION_UNSUPPORTED.
+    /// - NOT_FOUND: VERSION_NOT_FOUND, for another account's version as for an
+    /// unknown one.
+    /// - FAILED_PRECONDITION: VERSION_INVALID.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy
+    /// does not grant READ_STRATEGIES or the key is scoped to a subaccount.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_strategy_film<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::GetStrategyFilmRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::GetStrategyFilmResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetStrategyTemplateFilm returns the explanation film of a bot template,
+    /// the film a version saved from it unchanged has, or why there is none.
+    /// Public: it needs no sign-in. The answer is never cached by shared caches.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request.
+    /// - NOT_FOUND: TEMPLATE_NOT_FOUND.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_strategy_template_film<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::GetStrategyTemplateFilmResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetCommunityStrategyFilm returns the explanation film of a public
+    /// community listing's published version with its default settings, or why
+    /// there is none. Public: it needs no sign-in. The answer is never cached by
+    /// shared caches, so an unpublished or withdrawn listing's film stops at
+    /// once.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request.
+    /// - NOT_FOUND: LISTING_NOT_FOUND, for an unpublished listing as for an
+    /// unknown one.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_community_strategy_film<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::strategies::v1::GetCommunityStrategyFilmResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -3783,6 +4279,93 @@ impl<S: StrategiesService> StrategiesServiceExt for S {
             .with_spec(STRATEGIES_SERVICE_GET_BOT_FUNDS_RETURN_SPEC)
             .route_view(
                 STRATEGIES_SERVICE_SERVICE_NAME,
+                "AddBotFunds",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::AddBotFundsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::AddBotFundsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.add_bot_funds(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::AddBotFundsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_ADD_BOT_FUNDS_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetBotFundingChange",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::GetBotFundingChangeRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_bot_funding_change(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::GetBotFundingChangeResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_GET_BOT_FUNDING_CHANGE_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotFundingChanges",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::ListBotFundingChangesRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_bot_funding_changes(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::ListBotFundingChangesResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_LIST_BOT_FUNDING_CHANGES_SPEC)
+            .route_view(
+                STRATEGIES_SERVICE_SERVICE_NAME,
                 "StopBot",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -4013,6 +4596,93 @@ impl<S: StrategiesService> StrategiesServiceExt for S {
                 },
             )
             .with_spec(STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetStrategyFilm",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::GetStrategyFilmRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::GetStrategyFilmRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_strategy_film(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::GetStrategyFilmResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_GET_STRATEGY_FILM_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetStrategyTemplateFilm",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_strategy_template_film(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::GetStrategyTemplateFilmResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_GET_STRATEGY_TEMPLATE_FILM_SPEC)
+            .route_view_idempotent(
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetCommunityStrategyFilm",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_community_strategy_film(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::strategies::v1::GetCommunityStrategyFilmResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_FILM_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -4241,6 +4911,24 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                         .with_spec(STRATEGIES_SERVICE_GET_BOT_FUNDS_RETURN_SPEC),
                 )
             }
+            "AddBotFunds" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(STRATEGIES_SERVICE_ADD_BOT_FUNDS_SPEC),
+                )
+            }
+            "GetBotFundingChange" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_GET_BOT_FUNDING_CHANGE_SPEC),
+                )
+            }
+            "ListBotFundingChanges" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_LIST_BOT_FUNDING_CHANGES_SPEC),
+                )
+            }
             "StopBot" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -4287,6 +4975,24 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
                         .with_spec(STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_SPEC),
+                )
+            }
+            "GetStrategyFilm" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_GET_STRATEGY_FILM_SPEC),
+                )
+            }
+            "GetStrategyTemplateFilm" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_GET_STRATEGY_TEMPLATE_FILM_SPEC),
+                )
+            }
+            "GetCommunityStrategyFilm" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STRATEGIES_SERVICE_GET_COMMUNITY_STRATEGY_FILM_SPEC),
                 )
             }
             _ => None,
@@ -4909,6 +5615,69 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                         >(format)
                 })
             }
+            "AddBotFunds" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::AddBotFundsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::AddBotFundsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::AddBotFundsRequest,
+                    >::from_parts(&req, &body);
+                    svc.add_bot_funds(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::AddBotFundsResponse,
+                        >(format)
+                })
+            }
+            "GetBotFundingChange" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::GetBotFundingChangeRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::GetBotFundingChangeRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_bot_funding_change(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::GetBotFundingChangeResponse,
+                        >(format)
+                })
+            }
+            "ListBotFundingChanges" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::ListBotFundingChangesRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::ListBotFundingChangesRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_bot_funding_changes(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::ListBotFundingChangesResponse,
+                        >(format)
+                })
+            }
             "StopBot" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
                 Box::pin(async move {
@@ -5072,6 +5841,69 @@ impl<T: StrategiesService> ::connectrpc::Dispatcher for StrategiesServiceServer<
                         .await?
                         .encode::<
                             crate::proto::strategies::v1::GetCommunityStrategyResponse,
+                        >(format)
+                })
+            }
+            "GetStrategyFilm" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::GetStrategyFilmRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::GetStrategyFilmRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::GetStrategyFilmRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_strategy_film(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::GetStrategyFilmResponse,
+                        >(format)
+                })
+            }
+            "GetStrategyTemplateFilm" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_strategy_template_film(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::GetStrategyTemplateFilmResponse,
+                        >(format)
+                })
+            }
+            "GetCommunityStrategyFilm" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_community_strategy_film(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::strategies::v1::GetCommunityStrategyFilmResponse,
                         >(format)
                 })
             }
@@ -6475,6 +7307,141 @@ where
             )
             .await
     }
+    /// Call the AddBotFunds RPC. Sends a request to /strategies.v1.StrategiesService/AddBotFunds.
+    pub async fn add_bot_funds(
+        &self,
+        request: crate::proto::strategies::v1::AddBotFundsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::AddBotFundsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.add_bot_funds_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the AddBotFunds RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn add_bot_funds_with_options(
+        &self,
+        request: crate::proto::strategies::v1::AddBotFundsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::AddBotFundsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "AddBotFunds",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetBotFundingChange RPC. Sends a request to /strategies.v1.StrategiesService/GetBotFundingChange.
+    pub async fn get_bot_funding_change(
+        &self,
+        request: crate::proto::strategies::v1::GetBotFundingChangeRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_bot_funding_change_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetBotFundingChange RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_bot_funding_change_with_options(
+        &self,
+        request: crate::proto::strategies::v1::GetBotFundingChangeRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetBotFundingChangeResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetBotFundingChange",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListBotFundingChanges RPC. Sends a request to /strategies.v1.StrategiesService/ListBotFundingChanges.
+    pub async fn list_bot_funding_changes(
+        &self,
+        request: crate::proto::strategies::v1::ListBotFundingChangesRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_bot_funding_changes_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListBotFundingChanges RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_bot_funding_changes_with_options(
+        &self,
+        request: crate::proto::strategies::v1::ListBotFundingChangesRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::ListBotFundingChangesResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "ListBotFundingChanges",
+                request,
+                options,
+            )
+            .await
+    }
     /// Call the StopBot RPC. Sends a request to /strategies.v1.StrategiesService/StopBot.
     pub async fn stop_bot(
         &self,
@@ -6823,6 +7790,141 @@ where
                 &self.config,
                 STRATEGIES_SERVICE_SERVICE_NAME,
                 "GetCommunityStrategy",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetStrategyFilm RPC. Sends a request to /strategies.v1.StrategiesService/GetStrategyFilm.
+    pub async fn get_strategy_film(
+        &self,
+        request: crate::proto::strategies::v1::GetStrategyFilmRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetStrategyFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_strategy_film_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetStrategyFilm RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_strategy_film_with_options(
+        &self,
+        request: crate::proto::strategies::v1::GetStrategyFilmRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetStrategyFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetStrategyFilm",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetStrategyTemplateFilm RPC. Sends a request to /strategies.v1.StrategiesService/GetStrategyTemplateFilm.
+    pub async fn get_strategy_template_film(
+        &self,
+        request: crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_strategy_template_film_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetStrategyTemplateFilm RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_strategy_template_film_with_options(
+        &self,
+        request: crate::proto::strategies::v1::GetStrategyTemplateFilmRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetStrategyTemplateFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetStrategyTemplateFilm",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetCommunityStrategyFilm RPC. Sends a request to /strategies.v1.StrategiesService/GetCommunityStrategyFilm.
+    pub async fn get_community_strategy_film(
+        &self,
+        request: crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_community_strategy_film_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetCommunityStrategyFilm RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_community_strategy_film_with_options(
+        &self,
+        request: crate::proto::strategies::v1::GetCommunityStrategyFilmRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::strategies::v1::__buffa::view::GetCommunityStrategyFilmResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STRATEGIES_SERVICE_SERVICE_NAME,
+                "GetCommunityStrategyFilm",
                 request,
                 options,
             )

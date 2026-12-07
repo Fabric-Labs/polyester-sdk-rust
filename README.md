@@ -106,7 +106,8 @@ than failing), `READ_GUARD_SIGNER_STATUS` for `guard_signer.get_status`, and
 `READ_STATEMENTS` for the statement exports (`statements.create_export`,
 `get_export`, `list_exports`, `cancel_export` and `get_export_download_url`;
 `READ_BALANCES` does not grant it), `CONVERT_DUST` for
-`dust.quote`, `dust.convert`, `dust.get_conversion` and `dust.list_conversions`,
+`dust.quote`, `dust.quote_selected`, `dust.convert`, `dust.get_conversion` and
+`dust.list_conversions`,
 and `READ_FUNDING_FLOWS` for `lifecycle.list_account_flows` and
 `lifecycle.get_account_flow`. A key scoped to the main
 account also needs `READ_ADDRESS_BOOK` (or `MANAGE_ADDRESS_BOOK`) for the main
@@ -2079,16 +2080,27 @@ for leg in &batch.legs {
 # }
 ```
 
-- **Dust:** `client.dust` converts Trading balances too small to trade (no
-  open market takes them, each worth at most 10 USD) into one target asset at
-  index prices less a disclosed fee, atomically. `list_balances` previews,
-  `quote` prices for 30 seconds, `convert` converts a quote under an
-  idempotency key (`completed`, or `processing`: poll `get_conversion`), and
-  `list_conversions` pages newest first. Amounts are exact `AssetAmount`s at 18
-  decimals. An account converts once every 6 hours: `ERROR_CODE_DUST_WINDOW_ACTIVE`
-  and `ERROR_CODE_DUST_DAILY_LIMIT` are not retryable, `ERROR_CODE_DUST_BUSY` is;
+- **Dust:** `client.dust` converts Trading balances too small to trade (below
+  the estimated minimum of an immediate market sell, each worth at most 10 USD)
+  into one target asset at index prices less a disclosed fee, atomically.
+  `list_balances` previews, `quote` prices every eligible balance (the
+  highest-valued 20) for 30 seconds, `quote_selected` prices only the balances
+  you name, `convert` converts a quote under an idempotency key (`completed`,
+  or `processing`: poll `get_conversion`), and `list_conversions` pages newest
+  first. Amounts are exact `AssetAmount`s at 18 decimals. An account converts
+  once every 6 hours: `ERROR_CODE_DUST_WINDOW_ACTIVE` and
+  `ERROR_CODE_DUST_DAILY_LIMIT` are not retryable, `ERROR_CODE_DUST_BUSY` is;
   `ERROR_CODE_DUST_QUOTE_EXPIRED`, `ERROR_CODE_DUST_PRICE_MOVED` and
   `ERROR_CODE_DUST_BALANCE_CHANGED` mean quote again.
+- **Selected dust:** `quote_selected` takes up to 20 distinct positive asset
+  IDs, sent in the order given; more, a repeated ID or ID 0 is refused with
+  `Error::Validation` before sending. A balance listed `source_limit` can be
+  selected, and the quote then lists, prices and pays only the selected
+  balances. When any selected balance does not convert, the whole quote is
+  refused with `ERROR_CODE_DUST_NOT_ELIGIBLE`, and the error message names
+  the refused asset IDs. The per-balance reasons
+  (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API error;
+  read the refused IDs from the message.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -2103,6 +2115,12 @@ if let Some(quote_id) = &quote.quote_id {
         .await?;
     println!("{} {} payout {}", conversion.conversion_id, conversion.state, conversion.payout.as_scaled());
 }
+// Or convert only two of the balances, assets 7 and 9.
+let selected = client
+    .dust
+    .quote_selected(preview.target_asset_id, &[7, 9], SubAccountScope::Default)
+    .await?;
+println!("{:?} pays {}", selected.quote_id, selected.payout.as_scaled());
 # Ok(())
 # }
 ```
@@ -3548,7 +3566,7 @@ streams. Events arrive as `PrivateOrdersEvent`:
 | `Connected` | The server confirmed the subscription; again after each reconnect |
 | `Snapshot(orders)` | The account's full live view; replace local state with it |
 | `Unit(unit)` | One change: changed orders (complete), removed order IDs, and events (fills, cancels, rejections, command outcomes) |
-| `Ready` | The stream reached the account's read boundary: it reflects every acknowledgement and order read made before the subscription. Once per server subscription, so again after a reconnect |
+| `Ready` | The stream reached the account's read boundary: it reflects every acknowledgement and order read made before the subscription. Once per server subscription, so again after a reconnect. Every unavailability that applies when the server sends it is reported before it on the same subscription, so a `Ready` with no `Stale(stale: true)` outstanding means every order the view holds is current |
 | `Stale(stale)` | `stale.stale` true: the view is temporarily not current, with a `reason` such as `view_behind`. For `order_unavailable` only the orders in `order_ids` are not current; the rest of the view is, and units keep arriving. A later report replaces the earlier one, and a reconnect keeps it: the view stays stale until the resumed subscription's `Ready` with no new report before it, or until the server reports the view current. `stale.stale` false: all of the view is current again. Each change is reported once |
 | `Disconnected` | The stream dropped; it resumes by itself unless an error ended it |
 | `Error(error)` | A stream error; a terminal one is followed by `Disconnected` and the end of the stream |
@@ -3865,7 +3883,36 @@ let page = client
 ```
 
 A page token is bound to the request it was returned for: continue with the same account,
-participation, scope and order; only `limit` may change.
+participation, scope, order and filters; only `limit` may change.
+
+`flow_kinds` and `flow_states` select several kinds and states in one request: a flow is listed
+when its kind is one of `flow_kinds` and its state one of `flow_states` within `scope`, so an
+open-only list of failed flows is empty. An empty list selects every value the scope allows.
+Each list takes up to 100 entries, repeats included; more, an unspecified value or a value this
+SDK does not know is refused with `Error::Validation` before sending. They replace the single
+`flow_kind` and `flow_state`: wrap one value in a `vec!`, and restart pagination from the first
+page rather than reuse a page token saved before the change.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::proto::chain::lifecycle::v1::{FlowKind, FlowState, ListFlowsRequest, ListScope};
+
+let page = client
+    .lifecycle
+    .list_flows(ListFlowsRequest {
+        flow_kinds: vec![FlowKind::KIND_DEPOSIT.into(), FlowKind::KIND_WITHDRAW.into()],
+        flow_states: vec![FlowState::STATE_PENDING_SOURCE.into(), FlowState::STATE_FAILED.into()],
+        scope: ListScope::LIST_ALL.into(),
+        ..Default::default()
+    })
+    .await?;
+for flow in &page.flows {
+    // The Zipper request of a deposit or withdrawal, as exact text; `None` before it exists.
+    println!("{} {} {:?}", flow.intent_id, flow.flow_kind, flow.zipper_request_id);
+}
+# Ok(())
+# }
+```
 
 Every flow read and flow update carries what moved and when. `amount` is the gross principal, an
 exact `AssetAmount` at the 18-decimal ledger scale in units of `unified_asset_id` (never a float),
@@ -3877,7 +3924,9 @@ name the route (`funding` to `external_chain` for a Funding withdrawal). `starte
 (`None` while `is_delayed`; read `terminal_at`, not it, for when a flow ended) are `SystemTime`s.
 `progress_timeline`, `current_step_sequence` and `current_progress` drive a progress bar. A
 transaction lookup carries the amount, asset, transactions, route and `last_activity_at`, but no
-fee, progress or other times.
+fee, progress or other times. Every flow read, transaction lookup and flow update carries
+`zipper_request_id`, the Zipper request of a deposit or withdrawal: an unsigned decimal kept as
+text (`"0"` is request zero), `None` before the request is observed and for a flow without one.
 
 An account reads all of its own flows, including transfers between Trading accounts and Trading
 withdrawals not yet on chain, with the signed `list_account_flows` and `get_account_flow`. They take

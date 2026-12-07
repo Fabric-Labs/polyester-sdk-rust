@@ -142,6 +142,13 @@ impl MarketDataService {
 
     /// Spot pair catalog (Go `SpotConfig` raw-map escape hatch) with typed
     /// order limits. A malformed order limit is an error.
+    ///
+    /// Every pair of `raw` carries its own market protection defaults,
+    /// `defaultMarketSlippageBpsBuy`, `defaultMarketSlippageBpsSell` and
+    /// `maxClientRefDriftBps`, each 1 to 10000 basis points and never
+    /// absent: the exact values the exchange applies to a market order, or a
+    /// trigger's market child, that sets no slippage of its own. There is no
+    /// separate exchange-wide fallback.
     pub async fn get_spot_config(&self) -> Result<SpotConfig> {
         let resp = unary::await_public(
             self.client()
