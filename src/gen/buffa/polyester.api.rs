@@ -427,6 +427,10 @@ pub enum IdKind {
     ID_KIND_WITHDRAW_BATCH = 42i32,
     /// Daily claim identifier, carried as dcl_ followed by 32 lowercase hex digits.
     ID_KIND_DAILY_CLAIM = 43i32,
+    /// Bot funding change identifier.
+    ID_KIND_FUNDING_CHANGE = 44i32,
+    /// Auto-withdraw rule identifier.
+    ID_KIND_AUTO_WITHDRAW_RULE = 45i32,
 }
 impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -561,6 +565,12 @@ impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_DAILY_CLAIM`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const DailyClaim: Self = Self::ID_KIND_DAILY_CLAIM;
+    ///Idiomatic alias for [`Self::ID_KIND_FUNDING_CHANGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundingChange: Self = Self::ID_KIND_FUNDING_CHANGE;
+    ///Idiomatic alias for [`Self::ID_KIND_AUTO_WITHDRAW_RULE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawRule: Self = Self::ID_KIND_AUTO_WITHDRAW_RULE;
 }
 impl ::core::default::Default for IdKind {
     fn default() -> Self {
@@ -700,6 +710,8 @@ impl ::buffa::Enumeration for IdKind {
             41i32 => ::core::option::Option::Some(Self::ID_KIND_DUST_QUOTE),
             42i32 => ::core::option::Option::Some(Self::ID_KIND_WITHDRAW_BATCH),
             43i32 => ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM),
+            44i32 => ::core::option::Option::Some(Self::ID_KIND_FUNDING_CHANGE),
+            45i32 => ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE),
             _ => ::core::option::Option::None,
         }
     }
@@ -752,6 +764,8 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DUST_QUOTE => "ID_KIND_DUST_QUOTE",
             Self::ID_KIND_WITHDRAW_BATCH => "ID_KIND_WITHDRAW_BATCH",
             Self::ID_KIND_DAILY_CLAIM => "ID_KIND_DAILY_CLAIM",
+            Self::ID_KIND_FUNDING_CHANGE => "ID_KIND_FUNDING_CHANGE",
+            Self::ID_KIND_AUTO_WITHDRAW_RULE => "ID_KIND_AUTO_WITHDRAW_RULE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -850,6 +864,12 @@ impl ::buffa::Enumeration for IdKind {
             "ID_KIND_DAILY_CLAIM" => {
                 ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM)
             }
+            "ID_KIND_FUNDING_CHANGE" => {
+                ::core::option::Option::Some(Self::ID_KIND_FUNDING_CHANGE)
+            }
+            "ID_KIND_AUTO_WITHDRAW_RULE" => {
+                ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -899,6 +919,8 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DUST_QUOTE,
             Self::ID_KIND_WITHDRAW_BATCH,
             Self::ID_KIND_DAILY_CLAIM,
+            Self::ID_KIND_FUNDING_CHANGE,
+            Self::ID_KIND_AUTO_WITHDRAW_RULE,
         ]
     }
 }

@@ -607,6 +607,22 @@ impl ::buffa::Enumeration for FeeAsset {
 /// against another order of the same root account, including all its
 /// subaccounts: two subaccounts of one root never trade with each other. The
 /// incoming order's mode decides which orders expire or are reduced.
+///
+/// DECREMENT cancels both orders when their quantities are equal. A resting
+/// order that keeps a quantity keeps its place in the queue; an incoming order
+/// that keeps one goes on matching and may rest. A base-quantity order's reduced
+/// quantity is its original quantity less the prevented quantity. Self-trade
+/// prevention does not reduce orig_qty_scaled on a quote-sized IOC order (sized
+/// by max_quote_debit_scaled on a BUY or quote_proceeds_scaled on a SELL). If
+/// canceled with CANCEL_REASON_STP_DECREMENT, it keeps its original quantity
+/// when it had no fill, or reports orig_qty_scaled equal to cum_qty_scaled when
+/// it had fills. A fill-or-kill order that would match a resting order of the
+/// same root account before it is completely filled is rejected instead of
+/// reduced. DECREMENT also applies to attached protective exits and trigger
+/// children. Prevention is not a fill of the parent position; a fully prevented
+/// attached exit re-arms its unexecuted exposure and waits while the surviving
+/// self maker leads the opposite book, then can fire again once it stops
+/// leading.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum SelfTradePreventionMode {
@@ -619,18 +635,8 @@ pub enum SelfTradePreventionMode {
     /// Cancel both maker and taker orders on self-trade.
     EXPIRE_BOTH = 3i32,
     /// Reduce both orders by the quantity that would have traded, with no
-    /// trade. The order left with no quantity is canceled with
-    /// CANCEL_REASON_STP_DECREMENT, both when their quantities are equal; a
-    /// resting order that keeps a quantity keeps its place in the queue, and an
-    /// incoming order that keeps one goes on matching and may rest. A reduced
-    /// order's quantity is its original quantity less what self-trade
-    /// prevention removed. A fill-or-kill order that would meet such an order
-    /// before it is completely filled is rejected instead of reduced. Applies
-    /// to attached protective exits and trigger children too. Prevention does
-    /// not count as a fill of the parent position. A fully prevented attached
-    /// exit re-arms its unexecuted exposure and waits while the surviving self
-    /// maker heads the opposite book; it can fire again once that maker stops
-    /// leading.
+    /// trade. An order left with no quantity is canceled with
+    /// CANCEL_REASON_STP_DECREMENT.
     DECREMENT = 4i32,
 }
 impl SelfTradePreventionMode {
@@ -9818,8 +9824,9 @@ pub const __ERROR_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
 };
 /// RiskMarketIoc configures an attached risk leg that submits a market child
 /// with implicit immediate-or-cancel behavior. It takes no max-slippage cap:
-/// the child always uses the pair's default market slippage for its side, or
-/// 200 basis points if no positive default is configured. A cap cannot be
+/// the child always uses the pair's default market slippage for its side
+/// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+/// GetSpotConfig). A cap cannot be
 /// added later either: ModifyTrigger with max_slippage on a take-profit or
 /// stop-loss leg that uses it is rejected with
 /// ERROR_CODE_TRIGGER_NOT_MODIFIABLE and leaves the leg unchanged, while its
@@ -19659,6 +19666,8 @@ pub enum OrderOriginScope {
     STANDALONE_TRIGGER = 3i32,
     /// System-managed automation, such as liquidation or account-protection actions.
     SYSTEM = 4i32,
+    /// Order placed for a user's Swap, including a scheduled slice.
+    SWAP = 5i32,
 }
 impl OrderOriginScope {
     ///Idiomatic alias for [`Self::ORDER_ORIGIN_SCOPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19676,6 +19685,9 @@ impl OrderOriginScope {
     ///Idiomatic alias for [`Self::SYSTEM`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const System: Self = Self::SYSTEM;
+    ///Idiomatic alias for [`Self::SWAP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Swap: Self = Self::SWAP;
 }
 impl ::core::default::Default for OrderOriginScope {
     fn default() -> Self {
@@ -19778,6 +19790,7 @@ impl ::buffa::Enumeration for OrderOriginScope {
             2i32 => ::core::option::Option::Some(Self::ATTACHED_RISK),
             3i32 => ::core::option::Option::Some(Self::STANDALONE_TRIGGER),
             4i32 => ::core::option::Option::Some(Self::SYSTEM),
+            5i32 => ::core::option::Option::Some(Self::SWAP),
             _ => ::core::option::Option::None,
         }
     }
@@ -19791,6 +19804,7 @@ impl ::buffa::Enumeration for OrderOriginScope {
             Self::ATTACHED_RISK => "ATTACHED_RISK",
             Self::STANDALONE_TRIGGER => "STANDALONE_TRIGGER",
             Self::SYSTEM => "SYSTEM",
+            Self::SWAP => "SWAP",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19804,6 +19818,7 @@ impl ::buffa::Enumeration for OrderOriginScope {
                 ::core::option::Option::Some(Self::STANDALONE_TRIGGER)
             }
             "SYSTEM" => ::core::option::Option::Some(Self::SYSTEM),
+            "SWAP" => ::core::option::Option::Some(Self::SWAP),
             _ => ::core::option::Option::None,
         }
     }
@@ -19814,6 +19829,7 @@ impl ::buffa::Enumeration for OrderOriginScope {
             Self::ATTACHED_RISK,
             Self::STANDALONE_TRIGGER,
             Self::SYSTEM,
+            Self::SWAP,
         ]
     }
 }
@@ -20078,6 +20094,16 @@ pub struct OrderOrigin {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub child_seq: u32,
+    /// Owning Swap ID. Present exactly when scope is SWAP.
+    ///
+    /// Field 6: `swap_id`
+    #[serde(
+        rename = "swapId",
+        alias = "swap_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub swap_id: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -20090,6 +20116,7 @@ impl ::core::fmt::Debug for OrderOrigin {
             .field("trigger_id", &self.trigger_id)
             .field("parent_order_id", &self.parent_order_id)
             .field("child_seq", &self.child_seq)
+            .field("swap_id", &self.swap_id)
             .finish()
     }
 }
@@ -20113,6 +20140,13 @@ impl OrderOrigin {
     ///Sets [`Self::parent_order_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_parent_order_id(mut self, value: u64) -> Self {
         self.parent_order_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::swap_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_swap_id(mut self, value: u64) -> Self {
+        self.swap_id = Some(value);
         self
     }
 }
@@ -20155,6 +20189,9 @@ impl ::buffa::Message for OrderOrigin {
         if self.child_seq != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.child_seq) as u32;
         }
+        if self.swap_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -20185,6 +20222,9 @@ impl ::buffa::Message for OrderOrigin {
         }
         if self.child_seq != 0u32 {
             ::buffa::types::put_uint32_field(5u32, self.child_seq, buf);
+        }
+        if let Some(v) = self.swap_id {
+            ::buffa::types::put_fixed64_field(6u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -20242,6 +20282,15 @@ impl ::buffa::Message for OrderOrigin {
                 )?;
                 self.child_seq = ::buffa::types::decode_uint32(buf)?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.swap_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -20255,6 +20304,7 @@ impl ::buffa::Message for OrderOrigin {
         self.trigger_id = ::core::option::Option::None;
         self.parent_order_id = ::core::option::Option::None;
         self.child_seq = 0u32;
+        self.swap_id = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -22144,9 +22194,11 @@ pub struct Order {
     /// For a MARKET order, whatever placed it, its protection price: the worst
     /// price it may fill at, a BUY at or below it and a SELL at or above it. It
     /// is the order's reference price moved by its maximum slippage, or by the
-    /// pair's default market slippage for its side (200 basis points if none is
-    /// configured), put on the pair's tick grid toward the reference: a BUY's
-    /// rounded down and a SELL's up, so it never allows more than the slippage.
+    /// pair's default market slippage for its side
+    /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+    /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+    /// BUY's rounded down and a SELL's up, so it never allows more than the
+    /// slippage.
     /// The reference and the slippage need not be on the tick grid themselves
     /// (see MarketIoc). A stop-loss's, take-profit's or
     /// trailing stop's market order takes the price that fired it as its
@@ -35241,8 +35293,9 @@ pub mod __buffa {
         }
         /// RiskMarketIoc configures an attached risk leg that submits a market child
         /// with implicit immediate-or-cancel behavior. It takes no max-slippage cap:
-        /// the child always uses the pair's default market slippage for its side, or
-        /// 200 basis points if no positive default is configured. A cap cannot be
+        /// the child always uses the pair's default market slippage for its side
+        /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+        /// GetSpotConfig). A cap cannot be
         /// added later either: ModifyTrigger with max_slippage on a take-profit or
         /// stop-loss leg that uses it is rejected with
         /// ERROR_CODE_TRIGGER_NOT_MODIFIABLE and leaves the leg unchanged, while its
@@ -48426,6 +48479,10 @@ pub mod __buffa {
             ///
             /// Field 5: `child_seq`
             pub child_seq: u32,
+            /// Owning Swap ID. Present exactly when scope is SWAP.
+            ///
+            /// Field 6: `swap_id`
+            pub swap_id: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for OrderOriginView<'a> {
@@ -48502,6 +48559,13 @@ pub mod __buffa {
                         )?;
                         view.child_seq = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.swap_id = Some(::buffa::types::decode_fixed64(&mut cur)?);
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -48536,6 +48600,7 @@ pub mod __buffa {
                     trigger_id: self.trigger_id,
                     parent_order_id: self.parent_order_id,
                     child_seq: self.child_seq,
+                    swap_id: self.swap_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -48573,6 +48638,9 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint32_encoded_len(self.child_seq) as u32;
                 }
+                if self.swap_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -48604,6 +48672,9 @@ pub mod __buffa {
                 }
                 if self.child_seq != 0u32 {
                     ::buffa::types::put_uint32_field(5u32, self.child_seq, buf);
+                }
+                if let Some(v) = self.swap_id {
+                    ::buffa::types::put_fixed64_field(6u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -48653,6 +48724,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "childSeq",
                             &::buffa::json_helpers::ProtoJson(&self.child_seq),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.swap_id {
+                    __map
+                        .serialize_entry(
+                            "swapId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
                 __map.end()
@@ -48794,6 +48872,13 @@ pub mod __buffa {
             #[must_use]
             pub fn child_seq(&self) -> u32 {
                 self.0.reborrow().child_seq
+            }
+            /// Owning Swap ID. Present exactly when scope is SWAP.
+            ///
+            /// Field 6: `swap_id`
+            #[must_use]
+            pub fn swap_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().swap_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<OrderOriginView<'static>>>
@@ -51787,9 +51872,11 @@ pub mod __buffa {
             /// For a MARKET order, whatever placed it, its protection price: the worst
             /// price it may fill at, a BUY at or below it and a SELL at or above it. It
             /// is the order's reference price moved by its maximum slippage, or by the
-            /// pair's default market slippage for its side (200 basis points if none is
-            /// configured), put on the pair's tick grid toward the reference: a BUY's
-            /// rounded down and a SELL's up, so it never allows more than the slippage.
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+            /// BUY's rounded down and a SELL's up, so it never allows more than the
+            /// slippage.
             /// The reference and the slippage need not be on the tick grid themselves
             /// (see MarketIoc). A stop-loss's, take-profit's or
             /// trailing stop's market order takes the price that fired it as its
@@ -53505,9 +53592,11 @@ pub mod __buffa {
             /// For a MARKET order, whatever placed it, its protection price: the worst
             /// price it may fill at, a BUY at or below it and a SELL at or above it. It
             /// is the order's reference price moved by its maximum slippage, or by the
-            /// pair's default market slippage for its side (200 basis points if none is
-            /// configured), put on the pair's tick grid toward the reference: a BUY's
-            /// rounded down and a SELL's up, so it never allows more than the slippage.
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+            /// BUY's rounded down and a SELL's up, so it never allows more than the
+            /// slippage.
             /// The reference and the slippage need not be on the tick grid themselves
             /// (see MarketIoc). A stop-loss's, take-profit's or
             /// trailing stop's market order takes the price that fired it as its
@@ -62114,8 +62203,9 @@ pub mod __buffa {
             /// Optional slippage override for the trailing-stop child. When set, the
             /// child uses an IOC limit bounded by this delta from the trigger price and,
             /// for a buy, by limit_price_ticks. When omitted, a market child uses the
-            /// pair's default market slippage for its side, or 200 basis points if no
-            /// positive default is configured. A buy child remains bounded by
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig). A buy child remains bounded by
             /// limit_price_ticks. Set at most one of these fields.
             #[derive(Clone, PartialEq, Debug)]
             pub enum MaxSlippage {

@@ -387,9 +387,9 @@ pub enum DepositAddressState {
     /// or held and never executes. Ends at address_retires_at. An address that
     /// expires unfunded goes from ACTIVE straight to RETIRED.
     REFUND_MODE = 2i32,
-    /// The address is retired. A deposit sent to it is not processed
-    /// automatically; it is handled only through support-assisted recovery, and
-    /// recovery is not guaranteed.
+    /// A deposit recorded after the address retires is RETURN_ONLY with reason
+    /// DEPOSIT_ADDRESS_RETIRED. It is returned directly to return_address when
+    /// possible. See direct_return for its return status.
     RETIRED = 3i32,
 }
 impl DepositAddressState {
@@ -2090,10 +2090,11 @@ pub enum ErrorCode {
     /// slot; when the response carries a Retry-After header, retry after that
     /// many seconds.
     BROKER_LIMIT = 19i32,
-    /// An affiliate names a vault that is not an active affiliate vault of the
-    /// broker: unknown, not yet created, disabled, another broker's, or the
-    /// default vault. Nothing is bound to the key; create or enable the vault
-    /// and repeat the request.
+    /// An affiliate names a vault that is not an affiliate vault of the broker:
+    /// unknown, not yet created, another broker's (enabled or disabled), or the
+    /// default vault. Nothing is bound to the key; correct the affiliate's
+    /// account_id, or create the vault, and repeat the request. When affiliates
+    /// also name a disabled vault of the broker, this code takes precedence.
     AFFILIATE_VAULT_UNKNOWN = 20i32,
     /// No broker with this name has the caller as its key or member.
     BROKER_NOT_FOUND = 21i32,
@@ -2218,6 +2219,11 @@ pub enum ErrorCode {
     /// other details, or as a referral partner. An account has one
     /// application.
     PARTNER_APPLICATION_EXISTS = 58i32,
+    /// An affiliate names an affiliate vault of the broker that is disabled
+    /// (QuickSwapBrokerService.SetVaultStatus). Only the broker that owns the
+    /// vault receives this code. Nothing is bound to the key; enable the vault,
+    /// or remove the affiliate, and repeat the request.
+    AFFILIATE_VAULT_DISABLED = 59i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2385,6 +2391,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::PARTNER_APPLICATION_EXISTS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PartnerApplicationExists: Self = Self::PARTNER_APPLICATION_EXISTS;
+    ///Idiomatic alias for [`Self::AFFILIATE_VAULT_DISABLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AffiliateVaultDisabled: Self = Self::AFFILIATE_VAULT_DISABLED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -2535,6 +2544,7 @@ impl ::buffa::Enumeration for ErrorCode {
             56i32 => ::core::option::Option::Some(Self::SOURCE_WALLET_REJECTED),
             57i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
             58i32 => ::core::option::Option::Some(Self::PARTNER_APPLICATION_EXISTS),
+            59i32 => ::core::option::Option::Some(Self::AFFILIATE_VAULT_DISABLED),
             _ => ::core::option::Option::None,
         }
     }
@@ -2598,6 +2608,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SOURCE_WALLET_REJECTED => "SOURCE_WALLET_REJECTED",
             Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
             Self::PARTNER_APPLICATION_EXISTS => "PARTNER_APPLICATION_EXISTS",
+            Self::AFFILIATE_VAULT_DISABLED => "AFFILIATE_VAULT_DISABLED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -2717,6 +2728,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "PARTNER_APPLICATION_EXISTS" => {
                 ::core::option::Option::Some(Self::PARTNER_APPLICATION_EXISTS)
             }
+            "AFFILIATE_VAULT_DISABLED" => {
+                ::core::option::Option::Some(Self::AFFILIATE_VAULT_DISABLED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2777,6 +2791,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SOURCE_WALLET_REJECTED,
             Self::PAGE_TOKEN_INVALID,
             Self::PARTNER_APPLICATION_EXISTS,
+            Self::AFFILIATE_VAULT_DISABLED,
         ]
     }
 }
@@ -4062,9 +4077,9 @@ pub const __QUICK_SWAP_TERMS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
 /// A change in the deposit or fill price can increase or decrease the charge.
 ///
 /// On a same-asset bridge, those fees are charged at payout on the deposit
-/// credited after the deposit network fee. If the destination token has too
-/// few decimal places to express a fee exactly, the displayed amount rounds
-/// up to the nearest representable amount.
+/// credited after the deposit network fee. If any of those rates is nonzero
+/// and the destination token has fewer decimals than the asset's platform
+/// precision, the quote request returns QUOTE_UNAVAILABLE.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -4094,20 +4109,20 @@ pub struct QuoteFee {
     /// of a two-leg route, in the intermediate asset at its trading precision
     /// (amount.decimals). A REFUND_NETWORK fee, though paid in the intermediate
     /// asset, is in the refund route's token units and precision (0.72 USDT on
-    /// a 6-decimal route is 720000 with decimals 6). Trading quote fee lines
-    /// are estimates at the quoted prices, rounded up; the charge is computed
-    /// on the filled amount and rounded down. On a bridge, the combined fee
-    /// is the credited deposit times the total fee rate, rounded down to the
-    /// asset's platform precision. Each recipient gets the increase in that
-    /// rounded total as its rate is added: service first, then broker, then
-    /// each affiliate in the order its AFFILIATE line appears in fees (or the
-    /// referral commission shown as REFERRAL).
+    /// a 6-decimal route is 720000 with decimals 6). On a trading route, each
+    /// recipient's fee line is an estimate at the quoted prices, rounded up for
+    /// display. For each actual fill, each recipient's rate applies to the
+    /// amount received and the charge rounds down to 18 decimals. A bridge
+    /// rounds the credit down to whole platform units, applies the combined
+    /// rate and rounds the total fee down to whole platform units.
+    /// Each recipient gets the increase in the rounded total as its rate is
+    /// added: first service, then broker, then each affiliate in the order its
+    /// AFFILIATE line appears in fees (or the referral shown as REFERRAL).
     /// For 9,999 platform units at 2, 3 and 1 basis points respectively, the
-    /// charges are 1, 3 and 1 units, totaling 5. This field displays the charge in
-    /// destination token units, rounding up if necessary. It equals the charge
-    /// for the same credited amount and fee terms when those units can express
-    /// the charge exactly. A different deposit or deposit network fee changes
-    /// the credited amount.
+    /// charges are 1, 3 and 1 units, totaling 5. For the same credited amount
+    /// and fee terms, every quoted bridge fee line (SERVICE, BROKER, AFFILIATE
+    /// or REFERRAL) equals its payout charge exactly in destination token units.
+    /// A different deposit or deposit network fee changes the credited amount.
     ///
     /// Field 3: `amount`
     #[serde(
@@ -4660,7 +4675,9 @@ pub struct QuickSwapQuote {
     /// Fee components for deposit_amount at quoted_at: each leg's
     /// service, broker and affiliate or referral fees, in that order, legs in
     /// route order (a bridge has one set, charged at payout), then network fees.
-    /// Affiliates are in ascending account_id order. Zero fees are omitted.
+    /// Affiliates are in ascending numeric account ID order. Sorting the acc_
+    /// or decimal strings lexicographically can give a different order. Zero
+    /// fees are omitted.
     /// See QuoteFee for trading and bridge rounding. QuickSwap.charged_fees
     /// reports the service, broker, affiliate and referral fees as charged,
     /// and Deposit.network_fee and Withdrawal.network_fee report the network fees.
@@ -6343,6 +6360,64 @@ pub const __DEPOSIT_RETURN_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     is_wkt: false,
 };
 /// ExecutionProgress is the trading progress of a QuickSwap.
+///
+/// Source reconciliation. It applies to a terminal QuickSwap that has an
+/// execution and a deposit whose disposition is ELIGIBLE, with deposits and
+/// withdrawals not truncated. At most one deposit is ever ELIGIBLE: the
+/// consuming deposit, which funded input_amount. Its RETURN withdrawals are
+/// those whose deposit_index is that deposit's index in the same response;
+/// there is at most one. Except for a return that had to be sent again (see
+/// below), every source base unit of input_amount is then accounted for as
+///
+///   input_amount = executed_input
+/// ```text
+///              + for each RETURN withdrawal of the consuming deposit:
+///                amount + network_fee when it is FINALIZED, or
+///                unsent_amount when it is NOT_SENT
+///              + rounding
+/// ```
+///
+/// Rounding is at least zero and at most one source base unit per trading
+/// leg (one on a direct route, two through an intermediate asset). Orders
+/// trade whole order steps at tick prices, so the source amount traded can
+/// include a fraction of a base unit. executed_input rounds that down, and
+/// the rest of the base unit, which no withdrawal can carry, is kept by
+/// Polyester with its fees. A FINALIZED withdrawal adds no rounding: its
+/// network_fee is a whole number of base units, so its amount plus
+/// network_fee is exactly what was withdrawn. Rounding is never owed to the
+/// user and is never returned.
+///
+/// A terminal QuickSwap owes nothing of input_amount: each of its RETURN
+/// withdrawals of the consuming deposit is FINALIZED or NOT_SENT. While one
+/// is QUEUED, SUBMITTED or FAILED, its funds are still owed and the QuickSwap
+/// is not terminal, so a difference on a terminal QuickSwap is never an
+/// outstanding return. If a FINALIZED RETURN counted shows no amount, read
+/// what it delivered from its flow (flow_id).
+///
+/// Not covered: if a return had to be sent again after the bridge rejected an
+/// earlier attempt, the network fee kept for the rejected attempt is not
+/// shown and is not part of this rule; that receipt may not reconcile. The
+/// RETURN listed is the later attempt alone, FINALIZED, or NOT_SENT when what
+/// was left to return was below the withdrawal minimum. A terminal QuickSwap
+/// does not show that its return was sent again, and the difference does not
+/// show it either: a kept fee can be larger than the rounding bound or fit
+/// within it. So a difference within the bound is consistent with rounding,
+/// and a larger one is not rounding.
+///
+/// A RETURN withdrawal whose deposit_index names another deposit returns that
+/// deposit on its own, for example a deposit that confirmed after another
+/// deposit consumed the QuickSwap. Its funds were never part of input_amount,
+/// so it is left out. It pays that deposit's own credit, rounded down to the
+/// token's smallest unit, and its state is its own: it can still be in
+/// progress on a terminal QuickSwap.
+///
+/// The reconciliation does not apply without an ELIGIBLE deposit or without
+/// execution, because nothing was traded. A deposit that was not accepted is
+/// RETURN_ONLY: the RETURN withdrawal that names it returns it, or it is
+/// returned directly (direct_return). Execution is then absent, or for a TWAP
+/// that was refused present with executed_input zero. A bridge trades nothing
+/// and has no execution: its DESTINATION withdrawal pays the credited deposit
+/// less its fees.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -6356,8 +6431,9 @@ pub struct ExecutionProgress {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub input_amount: ::buffa::MessageField<TokenAmount>,
-    /// Source amount traded so far, in source token units. On a two-leg route
-    /// this counts the first leg. Zero for a bridge, which trades nothing.
+    /// Source amount traded so far, in source token units, rounded down to the
+    /// token's smallest unit. On a two-leg route this counts the first leg. Zero
+    /// for a bridge, which trades nothing.
     ///
     /// Field 2: `executed_input`
     #[serde(
@@ -8227,9 +8303,10 @@ pub struct Withdrawal {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub memo: ::buffa::alloc::string::String,
-    /// Amount delivered to address after the network fee, in zipped_asset_id's
-    /// token units; set once FINALIZED. Like tx_hash, it is the amount recorded
-    /// for this withdrawal and can be corrected for up to 24 hours after the
+    /// Amount delivered to address after the network fee (network_fee), in
+    /// zipped_asset_id's token units, rounded down to the token's smallest
+    /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
+    /// this withdrawal and can be corrected for up to 24 hours after the
     /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
     /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
     /// sent from the deposit address and reports no delivered amount. Unset on
@@ -8241,8 +8318,9 @@ pub struct Withdrawal {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub amount: ::buffa::MessageField<TokenAmount>,
-    /// Actual network fee withheld from this withdrawal, in the same units; set
-    /// once FINALIZED. Can be corrected for up to 24 hours after the QuickSwap
+    /// Actual network fee withheld from this withdrawal, in the same units,
+    /// rounded down like amount; set once FINALIZED, and unset or zero when
+    /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
     /// ends, like amount. Unset on the RETURN of a deposit returned because its
     /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
     ///
@@ -8991,7 +9069,7 @@ pub struct QuickSwap {
     pub fees: ::buffa::MessageField<RequestedFees>,
     /// Service, broker, affiliate and referral fees charged so far, as
     /// settled: one entry per fee kind, credited account and asset, SERVICE
-    /// first, then BROKER, then AFFILIATE and REFERRAL by account_id, each
+    /// first, then BROKER, then AFFILIATE and REFERRAL by ascending numeric account ID, each
     /// kind and account by asset_id. Grows while the QuickSwap executes or
     /// pays out a bridge. Each is the rate applied to the actual execution, so
     /// it can differ from the quote's fee lines. The SERVICE entries are
@@ -9007,11 +9085,13 @@ pub struct QuickSwap {
     )]
     pub charged_fees: ::buffa::alloc::vec::Vec<ChargedFee>,
     /// USD value of the credited deposit taken into execution
-    /// (execution.input_amount), at the source asset's USD price when it was
-    /// taken in, in base units of 18 decimals, rounded down. Set once, within
-    /// minutes of that moment, and never repriced. Unset until then, and for
-    /// good when no current price valued it in time or the QuickSwap predates
-    /// USD values; never zero for unknown.
+    /// (execution.input_amount): after the deposit network fee, so the
+    /// deposit's Deposit.amount less its Deposit.network_fee, rounded down to
+    /// the token's smallest unit. At the source
+    /// asset's USD price when it was taken in, in base units of 18 decimals,
+    /// rounded down. Set once, within minutes of that moment, and never
+    /// repriced. Unset until then, and for good when no current price valued
+    /// it in time or the QuickSwap predates USD values; never zero for unknown.
     /// Setting it increments version.
     ///
     /// Field 31: `deposited_value_usd`
@@ -9021,13 +9101,19 @@ pub struct QuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
-    /// USD value of what the destination is paid (the DESTINATION withdrawal's
-    /// amount: after service, broker and affiliate fees, before its network
-    /// fee), at the destination asset's USD price when that payout was
-    /// requested, in base units of 18 decimals, rounded down. Set only once
-    /// that withdrawal is FINALIZED; unset for good when no current price
-    /// valued the payout within minutes of its request or the QuickSwap
-    /// predates USD values; never zero for unknown.
+    /// USD value of the destination payout before its withdrawal network fee,
+    /// after service, broker and affiliate fees, at the payout amount when the
+    /// value was recorded: usually the DESTINATION withdrawal's
+    /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
+    /// token's smallest unit. A payout that did not pay and was sent again for
+    /// another amount after the value was recorded keeps the value of the
+    /// earlier amount: it is never repriced. For a completed QuickSwap,
+    /// ExplorerQuickSwap.destination_valued_amount states the amount. At the
+    /// destination asset's USD price when that payout was requested, in base
+    /// units of 18 decimals, rounded down. Set only once that withdrawal is
+    /// FINALIZED; unset for good when no current price valued the payout
+    /// within minutes of its request or the QuickSwap predates USD values;
+    /// never zero for unknown.
     ///
     /// Field 32: `delivered_value_usd`
     #[serde(
@@ -9768,7 +9854,7 @@ pub struct RequestedFees {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub broker_bps: u32,
-    /// Affiliate fees, in ascending account_id order.
+    /// Affiliate fees, in ascending numeric account ID order.
     ///
     /// Field 2: `affiliates`
     #[serde(
@@ -10605,9 +10691,10 @@ pub const __QUOTE_QUICK_SWAP_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyE
 pub struct AffiliateShare {
     /// Public sub-account ID of an active affiliate vault of the broker
     /// (QuickSwapBrokerService.CreateAffiliateVault). Create the vault first: an
-    /// unknown, disabled or other broker's vault, or the default vault, fails
-    /// with AFFILIATE_VAULT_UNKNOWN; an ID that is not a public sub-account ID
-    /// fails with FEES_INVALID.
+    /// unknown or other broker's vault, enabled or disabled, or the default
+    /// vault, fails with AFFILIATE_VAULT_UNKNOWN; a disabled affiliate vault of
+    /// the broker fails with AFFILIATE_VAULT_DISABLED; an ID that is not a
+    /// public sub-account ID fails with FEES_INVALID.
     ///
     /// Field 1: `account_id`
     #[serde(
@@ -12213,7 +12300,7 @@ pub enum VaultStatus {
     VAULT_STATUS_UNSPECIFIED = 0i32,
     /// New QuickSwaps can credit the vault.
     VAULT_ACTIVE = 1i32,
-    /// New QuickSwaps naming the vault are refused with AFFILIATE_VAULT_UNKNOWN.
+    /// New QuickSwaps naming the vault are refused with AFFILIATE_VAULT_DISABLED.
     /// QuickSwaps already created still credit it.
     VAULT_DISABLED = 2i32,
 }
@@ -21123,13 +21210,14 @@ pub struct QuickSwapSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub updated_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// USD value of the credited deposit taken into execution
-    /// (execution.input_amount), at the source asset's USD price when it was
-    /// taken in, in base units of 18 decimals, rounded down. Set once, within
-    /// minutes of that moment, and never repriced. Unset until then, and for
-    /// good when no current price valued it in time or the QuickSwap predates
-    /// USD values; never zero for unknown.
-    /// As on QuickSwap.
+    /// USD value of the credited deposit taken into execution, after the
+    /// deposit network fee: deposited_amount less deposit_network_fee, rounded
+    /// down to the token's smallest unit. At the
+    /// source asset's USD price when it was taken in, in base units of 18
+    /// decimals, rounded down. Set once, within minutes of that moment, and
+    /// never repriced. Unset until then, and for good when no current price
+    /// valued it in time or the QuickSwap predates USD values; never zero for
+    /// unknown. As QuickSwap.deposited_value_usd.
     ///
     /// Field 11: `deposited_value_usd`
     #[serde(
@@ -21138,14 +21226,17 @@ pub struct QuickSwapSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
-    /// USD value of what the destination is paid (the DESTINATION withdrawal's
-    /// amount: after service, broker and affiliate fees, before its network
-    /// fee), at the destination asset's USD price when that payout was
-    /// requested, in base units of 18 decimals, rounded down. Set only once
-    /// that withdrawal is FINALIZED; unset for good when no current price
-    /// valued the payout within minutes of its request or the QuickSwap
-    /// predates USD values; never zero for unknown.
-    /// As on QuickSwap.
+    /// USD value of the destination payout before its withdrawal network fee,
+    /// after service, broker and affiliate fees, at the payout amount when the
+    /// value was recorded: usually the DESTINATION withdrawal's amount plus its
+    /// network fee, but a payout sent again for another amount after the value
+    /// was recorded keeps the value of the earlier amount. At the
+    /// destination asset's USD price when that payout was requested, in base
+    /// units of 18 decimals, rounded down.
+    /// Set only once that withdrawal is FINALIZED; unset for good when no
+    /// current price valued the payout within minutes of its request or the
+    /// QuickSwap predates USD values; never zero for unknown. As
+    /// QuickSwap.delivered_value_usd.
     ///
     /// Field 12: `delivered_value_usd`
     #[serde(
@@ -21154,6 +21245,59 @@ pub struct QuickSwapSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub delivered_value_usd: ::buffa::MessageField<TokenAmount>,
+    /// When status became terminal; unset while not terminal. As
+    /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
+    /// QuickSwap, such as its USD values being set, never moves it.
+    ///
+    /// Field 13: `terminal_at`
+    #[serde(
+        rename = "terminalAt",
+        alias = "terminal_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub terminal_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Asset and network of the deposit the QuickSwap took, as a
+    /// zipped_asset_id: the deposit whose funds it executes, or returns when it
+    /// cannot execute them, such as a deposit of another asset than
+    /// terms.source_zipped_asset_id (WRONG_ASSET). As Deposit.zipped_asset_id
+    /// of that deposit in QuickSwap.deposits, which also lists the deposits
+    /// the QuickSwap did not take. Zero while no deposit has been taken, until
+    /// its asset has been identified, and when the asset is not a supported
+    /// route.
+    ///
+    /// Field 14: `deposited_zipped_asset_id`
+    #[serde(
+        rename = "depositedZippedAssetId",
+        alias = "deposited_zipped_asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub deposited_zipped_asset_id: u32,
+    /// Amount of that deposit, before the deposit network fee, in
+    /// deposited_zipped_asset_id's token units, as Deposit.amount. Unset while
+    /// deposited_zipped_asset_id is zero.
+    ///
+    /// Field 15: `deposited_amount`
+    #[serde(
+        rename = "depositedAmount",
+        alias = "deposited_amount",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub deposited_amount: ::buffa::MessageField<TokenAmount>,
+    /// Network fee withheld from that deposit when it was taken in, in the same
+    /// units, as Deposit.network_fee: deposited_amount less this fee is the
+    /// amount deposited_value_usd values, rounded down to the token's smallest
+    /// unit. Zero when none was charged. Unset
+    /// until the deposit has been taken in, and on a deposit returned without
+    /// being credited.
+    ///
+    /// Field 16: `deposit_network_fee`
+    #[serde(
+        rename = "depositNetworkFee",
+        alias = "deposit_network_fee",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub deposit_network_fee: ::buffa::MessageField<TokenAmount>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -21173,6 +21317,10 @@ impl ::core::fmt::Debug for QuickSwapSummary {
             .field("updated_at", &self.updated_at)
             .field("deposited_value_usd", &self.deposited_value_usd)
             .field("delivered_value_usd", &self.delivered_value_usd)
+            .field("terminal_at", &self.terminal_at)
+            .field("deposited_zipped_asset_id", &self.deposited_zipped_asset_id)
+            .field("deposited_amount", &self.deposited_amount)
+            .field("deposit_network_fee", &self.deposit_network_fee)
             .finish()
     }
 }
@@ -21280,6 +21428,36 @@ impl ::buffa::Message for QuickSwapSummary {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.terminal_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.terminal_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.deposited_zipped_asset_id != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.deposited_zipped_asset_id)
+                        as u32;
+        }
+        if self.deposited_amount.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.deposited_amount.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.deposit_network_fee.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.deposit_network_fee.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -21338,6 +21516,21 @@ impl ::buffa::Message for QuickSwapSummary {
         if self.delivered_value_usd.is_set() {
             ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
             self.delivered_value_usd.write_to(__cache, buf);
+        }
+        if self.terminal_at.is_set() {
+            ::buffa::types::put_len_delimited_header(13u32, __cache.consume_next(), buf);
+            self.terminal_at.write_to(__cache, buf);
+        }
+        if self.deposited_zipped_asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(14u32, self.deposited_zipped_asset_id, buf);
+        }
+        if self.deposited_amount.is_set() {
+            ::buffa::types::put_len_delimited_header(15u32, __cache.consume_next(), buf);
+            self.deposited_amount.write_to(__cache, buf);
+        }
+        if self.deposit_network_fee.is_set() {
+            ::buffa::types::put_len_delimited_header(16u32, __cache.consume_next(), buf);
+            self.deposit_network_fee.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -21466,6 +21659,46 @@ impl ::buffa::Message for QuickSwapSummary {
                     ctx,
                 )?;
             }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.terminal_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.deposited_zipped_asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.deposited_amount.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.deposit_network_fee.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -21486,6 +21719,10 @@ impl ::buffa::Message for QuickSwapSummary {
         self.updated_at = ::buffa::MessageField::none();
         self.deposited_value_usd = ::buffa::MessageField::none();
         self.delivered_value_usd = ::buffa::MessageField::none();
+        self.terminal_at = ::buffa::MessageField::none();
+        self.deposited_zipped_asset_id = 0u32;
+        self.deposited_amount = ::buffa::MessageField::none();
+        self.deposit_network_fee = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -37159,6 +37396,643 @@ pub const __REQUEST_VAULT_ALLOWLIST_CHANGE_RESPONSE_JSON_ANY: ::buffa::type_regi
     >,
     is_wkt: false,
 };
+/// Filters for a broker's activity. Omitted filters match all events in the broker.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListBrokerActivityRequest {
+    /// Broker name.
+    ///
+    /// Field 1: `broker`
+    #[serde(
+        rename = "broker",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub broker: ::buffa::alloc::string::String,
+    /// Maximum events to return. Zero selects the default of 50. Maximum 200.
+    ///
+    /// Field 2: `limit`
+    #[serde(
+        rename = "limit",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub limit: u32,
+    /// Exclusive opaque keyset cursor bound to the broker, signed-in member,
+    /// vault selection, categories, actions and time bounds. Events with equal
+    /// timestamps are ordered by event ID, newest first.
+    ///
+    /// Field 3: `page_token`
+    #[serde(
+        rename = "pageToken",
+        alias = "page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub page_token: ::buffa::alloc::string::String,
+    /// Return events for these vaults. At most 100 distinct public account IDs.
+    /// An unknown vault or one outside this broker returns VAULT_NOT_FOUND.
+    ///
+    /// Field 4: `vault_account_ids`
+    #[serde(
+        rename = "vaultAccountIds",
+        alias = "vault_account_ids",
+        with = "::buffa::json_helpers::proto_seq",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub vault_account_ids: ::buffa::alloc::vec::Vec<u64>,
+    /// Include events that belong to no vault. Set alone for broker-level events
+    /// only, or with vault IDs for both. With neither filter, all events qualify.
+    ///
+    /// Field 5: `include_broker_events`
+    #[serde(
+        rename = "includeBrokerEvents",
+        alias = "include_broker_events",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub include_broker_events: bool,
+    /// Entity categories to return. Empty matches every category. At most 16
+    /// distinct values.
+    ///
+    /// Field 6: `entity_kinds`
+    #[serde(
+        rename = "entityKinds",
+        alias = "entity_kinds",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub entity_kinds: ::buffa::alloc::vec::Vec<
+        ::buffa::EnumValue<super::super::super::auth::v1::ActivityEntityKind>,
+    >,
+    /// Actions to return. Empty matches every action. At most 32 distinct values.
+    ///
+    /// Field 7: `event_actions`
+    #[serde(
+        rename = "eventActions",
+        alias = "event_actions",
+        with = "::buffa::json_helpers::repeated_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub event_actions: ::buffa::alloc::vec::Vec<
+        ::buffa::EnumValue<super::super::super::auth::v1::ActivityEventAction>,
+    >,
+    /// Inclusive lower time bound. Omit for no lower bound.
+    ///
+    /// Field 8: `start_time`
+    #[serde(
+        rename = "startTime",
+        alias = "start_time",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub start_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Exclusive upper time bound. Omit for no upper bound. Future bounds are allowed.
+    ///
+    /// Field 9: `end_time`
+    #[serde(
+        rename = "endTime",
+        alias = "end_time",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub end_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListBrokerActivityRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListBrokerActivityRequest")
+            .field("broker", &self.broker)
+            .field("limit", &self.limit)
+            .field("page_token", &self.page_token)
+            .field("vault_account_ids", &self.vault_account_ids)
+            .field("include_broker_events", &self.include_broker_events)
+            .field("entity_kinds", &self.entity_kinds)
+            .field("event_actions", &self.event_actions)
+            .field("start_time", &self.start_time)
+            .field("end_time", &self.end_time)
+            .finish()
+    }
+}
+impl ListBrokerActivityRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityRequest";
+}
+::buffa::impl_default_instance!(ListBrokerActivityRequest);
+impl ::buffa::MessageName for ListBrokerActivityRequest {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "ListBrokerActivityRequest";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.ListBrokerActivityRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityRequest";
+}
+impl ::buffa::Message for ListBrokerActivityRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.broker.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.broker) as u32;
+        }
+        if self.limit != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+        }
+        if !self.page_token.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.page_token) as u32;
+        }
+        if !self.vault_account_ids.is_empty() {
+            let payload: u32 = self.vault_account_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        if self.include_broker_events {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if !self.entity_kinds.is_empty() {
+            let payload: u32 = self
+                .entity_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        if !self.event_actions.is_empty() {
+            let payload: u32 = self
+                .event_actions
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        if self.start_time.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.start_time.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.end_time.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.end_time.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.broker.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.broker, buf);
+        }
+        if self.limit != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+        }
+        if !self.page_token.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+        }
+        if !self.vault_account_ids.is_empty() {
+            let payload: u32 = self.vault_account_ids.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+            for &v in &self.vault_account_ids {
+                ::buffa::types::encode_fixed64(v, buf);
+            }
+        }
+        if self.include_broker_events {
+            ::buffa::types::put_bool_field(5u32, self.include_broker_events, buf);
+        }
+        if !self.entity_kinds.is_empty() {
+            let payload: u32 = self
+                .entity_kinds
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(6u32, payload, buf);
+            for v in &self.entity_kinds {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
+            }
+        }
+        if !self.event_actions.is_empty() {
+            let payload: u32 = self
+                .event_actions
+                .iter()
+                .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+            for v in &self.event_actions {
+                ::buffa::types::encode_int32(v.to_i32(), buf);
+            }
+        }
+        if self.start_time.is_set() {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            self.start_time.write_to(__cache, buf);
+        }
+        if self.end_time.is_set() {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            self.end_time.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.broker, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.limit = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.page_token, buf)?;
+            }
+            4u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.vault_account_ids.reserve(len / 8usize);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.vault_account_ids
+                            .push(::buffa::types::decode_fixed64(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64 {
+                    self.vault_account_ids.push(::buffa::types::decode_fixed64(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.include_broker_events = ::buffa::types::decode_bool(buf)?;
+            }
+            6u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.entity_kinds.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.entity_kinds
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.entity_kinds
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            7u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.event_actions.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.event_actions
+                            .push(
+                                ::buffa::EnumValue::from(
+                                    ::buffa::types::decode_int32(&mut limited)?,
+                                ),
+                            );
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.event_actions
+                        .push(
+                            ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                        );
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.start_time.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.end_time.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.broker.clear();
+        self.limit = 0u32;
+        self.page_token.clear();
+        self.vault_account_ids.clear();
+        self.include_broker_events = false;
+        self.entity_kinds.clear();
+        self.event_actions.clear();
+        self.start_time = ::buffa::MessageField::none();
+        self.end_time = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListBrokerActivityRequest {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.ListBrokerActivityRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListBrokerActivityRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_BROKER_ACTIVITY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityRequest",
+    to_json: ::buffa::type_registry::any_to_json::<ListBrokerActivityRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<ListBrokerActivityRequest>,
+    is_wkt: false,
+};
+/// A page of activity recorded for the broker.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListBrokerActivityResponse {
+    /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+    ///
+    /// Field 1: `events`
+    #[serde(
+        rename = "events",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub events: ::buffa::alloc::vec::Vec<super::super::super::auth::v1::ActivityEvent>,
+    /// Exclusive opaque cursor for the next page. Empty when no more results exist.
+    ///
+    /// Field 2: `next_page_token`
+    #[serde(
+        rename = "nextPageToken",
+        alias = "next_page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub next_page_token: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListBrokerActivityResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListBrokerActivityResponse")
+            .field("events", &self.events)
+            .field("next_page_token", &self.next_page_token)
+            .finish()
+    }
+}
+impl ListBrokerActivityResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityResponse";
+}
+::buffa::impl_default_instance!(ListBrokerActivityResponse);
+impl ::buffa::MessageName for ListBrokerActivityResponse {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "ListBrokerActivityResponse";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.ListBrokerActivityResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityResponse";
+}
+impl ::buffa::Message for ListBrokerActivityResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.events {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.next_page_token.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.events {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if !self.next_page_token.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.events.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.next_page_token, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.events.clear();
+        self.next_page_token.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListBrokerActivityResponse {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.ListBrokerActivityResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListBrokerActivityResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_BROKER_ACTIVITY_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityResponse",
+    to_json: ::buffa::type_registry::any_to_json::<ListBrokerActivityResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<ListBrokerActivityResponse>,
+    is_wkt: false,
+};
 /// QuickSwapStatsWindow is a statistics window ending at the end of the
 /// current bucket, so the latest bucket is still filling. Each has its own
 /// bucket size.
@@ -37946,10 +38820,17 @@ pub const __EXPLORER_WITHDRAWAL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
 };
 /// ExplorerQuickSwap is the public view of one completed QuickSwap. Besides
 /// its assets, amounts and markets, it carries the transactions and
-/// addresses of its deposit and destination payout. It never carries a
-/// destination tag or memo, a return or refund address or transaction, the
-/// broker, a fee, an idempotency key or the quote. Fields may be added;
-/// clients ignore the ones they do not know.
+/// addresses of its deposit and destination payout, and the network fees
+/// withheld from them. It never carries a destination tag or memo, a return
+/// or refund address or transaction, the broker, a service, broker,
+/// affiliate or referral fee, an idempotency key or the quote. Fields may be
+/// added; clients ignore the ones they do not know.
+///
+/// Each amount and USD value states its basis. The deposit's USD value is
+/// after the deposit network fee: source_amount less deposit_network_fee.
+/// The delivery's USD value is before the withdrawal network fee, of the
+/// amount destination_valued_amount states: pair destination_value_usd with
+/// it, not with destination_amount.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -37996,7 +38877,7 @@ pub struct ExplorerQuickSwap {
     )]
     pub destination_zipped_asset_id: u32,
     /// Amount deposited, in source token units, before the deposit network
-    /// fee.
+    /// fee: what reached the deposit address.
     ///
     /// Field 5: `source_amount`
     #[serde(
@@ -38006,7 +38887,7 @@ pub struct ExplorerQuickSwap {
     )]
     pub source_amount: ::buffa::MessageField<TokenAmount>,
     /// Amount delivered to the destination, in destination token units, after
-    /// the withdrawal network fee.
+    /// the withdrawal network fee: what the destination address received.
     ///
     /// Field 6: `destination_amount`
     #[serde(
@@ -38046,11 +38927,13 @@ pub struct ExplorerQuickSwap {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub withdrawals: ::buffa::alloc::vec::Vec<ExplorerWithdrawal>,
-    /// USD value of the deposit taken into execution, fixed when it was taken
-    /// in, as QuickSwap.deposited_value_usd: in base units of 18 decimals,
-    /// rounded down, never repriced. Unset when it has none: not valued by a
-    /// current price in time, or from before USD values existed; never zero
-    /// for unknown.
+    /// USD value of the deposit taken into execution, after the deposit
+    /// network fee (source_amount less deposit_network_fee, in source token
+    /// units rounded down), fixed when it was taken in, as
+    /// QuickSwap.deposited_value_usd: in base units of 18 decimals, rounded
+    /// down, never repriced. Unset when it has none: not
+    /// valued by a current price in time, or from before USD values existed;
+    /// never zero for unknown.
     ///
     /// Field 10: `source_value_usd`
     #[serde(
@@ -38059,10 +38942,11 @@ pub struct ExplorerQuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub source_value_usd: ::buffa::MessageField<TokenAmount>,
-    /// USD value of what the destination was paid, fixed when its payout was
-    /// requested, as QuickSwap.delivered_value_usd. Like source_value_usd, it
-    /// is unset when it has none, and can be set a few minutes after
-    /// completed_at.
+    /// USD value of the destination payout before the withdrawal network fee,
+    /// as QuickSwap.delivered_value_usd: the value of the payout amount at the
+    /// time the value was recorded, which destination_valued_amount states.
+    /// Like source_value_usd, it is unset when it has none, never repriced,
+    /// and can be set a few minutes after completed_at.
     ///
     /// Field 11: `destination_value_usd`
     #[serde(
@@ -38071,6 +38955,52 @@ pub struct ExplorerQuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub destination_value_usd: ::buffa::MessageField<TokenAmount>,
+    /// Network fee withheld from the deposit on the source network when it
+    /// was taken in, in source token units, as Deposit.network_fee of the
+    /// deposit listed in deposits: source_amount less this fee is the amount
+    /// source_value_usd values, rounded down to the token's smallest unit.
+    /// Zero when none was charged; unset when it was not recorded.
+    ///
+    /// Field 12: `deposit_network_fee`
+    #[serde(
+        rename = "depositNetworkFee",
+        alias = "deposit_network_fee",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub deposit_network_fee: ::buffa::MessageField<TokenAmount>,
+    /// Network fee withheld from the destination payout on the destination
+    /// network, in destination token units: the total of Withdrawal.network_fee
+    /// over the payouts destination_amount totals, so destination_amount plus
+    /// this fee is what those payouts withdrew. Zero when none was charged;
+    /// unset when a payout's fee was not recorded.
+    ///
+    /// Field 13: `withdrawal_network_fee`
+    #[serde(
+        rename = "withdrawalNetworkFee",
+        alias = "withdrawal_network_fee",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub withdrawal_network_fee: ::buffa::MessageField<TokenAmount>,
+    /// Amount destination_value_usd values, in destination token units,
+    /// rounded down: the destination payout amount before the withdrawal
+    /// network fee at the time the USD value was recorded. Usually
+    /// destination_amount plus withdrawal_network_fee, up to that rounding. It
+    /// differs only when the payout did not pay and was sent again for another
+    /// amount after the value was recorded, as destination_value_usd is never
+    /// repriced; a payout sent again before then is valued at its new amount.
+    /// Unset when destination_value_usd is, and when the amount it valued was
+    /// not recorded, as for QuickSwaps valued before this field existed. The
+    /// amount destination_value_usd values is then unknown: do not pair that
+    /// value with destination_amount plus withdrawal_network_fee or any other
+    /// amount, and do not derive a fee from it.
+    ///
+    /// Field 14: `destination_valued_amount`
+    #[serde(
+        rename = "destinationValuedAmount",
+        alias = "destination_valued_amount",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub destination_valued_amount: ::buffa::MessageField<TokenAmount>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -38089,6 +39019,9 @@ impl ::core::fmt::Debug for ExplorerQuickSwap {
             .field("withdrawals", &self.withdrawals)
             .field("source_value_usd", &self.source_value_usd)
             .field("destination_value_usd", &self.destination_value_usd)
+            .field("deposit_network_fee", &self.deposit_network_fee)
+            .field("withdrawal_network_fee", &self.withdrawal_network_fee)
+            .field("destination_valued_amount", &self.destination_valued_amount)
             .finish()
     }
 }
@@ -38197,6 +39130,30 @@ impl ::buffa::Message for ExplorerQuickSwap {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.deposit_network_fee.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.deposit_network_fee.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.withdrawal_network_fee.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.withdrawal_network_fee.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.destination_valued_amount.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.destination_valued_amount.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -38251,6 +39208,18 @@ impl ::buffa::Message for ExplorerQuickSwap {
         if self.destination_value_usd.is_set() {
             ::buffa::types::put_len_delimited_header(11u32, __cache.consume_next(), buf);
             self.destination_value_usd.write_to(__cache, buf);
+        }
+        if self.deposit_network_fee.is_set() {
+            ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
+            self.deposit_network_fee.write_to(__cache, buf);
+        }
+        if self.withdrawal_network_fee.is_set() {
+            ::buffa::types::put_len_delimited_header(13u32, __cache.consume_next(), buf);
+            self.withdrawal_network_fee.write_to(__cache, buf);
+        }
+        if self.destination_valued_amount.is_set() {
+            ::buffa::types::put_len_delimited_header(14u32, __cache.consume_next(), buf);
+            self.destination_valued_amount.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -38368,6 +39337,39 @@ impl ::buffa::Message for ExplorerQuickSwap {
                     ctx,
                 )?;
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.deposit_network_fee.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.withdrawal_network_fee.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.destination_valued_amount.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -38387,6 +39389,9 @@ impl ::buffa::Message for ExplorerQuickSwap {
         self.withdrawals.clear();
         self.source_value_usd = ::buffa::MessageField::none();
         self.destination_value_usd = ::buffa::MessageField::none();
+        self.deposit_network_fee = ::buffa::MessageField::none();
+        self.withdrawal_network_fee = ::buffa::MessageField::none();
+        self.destination_valued_amount = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -39387,7 +40392,8 @@ pub struct QuickSwapStatsTotals {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub unvalued_count: u32,
-    /// USD value of the deposited amounts that have one.
+    /// USD value of the deposited amounts that have one, after the deposit
+    /// network fee, as ExplorerQuickSwap.source_value_usd.
     ///
     /// Field 3: `source_volume_usd`
     #[serde(
@@ -39397,7 +40403,9 @@ pub struct QuickSwapStatsTotals {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub source_volume_usd: ::buffa::alloc::string::String,
-    /// USD value of the delivered amounts that have one.
+    /// USD value of the delivered amounts that have one, before the withdrawal
+    /// network fee, each at the payout amount when its value was recorded, as
+    /// ExplorerQuickSwap.destination_value_usd.
     ///
     /// Field 4: `destination_volume_usd`
     #[serde(
@@ -50257,9 +51265,9 @@ pub mod __buffa {
         /// A change in the deposit or fill price can increase or decrease the charge.
         ///
         /// On a same-asset bridge, those fees are charged at payout on the deposit
-        /// credited after the deposit network fee. If the destination token has too
-        /// few decimal places to express a fee exactly, the displayed amount rounds
-        /// up to the nearest representable amount.
+        /// credited after the deposit network fee. If any of those rates is nonzero
+        /// and the destination token has fewer decimals than the asset's platform
+        /// precision, the quote request returns QUOTE_UNAVAILABLE.
         #[derive(Clone, Debug, Default)]
         pub struct QuoteFeeView<'a> {
             /// Fee component.
@@ -50276,20 +51284,20 @@ pub mod __buffa {
             /// of a two-leg route, in the intermediate asset at its trading precision
             /// (amount.decimals). A REFUND_NETWORK fee, though paid in the intermediate
             /// asset, is in the refund route's token units and precision (0.72 USDT on
-            /// a 6-decimal route is 720000 with decimals 6). Trading quote fee lines
-            /// are estimates at the quoted prices, rounded up; the charge is computed
-            /// on the filled amount and rounded down. On a bridge, the combined fee
-            /// is the credited deposit times the total fee rate, rounded down to the
-            /// asset's platform precision. Each recipient gets the increase in that
-            /// rounded total as its rate is added: service first, then broker, then
-            /// each affiliate in the order its AFFILIATE line appears in fees (or the
-            /// referral commission shown as REFERRAL).
+            /// a 6-decimal route is 720000 with decimals 6). On a trading route, each
+            /// recipient's fee line is an estimate at the quoted prices, rounded up for
+            /// display. For each actual fill, each recipient's rate applies to the
+            /// amount received and the charge rounds down to 18 decimals. A bridge
+            /// rounds the credit down to whole platform units, applies the combined
+            /// rate and rounds the total fee down to whole platform units.
+            /// Each recipient gets the increase in the rounded total as its rate is
+            /// added: first service, then broker, then each affiliate in the order its
+            /// AFFILIATE line appears in fees (or the referral shown as REFERRAL).
             /// For 9,999 platform units at 2, 3 and 1 basis points respectively, the
-            /// charges are 1, 3 and 1 units, totaling 5. This field displays the charge in
-            /// destination token units, rounding up if necessary. It equals the charge
-            /// for the same credited amount and fee terms when those units can express
-            /// the charge exactly. A different deposit or deposit network fee changes
-            /// the credited amount.
+            /// charges are 1, 3 and 1 units, totaling 5. For the same credited amount
+            /// and fee terms, every quoted bridge fee line (SERVICE, BROKER, AFFILIATE
+            /// or REFERRAL) equals its payout charge exactly in destination token units.
+            /// A different deposit or deposit network fee changes the credited amount.
             ///
             /// Field 3: `amount`
             pub amount: ::buffa::MessageFieldView<
@@ -50663,20 +51671,20 @@ pub mod __buffa {
             /// of a two-leg route, in the intermediate asset at its trading precision
             /// (amount.decimals). A REFUND_NETWORK fee, though paid in the intermediate
             /// asset, is in the refund route's token units and precision (0.72 USDT on
-            /// a 6-decimal route is 720000 with decimals 6). Trading quote fee lines
-            /// are estimates at the quoted prices, rounded up; the charge is computed
-            /// on the filled amount and rounded down. On a bridge, the combined fee
-            /// is the credited deposit times the total fee rate, rounded down to the
-            /// asset's platform precision. Each recipient gets the increase in that
-            /// rounded total as its rate is added: service first, then broker, then
-            /// each affiliate in the order its AFFILIATE line appears in fees (or the
-            /// referral commission shown as REFERRAL).
+            /// a 6-decimal route is 720000 with decimals 6). On a trading route, each
+            /// recipient's fee line is an estimate at the quoted prices, rounded up for
+            /// display. For each actual fill, each recipient's rate applies to the
+            /// amount received and the charge rounds down to 18 decimals. A bridge
+            /// rounds the credit down to whole platform units, applies the combined
+            /// rate and rounds the total fee down to whole platform units.
+            /// Each recipient gets the increase in the rounded total as its rate is
+            /// added: first service, then broker, then each affiliate in the order its
+            /// AFFILIATE line appears in fees (or the referral shown as REFERRAL).
             /// For 9,999 platform units at 2, 3 and 1 basis points respectively, the
-            /// charges are 1, 3 and 1 units, totaling 5. This field displays the charge in
-            /// destination token units, rounding up if necessary. It equals the charge
-            /// for the same credited amount and fee terms when those units can express
-            /// the charge exactly. A different deposit or deposit network fee changes
-            /// the credited amount.
+            /// charges are 1, 3 and 1 units, totaling 5. For the same credited amount
+            /// and fee terms, every quoted bridge fee line (SERVICE, BROKER, AFFILIATE
+            /// or REFERRAL) equals its payout charge exactly in destination token units.
+            /// A different deposit or deposit network fee changes the credited amount.
             ///
             /// Field 3: `amount`
             #[must_use]
@@ -51200,7 +52208,9 @@ pub mod __buffa {
             /// Fee components for deposit_amount at quoted_at: each leg's
             /// service, broker and affiliate or referral fees, in that order, legs in
             /// route order (a bridge has one set, charged at payout), then network fees.
-            /// Affiliates are in ascending account_id order. Zero fees are omitted.
+            /// Affiliates are in ascending numeric account ID order. Sorting the acc_
+            /// or decimal strings lexicographically can give a different order. Zero
+            /// fees are omitted.
             /// See QuoteFee for trading and bridge rounding. QuickSwap.charged_fees
             /// reports the service, broker, affiliate and referral fees as charged,
             /// and Deposit.network_fee and Withdrawal.network_fee report the network fees.
@@ -52151,7 +53161,9 @@ pub mod __buffa {
             /// Fee components for deposit_amount at quoted_at: each leg's
             /// service, broker and affiliate or referral fees, in that order, legs in
             /// route order (a bridge has one set, charged at payout), then network fees.
-            /// Affiliates are in ascending account_id order. Zero fees are omitted.
+            /// Affiliates are in ascending numeric account ID order. Sorting the acc_
+            /// or decimal strings lexicographically can give a different order. Zero
+            /// fees are omitted.
             /// See QuoteFee for trading and bridge rounding. QuickSwap.charged_fees
             /// reports the service, broker, affiliate and referral fees as charged,
             /// and Deposit.network_fee and Withdrawal.network_fee report the network fees.
@@ -54568,6 +55580,64 @@ pub mod __buffa {
             }
         }
         /// ExecutionProgress is the trading progress of a QuickSwap.
+        ///
+        /// Source reconciliation. It applies to a terminal QuickSwap that has an
+        /// execution and a deposit whose disposition is ELIGIBLE, with deposits and
+        /// withdrawals not truncated. At most one deposit is ever ELIGIBLE: the
+        /// consuming deposit, which funded input_amount. Its RETURN withdrawals are
+        /// those whose deposit_index is that deposit's index in the same response;
+        /// there is at most one. Except for a return that had to be sent again (see
+        /// below), every source base unit of input_amount is then accounted for as
+        ///
+        ///   input_amount = executed_input
+        /// ```text
+        ///              + for each RETURN withdrawal of the consuming deposit:
+        ///                amount + network_fee when it is FINALIZED, or
+        ///                unsent_amount when it is NOT_SENT
+        ///              + rounding
+        /// ```
+        ///
+        /// Rounding is at least zero and at most one source base unit per trading
+        /// leg (one on a direct route, two through an intermediate asset). Orders
+        /// trade whole order steps at tick prices, so the source amount traded can
+        /// include a fraction of a base unit. executed_input rounds that down, and
+        /// the rest of the base unit, which no withdrawal can carry, is kept by
+        /// Polyester with its fees. A FINALIZED withdrawal adds no rounding: its
+        /// network_fee is a whole number of base units, so its amount plus
+        /// network_fee is exactly what was withdrawn. Rounding is never owed to the
+        /// user and is never returned.
+        ///
+        /// A terminal QuickSwap owes nothing of input_amount: each of its RETURN
+        /// withdrawals of the consuming deposit is FINALIZED or NOT_SENT. While one
+        /// is QUEUED, SUBMITTED or FAILED, its funds are still owed and the QuickSwap
+        /// is not terminal, so a difference on a terminal QuickSwap is never an
+        /// outstanding return. If a FINALIZED RETURN counted shows no amount, read
+        /// what it delivered from its flow (flow_id).
+        ///
+        /// Not covered: if a return had to be sent again after the bridge rejected an
+        /// earlier attempt, the network fee kept for the rejected attempt is not
+        /// shown and is not part of this rule; that receipt may not reconcile. The
+        /// RETURN listed is the later attempt alone, FINALIZED, or NOT_SENT when what
+        /// was left to return was below the withdrawal minimum. A terminal QuickSwap
+        /// does not show that its return was sent again, and the difference does not
+        /// show it either: a kept fee can be larger than the rounding bound or fit
+        /// within it. So a difference within the bound is consistent with rounding,
+        /// and a larger one is not rounding.
+        ///
+        /// A RETURN withdrawal whose deposit_index names another deposit returns that
+        /// deposit on its own, for example a deposit that confirmed after another
+        /// deposit consumed the QuickSwap. Its funds were never part of input_amount,
+        /// so it is left out. It pays that deposit's own credit, rounded down to the
+        /// token's smallest unit, and its state is its own: it can still be in
+        /// progress on a terminal QuickSwap.
+        ///
+        /// The reconciliation does not apply without an ELIGIBLE deposit or without
+        /// execution, because nothing was traded. A deposit that was not accepted is
+        /// RETURN_ONLY: the RETURN withdrawal that names it returns it, or it is
+        /// returned directly (direct_return). Execution is then absent, or for a TWAP
+        /// that was refused present with executed_input zero. A bridge trades nothing
+        /// and has no execution: its DESTINATION withdrawal pays the credited deposit
+        /// less its fees.
         #[derive(Clone, Debug, Default)]
         pub struct ExecutionProgressView<'a> {
             /// Credited amount committed to execution, in source token units.
@@ -54576,8 +55646,9 @@ pub mod __buffa {
             pub input_amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// Source amount traded so far, in source token units. On a two-leg route
-            /// this counts the first leg. Zero for a bridge, which trades nothing.
+            /// Source amount traded so far, in source token units, rounded down to the
+            /// token's smallest unit. On a two-leg route this counts the first leg. Zero
+            /// for a bridge, which trades nothing.
             ///
             /// Field 2: `executed_input`
             pub executed_input: ::buffa::MessageFieldView<
@@ -55410,8 +56481,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().input_amount
             }
-            /// Source amount traded so far, in source token units. On a two-leg route
-            /// this counts the first leg. Zero for a bridge, which trades nothing.
+            /// Source amount traded so far, in source token units, rounded down to the
+            /// token's smallest unit. On a two-leg route this counts the first leg. Zero
+            /// for a bridge, which trades nothing.
             ///
             /// Field 2: `executed_input`
             #[must_use]
@@ -57022,9 +58094,10 @@ pub mod __buffa {
             ///
             /// Field 6: `memo`
             pub memo: &'a str,
-            /// Amount delivered to address after the network fee, in zipped_asset_id's
-            /// token units; set once FINALIZED. Like tx_hash, it is the amount recorded
-            /// for this withdrawal and can be corrected for up to 24 hours after the
+            /// Amount delivered to address after the network fee (network_fee), in
+            /// zipped_asset_id's token units, rounded down to the token's smallest
+            /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
+            /// this withdrawal and can be corrected for up to 24 hours after the
             /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
             /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
             /// sent from the deposit address and reports no delivered amount. Unset on
@@ -57034,8 +58107,9 @@ pub mod __buffa {
             pub amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// Actual network fee withheld from this withdrawal, in the same units; set
-            /// once FINALIZED. Can be corrected for up to 24 hours after the QuickSwap
+            /// Actual network fee withheld from this withdrawal, in the same units,
+            /// rounded down like amount; set once FINALIZED, and unset or zero when
+            /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
             /// ends, like amount. Unset on the RETURN of a deposit returned because its
             /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
             ///
@@ -57803,9 +58877,10 @@ pub mod __buffa {
             pub fn memo(&self) -> &'_ str {
                 self.0.reborrow().memo
             }
-            /// Amount delivered to address after the network fee, in zipped_asset_id's
-            /// token units; set once FINALIZED. Like tx_hash, it is the amount recorded
-            /// for this withdrawal and can be corrected for up to 24 hours after the
+            /// Amount delivered to address after the network fee (network_fee), in
+            /// zipped_asset_id's token units, rounded down to the token's smallest
+            /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
+            /// this withdrawal and can be corrected for up to 24 hours after the
             /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
             /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
             /// sent from the deposit address and reports no delivered amount. Unset on
@@ -57820,8 +58895,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().amount
             }
-            /// Actual network fee withheld from this withdrawal, in the same units; set
-            /// once FINALIZED. Can be corrected for up to 24 hours after the QuickSwap
+            /// Actual network fee withheld from this withdrawal, in the same units,
+            /// rounded down like amount; set once FINALIZED, and unset or zero when
+            /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
             /// ends, like amount. Unset on the RETURN of a deposit returned because its
             /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
             ///
@@ -58106,7 +59182,7 @@ pub mod __buffa {
             >,
             /// Service, broker, affiliate and referral fees charged so far, as
             /// settled: one entry per fee kind, credited account and asset, SERVICE
-            /// first, then BROKER, then AFFILIATE and REFERRAL by account_id, each
+            /// first, then BROKER, then AFFILIATE and REFERRAL by ascending numeric account ID, each
             /// kind and account by asset_id. Grows while the QuickSwap executes or
             /// pays out a bridge. Each is the rate applied to the actual execution, so
             /// it can differ from the quote's fee lines. The SERVICE entries are
@@ -58119,24 +59195,32 @@ pub mod __buffa {
                 super::super::__buffa::view::ChargedFeeView<'a>,
             >,
             /// USD value of the credited deposit taken into execution
-            /// (execution.input_amount), at the source asset's USD price when it was
-            /// taken in, in base units of 18 decimals, rounded down. Set once, within
-            /// minutes of that moment, and never repriced. Unset until then, and for
-            /// good when no current price valued it in time or the QuickSwap predates
-            /// USD values; never zero for unknown.
+            /// (execution.input_amount): after the deposit network fee, so the
+            /// deposit's Deposit.amount less its Deposit.network_fee, rounded down to
+            /// the token's smallest unit. At the source
+            /// asset's USD price when it was taken in, in base units of 18 decimals,
+            /// rounded down. Set once, within minutes of that moment, and never
+            /// repriced. Unset until then, and for good when no current price valued
+            /// it in time or the QuickSwap predates USD values; never zero for unknown.
             /// Setting it increments version.
             ///
             /// Field 31: `deposited_value_usd`
             pub deposited_value_usd: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// USD value of what the destination is paid (the DESTINATION withdrawal's
-            /// amount: after service, broker and affiliate fees, before its network
-            /// fee), at the destination asset's USD price when that payout was
-            /// requested, in base units of 18 decimals, rounded down. Set only once
-            /// that withdrawal is FINALIZED; unset for good when no current price
-            /// valued the payout within minutes of its request or the QuickSwap
-            /// predates USD values; never zero for unknown.
+            /// USD value of the destination payout before its withdrawal network fee,
+            /// after service, broker and affiliate fees, at the payout amount when the
+            /// value was recorded: usually the DESTINATION withdrawal's
+            /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
+            /// token's smallest unit. A payout that did not pay and was sent again for
+            /// another amount after the value was recorded keeps the value of the
+            /// earlier amount: it is never repriced. For a completed QuickSwap,
+            /// ExplorerQuickSwap.destination_valued_amount states the amount. At the
+            /// destination asset's USD price when that payout was requested, in base
+            /// units of 18 decimals, rounded down. Set only once that withdrawal is
+            /// FINALIZED; unset for good when no current price valued the payout
+            /// within minutes of its request or the QuickSwap predates USD values;
+            /// never zero for unknown.
             ///
             /// Field 32: `delivered_value_usd`
             pub delivered_value_usd: ::buffa::MessageFieldView<
@@ -59711,7 +60795,7 @@ pub mod __buffa {
             }
             /// Service, broker, affiliate and referral fees charged so far, as
             /// settled: one entry per fee kind, credited account and asset, SERVICE
-            /// first, then BROKER, then AFFILIATE and REFERRAL by account_id, each
+            /// first, then BROKER, then AFFILIATE and REFERRAL by ascending numeric account ID, each
             /// kind and account by asset_id. Grows while the QuickSwap executes or
             /// pays out a bridge. Each is the rate applied to the actual execution, so
             /// it can differ from the quote's fee lines. The SERVICE entries are
@@ -59729,11 +60813,13 @@ pub mod __buffa {
                 &self.0.reborrow().charged_fees
             }
             /// USD value of the credited deposit taken into execution
-            /// (execution.input_amount), at the source asset's USD price when it was
-            /// taken in, in base units of 18 decimals, rounded down. Set once, within
-            /// minutes of that moment, and never repriced. Unset until then, and for
-            /// good when no current price valued it in time or the QuickSwap predates
-            /// USD values; never zero for unknown.
+            /// (execution.input_amount): after the deposit network fee, so the
+            /// deposit's Deposit.amount less its Deposit.network_fee, rounded down to
+            /// the token's smallest unit. At the source
+            /// asset's USD price when it was taken in, in base units of 18 decimals,
+            /// rounded down. Set once, within minutes of that moment, and never
+            /// repriced. Unset until then, and for good when no current price valued
+            /// it in time or the QuickSwap predates USD values; never zero for unknown.
             /// Setting it increments version.
             ///
             /// Field 31: `deposited_value_usd`
@@ -59745,13 +60831,19 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().deposited_value_usd
             }
-            /// USD value of what the destination is paid (the DESTINATION withdrawal's
-            /// amount: after service, broker and affiliate fees, before its network
-            /// fee), at the destination asset's USD price when that payout was
-            /// requested, in base units of 18 decimals, rounded down. Set only once
-            /// that withdrawal is FINALIZED; unset for good when no current price
-            /// valued the payout within minutes of its request or the QuickSwap
-            /// predates USD values; never zero for unknown.
+            /// USD value of the destination payout before its withdrawal network fee,
+            /// after service, broker and affiliate fees, at the payout amount when the
+            /// value was recorded: usually the DESTINATION withdrawal's
+            /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
+            /// token's smallest unit. A payout that did not pay and was sent again for
+            /// another amount after the value was recorded keeps the value of the
+            /// earlier amount: it is never repriced. For a completed QuickSwap,
+            /// ExplorerQuickSwap.destination_valued_amount states the amount. At the
+            /// destination asset's USD price when that payout was requested, in base
+            /// units of 18 decimals, rounded down. Set only once that withdrawal is
+            /// FINALIZED; unset for good when no current price valued the payout
+            /// within minutes of its request or the QuickSwap predates USD values;
+            /// never zero for unknown.
             ///
             /// Field 32: `delivered_value_usd`
             #[must_use]
@@ -59802,7 +60894,7 @@ pub mod __buffa {
             ///
             /// Field 1: `broker_bps`
             pub broker_bps: u32,
-            /// Affiliate fees, in ascending account_id order.
+            /// Affiliate fees, in ascending numeric account ID order.
             ///
             /// Field 2: `affiliates`
             pub affiliates: ::buffa::RepeatedView<
@@ -60083,7 +61175,7 @@ pub mod __buffa {
             pub fn broker_bps(&self) -> u32 {
                 self.0.reborrow().broker_bps
             }
-            /// Affiliate fees, in ascending account_id order.
+            /// Affiliate fees, in ascending numeric account ID order.
             ///
             /// Field 2: `affiliates`
             #[must_use]
@@ -61484,9 +62576,10 @@ pub mod __buffa {
         pub struct AffiliateShareView<'a> {
             /// Public sub-account ID of an active affiliate vault of the broker
             /// (QuickSwapBrokerService.CreateAffiliateVault). Create the vault first: an
-            /// unknown, disabled or other broker's vault, or the default vault, fails
-            /// with AFFILIATE_VAULT_UNKNOWN; an ID that is not a public sub-account ID
-            /// fails with FEES_INVALID.
+            /// unknown or other broker's vault, enabled or disabled, or the default
+            /// vault, fails with AFFILIATE_VAULT_UNKNOWN; a disabled affiliate vault of
+            /// the broker fails with AFFILIATE_VAULT_DISABLED; an ID that is not a
+            /// public sub-account ID fails with FEES_INVALID.
             ///
             /// Field 1: `account_id`
             pub account_id: u64,
@@ -61742,9 +62835,10 @@ pub mod __buffa {
             }
             /// Public sub-account ID of an active affiliate vault of the broker
             /// (QuickSwapBrokerService.CreateAffiliateVault). Create the vault first: an
-            /// unknown, disabled or other broker's vault, or the default vault, fails
-            /// with AFFILIATE_VAULT_UNKNOWN; an ID that is not a public sub-account ID
-            /// fails with FEES_INVALID.
+            /// unknown or other broker's vault, enabled or disabled, or the default
+            /// vault, fails with AFFILIATE_VAULT_UNKNOWN; a disabled affiliate vault of
+            /// the broker fails with AFFILIATE_VAULT_DISABLED; an ID that is not a
+            /// public sub-account ID fails with FEES_INVALID.
             ///
             /// Field 1: `account_id`
             #[must_use]
@@ -77564,29 +78658,71 @@ pub mod __buffa {
             pub updated_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// USD value of the credited deposit taken into execution
-            /// (execution.input_amount), at the source asset's USD price when it was
-            /// taken in, in base units of 18 decimals, rounded down. Set once, within
-            /// minutes of that moment, and never repriced. Unset until then, and for
-            /// good when no current price valued it in time or the QuickSwap predates
-            /// USD values; never zero for unknown.
-            /// As on QuickSwap.
+            /// USD value of the credited deposit taken into execution, after the
+            /// deposit network fee: deposited_amount less deposit_network_fee, rounded
+            /// down to the token's smallest unit. At the
+            /// source asset's USD price when it was taken in, in base units of 18
+            /// decimals, rounded down. Set once, within minutes of that moment, and
+            /// never repriced. Unset until then, and for good when no current price
+            /// valued it in time or the QuickSwap predates USD values; never zero for
+            /// unknown. As QuickSwap.deposited_value_usd.
             ///
             /// Field 11: `deposited_value_usd`
             pub deposited_value_usd: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// USD value of what the destination is paid (the DESTINATION withdrawal's
-            /// amount: after service, broker and affiliate fees, before its network
-            /// fee), at the destination asset's USD price when that payout was
-            /// requested, in base units of 18 decimals, rounded down. Set only once
-            /// that withdrawal is FINALIZED; unset for good when no current price
-            /// valued the payout within minutes of its request or the QuickSwap
-            /// predates USD values; never zero for unknown.
-            /// As on QuickSwap.
+            /// USD value of the destination payout before its withdrawal network fee,
+            /// after service, broker and affiliate fees, at the payout amount when the
+            /// value was recorded: usually the DESTINATION withdrawal's amount plus its
+            /// network fee, but a payout sent again for another amount after the value
+            /// was recorded keeps the value of the earlier amount. At the
+            /// destination asset's USD price when that payout was requested, in base
+            /// units of 18 decimals, rounded down.
+            /// Set only once that withdrawal is FINALIZED; unset for good when no
+            /// current price valued the payout within minutes of its request or the
+            /// QuickSwap predates USD values; never zero for unknown. As
+            /// QuickSwap.delivered_value_usd.
             ///
             /// Field 12: `delivered_value_usd`
             pub delivered_value_usd: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// When status became terminal; unset while not terminal. As
+            /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
+            /// QuickSwap, such as its USD values being set, never moves it.
+            ///
+            /// Field 13: `terminal_at`
+            pub terminal_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Asset and network of the deposit the QuickSwap took, as a
+            /// zipped_asset_id: the deposit whose funds it executes, or returns when it
+            /// cannot execute them, such as a deposit of another asset than
+            /// terms.source_zipped_asset_id (WRONG_ASSET). As Deposit.zipped_asset_id
+            /// of that deposit in QuickSwap.deposits, which also lists the deposits
+            /// the QuickSwap did not take. Zero while no deposit has been taken, until
+            /// its asset has been identified, and when the asset is not a supported
+            /// route.
+            ///
+            /// Field 14: `deposited_zipped_asset_id`
+            pub deposited_zipped_asset_id: u32,
+            /// Amount of that deposit, before the deposit network fee, in
+            /// deposited_zipped_asset_id's token units, as Deposit.amount. Unset while
+            /// deposited_zipped_asset_id is zero.
+            ///
+            /// Field 15: `deposited_amount`
+            pub deposited_amount: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// Network fee withheld from that deposit when it was taken in, in the same
+            /// units, as Deposit.network_fee: deposited_amount less this fee is the
+            /// amount deposited_value_usd values, rounded down to the token's smallest
+            /// unit. Zero when none was charged. Unset
+            /// until the deposit has been taken in, and on a deposit returned without
+            /// being credited.
+            ///
+            /// Field 16: `deposit_network_fee`
+            pub deposit_network_fee: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
@@ -77811,6 +78947,90 @@ pub mod __buffa {
                             }
                         }
                     }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.terminal_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.terminal_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.deposited_zipped_asset_id = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.deposited_amount.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.deposited_amount = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.deposit_network_fee.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.deposit_network_fee = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     8u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -77913,6 +79133,31 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    terminal_at: match self.terminal_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    deposited_zipped_asset_id: self.deposited_zipped_asset_id,
+                    deposited_amount: match self.deposited_amount.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    deposit_network_fee: match self.deposit_network_fee.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -78007,6 +79252,37 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.terminal_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.terminal_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.deposited_zipped_asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(
+                                self.deposited_zipped_asset_id,
+                            ) as u32;
+                }
+                if self.deposited_amount.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.deposited_amount.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.deposit_network_fee.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.deposit_network_fee.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -78095,6 +79371,37 @@ pub mod __buffa {
                     );
                     self.delivered_value_usd.write_to(__cache, buf);
                 }
+                if self.terminal_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        13u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.terminal_at.write_to(__cache, buf);
+                }
+                if self.deposited_zipped_asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        14u32,
+                        self.deposited_zipped_asset_id,
+                        buf,
+                    );
+                }
+                if self.deposited_amount.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.deposited_amount.write_to(__cache, buf);
+                }
+                if self.deposit_network_fee.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        16u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.deposit_network_fee.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -78178,6 +79485,41 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("deliveredValueUsd", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .terminal_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("terminalAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.deposited_zipped_asset_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "depositedZippedAssetId",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.deposited_zipped_asset_id,
+                            ),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .deposited_amount
+                        .as_option()
+                    {
+                        __map.serialize_entry("depositedAmount", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .deposit_network_fee
+                        .as_option()
+                    {
+                        __map.serialize_entry("depositNetworkFee", __v)?;
                     }
                 }
                 __map.end()
@@ -78369,13 +79711,14 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().updated_at
             }
-            /// USD value of the credited deposit taken into execution
-            /// (execution.input_amount), at the source asset's USD price when it was
-            /// taken in, in base units of 18 decimals, rounded down. Set once, within
-            /// minutes of that moment, and never repriced. Unset until then, and for
-            /// good when no current price valued it in time or the QuickSwap predates
-            /// USD values; never zero for unknown.
-            /// As on QuickSwap.
+            /// USD value of the credited deposit taken into execution, after the
+            /// deposit network fee: deposited_amount less deposit_network_fee, rounded
+            /// down to the token's smallest unit. At the
+            /// source asset's USD price when it was taken in, in base units of 18
+            /// decimals, rounded down. Set once, within minutes of that moment, and
+            /// never repriced. Unset until then, and for good when no current price
+            /// valued it in time or the QuickSwap predates USD values; never zero for
+            /// unknown. As QuickSwap.deposited_value_usd.
             ///
             /// Field 11: `deposited_value_usd`
             #[must_use]
@@ -78386,14 +79729,17 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().deposited_value_usd
             }
-            /// USD value of what the destination is paid (the DESTINATION withdrawal's
-            /// amount: after service, broker and affiliate fees, before its network
-            /// fee), at the destination asset's USD price when that payout was
-            /// requested, in base units of 18 decimals, rounded down. Set only once
-            /// that withdrawal is FINALIZED; unset for good when no current price
-            /// valued the payout within minutes of its request or the QuickSwap
-            /// predates USD values; never zero for unknown.
-            /// As on QuickSwap.
+            /// USD value of the destination payout before its withdrawal network fee,
+            /// after service, broker and affiliate fees, at the payout amount when the
+            /// value was recorded: usually the DESTINATION withdrawal's amount plus its
+            /// network fee, but a payout sent again for another amount after the value
+            /// was recorded keeps the value of the earlier amount. At the
+            /// destination asset's USD price when that payout was requested, in base
+            /// units of 18 decimals, rounded down.
+            /// Set only once that withdrawal is FINALIZED; unset for good when no
+            /// current price valued the payout within minutes of its request or the
+            /// QuickSwap predates USD values; never zero for unknown. As
+            /// QuickSwap.delivered_value_usd.
             ///
             /// Field 12: `delivered_value_usd`
             #[must_use]
@@ -78403,6 +79749,62 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'_>,
             > {
                 &self.0.reborrow().delivered_value_usd
+            }
+            /// When status became terminal; unset while not terminal. As
+            /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
+            /// QuickSwap, such as its USD values being set, never moves it.
+            ///
+            /// Field 13: `terminal_at`
+            #[must_use]
+            pub fn terminal_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().terminal_at
+            }
+            /// Asset and network of the deposit the QuickSwap took, as a
+            /// zipped_asset_id: the deposit whose funds it executes, or returns when it
+            /// cannot execute them, such as a deposit of another asset than
+            /// terms.source_zipped_asset_id (WRONG_ASSET). As Deposit.zipped_asset_id
+            /// of that deposit in QuickSwap.deposits, which also lists the deposits
+            /// the QuickSwap did not take. Zero while no deposit has been taken, until
+            /// its asset has been identified, and when the asset is not a supported
+            /// route.
+            ///
+            /// Field 14: `deposited_zipped_asset_id`
+            #[must_use]
+            pub fn deposited_zipped_asset_id(&self) -> u32 {
+                self.0.reborrow().deposited_zipped_asset_id
+            }
+            /// Amount of that deposit, before the deposit network fee, in
+            /// deposited_zipped_asset_id's token units, as Deposit.amount. Unset while
+            /// deposited_zipped_asset_id is zero.
+            ///
+            /// Field 15: `deposited_amount`
+            #[must_use]
+            pub fn deposited_amount(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().deposited_amount
+            }
+            /// Network fee withheld from that deposit when it was taken in, in the same
+            /// units, as Deposit.network_fee: deposited_amount less this fee is the
+            /// amount deposited_value_usd values, rounded down to the token's smallest
+            /// unit. Zero when none was charged. Unset
+            /// until the deposit has been taken in, and on a deposit returned without
+            /// being credited.
+            ///
+            /// Field 16: `deposit_network_fee`
+            #[must_use]
+            pub fn deposit_network_fee(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().deposit_network_fee
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<QuickSwapSummaryView<'static>>>
@@ -105170,6 +106572,1110 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// Filters for a broker's activity. Omitted filters match all events in the broker.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListBrokerActivityRequestView<'a> {
+            /// Broker name.
+            ///
+            /// Field 1: `broker`
+            pub broker: &'a str,
+            /// Maximum events to return. Zero selects the default of 50. Maximum 200.
+            ///
+            /// Field 2: `limit`
+            pub limit: u32,
+            /// Exclusive opaque keyset cursor bound to the broker, signed-in member,
+            /// vault selection, categories, actions and time bounds. Events with equal
+            /// timestamps are ordered by event ID, newest first.
+            ///
+            /// Field 3: `page_token`
+            pub page_token: &'a str,
+            /// Return events for these vaults. At most 100 distinct public account IDs.
+            /// An unknown vault or one outside this broker returns VAULT_NOT_FOUND.
+            ///
+            /// Field 4: `vault_account_ids`
+            pub vault_account_ids: ::buffa::RepeatedView<'a, u64>,
+            /// Include events that belong to no vault. Set alone for broker-level events
+            /// only, or with vault IDs for both. With neither filter, all events qualify.
+            ///
+            /// Field 5: `include_broker_events`
+            pub include_broker_events: bool,
+            /// Entity categories to return. Empty matches every category. At most 16
+            /// distinct values.
+            ///
+            /// Field 6: `entity_kinds`
+            pub entity_kinds: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<
+                    super::super::super::super::super::auth::v1::ActivityEntityKind,
+                >,
+            >,
+            /// Actions to return. Empty matches every action. At most 32 distinct values.
+            ///
+            /// Field 7: `event_actions`
+            pub event_actions: ::buffa::RepeatedView<
+                'a,
+                ::buffa::EnumValue<
+                    super::super::super::super::super::auth::v1::ActivityEventAction,
+                >,
+            >,
+            /// Inclusive lower time bound. Omit for no lower bound.
+            ///
+            /// Field 8: `start_time`
+            pub start_time: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Exclusive upper time bound. Omit for no upper bound. Future bounds are allowed.
+            ///
+            /// Field 9: `end_time`
+            pub end_time: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListBrokerActivityRequestView<'a> {
+            type Owned = super::super::ListBrokerActivityRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.broker = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.limit = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.include_broker_events = ::buffa::types::decode_bool(
+                            &mut cur,
+                        )?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.start_time.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.start_time = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.end_time.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.end_time = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.vault_account_ids.reserve(payload.len() / 8usize);
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.vault_account_ids
+                                    .push(::buffa::types::decode_fixed64(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64
+                        {
+                            view.vault_account_ids
+                                .push(::buffa::types::decode_fixed64(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    6u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.entity_kinds
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.entity_kinds
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.entity_kinds
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    7u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.event_actions
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.event_actions
+                                    .push(
+                                        ::buffa::EnumValue::from(
+                                            ::buffa::types::decode_int32(&mut pcur)?,
+                                        ),
+                                    );
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.event_actions
+                                .push(
+                                    ::buffa::EnumValue::from(
+                                        ::buffa::types::decode_int32(&mut cur)?,
+                                    ),
+                                );
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListBrokerActivityRequest {
+                    broker: self.broker.to_string(),
+                    limit: self.limit,
+                    page_token: self.page_token.to_string(),
+                    vault_account_ids: self.vault_account_ids.to_vec(),
+                    include_broker_events: self.include_broker_events,
+                    entity_kinds: self.entity_kinds.to_vec(),
+                    event_actions: self.event_actions.to_vec(),
+                    start_time: match self.start_time.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    end_time: match self.end_time.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListBrokerActivityRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.broker.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.broker) as u32;
+                }
+                if self.limit != 0u32 {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+                }
+                if !self.page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.page_token)
+                                as u32;
+                }
+                if !self.vault_account_ids.is_empty() {
+                    let payload: u32 = self.vault_account_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                if self.include_broker_events {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if !self.entity_kinds.is_empty() {
+                    let payload: u32 = self
+                        .entity_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                if !self.event_actions.is_empty() {
+                    let payload: u32 = self
+                        .event_actions
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                if self.start_time.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.start_time.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.end_time.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.end_time.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.broker.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.broker, buf);
+                }
+                if self.limit != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+                }
+                if !self.page_token.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+                }
+                if !self.vault_account_ids.is_empty() {
+                    let payload: u32 = self.vault_account_ids.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+                    for &v in &self.vault_account_ids {
+                        ::buffa::types::encode_fixed64(v, buf);
+                    }
+                }
+                if self.include_broker_events {
+                    ::buffa::types::put_bool_field(
+                        5u32,
+                        self.include_broker_events,
+                        buf,
+                    );
+                }
+                if !self.entity_kinds.is_empty() {
+                    let payload: u32 = self
+                        .entity_kinds
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(6u32, payload, buf);
+                    for v in &self.entity_kinds {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
+                    }
+                }
+                if !self.event_actions.is_empty() {
+                    let payload: u32 = self
+                        .event_actions
+                        .iter()
+                        .map(|v| ::buffa::types::int32_encoded_len(v.to_i32()) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(7u32, payload, buf);
+                    for v in &self.event_actions {
+                        ::buffa::types::encode_int32(v.to_i32(), buf);
+                    }
+                }
+                if self.start_time.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.start_time.write_to(__cache, buf);
+                }
+                if self.end_time.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.end_time.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListBrokerActivityRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.broker) {
+                    __map.serialize_entry("broker", self.broker)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.limit) {
+                    __map
+                        .serialize_entry(
+                            "limit",
+                            &::buffa::json_helpers::ProtoJson(&self.limit),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.page_token) {
+                    __map.serialize_entry("pageToken", self.page_token)?;
+                }
+                if !self.vault_account_ids.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "vaultAccountIds",
+                            &::buffa::json_helpers::RepeatedJson(&self.vault_account_ids),
+                        )?;
+                }
+                if self.include_broker_events {
+                    __map
+                        .serialize_entry(
+                            "includeBrokerEvents",
+                            &self.include_broker_events,
+                        )?;
+                }
+                if !self.entity_kinds.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "entityKinds",
+                            &::buffa::json_helpers::EnumSeqJson(&self.entity_kinds),
+                        )?;
+                }
+                if !self.event_actions.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "eventActions",
+                            &::buffa::json_helpers::EnumSeqJson(&self.event_actions),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .start_time
+                        .as_option()
+                    {
+                        __map.serialize_entry("startTime", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.end_time.as_option()
+                    {
+                        __map.serialize_entry("endTime", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListBrokerActivityRequestView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "ListBrokerActivityRequest";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.ListBrokerActivityRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityRequest";
+        }
+        ::buffa::impl_default_view_instance!(ListBrokerActivityRequestView);
+        ::buffa::impl_view_reborrow!(ListBrokerActivityRequestView);
+        /** Self-contained, `'static` owned view of a `ListBrokerActivityRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListBrokerActivityRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListBrokerActivityRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListBrokerActivityRequestOwnedView(
+            ::buffa::OwnedView<ListBrokerActivityRequestView<'static>>,
+        );
+        impl ListBrokerActivityRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListBrokerActivityRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListBrokerActivityRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListBrokerActivityRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Broker name.
+            ///
+            /// Field 1: `broker`
+            #[must_use]
+            pub fn broker(&self) -> &'_ str {
+                self.0.reborrow().broker
+            }
+            /// Maximum events to return. Zero selects the default of 50. Maximum 200.
+            ///
+            /// Field 2: `limit`
+            #[must_use]
+            pub fn limit(&self) -> u32 {
+                self.0.reborrow().limit
+            }
+            /// Exclusive opaque keyset cursor bound to the broker, signed-in member,
+            /// vault selection, categories, actions and time bounds. Events with equal
+            /// timestamps are ordered by event ID, newest first.
+            ///
+            /// Field 3: `page_token`
+            #[must_use]
+            pub fn page_token(&self) -> &'_ str {
+                self.0.reborrow().page_token
+            }
+            /// Return events for these vaults. At most 100 distinct public account IDs.
+            /// An unknown vault or one outside this broker returns VAULT_NOT_FOUND.
+            ///
+            /// Field 4: `vault_account_ids`
+            #[must_use]
+            pub fn vault_account_ids(&self) -> &::buffa::RepeatedView<'_, u64> {
+                &self.0.reborrow().vault_account_ids
+            }
+            /// Include events that belong to no vault. Set alone for broker-level events
+            /// only, or with vault IDs for both. With neither filter, all events qualify.
+            ///
+            /// Field 5: `include_broker_events`
+            #[must_use]
+            pub fn include_broker_events(&self) -> bool {
+                self.0.reborrow().include_broker_events
+            }
+            /// Entity categories to return. Empty matches every category. At most 16
+            /// distinct values.
+            ///
+            /// Field 6: `entity_kinds`
+            #[must_use]
+            pub fn entity_kinds(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                ::buffa::EnumValue<
+                    super::super::super::super::super::auth::v1::ActivityEntityKind,
+                >,
+            > {
+                &self.0.reborrow().entity_kinds
+            }
+            /// Actions to return. Empty matches every action. At most 32 distinct values.
+            ///
+            /// Field 7: `event_actions`
+            #[must_use]
+            pub fn event_actions(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                ::buffa::EnumValue<
+                    super::super::super::super::super::auth::v1::ActivityEventAction,
+                >,
+            > {
+                &self.0.reborrow().event_actions
+            }
+            /// Inclusive lower time bound. Omit for no lower bound.
+            ///
+            /// Field 8: `start_time`
+            #[must_use]
+            pub fn start_time(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().start_time
+            }
+            /// Exclusive upper time bound. Omit for no upper bound. Future bounds are allowed.
+            ///
+            /// Field 9: `end_time`
+            #[must_use]
+            pub fn end_time(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().end_time
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListBrokerActivityRequestView<'static>>,
+        > for ListBrokerActivityRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListBrokerActivityRequestView<'static>>,
+            ) -> Self {
+                ListBrokerActivityRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListBrokerActivityRequestOwnedView>
+        for ::buffa::OwnedView<ListBrokerActivityRequestView<'static>> {
+            fn from(wrapper: ListBrokerActivityRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListBrokerActivityRequestView<'static>>,
+        > for ListBrokerActivityRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListBrokerActivityRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListBrokerActivityRequest {
+            type View<'a> = ListBrokerActivityRequestView<'a>;
+            type ViewHandle = ListBrokerActivityRequestOwnedView;
+        }
+        impl ::serde::Serialize for ListBrokerActivityRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// A page of activity recorded for the broker.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListBrokerActivityResponseView<'a> {
+            /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+            ///
+            /// Field 1: `events`
+            pub events: ::buffa::RepeatedView<
+                'a,
+                super::super::super::super::super::auth::v1::__buffa::view::ActivityEventView<
+                    'a,
+                >,
+            >,
+            /// Exclusive opaque cursor for the next page. Empty when no more results exist.
+            ///
+            /// Field 2: `next_page_token`
+            pub next_page_token: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListBrokerActivityResponseView<'a> {
+            type Owned = super::super::ListBrokerActivityResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.next_page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.events
+                            .push(
+                                <super::super::super::super::super::auth::v1::__buffa::view::ActivityEventView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListBrokerActivityResponse {
+                    events: self
+                        .events
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    next_page_token: self.next_page_token.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListBrokerActivityResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.events {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.next_page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.next_page_token)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.events {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if !self.next_page_token.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListBrokerActivityResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.events.is_empty() {
+                    __map.serialize_entry("events", &*self.events)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.next_page_token) {
+                    __map.serialize_entry("nextPageToken", self.next_page_token)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListBrokerActivityResponseView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "ListBrokerActivityResponse";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.ListBrokerActivityResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.ListBrokerActivityResponse";
+        }
+        ::buffa::impl_default_view_instance!(ListBrokerActivityResponseView);
+        ::buffa::impl_view_reborrow!(ListBrokerActivityResponseView);
+        /** Self-contained, `'static` owned view of a `ListBrokerActivityResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListBrokerActivityResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListBrokerActivityResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListBrokerActivityResponseOwnedView(
+            ::buffa::OwnedView<ListBrokerActivityResponseView<'static>>,
+        );
+        impl ListBrokerActivityResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListBrokerActivityResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListBrokerActivityResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListBrokerActivityResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListBrokerActivityResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListBrokerActivityResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+            ///
+            /// Field 1: `events`
+            #[must_use]
+            pub fn events(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::super::super::super::auth::v1::__buffa::view::ActivityEventView<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().events
+            }
+            /// Exclusive opaque cursor for the next page. Empty when no more results exist.
+            ///
+            /// Field 2: `next_page_token`
+            #[must_use]
+            pub fn next_page_token(&self) -> &'_ str {
+                self.0.reborrow().next_page_token
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListBrokerActivityResponseView<'static>>,
+        > for ListBrokerActivityResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListBrokerActivityResponseView<'static>>,
+            ) -> Self {
+                ListBrokerActivityResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListBrokerActivityResponseOwnedView>
+        for ::buffa::OwnedView<ListBrokerActivityResponseView<'static>> {
+            fn from(wrapper: ListBrokerActivityResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListBrokerActivityResponseView<'static>>,
+        > for ListBrokerActivityResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListBrokerActivityResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListBrokerActivityResponse {
+            type View<'a> = ListBrokerActivityResponseView<'a>;
+            type ViewHandle = ListBrokerActivityResponseOwnedView;
+        }
+        impl ::serde::Serialize for ListBrokerActivityResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// ExplorerRouteLeg is one market a completed QuickSwap traded on, in route
         /// order.
         #[derive(Clone, Debug, Default)]
@@ -106058,10 +108564,17 @@ pub mod __buffa {
         }
         /// ExplorerQuickSwap is the public view of one completed QuickSwap. Besides
         /// its assets, amounts and markets, it carries the transactions and
-        /// addresses of its deposit and destination payout. It never carries a
-        /// destination tag or memo, a return or refund address or transaction, the
-        /// broker, a fee, an idempotency key or the quote. Fields may be added;
-        /// clients ignore the ones they do not know.
+        /// addresses of its deposit and destination payout, and the network fees
+        /// withheld from them. It never carries a destination tag or memo, a return
+        /// or refund address or transaction, the broker, a service, broker,
+        /// affiliate or referral fee, an idempotency key or the quote. Fields may be
+        /// added; clients ignore the ones they do not know.
+        ///
+        /// Each amount and USD value states its basis. The deposit's USD value is
+        /// after the deposit network fee: source_amount less deposit_network_fee.
+        /// The delivery's USD value is before the withdrawal network fee, of the
+        /// amount destination_valued_amount states: pair destination_value_usd with
+        /// it, not with destination_amount.
         #[derive(Clone, Debug, Default)]
         pub struct ExplorerQuickSwapView<'a> {
             /// Public QuickSwap identifier.
@@ -106085,14 +108598,14 @@ pub mod __buffa {
             /// Field 4: `destination_zipped_asset_id`
             pub destination_zipped_asset_id: u32,
             /// Amount deposited, in source token units, before the deposit network
-            /// fee.
+            /// fee: what reached the deposit address.
             ///
             /// Field 5: `source_amount`
             pub source_amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// Amount delivered to the destination, in destination token units, after
-            /// the withdrawal network fee.
+            /// the withdrawal network fee: what the destination address received.
             ///
             /// Field 6: `destination_amount`
             pub destination_amount: ::buffa::MessageFieldView<
@@ -106123,23 +108636,63 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::ExplorerWithdrawalView<'a>,
             >,
-            /// USD value of the deposit taken into execution, fixed when it was taken
-            /// in, as QuickSwap.deposited_value_usd: in base units of 18 decimals,
-            /// rounded down, never repriced. Unset when it has none: not valued by a
-            /// current price in time, or from before USD values existed; never zero
-            /// for unknown.
+            /// USD value of the deposit taken into execution, after the deposit
+            /// network fee (source_amount less deposit_network_fee, in source token
+            /// units rounded down), fixed when it was taken in, as
+            /// QuickSwap.deposited_value_usd: in base units of 18 decimals, rounded
+            /// down, never repriced. Unset when it has none: not
+            /// valued by a current price in time, or from before USD values existed;
+            /// never zero for unknown.
             ///
             /// Field 10: `source_value_usd`
             pub source_value_usd: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// USD value of what the destination was paid, fixed when its payout was
-            /// requested, as QuickSwap.delivered_value_usd. Like source_value_usd, it
-            /// is unset when it has none, and can be set a few minutes after
-            /// completed_at.
+            /// USD value of the destination payout before the withdrawal network fee,
+            /// as QuickSwap.delivered_value_usd: the value of the payout amount at the
+            /// time the value was recorded, which destination_valued_amount states.
+            /// Like source_value_usd, it is unset when it has none, never repriced,
+            /// and can be set a few minutes after completed_at.
             ///
             /// Field 11: `destination_value_usd`
             pub destination_value_usd: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// Network fee withheld from the deposit on the source network when it
+            /// was taken in, in source token units, as Deposit.network_fee of the
+            /// deposit listed in deposits: source_amount less this fee is the amount
+            /// source_value_usd values, rounded down to the token's smallest unit.
+            /// Zero when none was charged; unset when it was not recorded.
+            ///
+            /// Field 12: `deposit_network_fee`
+            pub deposit_network_fee: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// Network fee withheld from the destination payout on the destination
+            /// network, in destination token units: the total of Withdrawal.network_fee
+            /// over the payouts destination_amount totals, so destination_amount plus
+            /// this fee is what those payouts withdrew. Zero when none was charged;
+            /// unset when a payout's fee was not recorded.
+            ///
+            /// Field 13: `withdrawal_network_fee`
+            pub withdrawal_network_fee: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// Amount destination_value_usd values, in destination token units,
+            /// rounded down: the destination payout amount before the withdrawal
+            /// network fee at the time the USD value was recorded. Usually
+            /// destination_amount plus withdrawal_network_fee, up to that rounding. It
+            /// differs only when the payout did not pay and was sent again for another
+            /// amount after the value was recorded, as destination_value_usd is never
+            /// repriced; a payout sent again before then is valued at its new amount.
+            /// Unset when destination_value_usd is, and when the amount it valued was
+            /// not recorded, as for QuickSwaps valued before this field existed. The
+            /// amount destination_value_usd values is then unknown: do not pair that
+            /// value with destination_amount plus withdrawal_network_fee or any other
+            /// amount, and do not derive a fee from it.
+            ///
+            /// Field 14: `destination_valued_amount`
+            pub destination_valued_amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
@@ -106325,6 +108878,81 @@ pub mod __buffa {
                             }
                         }
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.deposit_network_fee.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.deposit_network_fee = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.withdrawal_network_fee.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.withdrawal_network_fee = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.destination_valued_amount.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.destination_valued_amount = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     7u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -106457,6 +109085,34 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    deposit_network_fee: match self.deposit_network_fee.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    withdrawal_network_fee: match self.withdrawal_network_fee.as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    destination_valued_amount: match self
+                        .destination_valued_amount
+                        .as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -106547,6 +109203,32 @@ pub mod __buffa {
                 if self.destination_value_usd.is_set() {
                     let __slot = __cache.reserve();
                     let inner_size = self.destination_value_usd.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.deposit_network_fee.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.deposit_network_fee.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.withdrawal_network_fee.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.withdrawal_network_fee.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.destination_valued_amount.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self
+                        .destination_valued_amount
+                        .compute_size(__cache);
                     __cache.set(__slot, inner_size);
                     size
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
@@ -106643,6 +109325,30 @@ pub mod __buffa {
                         buf,
                     );
                     self.destination_value_usd.write_to(__cache, buf);
+                }
+                if self.deposit_network_fee.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.deposit_network_fee.write_to(__cache, buf);
+                }
+                if self.withdrawal_network_fee.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        13u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.withdrawal_network_fee.write_to(__cache, buf);
+                }
+                if self.destination_valued_amount.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.destination_valued_amount.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -106741,6 +109447,30 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("destinationValueUsd", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .deposit_network_fee
+                        .as_option()
+                    {
+                        __map.serialize_entry("depositNetworkFee", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .withdrawal_network_fee
+                        .as_option()
+                    {
+                        __map.serialize_entry("withdrawalNetworkFee", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .destination_valued_amount
+                        .as_option()
+                    {
+                        __map.serialize_entry("destinationValuedAmount", __v)?;
                     }
                 }
                 __map.end()
@@ -106874,7 +109604,7 @@ pub mod __buffa {
                 self.0.reborrow().destination_zipped_asset_id
             }
             /// Amount deposited, in source token units, before the deposit network
-            /// fee.
+            /// fee: what reached the deposit address.
             ///
             /// Field 5: `source_amount`
             #[must_use]
@@ -106886,7 +109616,7 @@ pub mod __buffa {
                 &self.0.reborrow().source_amount
             }
             /// Amount delivered to the destination, in destination token units, after
-            /// the withdrawal network fee.
+            /// the withdrawal network fee: what the destination address received.
             ///
             /// Field 6: `destination_amount`
             #[must_use]
@@ -106937,11 +109667,13 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().withdrawals
             }
-            /// USD value of the deposit taken into execution, fixed when it was taken
-            /// in, as QuickSwap.deposited_value_usd: in base units of 18 decimals,
-            /// rounded down, never repriced. Unset when it has none: not valued by a
-            /// current price in time, or from before USD values existed; never zero
-            /// for unknown.
+            /// USD value of the deposit taken into execution, after the deposit
+            /// network fee (source_amount less deposit_network_fee, in source token
+            /// units rounded down), fixed when it was taken in, as
+            /// QuickSwap.deposited_value_usd: in base units of 18 decimals, rounded
+            /// down, never repriced. Unset when it has none: not
+            /// valued by a current price in time, or from before USD values existed;
+            /// never zero for unknown.
             ///
             /// Field 10: `source_value_usd`
             #[must_use]
@@ -106952,10 +109684,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().source_value_usd
             }
-            /// USD value of what the destination was paid, fixed when its payout was
-            /// requested, as QuickSwap.delivered_value_usd. Like source_value_usd, it
-            /// is unset when it has none, and can be set a few minutes after
-            /// completed_at.
+            /// USD value of the destination payout before the withdrawal network fee,
+            /// as QuickSwap.delivered_value_usd: the value of the payout amount at the
+            /// time the value was recorded, which destination_valued_amount states.
+            /// Like source_value_usd, it is unset when it has none, never repriced,
+            /// and can be set a few minutes after completed_at.
             ///
             /// Field 11: `destination_value_usd`
             #[must_use]
@@ -106965,6 +109698,58 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'_>,
             > {
                 &self.0.reborrow().destination_value_usd
+            }
+            /// Network fee withheld from the deposit on the source network when it
+            /// was taken in, in source token units, as Deposit.network_fee of the
+            /// deposit listed in deposits: source_amount less this fee is the amount
+            /// source_value_usd values, rounded down to the token's smallest unit.
+            /// Zero when none was charged; unset when it was not recorded.
+            ///
+            /// Field 12: `deposit_network_fee`
+            #[must_use]
+            pub fn deposit_network_fee(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().deposit_network_fee
+            }
+            /// Network fee withheld from the destination payout on the destination
+            /// network, in destination token units: the total of Withdrawal.network_fee
+            /// over the payouts destination_amount totals, so destination_amount plus
+            /// this fee is what those payouts withdrew. Zero when none was charged;
+            /// unset when a payout's fee was not recorded.
+            ///
+            /// Field 13: `withdrawal_network_fee`
+            #[must_use]
+            pub fn withdrawal_network_fee(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().withdrawal_network_fee
+            }
+            /// Amount destination_value_usd values, in destination token units,
+            /// rounded down: the destination payout amount before the withdrawal
+            /// network fee at the time the USD value was recorded. Usually
+            /// destination_amount plus withdrawal_network_fee, up to that rounding. It
+            /// differs only when the payout did not pay and was sent again for another
+            /// amount after the value was recorded, as destination_value_usd is never
+            /// repriced; a payout sent again before then is valued at its new amount.
+            /// Unset when destination_value_usd is, and when the amount it valued was
+            /// not recorded, as for QuickSwaps valued before this field existed. The
+            /// amount destination_value_usd values is then unknown: do not pair that
+            /// value with destination_amount plus withdrawal_network_fee or any other
+            /// amount, and do not derive a fee from it.
+            ///
+            /// Field 14: `destination_valued_amount`
+            #[must_use]
+            pub fn destination_valued_amount(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().destination_valued_amount
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ExplorerQuickSwapView<'static>>>
@@ -108686,11 +111471,14 @@ pub mod __buffa {
             ///
             /// Field 2: `unvalued_count`
             pub unvalued_count: u32,
-            /// USD value of the deposited amounts that have one.
+            /// USD value of the deposited amounts that have one, after the deposit
+            /// network fee, as ExplorerQuickSwap.source_value_usd.
             ///
             /// Field 3: `source_volume_usd`
             pub source_volume_usd: &'a str,
-            /// USD value of the delivered amounts that have one.
+            /// USD value of the delivered amounts that have one, before the withdrawal
+            /// network fee, each at the payout amount when its value was recorded, as
+            /// ExplorerQuickSwap.destination_value_usd.
             ///
             /// Field 4: `destination_volume_usd`
             pub destination_volume_usd: &'a str,
@@ -109209,14 +111997,17 @@ pub mod __buffa {
             pub fn unvalued_count(&self) -> u32 {
                 self.0.reborrow().unvalued_count
             }
-            /// USD value of the deposited amounts that have one.
+            /// USD value of the deposited amounts that have one, after the deposit
+            /// network fee, as ExplorerQuickSwap.source_value_usd.
             ///
             /// Field 3: `source_volume_usd`
             #[must_use]
             pub fn source_volume_usd(&self) -> &'_ str {
                 self.0.reborrow().source_volume_usd
             }
-            /// USD value of the delivered amounts that have one.
+            /// USD value of the delivered amounts that have one, before the withdrawal
+            /// network fee, each at the payout amount when its value was recorded, as
+            /// ExplorerQuickSwap.destination_value_usd.
             ///
             /// Field 4: `destination_volume_usd`
             #[must_use]
@@ -124128,6 +126919,8 @@ pub mod __buffa {
         reg.register_json_any(super::__LIST_VAULT_ALLOWLIST_CHANGES_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__REQUEST_VAULT_ALLOWLIST_CHANGE_REQUEST_JSON_ANY);
         reg.register_json_any(super::__REQUEST_VAULT_ALLOWLIST_CHANGE_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LIST_BROKER_ACTIVITY_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__LIST_BROKER_ACTIVITY_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__EXPLORER_ROUTE_LEG_JSON_ANY);
         reg.register_json_any(super::__EXPLORER_DEPOSIT_JSON_ANY);
         reg.register_json_any(super::__EXPLORER_WITHDRAWAL_JSON_ANY);
@@ -124631,6 +127424,14 @@ pub use self::__buffa::view::RequestVaultAllowlistChangeRequestOwnedView;
 pub use self::__buffa::view::RequestVaultAllowlistChangeResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::RequestVaultAllowlistChangeResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListBrokerActivityRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::ListBrokerActivityRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListBrokerActivityResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::ListBrokerActivityResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ExplorerRouteLegView;
 #[doc(inline)]

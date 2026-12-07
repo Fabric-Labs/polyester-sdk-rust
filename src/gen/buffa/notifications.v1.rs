@@ -182,6 +182,21 @@ pub enum NotificationType {
     /// Category SECURITY; detail admin_key_action. If nobody on the account
     /// made the change, revoke the admin key and review the account's API keys.
     ADMIN_KEY_ACTION = 5i32,
+    /// An auto-withdraw payout completed on chain. Category AUTO_WITHDRAW;
+    /// detail auto_withdraw.
+    AUTO_WITHDRAW_PAYOUT_SENT = 6i32,
+    /// An auto-withdraw payout failed. Category AUTO_WITHDRAW; detail
+    /// auto_withdraw, whose funds_location says where its funds are.
+    AUTO_WITHDRAW_PAYOUT_FAILED = 7i32,
+    /// An auto-withdraw rule paused itself and pays nothing until it is
+    /// resumed. Category AUTO_WITHDRAW; detail auto_withdraw, whose reason says
+    /// why. A person who may manage the account's auto-withdraw rules resumes
+    /// it with a fresh step-up, after fixing what paused it.
+    AUTO_WITHDRAW_RULE_PAUSED = 8i32,
+    /// A fixed-amount auto-withdraw payout was skipped: the account's balance
+    /// could not cover the amount, and nothing was paid. Category
+    /// AUTO_WITHDRAW; detail auto_withdraw.
+    AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE = 9i32,
 }
 impl NotificationType {
     ///Idiomatic alias for [`Self::TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -202,6 +217,18 @@ impl NotificationType {
     ///Idiomatic alias for [`Self::ADMIN_KEY_ACTION`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AdminKeyAction: Self = Self::ADMIN_KEY_ACTION;
+    ///Idiomatic alias for [`Self::AUTO_WITHDRAW_PAYOUT_SENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawPayoutSent: Self = Self::AUTO_WITHDRAW_PAYOUT_SENT;
+    ///Idiomatic alias for [`Self::AUTO_WITHDRAW_PAYOUT_FAILED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawPayoutFailed: Self = Self::AUTO_WITHDRAW_PAYOUT_FAILED;
+    ///Idiomatic alias for [`Self::AUTO_WITHDRAW_RULE_PAUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawRulePaused: Self = Self::AUTO_WITHDRAW_RULE_PAUSED;
+    ///Idiomatic alias for [`Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdrawPayoutSkippedInsufficientBalance: Self = Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE;
 }
 impl ::core::default::Default for NotificationType {
     fn default() -> Self {
@@ -305,6 +332,14 @@ impl ::buffa::Enumeration for NotificationType {
             3i32 => ::core::option::Option::Some(Self::BROKER_ALLOWLIST_CHANGE),
             4i32 => ::core::option::Option::Some(Self::TELEGRAM_LINKED),
             5i32 => ::core::option::Option::Some(Self::ADMIN_KEY_ACTION),
+            6i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW_PAYOUT_SENT),
+            7i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW_PAYOUT_FAILED),
+            8i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW_RULE_PAUSED),
+            9i32 => {
+                ::core::option::Option::Some(
+                    Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -319,6 +354,12 @@ impl ::buffa::Enumeration for NotificationType {
             Self::BROKER_ALLOWLIST_CHANGE => "BROKER_ALLOWLIST_CHANGE",
             Self::TELEGRAM_LINKED => "TELEGRAM_LINKED",
             Self::ADMIN_KEY_ACTION => "ADMIN_KEY_ACTION",
+            Self::AUTO_WITHDRAW_PAYOUT_SENT => "AUTO_WITHDRAW_PAYOUT_SENT",
+            Self::AUTO_WITHDRAW_PAYOUT_FAILED => "AUTO_WITHDRAW_PAYOUT_FAILED",
+            Self::AUTO_WITHDRAW_RULE_PAUSED => "AUTO_WITHDRAW_RULE_PAUSED",
+            Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE => {
+                "AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -331,6 +372,20 @@ impl ::buffa::Enumeration for NotificationType {
             }
             "TELEGRAM_LINKED" => ::core::option::Option::Some(Self::TELEGRAM_LINKED),
             "ADMIN_KEY_ACTION" => ::core::option::Option::Some(Self::ADMIN_KEY_ACTION),
+            "AUTO_WITHDRAW_PAYOUT_SENT" => {
+                ::core::option::Option::Some(Self::AUTO_WITHDRAW_PAYOUT_SENT)
+            }
+            "AUTO_WITHDRAW_PAYOUT_FAILED" => {
+                ::core::option::Option::Some(Self::AUTO_WITHDRAW_PAYOUT_FAILED)
+            }
+            "AUTO_WITHDRAW_RULE_PAUSED" => {
+                ::core::option::Option::Some(Self::AUTO_WITHDRAW_RULE_PAUSED)
+            }
+            "AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE" => {
+                ::core::option::Option::Some(
+                    Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -342,6 +397,10 @@ impl ::buffa::Enumeration for NotificationType {
             Self::BROKER_ALLOWLIST_CHANGE,
             Self::TELEGRAM_LINKED,
             Self::ADMIN_KEY_ACTION,
+            Self::AUTO_WITHDRAW_PAYOUT_SENT,
+            Self::AUTO_WITHDRAW_PAYOUT_FAILED,
+            Self::AUTO_WITHDRAW_RULE_PAUSED,
+            Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
         ]
     }
 }
@@ -356,6 +415,9 @@ pub enum NotificationCategory {
     /// Security of the account, such as actions approved from a linked
     /// Telegram account.
     SECURITY = 2i32,
+    /// Auto-withdraw payouts and rules of the account, its sub-accounts and the
+    /// QuickSwap broker vaults the caller manages payouts of.
+    AUTO_WITHDRAW = 3i32,
 }
 impl NotificationCategory {
     ///Idiomatic alias for [`Self::CATEGORY_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -367,6 +429,9 @@ impl NotificationCategory {
     ///Idiomatic alias for [`Self::SECURITY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Security: Self = Self::SECURITY;
+    ///Idiomatic alias for [`Self::AUTO_WITHDRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AutoWithdraw: Self = Self::AUTO_WITHDRAW;
 }
 impl ::core::default::Default for NotificationCategory {
     fn default() -> Self {
@@ -468,6 +533,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             0i32 => ::core::option::Option::Some(Self::CATEGORY_UNSPECIFIED),
             1i32 => ::core::option::Option::Some(Self::ALERTS),
             2i32 => ::core::option::Option::Some(Self::SECURITY),
+            3i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
             _ => ::core::option::Option::None,
         }
     }
@@ -479,6 +545,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             Self::CATEGORY_UNSPECIFIED => "CATEGORY_UNSPECIFIED",
             Self::ALERTS => "ALERTS",
             Self::SECURITY => "SECURITY",
+            Self::AUTO_WITHDRAW => "AUTO_WITHDRAW",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -488,11 +555,12 @@ impl ::buffa::Enumeration for NotificationCategory {
             }
             "ALERTS" => ::core::option::Option::Some(Self::ALERTS),
             "SECURITY" => ::core::option::Option::Some(Self::SECURITY),
+            "AUTO_WITHDRAW" => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::CATEGORY_UNSPECIFIED, Self::ALERTS, Self::SECURITY]
+        &[Self::CATEGORY_UNSPECIFIED, Self::ALERTS, Self::SECURITY, Self::AUTO_WITHDRAW]
     }
 }
 /// ReadState filters notifications by whether the caller has read them.
@@ -670,6 +738,16 @@ pub enum TelegramApprovalAction {
     CONVERT_DUST = 10i32,
     /// Cancel a Swap placed by the account holder.
     CANCEL_SWAP = 11i32,
+    /// Stop a trading bot, keeping or cancelling its open orders as approved.
+    STOP_BOT = 12i32,
+    /// Resume a paused trading bot, which trades again with its configuration
+    /// and allocated funds.
+    RESUME_BOT = 13i32,
+    /// Return a stopped trading bot's available balances to the main account.
+    RETURN_BOT_FUNDS = 14i32,
+    /// Claim today's daily reward, paid to the main account or a sub-account it
+    /// owns.
+    CLAIM_DAILY_REWARD = 15i32,
 }
 impl TelegramApprovalAction {
     ///Idiomatic alias for [`Self::ACTION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -708,6 +786,18 @@ impl TelegramApprovalAction {
     ///Idiomatic alias for [`Self::CANCEL_SWAP`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const CancelSwap: Self = Self::CANCEL_SWAP;
+    ///Idiomatic alias for [`Self::STOP_BOT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const StopBot: Self = Self::STOP_BOT;
+    ///Idiomatic alias for [`Self::RESUME_BOT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ResumeBot: Self = Self::RESUME_BOT;
+    ///Idiomatic alias for [`Self::RETURN_BOT_FUNDS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReturnBotFunds: Self = Self::RETURN_BOT_FUNDS;
+    ///Idiomatic alias for [`Self::CLAIM_DAILY_REWARD`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ClaimDailyReward: Self = Self::CLAIM_DAILY_REWARD;
 }
 impl ::core::default::Default for TelegramApprovalAction {
     fn default() -> Self {
@@ -818,6 +908,10 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             9i32 => ::core::option::Option::Some(Self::SWAP),
             10i32 => ::core::option::Option::Some(Self::CONVERT_DUST),
             11i32 => ::core::option::Option::Some(Self::CANCEL_SWAP),
+            12i32 => ::core::option::Option::Some(Self::STOP_BOT),
+            13i32 => ::core::option::Option::Some(Self::RESUME_BOT),
+            14i32 => ::core::option::Option::Some(Self::RETURN_BOT_FUNDS),
+            15i32 => ::core::option::Option::Some(Self::CLAIM_DAILY_REWARD),
             _ => ::core::option::Option::None,
         }
     }
@@ -838,6 +932,10 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             Self::SWAP => "SWAP",
             Self::CONVERT_DUST => "CONVERT_DUST",
             Self::CANCEL_SWAP => "CANCEL_SWAP",
+            Self::STOP_BOT => "STOP_BOT",
+            Self::RESUME_BOT => "RESUME_BOT",
+            Self::RETURN_BOT_FUNDS => "RETURN_BOT_FUNDS",
+            Self::CLAIM_DAILY_REWARD => "CLAIM_DAILY_REWARD",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -856,6 +954,12 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             "SWAP" => ::core::option::Option::Some(Self::SWAP),
             "CONVERT_DUST" => ::core::option::Option::Some(Self::CONVERT_DUST),
             "CANCEL_SWAP" => ::core::option::Option::Some(Self::CANCEL_SWAP),
+            "STOP_BOT" => ::core::option::Option::Some(Self::STOP_BOT),
+            "RESUME_BOT" => ::core::option::Option::Some(Self::RESUME_BOT),
+            "RETURN_BOT_FUNDS" => ::core::option::Option::Some(Self::RETURN_BOT_FUNDS),
+            "CLAIM_DAILY_REWARD" => {
+                ::core::option::Option::Some(Self::CLAIM_DAILY_REWARD)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -873,6 +977,10 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             Self::SWAP,
             Self::CONVERT_DUST,
             Self::CANCEL_SWAP,
+            Self::STOP_BOT,
+            Self::RESUME_BOT,
+            Self::RETURN_BOT_FUNDS,
+            Self::CLAIM_DAILY_REWARD,
         ]
     }
 }
@@ -1398,6 +1506,191 @@ impl ::buffa::Enumeration for AdminKeyAction {
         ]
     }
 }
+/// AutoWithdrawFundsLocation is where the funds of a failed auto-withdraw
+/// payout are, as chain.withdraw.v1.AutoWithdrawStepState STEP_FAILED
+/// describes it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum AutoWithdrawFundsLocation {
+    /// Not set: the notice is not of a failed payout.
+    FUNDS_LOCATION_UNSPECIFIED = 0i32,
+    /// The payout failed before it left the account: the funds stay on the
+    /// account.
+    FUNDS_ON_ACCOUNT = 1i32,
+    /// Zipper rejected the withdrawal: amount_e18 less its network fee is
+    /// refunded, as zTokens, to the account's smart account wallet, not to the
+    /// account's balance, and the network fee is not refunded.
+    FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET = 2i32,
+    /// The withdrawal's execution failed after its destination transaction was
+    /// sent: Zipper reviews it and settles it outside Polyester Chain; nothing
+    /// is returned to the account.
+    FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN = 3i32,
+}
+impl AutoWithdrawFundsLocation {
+    ///Idiomatic alias for [`Self::FUNDS_LOCATION_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsLocationUnspecified: Self = Self::FUNDS_LOCATION_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::FUNDS_ON_ACCOUNT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsOnAccount: Self = Self::FUNDS_ON_ACCOUNT;
+    ///Idiomatic alias for [`Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsRefundedToSmartAccountWallet: Self = Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET;
+    ///Idiomatic alias for [`Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsSettledOutsidePolyesterChain: Self = Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN;
+}
+impl ::core::default::Default for AutoWithdrawFundsLocation {
+    fn default() -> Self {
+        Self::FUNDS_LOCATION_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for AutoWithdrawFundsLocation {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for AutoWithdrawFundsLocation {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = AutoWithdrawFundsLocation;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(AutoWithdrawFundsLocation)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
+                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for AutoWithdrawFundsLocation {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::FUNDS_LOCATION_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::FUNDS_ON_ACCOUNT),
+            2i32 => {
+                ::core::option::Option::Some(
+                    Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
+                )
+            }
+            3i32 => {
+                ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::FUNDS_LOCATION_UNSPECIFIED => "FUNDS_LOCATION_UNSPECIFIED",
+            Self::FUNDS_ON_ACCOUNT => "FUNDS_ON_ACCOUNT",
+            Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET => {
+                "FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET"
+            }
+            Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN => {
+                "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN"
+            }
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "FUNDS_LOCATION_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::FUNDS_LOCATION_UNSPECIFIED)
+            }
+            "FUNDS_ON_ACCOUNT" => ::core::option::Option::Some(Self::FUNDS_ON_ACCOUNT),
+            "FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET" => {
+                ::core::option::Option::Some(
+                    Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
+                )
+            }
+            "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN" => {
+                ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::FUNDS_LOCATION_UNSPECIFIED,
+            Self::FUNDS_ON_ACCOUNT,
+            Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
+            Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN,
+        ]
+    }
+}
 /// ErrorDetail is attached to Notification API errors as an error detail of
 /// type notifications.v1.ErrorDetail.
 #[derive(Clone, PartialEq, Default)]
@@ -1725,6 +2018,14 @@ impl ::buffa::Message for Notification {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::notification::Detail::AutoWithdraw(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -1803,6 +2104,14 @@ impl ::buffa::Message for Notification {
                 __buffa::oneof::notification::Detail::AdminKeyAction(x) => {
                     ::buffa::types::put_len_delimited_header(
                         14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::AutoWithdraw(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -1985,6 +2294,26 @@ impl ::buffa::Message for Notification {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.detail = ::core::option::Option::Some(
                         __buffa::oneof::notification::Detail::AdminKeyAction(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::AutoWithdraw(ref mut existing),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::AutoWithdraw(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -2279,6 +2608,30 @@ impl<'de> serde::Deserialize<'de> for Notification {
                                 }
                                 __oneof_detail = Some(
                                     __buffa::oneof::notification::Detail::AdminKeyAction(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "autoWithdraw" | "auto_withdraw" => {
+                            let v: ::core::option::Option<AutoWithdrawNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            AutoWithdrawNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::AutoWithdraw(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -5889,6 +6242,522 @@ pub const __MARK_ALL_NOTIFICATIONS_READ_RESPONSE_JSON_ANY: ::buffa::type_registr
     from_json: ::buffa::type_registry::any_from_json::<MarkAllNotificationsReadResponse>,
     is_wkt: false,
 };
+/// AutoWithdrawNotice is one auto-withdraw payout outcome or rule pause, as
+/// the auto-withdraw records show it. The notification's type says which.
+/// Read the rule with chain.withdraw.v1.AutoWithdrawService.GetAutoWithdrawRule
+/// for the account it belongs to (subaccount_id, or the main account) and its
+/// runs with ListAutoWithdrawRuns; for a QuickSwap broker vault, read the run
+/// with swap.quickswap.v1.QuickSwapBrokerService.GetPayout (broker and run_id)
+/// and the rule with ListVaultPayoutRules.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct AutoWithdrawNotice {
+    /// Public ID of the main account the rule belongs to, or that owns the
+    /// sub-account it belongs to. For a QuickSwap broker vault, the broker's
+    /// main account.
+    ///
+    /// Field 1: `account_id`
+    #[serde(
+        rename = "accountId",
+        alias = "account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub account_id: u64,
+    /// Public ID of the sub-account the rule belongs to, such as a QuickSwap
+    /// broker vault; 0 when the rule belongs to the main account.
+    ///
+    /// Field 2: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub subaccount_id: u64,
+    /// Broker name when the rule belongs to a QuickSwap broker vault; empty
+    /// otherwise.
+    ///
+    /// Field 3: `broker`
+    #[serde(
+        rename = "broker",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub broker: ::buffa::alloc::string::String,
+    /// Public ID of the rule.
+    ///
+    /// Field 4: `rule_id`
+    #[serde(
+        rename = "ruleId",
+        alias = "rule_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub rule_id: u64,
+    /// The rule version: the version the run executed, or the version that
+    /// paused.
+    ///
+    /// Field 5: `rule_version`
+    #[serde(
+        rename = "ruleVersion",
+        alias = "rule_version",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub rule_version: u32,
+    /// Public ID of the run; 0 for a pause no payout caused.
+    ///
+    /// Field 6: `run_id`
+    #[serde(
+        rename = "runId",
+        alias = "run_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub run_id: u64,
+    /// Ledger asset of the payout; for a pause, the asset whose payout paused
+    /// the rule, zero when no payout did.
+    ///
+    /// Field 7: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// The payout's amount, in 18-decimal asset units. For
+    /// AUTO_WITHDRAW_PAYOUT_SENT, the gross amount withdrawn from the account,
+    /// network fee included, as chain.withdraw.v1.AutoWithdrawStep.amount_e18:
+    /// the destination receives it less the network fee. For
+    /// AUTO_WITHDRAW_PAYOUT_FAILED, the gross amount of the attempted payout,
+    /// network fee included; funds_location says where those funds are. For
+    /// AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE, the fixed amount the
+    /// destination was to receive; the network fee comes on top of it. Unset for
+    /// AUTO_WITHDRAW_RULE_PAUSED.
+    ///
+    /// Field 8: `amount_e18`
+    #[serde(
+        rename = "amountE18",
+        alias = "amount_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// External destination chain identifier of the payout; 0 for a pause no
+    /// payout caused.
+    ///
+    /// Field 9: `destination_chain_id`
+    #[serde(
+        rename = "destinationChainId",
+        alias = "destination_chain_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub destination_chain_id: u64,
+    /// Canonical destination address of the payout; empty for a pause no payout
+    /// caused.
+    ///
+    /// Field 10: `destination_address`
+    #[serde(
+        rename = "destinationAddress",
+        alias = "destination_address",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub destination_address: ::buffa::alloc::string::String,
+    /// Destination-network transaction hash: the delivery for
+    /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
+    /// destination transaction of a withdrawal whose execution failed after it
+    /// was sent; empty otherwise.
+    ///
+    /// Field 11: `tx_hash`
+    #[serde(
+        rename = "txHash",
+        alias = "tx_hash",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub tx_hash: ::buffa::alloc::string::String,
+    /// Where the funds are; set only for AUTO_WITHDRAW_PAYOUT_FAILED.
+    ///
+    /// Field 12: `funds_location`
+    #[serde(
+        rename = "fundsLocation",
+        alias = "funds_location",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub funds_location: ::buffa::EnumValue<AutoWithdrawFundsLocation>,
+    /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
+    /// step's reason (chain.withdraw.v1.AutoWithdrawStep.reason), such as
+    /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
+    /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
+    /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
+    /// destination_invalid, authority_revoked, or reauthorization_required when
+    /// the rule's signed authorization expired and a person who may manage the
+    /// rule must sign it again with a fresh step-up; empty otherwise.
+    ///
+    /// Field 13: `reason`
+    #[serde(
+        rename = "reason",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub reason: ::buffa::alloc::string::String,
+    /// When it happened: when the payout completed, failed or was skipped, or
+    /// when the rule paused.
+    ///
+    /// Field 14: `occurred_at`
+    #[serde(
+        rename = "occurredAt",
+        alias = "occurred_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub occurred_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for AutoWithdrawNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("AutoWithdrawNotice")
+            .field("account_id", &self.account_id)
+            .field("subaccount_id", &self.subaccount_id)
+            .field("broker", &self.broker)
+            .field("rule_id", &self.rule_id)
+            .field("rule_version", &self.rule_version)
+            .field("run_id", &self.run_id)
+            .field("asset_id", &self.asset_id)
+            .field("amount_e18", &self.amount_e18)
+            .field("destination_chain_id", &self.destination_chain_id)
+            .field("destination_address", &self.destination_address)
+            .field("tx_hash", &self.tx_hash)
+            .field("funds_location", &self.funds_location)
+            .field("reason", &self.reason)
+            .field("occurred_at", &self.occurred_at)
+            .finish()
+    }
+}
+impl AutoWithdrawNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AutoWithdrawNotice";
+}
+::buffa::impl_default_instance!(AutoWithdrawNotice);
+impl ::buffa::MessageName for AutoWithdrawNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "AutoWithdrawNotice";
+    const FULL_NAME: &'static str = "notifications.v1.AutoWithdrawNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AutoWithdrawNotice";
+}
+impl ::buffa::Message for AutoWithdrawNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.subaccount_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.broker.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.broker) as u32;
+        }
+        if self.rule_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.rule_version != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.rule_version) as u32;
+        }
+        if self.run_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        if self.amount_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.amount_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.destination_chain_id != 0u64 {
+            size
+                += 1u32
+                    + ::buffa::types::uint64_encoded_len(self.destination_chain_id)
+                        as u32;
+        }
+        if !self.destination_address.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.destination_address)
+                        as u32;
+        }
+        if !self.tx_hash.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.tx_hash) as u32;
+        }
+        {
+            let val = self.funds_location.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if !self.reason.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.reason) as u32;
+        }
+        if self.occurred_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.occurred_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.account_id, buf);
+        }
+        if self.subaccount_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.subaccount_id, buf);
+        }
+        if !self.broker.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.broker, buf);
+        }
+        if self.rule_id != 0u64 {
+            ::buffa::types::put_fixed64_field(4u32, self.rule_id, buf);
+        }
+        if self.rule_version != 0u32 {
+            ::buffa::types::put_uint32_field(5u32, self.rule_version, buf);
+        }
+        if self.run_id != 0u64 {
+            ::buffa::types::put_fixed64_field(6u32, self.run_id, buf);
+        }
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(7u32, self.asset_id, buf);
+        }
+        if self.amount_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            self.amount_e18.write_to(__cache, buf);
+        }
+        if self.destination_chain_id != 0u64 {
+            ::buffa::types::put_uint64_field(9u32, self.destination_chain_id, buf);
+        }
+        if !self.destination_address.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.destination_address, buf);
+        }
+        if !self.tx_hash.is_empty() {
+            ::buffa::types::put_string_field(11u32, &self.tx_hash, buf);
+        }
+        {
+            let val = self.funds_location.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(12u32, val, buf);
+            }
+        }
+        if !self.reason.is_empty() {
+            ::buffa::types::put_string_field(13u32, &self.reason, buf);
+        }
+        if self.occurred_at.is_set() {
+            ::buffa::types::put_len_delimited_header(14u32, __cache.consume_next(), buf);
+            self.occurred_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.broker, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.rule_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.rule_version = ::buffa::types::decode_uint32(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.run_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.amount_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.destination_chain_id = ::buffa::types::decode_uint64(buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.destination_address, buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.tx_hash, buf)?;
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.funds_location = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.reason, buf)?;
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.occurred_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.account_id = 0u64;
+        self.subaccount_id = 0u64;
+        self.broker.clear();
+        self.rule_id = 0u64;
+        self.rule_version = 0u32;
+        self.run_id = 0u64;
+        self.asset_id = 0u32;
+        self.amount_e18 = ::buffa::MessageField::none();
+        self.destination_chain_id = 0u64;
+        self.destination_address.clear();
+        self.tx_hash.clear();
+        self.funds_location = ::buffa::EnumValue::from(0);
+        self.reason.clear();
+        self.occurred_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for AutoWithdrawNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.AutoWithdrawNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for AutoWithdrawNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __AUTO_WITHDRAW_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.AutoWithdrawNotice",
+    to_json: ::buffa::type_registry::any_to_json::<AutoWithdrawNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<AutoWithdrawNotice>,
+    is_wkt: false,
+};
 /// TelegramLinkNotice is a Telegram account linked to the caller's account, as
 /// the link was confirmed.
 #[derive(Clone, PartialEq, Default)]
@@ -6632,6 +7501,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::AutoWithdrawNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -6726,6 +7626,15 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::notification::Detail::AdminKeyAction(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::AutoWithdraw(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -6840,6 +7749,16 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -6942,6 +7861,16 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                15u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -7025,6 +7954,11 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("adminKeyAction", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::AutoWithdraw(
+                            v,
+                        ) => {
+                            __map.serialize_entry("autoWithdraw", v)?;
                         }
                     }
                 }
@@ -14014,6 +14948,871 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// AutoWithdrawNotice is one auto-withdraw payout outcome or rule pause, as
+        /// the auto-withdraw records show it. The notification's type says which.
+        /// Read the rule with chain.withdraw.v1.AutoWithdrawService.GetAutoWithdrawRule
+        /// for the account it belongs to (subaccount_id, or the main account) and its
+        /// runs with ListAutoWithdrawRuns; for a QuickSwap broker vault, read the run
+        /// with swap.quickswap.v1.QuickSwapBrokerService.GetPayout (broker and run_id)
+        /// and the rule with ListVaultPayoutRules.
+        #[derive(Clone, Debug, Default)]
+        pub struct AutoWithdrawNoticeView<'a> {
+            /// Public ID of the main account the rule belongs to, or that owns the
+            /// sub-account it belongs to. For a QuickSwap broker vault, the broker's
+            /// main account.
+            ///
+            /// Field 1: `account_id`
+            pub account_id: u64,
+            /// Public ID of the sub-account the rule belongs to, such as a QuickSwap
+            /// broker vault; 0 when the rule belongs to the main account.
+            ///
+            /// Field 2: `subaccount_id`
+            pub subaccount_id: u64,
+            /// Broker name when the rule belongs to a QuickSwap broker vault; empty
+            /// otherwise.
+            ///
+            /// Field 3: `broker`
+            pub broker: &'a str,
+            /// Public ID of the rule.
+            ///
+            /// Field 4: `rule_id`
+            pub rule_id: u64,
+            /// The rule version: the version the run executed, or the version that
+            /// paused.
+            ///
+            /// Field 5: `rule_version`
+            pub rule_version: u32,
+            /// Public ID of the run; 0 for a pause no payout caused.
+            ///
+            /// Field 6: `run_id`
+            pub run_id: u64,
+            /// Ledger asset of the payout; for a pause, the asset whose payout paused
+            /// the rule, zero when no payout did.
+            ///
+            /// Field 7: `asset_id`
+            pub asset_id: u32,
+            /// The payout's amount, in 18-decimal asset units. For
+            /// AUTO_WITHDRAW_PAYOUT_SENT, the gross amount withdrawn from the account,
+            /// network fee included, as chain.withdraw.v1.AutoWithdrawStep.amount_e18:
+            /// the destination receives it less the network fee. For
+            /// AUTO_WITHDRAW_PAYOUT_FAILED, the gross amount of the attempted payout,
+            /// network fee included; funds_location says where those funds are. For
+            /// AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE, the fixed amount the
+            /// destination was to receive; the network fee comes on top of it. Unset for
+            /// AUTO_WITHDRAW_RULE_PAUSED.
+            ///
+            /// Field 8: `amount_e18`
+            pub amount_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// External destination chain identifier of the payout; 0 for a pause no
+            /// payout caused.
+            ///
+            /// Field 9: `destination_chain_id`
+            pub destination_chain_id: u64,
+            /// Canonical destination address of the payout; empty for a pause no payout
+            /// caused.
+            ///
+            /// Field 10: `destination_address`
+            pub destination_address: &'a str,
+            /// Destination-network transaction hash: the delivery for
+            /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
+            /// destination transaction of a withdrawal whose execution failed after it
+            /// was sent; empty otherwise.
+            ///
+            /// Field 11: `tx_hash`
+            pub tx_hash: &'a str,
+            /// Where the funds are; set only for AUTO_WITHDRAW_PAYOUT_FAILED.
+            ///
+            /// Field 12: `funds_location`
+            pub funds_location: ::buffa::EnumValue<
+                super::super::AutoWithdrawFundsLocation,
+            >,
+            /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
+            /// step's reason (chain.withdraw.v1.AutoWithdrawStep.reason), such as
+            /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
+            /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
+            /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
+            /// destination_invalid, authority_revoked, or reauthorization_required when
+            /// the rule's signed authorization expired and a person who may manage the
+            /// rule must sign it again with a fresh step-up; empty otherwise.
+            ///
+            /// Field 13: `reason`
+            pub reason: &'a str,
+            /// When it happened: when the payout completed, failed or was skipped, or
+            /// when the rule paused.
+            ///
+            /// Field 14: `occurred_at`
+            pub occurred_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for AutoWithdrawNoticeView<'a> {
+            type Owned = super::super::AutoWithdrawNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.account_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.broker = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.rule_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.rule_version = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.run_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.amount_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.amount_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.destination_chain_id = ::buffa::types::decode_uint64(
+                            &mut cur,
+                        )?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.destination_address = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.tx_hash = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.funds_location = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.reason = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.occurred_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.occurred_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AutoWithdrawNotice,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::AutoWithdrawNotice,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::AutoWithdrawNotice {
+                    account_id: self.account_id,
+                    subaccount_id: self.subaccount_id,
+                    broker: self.broker.to_string(),
+                    rule_id: self.rule_id,
+                    rule_version: self.rule_version,
+                    run_id: self.run_id,
+                    asset_id: self.asset_id,
+                    amount_e18: match self.amount_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    destination_chain_id: self.destination_chain_id,
+                    destination_address: self.destination_address.to_string(),
+                    tx_hash: self.tx_hash.to_string(),
+                    funds_location: self.funds_location,
+                    reason: self.reason.to_string(),
+                    occurred_at: match self.occurred_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for AutoWithdrawNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.subaccount_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.broker.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.broker) as u32;
+                }
+                if self.rule_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.rule_version != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.rule_version)
+                                as u32;
+                }
+                if self.run_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                if self.amount_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.amount_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.destination_chain_id != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(
+                                self.destination_chain_id,
+                            ) as u32;
+                }
+                if !self.destination_address.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.destination_address,
+                            ) as u32;
+                }
+                if !self.tx_hash.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.tx_hash) as u32;
+                }
+                {
+                    let val = self.funds_location.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if !self.reason.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.reason) as u32;
+                }
+                if self.occurred_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.occurred_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.account_id, buf);
+                }
+                if self.subaccount_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.subaccount_id, buf);
+                }
+                if !self.broker.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.broker, buf);
+                }
+                if self.rule_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(4u32, self.rule_id, buf);
+                }
+                if self.rule_version != 0u32 {
+                    ::buffa::types::put_uint32_field(5u32, self.rule_version, buf);
+                }
+                if self.run_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(6u32, self.run_id, buf);
+                }
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(7u32, self.asset_id, buf);
+                }
+                if self.amount_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.amount_e18.write_to(__cache, buf);
+                }
+                if self.destination_chain_id != 0u64 {
+                    ::buffa::types::put_uint64_field(
+                        9u32,
+                        self.destination_chain_id,
+                        buf,
+                    );
+                }
+                if !self.destination_address.is_empty() {
+                    ::buffa::types::put_string_field(
+                        10u32,
+                        &self.destination_address,
+                        buf,
+                    );
+                }
+                if !self.tx_hash.is_empty() {
+                    ::buffa::types::put_string_field(11u32, &self.tx_hash, buf);
+                }
+                {
+                    let val = self.funds_location.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(12u32, val, buf);
+                    }
+                }
+                if !self.reason.is_empty() {
+                    ::buffa::types::put_string_field(13u32, &self.reason, buf);
+                }
+                if self.occurred_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.occurred_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for AutoWithdrawNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.account_id) {
+                    __map
+                        .serialize_entry(
+                            "accountId",
+                            &::buffa::json_helpers::ProtoJson(&self.account_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.subaccount_id) {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.subaccount_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.broker) {
+                    __map.serialize_entry("broker", self.broker)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.rule_id) {
+                    __map
+                        .serialize_entry(
+                            "ruleId",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.rule_version) {
+                    __map
+                        .serialize_entry(
+                            "ruleVersion",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_version),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.run_id) {
+                    __map
+                        .serialize_entry(
+                            "runId",
+                            &::buffa::json_helpers::ProtoJson(&self.run_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .amount_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("amountE18", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.destination_chain_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "destinationChainId",
+                            &::buffa::json_helpers::ProtoJson(&self.destination_chain_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.destination_address,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "destinationAddress",
+                            self.destination_address,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.tx_hash) {
+                    __map.serialize_entry("txHash", self.tx_hash)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.funds_location,
+                ) {
+                    __map.serialize_entry("fundsLocation", &self.funds_location)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.reason) {
+                    __map.serialize_entry("reason", self.reason)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .occurred_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("occurredAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for AutoWithdrawNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "AutoWithdrawNotice";
+            const FULL_NAME: &'static str = "notifications.v1.AutoWithdrawNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AutoWithdrawNotice";
+        }
+        ::buffa::impl_default_view_instance!(AutoWithdrawNoticeView);
+        ::buffa::impl_view_reborrow!(AutoWithdrawNoticeView);
+        /** Self-contained, `'static` owned view of a `AutoWithdrawNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`AutoWithdrawNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`AutoWithdrawNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct AutoWithdrawNoticeOwnedView(
+            ::buffa::OwnedView<AutoWithdrawNoticeView<'static>>,
+        );
+        impl AutoWithdrawNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AutoWithdrawNoticeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AutoWithdrawNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::AutoWithdrawNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AutoWithdrawNoticeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`AutoWithdrawNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &AutoWithdrawNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AutoWithdrawNotice,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of the main account the rule belongs to, or that owns the
+            /// sub-account it belongs to. For a QuickSwap broker vault, the broker's
+            /// main account.
+            ///
+            /// Field 1: `account_id`
+            #[must_use]
+            pub fn account_id(&self) -> u64 {
+                self.0.reborrow().account_id
+            }
+            /// Public ID of the sub-account the rule belongs to, such as a QuickSwap
+            /// broker vault; 0 when the rule belongs to the main account.
+            ///
+            /// Field 2: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> u64 {
+                self.0.reborrow().subaccount_id
+            }
+            /// Broker name when the rule belongs to a QuickSwap broker vault; empty
+            /// otherwise.
+            ///
+            /// Field 3: `broker`
+            #[must_use]
+            pub fn broker(&self) -> &'_ str {
+                self.0.reborrow().broker
+            }
+            /// Public ID of the rule.
+            ///
+            /// Field 4: `rule_id`
+            #[must_use]
+            pub fn rule_id(&self) -> u64 {
+                self.0.reborrow().rule_id
+            }
+            /// The rule version: the version the run executed, or the version that
+            /// paused.
+            ///
+            /// Field 5: `rule_version`
+            #[must_use]
+            pub fn rule_version(&self) -> u32 {
+                self.0.reborrow().rule_version
+            }
+            /// Public ID of the run; 0 for a pause no payout caused.
+            ///
+            /// Field 6: `run_id`
+            #[must_use]
+            pub fn run_id(&self) -> u64 {
+                self.0.reborrow().run_id
+            }
+            /// Ledger asset of the payout; for a pause, the asset whose payout paused
+            /// the rule, zero when no payout did.
+            ///
+            /// Field 7: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// The payout's amount, in 18-decimal asset units. For
+            /// AUTO_WITHDRAW_PAYOUT_SENT, the gross amount withdrawn from the account,
+            /// network fee included, as chain.withdraw.v1.AutoWithdrawStep.amount_e18:
+            /// the destination receives it less the network fee. For
+            /// AUTO_WITHDRAW_PAYOUT_FAILED, the gross amount of the attempted payout,
+            /// network fee included; funds_location says where those funds are. For
+            /// AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE, the fixed amount the
+            /// destination was to receive; the network fee comes on top of it. Unset for
+            /// AUTO_WITHDRAW_RULE_PAUSED.
+            ///
+            /// Field 8: `amount_e18`
+            #[must_use]
+            pub fn amount_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().amount_e18
+            }
+            /// External destination chain identifier of the payout; 0 for a pause no
+            /// payout caused.
+            ///
+            /// Field 9: `destination_chain_id`
+            #[must_use]
+            pub fn destination_chain_id(&self) -> u64 {
+                self.0.reborrow().destination_chain_id
+            }
+            /// Canonical destination address of the payout; empty for a pause no payout
+            /// caused.
+            ///
+            /// Field 10: `destination_address`
+            #[must_use]
+            pub fn destination_address(&self) -> &'_ str {
+                self.0.reborrow().destination_address
+            }
+            /// Destination-network transaction hash: the delivery for
+            /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
+            /// destination transaction of a withdrawal whose execution failed after it
+            /// was sent; empty otherwise.
+            ///
+            /// Field 11: `tx_hash`
+            #[must_use]
+            pub fn tx_hash(&self) -> &'_ str {
+                self.0.reborrow().tx_hash
+            }
+            /// Where the funds are; set only for AUTO_WITHDRAW_PAYOUT_FAILED.
+            ///
+            /// Field 12: `funds_location`
+            #[must_use]
+            pub fn funds_location(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::AutoWithdrawFundsLocation> {
+                self.0.reborrow().funds_location
+            }
+            /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
+            /// step's reason (chain.withdraw.v1.AutoWithdrawStep.reason), such as
+            /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
+            /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
+            /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
+            /// destination_invalid, authority_revoked, or reauthorization_required when
+            /// the rule's signed authorization expired and a person who may manage the
+            /// rule must sign it again with a fresh step-up; empty otherwise.
+            ///
+            /// Field 13: `reason`
+            #[must_use]
+            pub fn reason(&self) -> &'_ str {
+                self.0.reborrow().reason
+            }
+            /// When it happened: when the payout completed, failed or was skipped, or
+            /// when the rule paused.
+            ///
+            /// Field 14: `occurred_at`
+            #[must_use]
+            pub fn occurred_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().occurred_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<AutoWithdrawNoticeView<'static>>>
+        for AutoWithdrawNoticeOwnedView {
+            fn from(inner: ::buffa::OwnedView<AutoWithdrawNoticeView<'static>>) -> Self {
+                AutoWithdrawNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<AutoWithdrawNoticeOwnedView>
+        for ::buffa::OwnedView<AutoWithdrawNoticeView<'static>> {
+            fn from(wrapper: AutoWithdrawNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<AutoWithdrawNoticeView<'static>>>
+        for AutoWithdrawNoticeOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<AutoWithdrawNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::AutoWithdrawNotice {
+            type View<'a> = AutoWithdrawNoticeView<'a>;
+            type ViewHandle = AutoWithdrawNoticeOwnedView;
+        }
+        impl ::serde::Serialize for AutoWithdrawNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// TelegramLinkNotice is a Telegram account linked to the caller's account, as
         /// the link was confirmed.
         #[derive(Clone, Debug, Default)]
@@ -14368,6 +16167,13 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    AutoWithdraw(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::AutoWithdrawNoticeView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
         }
@@ -14401,6 +16207,9 @@ pub mod __buffa {
                 ),
                 AdminKeyAction(
                     ::buffa::alloc::boxed::Box<super::super::super::AdminKeyActionNotice>,
+                ),
+                AutoWithdraw(
+                    ::buffa::alloc::boxed::Box<super::super::super::AutoWithdrawNotice>,
                 ),
             }
             impl ::buffa::Oneof for Detail {}
@@ -14459,6 +16268,17 @@ pub mod __buffa {
                     Self::Some(Detail::from(v))
                 }
             }
+            impl From<super::super::super::AutoWithdrawNotice> for Detail {
+                fn from(v: super::super::super::AutoWithdrawNotice) -> Self {
+                    Self::AutoWithdraw(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::AutoWithdrawNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::AutoWithdrawNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
             impl serde::Serialize for Detail {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -14481,6 +16301,9 @@ pub mod __buffa {
                         }
                         Self::AdminKeyAction(v) => {
                             map.serialize_entry("adminKeyAction", v)?;
+                        }
+                        Self::AutoWithdraw(v) => {
+                            map.serialize_entry("autoWithdraw", v)?;
                         }
                     }
                     map.end()
@@ -14510,6 +16333,7 @@ pub mod __buffa {
         reg.register_json_any(super::__MARK_NOTIFICATIONS_UNREAD_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__MARK_ALL_NOTIFICATIONS_READ_REQUEST_JSON_ANY);
         reg.register_json_any(super::__MARK_ALL_NOTIFICATIONS_READ_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__AUTO_WITHDRAW_NOTICE_JSON_ANY);
         reg.register_json_any(super::__TELEGRAM_LINK_NOTICE_JSON_ANY);
     }
 }
@@ -14593,6 +16417,10 @@ pub use self::__buffa::view::MarkAllNotificationsReadRequestOwnedView;
 pub use self::__buffa::view::MarkAllNotificationsReadResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::MarkAllNotificationsReadResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::AutoWithdrawNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::AutoWithdrawNoticeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::TelegramLinkNoticeView;
 #[doc(inline)]

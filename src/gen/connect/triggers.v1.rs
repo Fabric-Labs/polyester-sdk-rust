@@ -828,8 +828,8 @@ pub trait TriggersService: Send + Sync + 'static {
     /// STATUS_ARMED, and a trailing stop STATUS_ARMED, or STATUS_CREATED while
     /// its activation price has not activated it. An attached leg resumes
     /// STATUS_RUNNING once its parent order has a settled fill, else
-    /// STATUS_CREATED; an OCO leg resumes STATUS_RUNNING. A TWAP or ladder cannot be paused or
-    /// resumed.
+    /// STATUS_CREATED; an OCO leg resumes STATUS_RUNNING. A running ladder,
+    /// TWAP or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
