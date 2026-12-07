@@ -991,6 +991,7 @@ const CLAIM_ID_METADATA: &str = "claim_id";
 /// meaning depends on it.
 const SERVICE_METADATA: &str = "service";
 const CLAIMS_SERVICE: &str = "claims.v1.ClaimsService";
+const ALERTS_SERVICE: &str = "alerts.v1.PriceAlertService";
 /// [`Error::Api`] metadata key holding [`Error::cause_code`].
 const CAUSE_CODE_METADATA: &str = "cause_code";
 /// [`Error::Api`] metadata key holding [`Error::level_index`].
@@ -1152,131 +1153,227 @@ const WITHDRAW_PACKAGE: &str = "chain.withdraw.v1";
 const TRANSFER_PACKAGE: &str = "transfer.v1";
 const LEDGER_PACKAGE: &str = "ledger.read.v1";
 const CLAIMS_PACKAGE: &str = "claims.v1";
+const ALERTS_PACKAGE: &str = "alerts.v1";
 
 /// Generic codes that a service can answer after it already sent a write
-/// on, each with the proto package of the service's `ErrorDetail`. The
-/// contract gives them no outcome of their own, so whatever the status they
-/// are an [`Error::Server`]: the outcome of a mutation is unknown
-/// ([`Error::mutation_outcome_unknown`]) and it is not retryable
-/// ([`Error::is_retryable`]). Send the write again only with the same request
-/// or idempotency key, or read it back. A read wrote nothing and may be sent
-/// again; the SDK's trigger reads retry these codes. The same name from any
-/// other service reads as that service's code. `ERROR_CODE_INTERNAL_ERROR`
-/// is an unknown outcome too ([`is_internal_error_code`]).
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 7] = [
-    (ORDERS_PACKAGE, "ERROR_CODE_UNAVAILABLE"),
-    (ORDERS_PACKAGE, "ERROR_CODE_UPSTREAM_ERROR"),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_SERVICE_UNAVAILABLE"),
-    (TRANSFER_PACKAGE, "ERROR_CODE_SERVICE_UNAVAILABLE"),
+/// on, each with the proto package of the service's `ErrorDetail` (the
+/// triggers service answers with the orders codes). The contract gives them
+/// no outcome of their own, so they are an [`Error::Server`] under every
+/// status, read before anything else the answer carries: the outcome of a
+/// mutation is unknown ([`Error::mutation_outcome_unknown`]) and it is not
+/// retryable ([`Error::is_retryable`]). Send the write again only with the
+/// same request or idempotency key, or read it back. A read wrote nothing and
+/// may be sent again; the SDK's trigger reads retry these codes. The same
+/// name from any other service reads as that service's code.
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
+    (ORDERS_PACKAGE, "UNAVAILABLE"),
+    (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
+    (ORDERS_PACKAGE, "INTERNAL_ERROR"),
+    (WITHDRAW_PACKAGE, "SERVICE_UNAVAILABLE"),
+    (WITHDRAW_PACKAGE, "INTERNAL_ERROR"),
+    (TRANSFER_PACKAGE, "SERVICE_UNAVAILABLE"),
+    (TRANSFER_PACKAGE, "INTERNAL_ERROR"),
+    (CLAIMS_PACKAGE, "INTERNAL_ERROR"),
     ("swap.v1", "SERVICE_UNAVAILABLE"),
     ("ai.v1", "SERVICE_UNAVAILABLE"),
     ("strategies.v1", "SERVICE_UNAVAILABLE"),
 ];
 
-/// Typed codes whose own contract status is `unavailable` (HTTP 503) and
-/// that change nothing, each with the proto package of the service's
-/// `ErrorDetail`. Answered as `unavailable` they are a definite refusal to
-/// retry later ([`Error::AdmissionUnavailable`]). Left out: the generic codes
-/// of [`GENERIC_OUTCOME_UNKNOWN_CODES`], `ERROR_CODE_ACCOUNT_ROUTING_INVALID`
-/// (a route that is not configured; the contract marks it not retryable) and
-/// `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE` (the claim is kept, so the write
-/// applied). A code answered with a status that is not its own keeps the
-/// reading that status gives it.
-const UNAVAILABLE_STATUS_CODES: [(&str, &str); 28] = [
-    (ORDERS_PACKAGE, "ERROR_CODE_FEE_SCHEDULE_UNAVAILABLE"),
-    (ORDERS_PACKAGE, "ERROR_CODE_POLICY_UNAVAILABLE"),
-    (ORDERS_PACKAGE, "ERROR_CODE_RATE_LIMIT_POLICY_UNAVAILABLE"),
-    (ORDERS_PACKAGE, "ERROR_CODE_PAIR_BACKLOGGED"),
-    (ORDERS_PACKAGE, "ERROR_CODE_SETTLEMENT_BACKLOGGED"),
-    (ORDERS_PACKAGE, "ERROR_CODE_ORDER_MODIFY_IN_PROGRESS"),
-    (ORDERS_PACKAGE, "ERROR_CODE_ORDER_PLACEMENT_PENDING"),
-    (ORDERS_PACKAGE, "ERROR_CODE_TRIGGER_CONTROLS_BUSY"),
-    (ORDERS_PACKAGE, "ERROR_CODE_TRIGGER_CONTROL_IN_PROGRESS"),
-    (ORDERS_PACKAGE, "ERROR_CODE_QUICKSWAP_ACCOUNT_OWNER_UNKNOWN"),
-    (
-        ORDERS_PACKAGE,
-        "ERROR_CODE_QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
-    ),
-    (
-        ORDERS_PACKAGE,
-        "ERROR_CODE_QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
-    ),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE"),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_CHAIN_METADATA_UNAVAILABLE"),
-    (
-        WITHDRAW_PACKAGE,
-        "ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE",
-    ),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_FEE_UNAVAILABLE"),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
-    (WITHDRAW_PACKAGE, "ERROR_CODE_SUPPLY_UNAVAILABLE"),
-    (TRANSFER_PACKAGE, "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE"),
-    (TRANSFER_PACKAGE, "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE"),
-    (TRANSFER_PACKAGE, "ERROR_CODE_STEP_UP_UNAVAILABLE"),
-    (LEDGER_PACKAGE, "ERROR_CODE_UPSTREAM_ERROR"),
-    (LEDGER_PACKAGE, "ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE"),
-    ("marketoverview.v1", "ERROR_CODE_UNAVAILABLE"),
-    ("marketoverview.v1", "ERROR_CODE_UPSTREAM_ERROR"),
-    ("swap.v1", "QUOTE_UNAVAILABLE"),
-    // Answered as an Error::Api, which reads it as retryable at HTTP 503.
-    ("alerts.v1", "SERVICE_UNAVAILABLE"),
+/// The names of the codes whose own contract status is `unavailable` (HTTP
+/// 503), without their `ERROR_CODE_` prefix. Answered as `unavailable` by a
+/// service of [`UNAVAILABLE_REFUSAL_SERVICES`] that defines one, the request
+/// changed nothing: a definite refusal to retry later
+/// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
+/// instead: the contract marks it not retryable. A generic code reads first.
+const UNAVAILABLE_STATUS_NAMES: [&str; 24] = [
+    "ACCOUNT_ROUTING_INVALID",
+    "ACCOUNT_SHARD_UNAVAILABLE",
+    "CAPITAL_VIEW_UNAVAILABLE",
+    "CHAIN_METADATA_UNAVAILABLE",
+    "DESTINATION_VALIDATION_UNAVAILABLE",
+    "FEE_SCHEDULE_UNAVAILABLE",
+    "FEE_UNAVAILABLE",
+    "ORDER_MODIFY_IN_PROGRESS",
+    "ORDER_PLACEMENT_PENDING",
+    "PAIR_BACKLOGGED",
+    "POLICY_UNAVAILABLE",
+    "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
+    "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
+    "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
+    "RATE_LIMIT_POLICY_UNAVAILABLE",
+    "SERVICE_UNAVAILABLE",
+    "SETTLEMENT_BACKLOGGED",
+    "STEP_UP_UNAVAILABLE",
+    "SUPPLY_UNAVAILABLE",
+    "TRIGGER_CONTROLS_BUSY",
+    "TRIGGER_CONTROL_IN_PROGRESS",
+    "UNAVAILABLE",
+    "UPSTREAM_ERROR",
+    "WALLET_RESOLUTION_UNAVAILABLE",
 ];
 
-/// Whether `set` names `code` for `service`.
-fn names_code(set: &[(&str, &str)], service: &str, code: &str) -> bool {
-    set.iter()
-        .any(|(package, name)| *name == code && *package == service)
+/// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
+/// refusal to retry later when answered as `unavailable`.
+const UNAVAILABLE_REFUSAL_SERVICES: [&str; 5] = [
+    ORDERS_PACKAGE,
+    WITHDRAW_PACKAGE,
+    TRANSFER_PACKAGE,
+    LEDGER_PACKAGE,
+    ALERTS_PACKAGE,
+];
+
+/// Whether `code` (with or without its `ERROR_CODE_` prefix) is a generic
+/// code of the service of proto package `service`.
+fn is_generic_code(service: &str, code: &str) -> bool {
+    let name = code.trim_start_matches("ERROR_CODE_");
+    GENERIC_OUTCOME_UNKNOWN_CODES
+        .iter()
+        .any(|(package, generic)| *package == service && *generic == name)
+}
+
+/// Whether `code` of the service of proto package `service`, answered as
+/// `unavailable`, is a refusal to retry later.
+fn is_unavailable_refusal(service: &str, code: &str) -> bool {
+    let name = code.trim_start_matches("ERROR_CODE_");
+    UNAVAILABLE_REFUSAL_SERVICES.contains(&service)
+        && UNAVAILABLE_STATUS_NAMES.contains(&name)
+        && name != "ACCOUNT_ROUTING_INVALID"
+        && !is_generic_code(service, code)
+        && !is_outcome_unknown_code(name)
+}
+
+/// The proto package of a typed detail's service, from its type name
+/// (`orders.v1.ErrorDetail`, `auth.v1.ProfileErrorDetail`).
+fn detail_package(detail: &ErrorDetail) -> Option<&str> {
+    let name = detail.type_url.rsplit('/').next()?;
+    name.rsplit_once('.').map(|(package, _)| package)
 }
 
 /// The code of `detail` when it is one of [`GENERIC_OUTCOME_UNKNOWN_CODES`]
 /// for the service whose `ErrorDetail` it is.
 pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<String> {
-    let package = detail
-        .type_url
-        .rsplit('/')
-        .next()?
-        .strip_suffix(".ErrorDetail")?;
     let code = typed_detail_code(detail)?;
-    names_code(&GENERIC_OUTCOME_UNKNOWN_CODES, package, &code).then_some(code)
+    is_generic_code(detail_package(detail)?, &code).then_some(code)
 }
 
-/// A REST problem `code` the service the request `path` names answers as
-/// one of [`GENERIC_OUTCOME_UNKNOWN_CODES`], or as its
-/// `ERROR_CODE_INTERNAL_ERROR` at a `status` (401, 403, 501) that would
-/// otherwise read as a definite refusal: the typed detail that reads it as
-/// an unknown outcome.
-pub(crate) fn rest_generic_detail(path: &str, code: &str, status: u16) -> Option<ErrorDetail> {
-    let detail = rest_code_detail(path, code)?;
-    let internal = typed_detail_code(&detail).is_some_and(|code| is_internal_error_code(&code))
-        && matches!(status, 401 | 403 | 501);
-    (internal || generic_outcome_unknown_code(&detail).is_some()).then_some(detail)
+/// The proto package of the service a REST request `path` calls
+/// (`/orders.v1.OrdersService/CreateOrder`), when it is one whose codes this
+/// SDK reads; the triggers service answers with the orders codes.
+pub(crate) fn path_package(path: &str) -> Option<&'static str> {
+    let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
+    let (package, _) = service.rsplit_once('.')?;
+    [
+        ORDERS_PACKAGE,
+        WITHDRAW_PACKAGE,
+        TRANSFER_PACKAGE,
+        LEDGER_PACKAGE,
+        CLAIMS_PACKAGE,
+        ALERTS_PACKAGE,
+        "ai.v1",
+        "swap.v1",
+        "strategies.v1",
+        "notifications.v1",
+        "marketoverview.v1",
+        "auth.v1",
+    ]
+    .into_iter()
+    .find(|known| *known == package)
+    .or((package == "triggers.v1").then_some(ORDERS_PACKAGE))
 }
 
-/// Whether `code` is the orders, withdraw, internal transfer or claims
-/// service's `ERROR_CODE_INTERNAL_ERROR` ("the request failed because of an
-/// unexpected server error"): the server can't say whether a write applied,
-/// so it is an unknown outcome under every status. Authentication codes keep
-/// their own reading.
-fn is_internal_error_code(code: &str) -> bool {
-    code == "ERROR_CODE_INTERNAL_ERROR"
+/// The name the service of proto package `package` gives the REST problem
+/// `code`, when it defines one, tried as sent and with its `ERROR_CODE_` or
+/// `AUTH_` prefix. An authentication code keeps the name it was sent with.
+fn package_code_name(package: &str, code: &str) -> Option<String> {
+    fn named<T: Enumeration>(code: &str) -> Option<String> {
+        let name = code.trim_start_matches("ERROR_CODE_");
+        [
+            name.to_owned(),
+            format!("ERROR_CODE_{name}"),
+            format!("AUTH_{name}"),
+        ]
+        .into_iter()
+        .find(|candidate| T::from_proto_name(candidate).is_some_and(|c| c.to_i32() != 0))
+    }
+    match package {
+        ORDERS_PACKAGE => named::<OrderErrorCode>(code),
+        WITHDRAW_PACKAGE => named::<WithdrawErrorCode>(code),
+        TRANSFER_PACKAGE => named::<TransferErrorCode>(code),
+        LEDGER_PACKAGE => named::<LedgerErrorCode>(code),
+        CLAIMS_PACKAGE => named::<ClaimErrorCode>(code),
+        ALERTS_PACKAGE => named::<AlertErrorCode>(code),
+        "ai.v1" => named::<AiErrorCode>(code),
+        "swap.v1" => named::<SwapErrorCode>(code),
+        "strategies.v1" => named::<StrategiesErrorCode>(code),
+        "notifications.v1" => named::<NotificationErrorCode>(code),
+        "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
+        "auth.v1" => named::<AuthErrorCode>(code)
+            .or_else(|| named::<crate::proto::auth::v1::ProfileErrorCode>(code))
+            .map(|_| code.to_owned()),
+        _ => None,
+    }
+}
+
+/// Whether the service of proto package `package` defines the REST problem
+/// `code`.
+pub(crate) fn package_defines(package: &str, code: &str) -> bool {
+    package_code_name(package, code).is_some()
+}
+
+/// A REST problem `code` as the service the request `path` calls names it
+/// (`ERROR_CODE_SERVICE_UNAVAILABLE` on a withdraw call), as its ConnectRPC
+/// detail does; a code it does not define as the orders service names it,
+/// or as sent.
+pub(crate) fn path_code_name(path: &str, code: &str) -> String {
+    path_package(path)
+        .and_then(|package| package_code_name(package, code))
+        .unwrap_or_else(|| order_codes::from_status_code(code).unwrap_or_else(|| code.to_owned()))
+}
+
+/// Whether the REST problem `code` is a generic code of the service the
+/// request `path` calls.
+pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
+    path_package(path)
+        .is_some_and(|package| package_defines(package, code) && is_generic_code(package, code))
+}
+
+/// Whether the REST problem `code`, answered at HTTP 503 by the service the
+/// request `path` calls, is a refusal to retry later.
+pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
+    path_package(path).is_some_and(|package| {
+        package_defines(package, code) && is_unavailable_refusal(package, code)
+    })
+}
+
+/// Whether `code` names an authentication code (`AUTH_<code>`), which
+/// every service answers.
+pub(crate) fn is_auth_code(code: &str) -> bool {
+    AuthErrorCode::from_proto_name(&format!("AUTH_{}", code.trim_start_matches("AUTH_")))
+        .is_some_and(|c| c.to_i32() != 0)
+}
+
+/// Whether `name` is only a status name, which names no code of its own.
+pub(crate) fn is_status_echo_code(name: &str) -> bool {
+    matches!(
+        name,
+        "UNAVAILABLE" | "DEADLINE_EXCEEDED" | "ABORTED" | "INTERNAL" | "UNKNOWN" | "DATA_LOSS"
+    )
 }
 
 /// How a code this SDK names, from the `ErrorDetail` of `service` (its proto
-/// package), reads before the service's own refusal mapping: a code of
-/// [`UNAVAILABLE_STATUS_CODES`] answered as `unavailable` is a definite
+/// package), reads before the service's own refusal mapping: answered as
+/// `unavailable`, a code of [`UNAVAILABLE_STATUS_NAMES`] is a definite
 /// refusal to retry later ([`Error::AdmissionUnavailable`]). `None`: the
-/// service's mapping reads it as it always did. A code this SDK can't name
-/// never gets here answered as `unavailable`: it proves nothing, and a code
-/// of [`GENERIC_OUTCOME_UNKNOWN_CODES`] never gets here at all.
+/// service's mapping reads it.
 fn typed_code_error(service: &str, code: &str, connect: ErrorCode, message: &str) -> Option<Error> {
-    (connect == ErrorCode::Unavailable && names_code(&UNAVAILABLE_STATUS_CODES, service, code))
-        .then(|| Error::AdmissionUnavailable {
+    (connect == ErrorCode::Unavailable && is_unavailable_refusal(service, code)).then(|| {
+        Error::AdmissionUnavailable {
             message: message.to_owned(),
             code: code.to_owned(),
             problem: None,
             answer: None,
-        })
+        }
+    })
 }
 
 /// Whether `code` is an enum's zero value: "no code was provided", never a code
@@ -1780,30 +1877,31 @@ impl Error {
     /// before sending a mutation again; safe reads may retry explicitly. A
     /// client order ID enables lookup, not exact replay.
     ///
-    /// A typed code whose own contract status is `unavailable`, answered as
-    /// ConnectRPC `unavailable` or a REST 503 problem of the service that
-    /// defines it, changed nothing and is retryable
-    /// ([`Error::AdmissionUnavailable`]): the orders admission codes such as
-    /// `ERROR_CODE_PAIR_BACKLOGGED` and the QuickSwap broker codes, withdraw
-    /// and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    /// `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE` and
-    /// `ERROR_CODE_STEP_UP_UNAVAILABLE`, withdraw
-    /// `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE`,
-    /// `ERROR_CODE_DESTINATION_VALIDATION_UNAVAILABLE`,
-    /// `ERROR_CODE_FEE_UNAVAILABLE` and `ERROR_CODE_SUPPLY_UNAVAILABLE`,
-    /// ledger `ERROR_CODE_UPSTREAM_ERROR` and
-    /// `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`, market overview
-    /// `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`, swap
-    /// `QUOTE_UNAVAILABLE`, and the alert service's `SERVICE_UNAVAILABLE` at
-    /// HTTP 503 (an [`Error::Api`]). `ERROR_CODE_ACCOUNT_ROUTING_INVALID` and
-    /// `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE` are not. Rate refusals (replay
-    /// capacity included), timestamp skew, a request deadline exceeded before
-    /// admission, account repairing, `AUTH_TEMPORARILY_UNAVAILABLE`, the
-    /// claims service's `ERROR_CODE_CONFLICT` answered as ConnectRPC
-    /// `aborted` or a REST HTTP 409 problem, its
-    /// `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`,
-    /// and the alert service's
-    /// `PRICE_UNAVAILABLE` are retryable too.
+    /// A service error code is read by the service that answered it: the
+    /// ConnectRPC detail's, or over REST the one the request path names
+    /// (trigger calls answer with the orders codes). It is retryable only
+    /// where the contract says to retry it:
+    ///
+    /// - a code whose own contract status is `unavailable`, answered
+    ///   ConnectRPC `unavailable` or HTTP 503 by an orders, triggers,
+    ///   withdraw, internal transfer, ledger or alerts call
+    ///   ([`Error::AdmissionUnavailable`]), such as
+    ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
+    ///   and the alert service's `SERVICE_UNAVAILABLE` answered with HTTP
+    ///   503; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    /// - rate refusals (replay capacity included) and timestamp skew;
+    /// - orders `ERROR_CODE_ACCOUNT_REPAIRING` and
+    ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and internal transfer
+    ///   `ERROR_CODE_DUST_BUSY`, each from its own service and under any
+    ///   status but `unavailable`;
+    /// - `AUTH_TEMPORARILY_UNAVAILABLE`, the alert service's
+    ///   `PRICE_UNAVAILABLE` from its ConnectRPC detail, and the claims
+    ///   service's `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE` and
+    ///   `ERROR_CODE_CONFLICT`, the latter only answered `aborted` or HTTP
+    ///   409.
+    ///
+    /// Any other code answered `aborted` or HTTP 409 is a definite refusal
+    /// that is not retryable.
     pub fn is_retryable(&self) -> bool {
         if self.mutation_outcome_unknown() {
             return false;
@@ -1814,34 +1912,35 @@ impl Error {
             | Self::AdmissionUnavailable { .. }
             | Self::TimestampSkew { .. } => true,
             // A code retryable by its contract is retryable only from the
-            // service that defines it; trigger calls answer with the orders
-            // codes.
-            // A typed code answered as `aborted` or a REST 409 is a definite
-            // refusal: only the claims service's CONFLICT is retryable there.
-            Self::Api { code, .. } if self.answer().is_some_and(|answer| answer.status == 409) => {
-                code == auth_codes::TEMPORARILY_UNAVAILABLE
-                    || (code == claim_codes::CONFLICT
-                        && self.api_metadata(SERVICE_METADATA) == Some(CLAIMS_SERVICE))
-            }
+            // service that defines it (trigger calls answer with the orders
+            // codes), and only under the status the contract says.
             Self::Api { code, .. } => {
+                let not_unavailable = self.answer().is_none_or(|answer| answer.status != 503);
                 code == auth_codes::TEMPORARILY_UNAVAILABLE
                     || ((code == order_codes::ACCOUNT_REPAIRING
                         || code == order_codes::REQUEST_DEADLINE_EXCEEDED)
+                        && not_unavailable
                         && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
-                    || (code == alert_codes::PRICE_UNAVAILABLE && self.answered_by(&["alerts.v1"]))
+                    || (code == transfer_codes::DUST_BUSY
+                        && not_unavailable
+                        && self.answered_by(&[TRANSFER_PACKAGE]))
+                    // A ConnectRPC alerts detail: nothing was created or changed.
+                    || (code == alert_codes::PRICE_UNAVAILABLE
+                        && self.service_is(ALERTS_PACKAGE)
+                        && self.http_problem().is_none())
                     // "A required service is temporarily unavailable; retry
                     // the same request.", answered as unavailable (HTTP 503),
                     // its own status.
                     || (code == alert_codes::SERVICE_UNAVAILABLE
-                        && self.answered_unavailable()
-                        && self.answered_by(&["alerts.v1"]))
-                    || (code == transfer_codes::DUST_BUSY && self.answered_by(&[TRANSFER_PACKAGE]))
+                        && self.service_is(ALERTS_PACKAGE)
+                        && self.answered_unavailable())
                     // "Please try again later." Nothing was paid.
                     || (code == claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
-                        && self.answered_by(&[CLAIMS_PACKAGE]))
+                        && self.service_is(CLAIMS_PACKAGE))
                     // "Retry the request." only as the claims service's
-                    // refusal: withdraw and internal transfers use the same
-                    // code for a conflict with existing state.
+                    // refusal answered `aborted` (HTTP 409): withdraw and
+                    // internal transfers use the same code for a conflict
+                    // with existing state.
                     || (code == claim_codes::CONFLICT
                         && self.api_metadata(SERVICE_METADATA) == Some(CLAIMS_SERVICE)
                         && self.answer().is_some_and(|answer| answer.status == 409))
@@ -1852,30 +1951,40 @@ impl Error {
 
     /// Whether this error can occur after the server accepted a mutation.
     ///
-    /// True for transport, server and response-contract errors, deadlines, a
-    /// 504 with or without a code, a REST 502, any HTTP error with no
-    /// recognised code except a 401 or 403, a bare 404, a code this SDK can't
-    /// name answered as `unavailable`, `internal` or another 5xx, and a REST
-    /// 5xx problem whose code the called service does not define (a trigger
-    /// call's service is the orders service). It is true for every code
-    /// ending in `_OUTCOME_UNKNOWN`, such as an order create, cancel or modify
-    /// or a trigger create or change that was sent but not confirmed in time
-    /// ([`order_codes::OUTCOME_UNKNOWN`]): it may still apply. It is also true
-    /// for the generic codes a service can answer after it already sent a
-    /// write on, under every status and before any backoff hint: orders
-    /// `ERROR_CODE_UNAVAILABLE` and
-    /// `ERROR_CODE_UPSTREAM_ERROR`, withdraw and internal transfer
-    /// `ERROR_CODE_SERVICE_UNAVAILABLE`, swap, AI assistant and strategies
-    /// `SERVICE_UNAVAILABLE`, and the orders, withdraw, internal transfer and
-    /// claims services' `ERROR_CODE_INTERNAL_ERROR`. None of these is
-    /// retryable. On a read they mean nothing was written, and the read may be
-    /// sent again.
+    /// A service error code is read by the service that answered it: the
+    /// ConnectRPC detail's, or over REST the one the request path names
+    /// (trigger calls answer with the orders codes). True when nothing
+    /// proves the outcome: transport, server and response-contract errors
+    /// (a ConnectRPC error with a `null` detail included), deadlines, a 504
+    /// (apart from the final order codes below), any HTTP error with no
+    /// recognised code except a 401 or 403, a bare 404, and a code answered
+    /// `unavailable` or 503 whose own contract status is another. True for
+    /// an unrecognised code answered with a server failure: an enum number
+    /// this SDK can't name under ConnectRPC `unavailable`, `internal`,
+    /// `unknown`, `data_loss`, `canceled` or `deadline_exceeded`, or a REST
+    /// code the called service does not define at any 5xx.
     ///
-    /// False for a definite answer, such as a refusal with a typed code this
-    /// SDK names, and for a code it can't name answered as `aborted` or
-    /// another refusal, or carried by a REST 4xx problem other than a 401 or
-    /// 403 (an [`Error::Api`] that keeps the code as sent). A version or ID
-    /// mismatch is such a refusal: read the resource again, then decide.
+    /// True for every code ending in `_OUTCOME_UNKNOWN`, such as an order
+    /// create, cancel or modify or a trigger create or change that was sent
+    /// but not confirmed in time ([`order_codes::OUTCOME_UNKNOWN`]): it may
+    /// still apply. True for the generic codes a service can answer for a
+    /// write it may have applied, under every status: orders and triggers
+    /// `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`,
+    /// `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw, internal
+    /// transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw,
+    /// internal transfers, swap, the AI assistant and strategies. These are
+    /// read before anything else the answer carries, so no backoff hint,
+    /// field violation, other detail or status changes them. None of these
+    /// is retryable. On a read they mean nothing was written, and the read
+    /// may be sent again.
+    ///
+    /// False for a definite answer: a refusal with a code its service
+    /// defines, the five order codes the contract marks final from an orders
+    /// or triggers call under every status (504 included), and an
+    /// unrecognised code answered `aborted` or in a REST 4xx problem other
+    /// than a 401 or 403 (an [`Error::Api`] that keeps the code as sent). A
+    /// version or ID mismatch is such a refusal: read the resource again,
+    /// then decide.
     ///
     /// Callers must treat these failures as ambiguous: read the order or
     /// trigger back first and reuse the original request or idempotency key
@@ -1890,10 +1999,11 @@ impl Error {
             | Self::RouteNotFound { .. } => true,
             Self::Api { code, .. } => {
                 is_outcome_unknown_code(code)
-                    || is_internal_error_code(code)
+                    // The alert service failing, under any status but its
+                    // own unavailable one, proves no refusal.
                     || (code == alert_codes::SERVICE_UNAVAILABLE
-                        && !self.answered_unavailable()
-                        && self.answer().is_none_or(|answer| answer.status != 409))
+                        && self.service_is(ALERTS_PACKAGE)
+                        && !self.answered_unavailable())
             }
             Self::JsonRpc { method, code, .. } => !is_jsonrpc_refusal_code(method, *code),
             Self::TradeSession(trade) => trade.mutation_outcome_unknown(),
@@ -2251,6 +2361,14 @@ impl Error {
         self
     }
 
+    /// Whether an [`Error::Api`] names the service of proto package
+    /// `package` as the one that answered it.
+    fn service_is(&self, package: &str) -> bool {
+        self.api_metadata(SERVICE_METADATA)
+            .and_then(|service| service.rsplit_once('.'))
+            .is_some_and(|(answered, _)| answered == package)
+    }
+
     /// Whether an [`Error::Api`] came from a service of one of `packages`,
     /// or names no service: a typed detail names its own service, and a REST
     /// problem's code belongs to the service the request went to.
@@ -2490,10 +2608,10 @@ fn decode_alert_error_detail(detail: &ErrorDetail) -> Option<AlertErrorDetail> {
 }
 
 /// A daily reward refusal (`claims.v1.ErrorDetail`), keeping its code:
-/// a rate limit is [`Error::RateLimit`], a missing grant
-/// [`Error::PermissionDenied`], an unknown payout result an [`Error::Api`]
-/// naming the claim ([`Error::claim_id`]; an unknown outcome), the service
-/// failing [`Error::Server`], and every other code an [`Error::Api`].
+/// a rate limit is [`Error::RateLimit`], a payout delay and an unknown payout
+/// result (naming the claim, [`Error::claim_id`]) an [`Error::Api`], any
+/// other code answered as `unavailable` an [`Error::Server`], a missing
+/// grant [`Error::PermissionDenied`], and every other code an [`Error::Api`].
 fn claim_error(
     detail: ClaimErrorDetail,
     connect: ErrorCode,
@@ -2507,9 +2625,38 @@ fn claim_error(
         detail.code.to_i32(),
     );
     match detail.code.as_known() {
-        Some(ClaimErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED) if status != 409 => {
+        Some(ClaimErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED) => {
             rate_limit_error(fallback_message, None, header_retry, Some(code))
         }
+        // The contract states the outcome: nothing is paid now, and a
+        // recorded claim is paid automatically. A known refusal.
+        Some(
+            ClaimErrorCode::ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
+            | ClaimErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
+        ) => Error::Api {
+            message: fallback_message,
+            code,
+            metadata: Vec::new(),
+            violations: Vec::new(),
+            answer: None,
+        },
+        Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN) => Error::Api {
+            message: fallback_message,
+            code,
+            metadata: if detail.claim_id.is_empty() {
+                Vec::new()
+            } else {
+                vec![(CLAIM_ID_METADATA.to_owned(), detail.claim_id)]
+            },
+            violations: Vec::new(),
+            answer: None,
+        },
+        // Answered unavailable, any other code proves no refusal.
+        _ if connect == ErrorCode::Unavailable => Error::Server {
+            message: fallback_message,
+            code: Some(code),
+            answer: None,
+        },
         Some(ClaimErrorCode::ERROR_CODE_PERMISSION_DENIED)
             if connect == ErrorCode::PermissionDenied =>
         {
@@ -2528,38 +2675,6 @@ fn claim_error(
             }
         }
         Some(ClaimErrorCode::ERROR_CODE_UNAUTHENTICATED) => Error::auth(fallback_message),
-        Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN) => Error::Api {
-            message: fallback_message,
-            code,
-            metadata: if detail.claim_id.is_empty() {
-                Vec::new()
-            } else {
-                vec![(CLAIM_ID_METADATA.to_owned(), detail.claim_id)]
-            },
-            violations: Vec::new(),
-            answer: None,
-        },
-        // The contract states the outcome: nothing is paid now, and a
-        // recorded claim is paid automatically. A known refusal.
-        Some(
-            ClaimErrorCode::ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE
-            | ClaimErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
-        ) => Error::Api {
-            message: fallback_message,
-            code,
-            metadata: Vec::new(),
-            violations: Vec::new(),
-            answer: None,
-        },
-        _ if matches!(connect, ErrorCode::Unavailable | ErrorCode::Internal) => {
-            typed_code_error(CLAIMS_PACKAGE, &code, connect, &fallback_message).unwrap_or(
-                Error::Server {
-                    message: fallback_message,
-                    code: Some(code),
-                    answer: None,
-                },
-            )
-        }
         _ => Error::Api {
             message: fallback_message,
             code,
@@ -2924,6 +3039,10 @@ fn rate_limit_detail_from_proto_local(msg: &ProtoRateLimitDetail) -> RateLimitDe
 /// non-order code the auth service also names, such as `INVALID_REQUEST`, can't
 /// be told apart over REST and is kept unchanged, so [`Error::auth_code`] still
 /// reads it. A code none of them names is kept unchanged.
+pub(crate) fn rest_code_name(code: &str) -> String {
+    error_code_from_name(code)
+}
+
 fn error_code_from_name(code: &str) -> String {
     let prefixed = format!("ERROR_CODE_{code}");
     if OrderErrorCode::from_proto_name(&prefixed).is_some() {
@@ -3252,20 +3371,14 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
     let status = err.http_status().as_u16();
     let raw_message = err.message.as_deref().unwrap_or_default();
     let has_marker = |marker: &str| err.details.iter().any(|detail| detail.type_url == marker);
-    // A generic code reads before anything else: no backoff hint, permission,
-    // authentication or not-implemented status makes it a known outcome.
-    if let Some(code) = err.details.iter().find_map(generic_outcome_unknown_code) {
-        return Error::Server {
-            message: fallback_message,
-            code: Some(code),
-            answer: None,
-        };
-    }
-    // Nor does a backoff hint make an INTERNAL_ERROR a retryable rate limit.
-    let internal_error = err
+    // A REST problem the transport already read, in the same order as below.
+    if let Some(reading) = err
         .details
         .iter()
-        .any(|detail| typed_detail_code(detail).is_some_and(|code| is_internal_error_code(&code)));
+        .find(|detail| detail.type_url == crate::transport::REST_READING_TYPE)
+    {
+        return rest_reading_error(reading, fallback_message);
+    }
     if has_marker(crate::transport::GATEWAY_REJECTION_TYPE) {
         return gateway_rejection_error(status, raw_message);
     }
@@ -3325,6 +3438,101 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             }
         };
     }
+    // The answer is read in one fixed order, and the first step that applies
+    // decides. Steps 1 to 4 look at every detail and the message first, so
+    // no backoff hint, field violation, other detail or status turns an
+    // unknown outcome into a refusal or a retry.
+    // 1. An explicit unknown outcome: an orders or claims `_OUTCOME_UNKNOWN`
+    //    code, wherever it sits, or a message that is only such a code.
+    if let Some(order) = err.details.iter().find_map(|detail| {
+        decode_order_error_detail(detail)
+            .filter(|order| is_outcome_unknown_code(&order_error_code(order.code)))
+    }) {
+        return Error::Api {
+            message: fallback_message,
+            code: order_error_code(order.code),
+            metadata: order
+                .existing_order_id
+                .filter(|id| *id != 0)
+                .map(|id| {
+                    vec![(
+                        EXISTING_ORDER_ID_METADATA.to_owned(),
+                        crate::codecs::scalars::format_uint64_id(id),
+                    )]
+                })
+                .unwrap_or_default(),
+            violations: Vec::new(),
+            answer: None,
+        };
+    }
+    if let Some(claim) = err.details.iter().find_map(|detail| {
+        decode_claim_error_detail(detail).filter(|claim| {
+            claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
+        })
+    }) {
+        return claim_error(
+            claim,
+            err.code,
+            status,
+            raw_message,
+            fallback_message,
+            header_retry,
+        )
+        .with_claims_origin();
+    }
+    if is_outcome_unknown_code(raw_message) {
+        // A claims outcome named by its code alone (a REST problem read
+        // back, or a code-only message) keeps the REST problem's claim.
+        let claim_code = is_claim_outcome_code(raw_message);
+        return Error::Api {
+            message: fallback_message,
+            code: if claim_code {
+                claim_codes::CLAIM_OUTCOME_UNKNOWN.to_owned()
+            } else {
+                error_code_from_name(raw_message)
+            },
+            metadata: if claim_code {
+                problem_claim_id_metadata(&err)
+            } else {
+                Vec::new()
+            },
+            violations: Vec::new(),
+            answer: None,
+        };
+    }
+    // 2. A generic code of the service whose detail carries it.
+    if let Some(code) = err.details.iter().find_map(generic_outcome_unknown_code) {
+        return Error::Server {
+            message: fallback_message,
+            code: Some(code),
+            answer: None,
+        };
+    }
+    // 3. A message that is only TIMESTAMP_SKEW.
+    if raw_message == auth_codes::TIMESTAMP_SKEW {
+        return Error::TimestampSkew {
+            status,
+            problem: None,
+            answer: None,
+            window: None,
+        };
+    }
+    // 4. An orders resource limit the contract marks not retryable: the
+    //    service's refusal under every ConnectRPC code.
+    if let Some(order) = err.details.iter().find_map(|detail| {
+        decode_order_error_detail(detail)
+            .filter(|order| final_resource_code(&order_error_code(order.code)))
+    }) {
+        return Error::Api {
+            message: fallback_message,
+            code: order_error_code(order.code),
+            metadata: ladder_cause_code(&order)
+                .map(|cause| vec![(CAUSE_CODE_METADATA.to_owned(), cause)])
+                .unwrap_or_default(),
+            violations: Vec::new(),
+            answer: None,
+        };
+    }
     // A request every API refuses alike for its size, before reading it:
     // `resource_exhausted` like a rate limit, but only this typed detail
     // tells them apart, and waiting does not help. Without the detail,
@@ -3353,67 +3561,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             answer: None,
         };
     }
-    if raw_message == auth_codes::TIMESTAMP_SKEW {
-        return Error::TimestampSkew {
-            status,
-            problem: None,
-            answer: None,
-            window: None,
-        };
-    }
-    let mut details: Vec<_> = err.details.iter().collect();
-    details.sort_by_key(|detail| {
-        decode_order_error_detail(detail).map_or(2, |order| {
-            let code = known_or_unknown_code(
-                order.code.as_known().map(|c| c.proto_name()),
-                order.code.to_i32(),
-            );
-            if is_outcome_unknown_code(&code) {
-                0
-            } else if final_resource_code(&code) {
-                1
-            } else {
-                2
-            }
-        })
-    });
-    // A typed claims outcome-unknown detail is read by claim_error, which
-    // keeps the claim it names, whatever the message says.
-    let claim_outcome = err.details.iter().any(|detail| {
-        decode_claim_error_detail(detail).is_some_and(|claim| {
-            claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
-        })
-    });
-    if is_outcome_unknown_code(raw_message)
-        && !claim_outcome
-        && !details.first().is_some_and(|detail| {
-            decode_order_error_detail(detail).is_some_and(|order| {
-                is_outcome_unknown_code(&known_or_unknown_code(
-                    order.code.as_known().map(|c| c.proto_name()),
-                    order.code.to_i32(),
-                ))
-            })
-        })
-    {
-        // A claims outcome named by its code alone (a REST problem read
-        // back, or a code-only message) keeps the REST problem's claim.
-        let claim_code = is_claim_outcome_code(raw_message);
-        return Error::Api {
-            message: fallback_message,
-            code: if claim_code {
-                claim_codes::CLAIM_OUTCOME_UNKNOWN.to_owned()
-            } else {
-                error_code_from_name(raw_message)
-            },
-            metadata: if claim_code {
-                problem_claim_id_metadata(&err)
-            } else {
-                Vec::new()
-            },
-            violations: Vec::new(),
-            answer: None,
-        };
-    }
+    // 5. The details, in the order sent.
+    let details: Vec<_> = err.details.iter().collect();
     // A detail with no code says nothing about the outcome, but its field
     // violations still name what to fix on a recognised Connect code.
     let mut placeholder_violations = Vec::new();
@@ -3522,9 +3671,6 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             };
         }
         if let Some(rl) = decode_rate_limit_detail(detail) {
-            if internal_error {
-                continue;
-            }
             return rate_limit_error(
                 fallback_message.clone(),
                 Some(rate_limit_detail_from_proto_local(&rl)),
@@ -3537,12 +3683,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 order_detail.code.as_known().map(|c| c.proto_name()),
                 order_detail.code.to_i32(),
             );
-            // A typed code answered as `aborted` (HTTP 409, over REST too) is a
-            // definite refusal, never a rate limit to retry.
-            let is_rate_limit = (order_detail.rate_limit.is_set()
-                || retryable_resource_code(&code))
-                && !is_internal_error_code(&code)
-                && status != 409;
+            let is_rate_limit = order_detail.rate_limit.is_set() || retryable_resource_code(&code);
             if is_rate_limit && !is_outcome_unknown_code(&code) && !final_resource_code(&code) {
                 let detail = order_detail
                     .rate_limit
@@ -3588,8 +3729,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             // the credentials were accepted, the operation is not allowed.
             if err.code == ErrorCode::PermissionDenied
                 && order_detail.code.as_known().is_some()
-                && !is_internal_error_code(&code)
-                && !final_resource_code(&code)
+                && code != order_codes::ACCOUNT_REPAIRING
+                && code != order_codes::REQUEST_DEADLINE_EXCEEDED
             {
                 return Error::PermissionDenied {
                     message: if raw_message.is_empty() {
@@ -3649,8 +3790,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             if matches!(
                 withdraw_detail.code.as_known(),
                 Some(WithdrawErrorCode::RateLimitExceeded)
-            ) && status != 409
-            {
+            ) {
                 return rate_limit_error(fallback_message.clone(), None, header_retry, Some(code));
             }
             if let Some(typed) =
@@ -3692,13 +3832,16 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                     answer: None,
                 };
             }
+            // Its own service named, so its PRICE_UNAVAILABLE and
+            // SERVICE_UNAVAILABLE keep the alert service's meaning.
             return Error::Api {
                 message: fallback_message.clone(),
                 code,
                 metadata: Vec::new(),
                 violations: Vec::new(),
                 answer: None,
-            };
+            }
+            .with_service(ALERTS_SERVICE.to_owned());
         }
         if let Some(claim_detail) = decode_claim_error_detail(detail) {
             // "Retry the request." stands as the claims service's own
@@ -3755,8 +3898,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             if matches!(
                 transfer_detail.code.as_known(),
                 Some(TransferErrorCode::RateLimitExceeded)
-            ) && status != 409
-            {
+            ) {
                 return rate_limit_error(fallback_message.clone(), None, header_retry, Some(code));
             }
             // A missing grant (`ERROR_CODE_PERMISSION_DENIED`, or
@@ -3847,7 +3989,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
         "ERROR_CODE_{}",
         named_code.trim_start_matches("ERROR_CODE_")
     );
-    if !named_code.is_empty()
+    if problem_code.is_some()
         && !rest_5xx
         && (claim_code == claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
             || claim_code == claim_codes::CLAIM_PAYOUT_UNAVAILABLE)
@@ -3870,6 +4012,31 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             message: fallback_message,
             code: normalized_code,
             problem: None,
+            answer: None,
+        };
+    }
+    // A code-only `resource_exhausted` message names an orders code as the
+    // orders service does, and any other code as sent.
+    let message_code = |name: &str| {
+        let prefixed = format!("ERROR_CODE_{}", name.trim_start_matches("ERROR_CODE_"));
+        if OrderErrorCode::from_proto_name(&prefixed).is_some() {
+            prefixed
+        } else {
+            name.to_owned()
+        }
+    };
+    if problem_code.is_none()
+        && err.code == ErrorCode::ResourceExhausted
+        && named_code != problem_codes::REQUEST_TOO_LARGE
+        && (OrderErrorCode::from_proto_name(&message_code(named_code)).is_some()
+            || is_service_code_message(named_code))
+        && !retryable_resource_code(&normalized_code)
+    {
+        return Error::Api {
+            message: fallback_message,
+            code: message_code(named_code),
+            metadata: Vec::new(),
+            violations: Vec::new(),
             answer: None,
         };
     }
@@ -3944,6 +4111,72 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             },
             metadata: Vec::new(),
             violations: placeholder_violations,
+            answer: None,
+        },
+    }
+}
+
+/// The error a REST problem reads as, as the transport read it in the same
+/// order as [`map_connect_error`] reads a ConnectRPC answer: `debug.reading`
+/// names the kind, `debug.code` the code and `debug.violations` the field
+/// violations.
+fn rest_reading_error(reading: &ErrorDetail, message: String) -> Error {
+    let field = |name: &str| {
+        reading
+            .debug
+            .as_ref()
+            .and_then(|debug| debug.get(name))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let code = field("code");
+    match field("reading").as_str() {
+        "server" => Error::Server {
+            message,
+            code: Some(code),
+            answer: None,
+        },
+        "admission" => Error::AdmissionUnavailable {
+            message,
+            code,
+            problem: None,
+            answer: None,
+        },
+        "not_implemented" => Error::NotImplemented {
+            message,
+            answer: None,
+        },
+        "contract" => Error::response_contract("error answer", message),
+        _ => Error::Api {
+            message,
+            code,
+            metadata: Vec::new(),
+            violations: reading
+                .debug
+                .as_ref()
+                .and_then(|debug| debug.get("violations"))
+                .and_then(serde_json::Value::as_array)
+                .map(|violations| {
+                    violations
+                        .iter()
+                        .map(|violation| {
+                            let text = |name: &str| {
+                                violation
+                                    .get(name)
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_owned()
+                            };
+                            OrderFieldViolation {
+                                field_path: text("fieldPath"),
+                                rule_id: text("ruleId"),
+                                message: text("message"),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             answer: None,
         },
     }

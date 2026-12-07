@@ -348,13 +348,14 @@ async fn account_routing_invalid_stays_final() {
     }
 }
 
-/// A trigger write's version mismatch or a bot pause's ID mismatch, newer
-/// than this SDK: as a REST 409 problem, and as a ConnectRPC `aborted` detail
-/// with a code number this SDK can't name, it is a definite refusal to read
-/// again and decide. It is never retried, and a write is sent once.
+/// A code this SDK can't name, as a REST 409 problem, and as a ConnectRPC
+/// `aborted` detail with a code number it can't name, is a definite refusal:
+/// read the resource again, then decide. It is never retried, and a write is
+/// sent once.
 #[tokio::test(flavor = "multi_thread")]
-async fn version_and_id_mismatches_newer_than_the_sdk_are_definite() {
-    for code in ["TRIGGER_WRITE_VERSION_MISMATCH", "BOT_PAUSE_ID_MISMATCH"] {
+async fn codes_unknown_to_the_sdk_under_aborted_or_409_are_definite() {
+    {
+        let code = "UNDEFINED_EXAMPLE_CODE";
         for op in [Op::CreateOrder, Op::GetTrigger] {
             let case = format!("{code}/{}", op.path());
             let body = json!({"code": code, "detail": "read it again"}).to_string();
@@ -418,7 +419,7 @@ async fn unrecognised_codes_under_unavailable_leave_a_write_unknown() {
         .to_string();
         for (shape, content_type, body) in [
             ("connect", JSON, connect),
-            ("rest", PROBLEM, problem_body(503, "SOME_FUTURE_CODE")),
+            ("rest", PROBLEM, problem_body(503, "UNDEFINED_EXAMPLE_CODE")),
         ] {
             let case = format!("{}/{shape}", op.path());
             let (err, calls) = call(op, 503, content_type, body, None).await;

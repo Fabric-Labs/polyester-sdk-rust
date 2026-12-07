@@ -225,15 +225,6 @@ fn typed_unavailable_codes_are_definite_and_retryable() {
         ),
         ("SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
         ("PRICE_UNAVAILABLE", alerts("PRICE_UNAVAILABLE")),
-        (
-            "ERROR_CODE_UNAVAILABLE",
-            market_overview("ERROR_CODE_UNAVAILABLE"),
-        ),
-        (
-            "ERROR_CODE_UPSTREAM_ERROR",
-            market_overview("ERROR_CODE_UPSTREAM_ERROR"),
-        ),
-        ("QUOTE_UNAVAILABLE", swap("QUOTE_UNAVAILABLE")),
     ]);
     for (code, detail) in cases {
         let case = format!("{}/{code}", detail.type_url);
@@ -331,9 +322,8 @@ fn every_published_error_detail_names_its_code() {
     }
 }
 
-/// A version or ID mismatch is answered as `aborted` with a code this SDK
-/// may not name yet (a trigger write's version, a bot pause's ID): a
-/// definite refusal to read again and decide, never an unknown outcome.
+/// A code number this SDK can't name, answered as `aborted`, is a definite
+/// refusal to read again and decide, never an unknown outcome.
 #[test]
 fn unknown_code_number_under_aborted_is_definite() {
     for detail_type in [
@@ -636,12 +626,14 @@ fn claims_conflict_is_retryable_only_as_aborted() {
 }
 
 /// A code this SDK names, answered as `aborted` (HTTP 409), is a definite
-/// refusal that is not retryable, whichever service answers, unless the
-/// contract marks it retryable: only the claims service's `CONFLICT`. A code
-/// newer than this SDK under `aborted`, such as a bot pause's ID mismatch,
-/// reads the same.
+/// refusal that is not retryable, whichever service answers (a code number
+/// this SDK can't name included), unless the contract says to retry
+/// it: a rate refusal or backoff hint, an orders `ACCOUNT_REPAIRING` or
+/// `REQUEST_DEADLINE_EXCEEDED`, an internal transfer `DUST_BUSY`, the alert
+/// service's `PRICE_UNAVAILABLE`, and the claims service's `CONFLICT` and
+/// `CLAIM_TEMPORARILY_UNAVAILABLE`. The alert service failing proves nothing.
 #[test]
-fn aborted_typed_code_is_definite_and_final() {
+fn aborted_typed_code_reads_as_the_contract_says() {
     use crate::proto::polyester::ratelimit::v1::RateLimitDetail as Backoff;
     let hinted = |code: &str| {
         let detail = OrderErrorDetail {
@@ -655,83 +647,192 @@ fn aborted_typed_code_is_definite_and_final() {
         };
         ErrorDetail::from_message("orders.v1.ErrorDetail", &detail)
     };
+    // (case, detail, unknown, retryable)
     let cases = [
         (
             "orders RATE_LIMIT_EXCEEDED",
             orders("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+            false,
+            true,
         ),
         (
             "orders SYSTEM_RATE_LIMITED",
             orders("ERROR_CODE_SYSTEM_RATE_LIMITED"),
+            false,
+            true,
         ),
-        ("orders OVERLOADED", orders("ERROR_CODE_OVERLOADED")),
+        (
+            "orders OVERLOADED",
+            orders("ERROR_CODE_OVERLOADED"),
+            false,
+            true,
+        ),
+        (
+            "orders NOT_FOUND hinted",
+            hinted("ERROR_CODE_NOT_FOUND"),
+            false,
+            true,
+        ),
         (
             "orders ACCOUNT_REPAIRING",
             orders("ERROR_CODE_ACCOUNT_REPAIRING"),
+            false,
+            true,
         ),
         (
             "orders REQUEST_DEADLINE_EXCEEDED",
             orders("ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"),
+            false,
+            true,
         ),
-        ("orders NOT_FOUND hinted", hinted("ERROR_CODE_NOT_FOUND")),
         (
             "orders PAIR_BACKLOGGED",
             orders("ERROR_CODE_PAIR_BACKLOGGED"),
+            false,
+            false,
+        ),
+        (
+            "orders NOT_FOUND",
+            orders("ERROR_CODE_NOT_FOUND"),
+            false,
+            false,
         ),
         (
             "withdraw RATE_LIMIT_EXCEEDED",
             withdraw("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+            false,
+            true,
+        ),
+        (
+            "withdraw CONFLICT",
+            withdraw("ERROR_CODE_CONFLICT"),
+            false,
+            false,
         ),
         (
             "transfer RATE_LIMIT_EXCEEDED",
             transfer("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+            false,
+            true,
         ),
-        ("transfer DUST_BUSY", transfer("ERROR_CODE_DUST_BUSY")),
-        ("alerts PRICE_UNAVAILABLE", alerts("PRICE_UNAVAILABLE")),
-        ("alerts SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
+        (
+            "transfer DUST_BUSY",
+            transfer("ERROR_CODE_DUST_BUSY"),
+            false,
+            true,
+        ),
+        (
+            "transfer CONFLICT",
+            transfer("ERROR_CODE_CONFLICT"),
+            false,
+            false,
+        ),
+        (
+            "alerts PRICE_UNAVAILABLE",
+            alerts("PRICE_UNAVAILABLE"),
+            false,
+            true,
+        ),
+        (
+            "alerts SERVICE_UNAVAILABLE",
+            alerts("SERVICE_UNAVAILABLE"),
+            true,
+            false,
+        ),
+        (
+            "alerts REVISION_CONFLICT",
+            alerts("REVISION_CONFLICT"),
+            false,
+            false,
+        ),
         (
             "claims RATE_LIMIT_EXCEEDED",
             claims("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+            false,
+            true,
         ),
         (
             "claims CLAIM_TEMPORARILY_UNAVAILABLE",
             claims("ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE"),
+            false,
+            true,
+        ),
+        (
+            "claims CONFLICT",
+            claims("ERROR_CODE_CONFLICT"),
+            false,
+            true,
         ),
         (
             "strategies DRAFT_REVISION_CONFLICT",
             strategies("DRAFT_REVISION_CONFLICT"),
+            false,
+            false,
         ),
-        ("ai IDEMPOTENCY_CONFLICT", ai("IDEMPOTENCY_CONFLICT")),
-        ("swap IDEMPOTENCY_CONFLICT", swap("IDEMPOTENCY_CONFLICT")),
+        (
+            "ai IDEMPOTENCY_CONFLICT",
+            ai("IDEMPOTENCY_CONFLICT"),
+            false,
+            false,
+        ),
+        (
+            "swap IDEMPOTENCY_CONFLICT",
+            swap("IDEMPOTENCY_CONFLICT"),
+            false,
+            false,
+        ),
         (
             "notifications NOTIFICATION_NOT_FOUND",
             notifications("NOTIFICATION_NOT_FOUND"),
+            false,
+            false,
         ),
         (
             "market overview NOT_FOUND",
             market_overview("ERROR_CODE_NOT_FOUND"),
+            false,
+            false,
         ),
         (
             "profile PROFILE_FIELD_TOO_LONG",
             profile("PROFILE_FIELD_TOO_LONG"),
+            false,
+            false,
         ),
         (
             "strategies unknown number",
             unknown_number("strategies.v1.ErrorDetail"),
+            false,
+            false,
         ),
         (
             "orders unknown number",
             unknown_number("orders.v1.ErrorDetail"),
+            false,
+            false,
         ),
     ];
-    for (case, detail) in cases {
+    for (case, detail, unknown, retryable) in cases {
         let err = map(ErrorCode::Aborted, detail);
-        assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
-        assert!(!err.is_retryable(), "{case}: {err:?}");
+        assert_eq!(err.mutation_outcome_unknown(), unknown, "{case}: {err:?}");
+        assert_eq!(err.is_retryable(), retryable, "{case}: {err:?}");
     }
-    let err = map(ErrorCode::Aborted, claims("ERROR_CODE_CONFLICT"));
-    assert!(
-        !err.mutation_outcome_unknown() && err.is_retryable(),
-        "{err:?}"
-    );
+}
+
+/// Market overview and swap codes answered as `unavailable` prove nothing:
+/// neither service is one whose own unavailable codes read as a refusal.
+#[test]
+fn market_overview_and_swap_unavailable_codes_stay_unknown() {
+    for detail in [
+        market_overview("ERROR_CODE_UNAVAILABLE"),
+        market_overview("ERROR_CODE_UPSTREAM_ERROR"),
+        swap("QUOTE_UNAVAILABLE"),
+    ] {
+        let err = map(ErrorCode::Unavailable, detail);
+        assert!(matches!(err, Error::Server { .. }), "{err:?}");
+        assert!(
+            err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{err:?}"
+        );
+    }
 }
