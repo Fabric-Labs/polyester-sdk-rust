@@ -16,11 +16,50 @@ fn rest(status: u16, code: &str, path: &str) -> Error {
     .to_string();
     let err = classify_failed_response(
         StatusCode::from_u16(status).expect("status"),
-        true,
+        BodyType::Json,
         body.as_bytes(),
         path,
     )
     .expect("a problem is classified");
+    map_connect_error(answered(err, status))
+}
+
+/// A failed answer read as the client reads it: by the transport, then,
+/// where the transport leaves it, by connectrpc's decoder (a ConnectRPC error
+/// body, else the code its HTTP status implies), then by the error mapping.
+fn read_answer(status: u16, body_type: BodyType, body: &str, path: &str) -> Error {
+    #[derive(serde::Deserialize)]
+    struct Wire {
+        #[serde(default)]
+        code: Option<String>,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        details: Vec<ErrorDetail>,
+    }
+    let http_status = StatusCode::from_u16(status).expect("status");
+    let by_status = match status {
+        400 => ErrorCode::Internal,
+        401 => ErrorCode::Unauthenticated,
+        403 => ErrorCode::PermissionDenied,
+        404 => ErrorCode::Unimplemented,
+        408 => ErrorCode::DeadlineExceeded,
+        429 | 502..=504 => ErrorCode::Unavailable,
+        _ => ErrorCode::Unknown,
+    };
+    let err = classify_failed_response(http_status, body_type, body.as_bytes(), path)
+        .unwrap_or_else(|| match serde_json::from_str::<Wire>(body) {
+            Ok(wire) => {
+                let code = wire
+                    .code
+                    .and_then(|code| code.parse().ok())
+                    .unwrap_or(by_status);
+                let mut err = ConnectError::new(code, wire.message.unwrap_or_default());
+                err.details = wire.details;
+                err
+            }
+            Err(_) => ConnectError::new(by_status, format!("HTTP error {status}")),
+        });
     map_connect_error(answered(err, status))
 }
 
@@ -451,7 +490,7 @@ fn rest_generic_code_reads_before_every_shortcut() {
     for path in [CREATE_ORDER, WITHDRAW, TRANSFER] {
         let err = classify_failed_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            true,
+            BodyType::Json,
             body.as_bytes(),
             path,
         )
@@ -579,14 +618,7 @@ fn connect_final_resource_limits_are_definite_under_every_code() {
             "details": [{"type": "orders.v1.ErrorDetail", "value": value}],
         })
         .to_string();
-        let err = classify_failed_response(
-            StatusCode::GATEWAY_TIMEOUT,
-            true,
-            body.as_bytes(),
-            CREATE_ORDER,
-        )
-        .expect("classified");
-        let mapped = map_connect_error(answered(err, 504));
+        let mapped = read_answer(504, BodyType::ConnectJson, &body, CREATE_ORDER);
         assert!(
             matches!(&mapped, Error::Api { code, .. } if *code == want),
             "504 {code}: {mapped:?}"
@@ -696,7 +728,7 @@ fn rest_with(status: u16, code: &str, path: &str, extras: (bool, bool, bool)) ->
     let body = body.to_string();
     let err = classify_failed_response(
         StatusCode::from_u16(status).expect("status"),
-        true,
+        BodyType::Json,
         body.as_bytes(),
         path,
     )
@@ -972,16 +1004,49 @@ fn every_code_under_aborted_and_at_409() {
             Some(OVERVIEW),
         ),
     ];
+    // The generic codes, each from its own service.
+    let generic = |package: &str, name: &str| {
+        matches!(
+            (package, name),
+            ("orders.v1", "UPSTREAM_ERROR" | "UNAVAILABLE")
+                | (
+                    "orders.v1" | "chain.withdraw.v1" | "transfer.v1" | "claims.v1",
+                    "INTERNAL_ERROR"
+                )
+                | (
+                    "chain.withdraw.v1" | "transfer.v1" | "swap.v1" | "ai.v1" | "strategies.v1",
+                    "SERVICE_UNAVAILABLE"
+                )
+        )
+    };
+    // The rate codes, which read as a rate refusal by name.
+    let rate_code = |name: &str| {
+        matches!(
+            name,
+            "OVERLOADED"
+                | "SYSTEM_RATE_LIMITED"
+                | "RATE_LIMIT_EXCEEDED"
+                | "PRICE_LEVELS_EXHAUSTED"
+                | "CLIENT_ORDER_IDS_EXHAUSTED"
+                | "CLIENT_ORDER_ID_CAPACITY_REACHED"
+                | "MARKET_LADDER_LIMIT_EXCEEDED"
+                | "MARKET_TRIGGER_LIMIT_EXCEEDED"
+                | "MARKET_TWAP_LIMIT_EXCEEDED"
+                | "NEW_ACCOUNT_CAPACITY_REACHED"
+                | "REQUEST_RECEIPTS_EXHAUSTED"
+                | "RESERVATION_CAPACITY_REACHED"
+                | "TRIGGER_CAPACITY_REACHED"
+                | "TRIGGER_CONTROL_SHARE_EXHAUSTED"
+                | "TWAP_CAPACITY_REACHED"
+        )
+    };
     for (package, codes, typed, path) in services {
         for code in codes {
             let name = code.trim_start_matches("ERROR_CODE_");
-            let generic = crate::errors::rest_generic_code(path.unwrap_or_default(), name);
             let unknown = name.ends_with("_OUTCOME_UNKNOWN")
-                || generic
+                || generic(package, name)
                 || (package == "alerts.v1" && name == "SERVICE_UNAVAILABLE");
-            let rate = crate::errors::retryable_resource_code(&format!("ERROR_CODE_{name}"))
-                && package == "orders.v1"
-                || name == "RATE_LIMIT_EXCEEDED";
+            let rate = rate_code(name) && package == "orders.v1" || name == "RATE_LIMIT_EXCEEDED";
             let retry = !unknown
                 && (rate
                     || (package == "orders.v1"
@@ -997,8 +1062,7 @@ fn every_code_under_aborted_and_at_409() {
             if let Some(path) = path {
                 // A REST rate code reads as a rate refusal whichever service
                 // answers it, so only its own service's rate code counts.
-                let rest_rate =
-                    crate::errors::retryable_resource_code(&format!("ERROR_CODE_{name}"));
+                let rest_rate = rate_code(name);
                 let err = rest(409, name, path);
                 let case = format!("409 {path} {name}");
                 // Over REST the alert service failing reads as the code

@@ -990,6 +990,7 @@ const CLAIM_ID_METADATA: &str = "claim_id";
 /// Metadata naming the service an [`Error::Api`] came from, where a code's
 /// meaning depends on it.
 const SERVICE_METADATA: &str = "service";
+const ORDERS_SERVICE: &str = "orders.v1.OrdersService";
 const CLAIMS_SERVICE: &str = "claims.v1.ClaimsService";
 const ALERTS_SERVICE: &str = "alerts.v1.PriceAlertService";
 /// [`Error::Api`] metadata key holding [`Error::cause_code`].
@@ -2799,101 +2800,6 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
     })
 }
 
-/// The typed `ErrorDetail` a REST problem `code` stands for, when the service
-/// the request `path` (`/orders.v1.OrdersService/CreateOrder`) names has an
-/// error code of that name, with or without its `ERROR_CODE_` prefix. Trigger
-/// calls answer with the orders detail. A REST answer then reads as the same
-/// service's ConnectRPC detail does, so a code two services share keeps the
-/// meaning it has for the service that answered.
-pub(crate) fn rest_code_detail(path: &str, code: &str) -> Option<ErrorDetail> {
-    fn typed<T: Enumeration, M: Message>(
-        type_name: &str,
-        code: &str,
-        message: impl Fn(T) -> M,
-    ) -> Option<ErrorDetail> {
-        let known = T::from_proto_name(code)
-            .or_else(|| T::from_proto_name(&format!("ERROR_CODE_{code}")))?;
-        Some(ErrorDetail::from_message(type_name, &message(known)))
-    }
-    let service = path.rsplit('/').nth(1)?;
-    let (package, _) = service.rsplit_once('.')?;
-    match package {
-        "orders.v1" | "triggers.v1" => typed("orders.v1.ErrorDetail", code, |c: OrderErrorCode| {
-            OrderErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "chain.withdraw.v1" => typed(
-            "chain.withdraw.v1.ErrorDetail",
-            code,
-            |c: WithdrawErrorCode| WithdrawErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            },
-        ),
-        "transfer.v1" => typed("transfer.v1.ErrorDetail", code, |c: TransferErrorCode| {
-            TransferErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "ledger.read.v1" => typed("ledger.read.v1.ErrorDetail", code, |c: LedgerErrorCode| {
-            LedgerErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "alerts.v1" => typed("alerts.v1.ErrorDetail", code, |c: AlertErrorCode| {
-            AlertErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "claims.v1" => typed("claims.v1.ErrorDetail", code, |c: ClaimErrorCode| {
-            ClaimErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "ai.v1" => typed("ai.v1.ErrorDetail", code, |c: AiErrorCode| AiErrorDetail {
-            code: c.into(),
-            ..Default::default()
-        }),
-        "strategies.v1" => typed(
-            "strategies.v1.ErrorDetail",
-            code,
-            |c: StrategiesErrorCode| StrategiesErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            },
-        ),
-        "swap.v1" => typed("swap.v1.ErrorDetail", code, |c: SwapErrorCode| {
-            SwapErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            }
-        }),
-        "notifications.v1" => typed(
-            "notifications.v1.ErrorDetail",
-            code,
-            |c: NotificationErrorCode| NotificationErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            },
-        ),
-        "marketoverview.v1" => typed(
-            "marketoverview.v1.ErrorDetail",
-            code,
-            |c: MarketOverviewErrorCode| MarketOverviewErrorDetail {
-                code: c.into(),
-                ..Default::default()
-            },
-        ),
-        _ => None,
-    }
-}
-
 /// The HTTP answer behind `err`: its real status, as the transport recorded
 /// it, and the delay it asked for. `None` when the transport saw no answer.
 pub(crate) fn answer_meta(err: &ConnectError) -> Option<AnswerMeta> {
@@ -4016,7 +3922,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
         };
     }
     // A code-only `resource_exhausted` message names an orders code as the
-    // orders service does, and any other code as sent.
+    // orders service does, and any other code as sent. Either is read as an
+    // orders code: no other service's contract makes it retryable.
     let message_code = |name: &str| {
         let prefixed = format!("ERROR_CODE_{}", name.trim_start_matches("ERROR_CODE_"));
         if OrderErrorCode::from_proto_name(&prefixed).is_some() {
@@ -4038,7 +3945,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             metadata: Vec::new(),
             violations: Vec::new(),
             answer: None,
-        };
+        }
+        .with_service(ORDERS_SERVICE.to_owned());
     }
     if (err.code == ErrorCode::Unavailable
         && status == 503

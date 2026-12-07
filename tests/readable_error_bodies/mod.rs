@@ -829,32 +829,17 @@ const CODED_DETAIL_TYPES: [&str; 5] = [
     "ledger.read.v1.ErrorDetail",
 ];
 
-/// A typed detail with a code this SDK can't name and no ConnectRPC code is
-/// the server's own refusal at a 4xx: a definite `Error::Api` that keeps the
-/// code's number. At a 5xx it proves nothing. (It used to be an unknown
-/// outcome at a 4xx too.)
 #[tokio::test(flavor = "multi_thread")]
-async fn future_typed_code_with_no_connect_code_is_definite_only_at_a_4xx() {
+async fn future_typed_code_with_no_connect_code_proves_nothing() {
     for detail_type in CODED_DETAIL_TYPES {
         let body = detail_body(detail_type, &FUTURE_CODE, None);
         for status in [400, 404, 409, 500, 501, 520] {
             for op in OPS {
                 let case = format!("{detail_type}/{status}/{op}");
-                if status >= 500 {
-                    expect_server(op, status, JSON, &body, &case).await;
-                }
-                let (err, calls) = call(op, status, JSON, &body, None).await;
+                expect_server(op, status, JSON, &body, &case).await;
+                let (err, _) = call(op, status, JSON, &body, None).await;
                 let err = err.expect("error");
-                if status >= 500 {
-                    assert!(err.to_string().contains("999999"), "{case}: {err}");
-                } else {
-                    assert!(
-                        matches!(&err, Error::Api { code, .. } if code == "UNKNOWN_ERROR_CODE(999999)"),
-                        "{case}: {err:?}"
-                    );
-                    assert_flags(&err, false, false, &case);
-                    assert_eq!(calls, 1, "{case}");
-                }
+                assert!(err.to_string().contains("999999"), "{case}: {err}");
             }
         }
     }

@@ -397,6 +397,11 @@ pub(crate) const PERMISSION_REFUSAL_TYPE: &str = "polyester.sdk.PermissionRefusa
 /// Connect error. The error's HTTP status is the response's.
 pub(crate) const BARE_HTTP_ERROR_TYPE: &str = "polyester.sdk.BareHttpError";
 
+/// Type URL of the SDK-local Connect error detail that marks an answer read by
+/// its status alone (see `connect_reads`): nothing else of its body is kept.
+/// It never leaves the transport.
+const BY_STATUS_TYPE: &str = "polyester.sdk.ByStatus";
+
 /// Type URL of the SDK-local Connect error detail that keeps, for diagnosis
 /// only, the code a typed detail of a plain 504 named (in `debug.code`). The
 /// 504 stays an unknown outcome whatever it says; see
@@ -471,7 +476,7 @@ impl ClientTransport for GatewayTransport {
         let compression = self.compression.clone();
         Box::pin(async move {
             let response = response.await?;
-            let Some(is_json) = inspected_failure(&response) else {
+            let Some(body_type) = inspected_failure(&response) else {
                 return Ok(response.map(Either::Left));
             };
             let (mut parts, body) = response.into_parts();
@@ -511,7 +516,8 @@ impl ClientTransport for GatewayTransport {
                     )
                     .unwrap_or_default(),
             };
-            if let Some(mut err) = classify_failed_response(parts.status, is_json, &decoded, &path)
+            if let Some(mut err) =
+                classify_failed_response(parts.status, body_type, &decoded, &path)
             {
                 err.set_response_headers(parts.headers.clone());
                 return Err(err);
@@ -527,23 +533,51 @@ impl ClientTransport for GatewayTransport {
 /// leaves the client.
 pub(crate) const ANSWER_STATUS_HEADER: &str = "polyester-sdk-answer-status";
 
-/// For a failed response, whether its body is JSON; `None` for a success,
-/// which streams through untouched. Every other answer, a redirect included,
-/// is a failed answer the transport reads and classifies itself.
-fn inspected_failure<B>(response: &Response<B>) -> Option<bool> {
+/// What a failed answer's `Content-Type` says its body is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BodyType {
+    /// Neither JSON nor a problem.
+    Other,
+    /// JSON or a problem (`application/problem+json`), but not with the
+    /// exact content type a ConnectRPC error has.
+    Json,
+    /// `application/json`, alone or with `charset=utf-8`: the only content
+    /// type the other SDKs decode a ConnectRPC error from.
+    ConnectJson,
+}
+
+impl BodyType {
+    fn is_json(self) -> bool {
+        self != Self::Other
+    }
+}
+
+/// For a failed response, what its body is; `None` for a success, which
+/// streams through untouched. Every other answer, a redirect included, is a
+/// failed answer the transport reads and classifies itself.
+fn inspected_failure<B>(response: &Response<B>) -> Option<BodyType> {
     if response.status().is_success() {
         return None;
     }
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
     Some(
-        response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_ascii_lowercase)
-            .is_some_and(|value| {
-                value.starts_with("application/json")
-                    || value.starts_with("application/problem+json")
-            }),
+        if matches!(
+            content_type.as_str(),
+            "application/json" | "application/json; charset=utf-8"
+        ) {
+            BodyType::ConnectJson
+        } else if content_type.starts_with("application/json")
+            || content_type.starts_with("application/problem+json")
+        {
+            BodyType::Json
+        } else {
+            BodyType::Other
+        },
     )
 }
 
@@ -578,8 +612,8 @@ fn body_deadline(headers: &http::HeaderMap) -> Option<tokio::time::Instant> {
 fn unreadable_answer(parts: http::response::Parts, path: &str, reason: &str) -> ConnectError {
     let status = parts.status;
     let reason = format!("unreadable body: {reason}");
-    let mut err =
-        classify_failed_response(status, false, reason.as_bytes(), path).unwrap_or_else(|| {
+    let mut err = classify_failed_response(status, BodyType::Other, reason.as_bytes(), path)
+        .unwrap_or_else(|| {
             // Statuses connectrpc reads by its own table.
             let code = match status.as_u16() {
                 401 => ErrorCode::Unauthenticated,
@@ -598,11 +632,17 @@ fn unreadable_answer(parts: http::response::Parts, path: &str, reason: &str) -> 
 /// maps as usual.
 fn classify_failed_response(
     status: StatusCode,
-    is_json: bool,
+    body_type: BodyType,
     body: &[u8],
     path: &str,
 ) -> Option<ConnectError> {
-    let mut err = classify_failed_response_inner(status, is_json, body, path)?;
+    let mut err = classify_failed_response_inner(status, body_type, body, path)?;
+    let by_status = err.details.len();
+    err.details
+        .retain(|detail| detail.type_url != BY_STATUS_TYPE);
+    if err.details.len() != by_status {
+        return Some(err);
+    }
     if let Some(problem) = crate::problem::decode_http_problem(body, status.as_u16()) {
         err = err.with_detail(ErrorDetail {
             type_url: HTTP_PROBLEM_TYPE.into(),
@@ -621,7 +661,8 @@ fn classify_failed_response(
     }
     // The claim a REST CLAIM_OUTCOME_UNKNOWN problem names, for
     // crate::Error::claim_id.
-    if let Some(claim_id) = is_json
+    if let Some(claim_id) = body_type
+        .is_json()
         .then(|| serde_json::from_slice::<serde_json::Value>(body).ok())
         .flatten()
         .and_then(|value| value.get("claim_id")?.as_str().map(str::to_owned))
@@ -638,7 +679,7 @@ fn classify_failed_response(
 
 fn classify_failed_response_inner(
     status: StatusCode,
-    is_json: bool,
+    body_type: BodyType,
     body: &[u8],
     path: &str,
 ) -> Option<ConnectError> {
@@ -654,7 +695,8 @@ fn classify_failed_response_inner(
         title: Option<String>,
         detail: Option<String>,
         message: Option<String>,
-        details: Option<Vec<BodyDetail>>,
+        // A `null` detail is passed over here; see connect_reads.
+        details: Option<Vec<Option<BodyDetail>>>,
         #[serde(rename = "rateLimit")]
         rate_limit: Option<serde_json::Value>,
         #[serde(rename = "timestampWindow")]
@@ -663,7 +705,10 @@ fn classify_failed_response_inner(
         history_available_from: Option<serde_json::Value>,
         violations: Option<serde_json::Value>,
     }
-    let parsed = is_json
+    let is_json = body_type.is_json();
+    // A 504's body is read whatever its content type: it may name the
+    // outcome it leaves unknown.
+    let parsed = (is_json || status == StatusCode::GATEWAY_TIMEOUT)
         .then(|| serde_json::from_slice::<Body>(body).ok())
         .flatten();
     let history_available_from = parsed
@@ -679,6 +724,7 @@ fn classify_failed_response_inner(
         .map(|details| {
             details
                 .iter()
+                .flatten()
                 .map(|detail| ErrorDetail {
                     type_url: detail.type_url.clone().unwrap_or_default(),
                     value: detail.value.clone(),
@@ -700,23 +746,6 @@ fn classify_failed_response_inner(
                 .cloned()
         })
         .unwrap_or_else(|| bare_http_message(status, body));
-    // A null detail is a malformed answer, never one to read further: its
-    // outcome is unknown.
-    if is_json
-        && !status.is_redirection()
-        && serde_json::from_slice::<serde_json::Value>(body)
-            .ok()
-            .and_then(|value| value.get("details")?.as_array().cloned())
-            .is_some_and(|details| details.iter().any(serde_json::Value::is_null))
-    {
-        return Some(rest_reading(
-            status,
-            "an error answer with a null detail".to_owned(),
-            "contract",
-            String::new(),
-            None,
-        ));
-    }
     // A redirect is never followed: the request was not processed where it
     // was sent, and its Location is not repeated, since it may name anything.
     if status.is_redirection() {
@@ -725,72 +754,31 @@ fn classify_failed_response_inner(
             format!("HTTP {}: redirect not followed", status.as_u16()),
         ));
     }
-    // An orders resource limit the contract marks not retryable
-    // (`ORDER_SEQUENCE_EXHAUSTED`, `TRIGGER_LIMIT_EXCEEDED`, ...) is a
-    // definite refusal at every status when the orders or triggers service
-    // answers it: a REST problem's code, or the orders detail of a ConnectRPC
-    // deadline at a 504, which would otherwise read as an unknown outcome. A
-    // generic code that comes with it reads first.
+    // A REST problem's code from an orders or triggers call (the triggers
+    // service answers with the orders codes) that is one of the order codes
+    // the contract marks final.
     let orders_call = path
         .rsplit('/')
         .nth(1)
         .and_then(|service| service.rsplit_once('.'))
         .is_some_and(|(package, _)| matches!(package, "orders.v1" | "triggers.v1"));
-    if orders_call
-        && !body_details
-            .iter()
-            .any(|detail| crate::errors::generic_outcome_unknown_code(detail).is_some())
-    {
-        let connect_body = code
-            .as_deref()
-            .is_some_and(|code| code.parse::<ErrorCode>().is_ok());
-        let final_detail = if connect_body {
-            (status == StatusCode::GATEWAY_TIMEOUT)
-                .then(|| {
-                    body_details
-                        .iter()
-                        .find(|detail| {
-                            detail.type_url.ends_with("orders.v1.ErrorDetail")
-                                && crate::errors::typed_detail_code(detail)
-                                    .is_some_and(|code| crate::errors::final_resource_code(&code))
-                        })
-                        .cloned()
-                })
-                .flatten()
-        } else {
-            code.as_deref()
-                .filter(|code| crate::errors::final_resource_code(code))
-                .and_then(|code| crate::errors::rest_code_detail(path, code))
-        };
-        if let Some(detail) = final_detail {
-            let message = parsed
-                .as_ref()
-                .and_then(|body| {
-                    [&body.detail, &body.title, &body.message]
-                        .into_iter()
-                        .flatten()
-                        .find(|message| !message.is_empty())
-                        .cloned()
-                })
-                .or_else(|| code.clone())
-                .unwrap_or_else(|| body_message.clone());
-            return Some(
-                ConnectError::new(ErrorCode::ResourceExhausted, message)
-                    .with_http_status(status)
-                    .with_detail(detail),
-            );
-        }
-    }
+    let final_order_code = orders_call
+        && code.as_deref().is_some_and(|code| {
+            code.parse::<ErrorCode>().is_err() && crate::errors::final_resource_code(code)
+        });
     // The HTTP status decides outcome certainty first. A 504 never proves a
     // refusal: the API answers it only where a write's outcome is unknown,
     // and an edge answers it for a request that may have reached the API. So
     // before any code, message or typed detail is read for a refusal, a 504
     // is an unknown outcome that safe reads retry: the outcome-unknown code
-    // the answer names (a problem's code, a ConnectRPC error's code-only
-    // message, or an order detail's code), else
+    // the answer names (a problem's code, its message when that is only such
+    // a code, or an orders or claims detail's code), else
     // [`crate::Error::GatewayTimeout`]. No body, a ConnectRPC code, a
     // retryable rate-limit, admission or authentication code, or a typed
-    // detail included, changes that.
+    // detail included, changes that, with one exception read after the
+    // unknown outcome: a final order code (see crate::errors::final_resource_code)
+    // in an orders detail, left to the ConnectRPC mapping, or as the code of
+    // a problem from an orders or triggers call.
     if status == StatusCode::GATEWAY_TIMEOUT {
         let outcome = code
             .clone()
@@ -857,6 +845,35 @@ fn classify_failed_response_inner(
                 }
             });
         }
+        // The ConnectRPC mapping reads a generic code first, then the final
+        // order code.
+        if body_details.iter().any(|detail| {
+            detail.type_url.ends_with("orders.v1.ErrorDetail")
+                && crate::errors::typed_detail_code(detail)
+                    .is_some_and(|code| crate::errors::final_resource_code(&code))
+        }) {
+            return connect_reads(status, body_type, body);
+        }
+        if final_order_code {
+            let code = code.unwrap_or_default();
+            let message = parsed
+                .as_ref()
+                .and_then(|body| {
+                    [&body.detail, &body.title]
+                        .into_iter()
+                        .flatten()
+                        .find(|message| !message.is_empty())
+                        .cloned()
+                })
+                .unwrap_or_else(|| code.clone());
+            return Some(rest_reading(
+                status,
+                message,
+                "api",
+                order_code_name(&code),
+                None,
+            ));
+        }
         if code.as_deref() == Some("deadline_exceeded") {
             // ConnectRPC answers its own deadline_exceeded with 504: the
             // request's deadline passed, read as the deadline it is
@@ -893,7 +910,8 @@ fn classify_failed_response_inner(
             );
             return (ambiguous && !has_service_detail)
                 .then(|| refusal_by_status(status, &body_message))
-                .flatten();
+                .flatten()
+                .or_else(|| connect_reads(status, body_type, body));
         }
         // A REST problem names one code, read in the order the ConnectRPC
         // mapping reads an answer (crate::errors::map_connect_error); the
@@ -984,11 +1002,12 @@ fn classify_failed_response_inner(
         }) {
             return Some(auth_problem(status, connect_code, auth_code, message));
         }
-        // 5. A code whose reading the contract fixes: an orders resource
-        //    limit marked not retryable (an orders or triggers call's was
-        //    read above), a route that is not configured and authentication
-        //    briefly unavailable at 503, and the claims payout delays.
-        if order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED" {
+        // 5. A code whose reading the contract fixes: a final order code from
+        //    an orders or triggers call, and ORDER_SEQUENCE_EXHAUSTED from any
+        //    call that reaches here; a route that is not configured and
+        //    authentication briefly unavailable at 503; and the claims payout
+        //    delays.
+        if final_order_code || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED" {
             return read("api", order_name);
         }
         if status == StatusCode::SERVICE_UNAVAILABLE {
@@ -1142,27 +1161,12 @@ fn classify_failed_response_inner(
             BARE_HTTP_ERROR_TYPE,
         ));
     }
-    // A typed detail whose code this SDK can't name, with no code of its own,
-    // at a 4xx other than 401, 403 and 429: the server's own refusal, which
-    // keeps the code's number.
-    if !has_service_detail
-        && status.is_client_error()
-        && !matches!(status.as_u16(), 401 | 403 | 429)
-        && body_details.iter().any(crate::errors::has_future_code)
-    {
-        let mut err = ConnectError::new(refusal_code_by_status(status), body_message)
-            .with_http_status(status);
-        for detail in body_details {
-            err = err.with_detail(detail);
-        }
-        return Some(err);
-    }
     if has_service_detail || !(status.is_client_error() || status.is_server_error()) {
-        return None;
+        return connect_reads(status, body_type, body);
     }
     // Connect's status table already reads these correctly.
     if matches!(status.as_u16(), 401 | 403 | 429 | 502 | 503) {
-        return None;
+        return connect_reads(status, body_type, body);
     }
     if status == StatusCode::NOT_FOUND
         && (!is_json || body.is_empty() || is_route_not_found_message(&body_message))
@@ -1192,6 +1196,63 @@ fn no_recognised_code_error(status: StatusCode, message: String) -> ConnectError
         _ => ErrorCode::Internal,
     };
     ConnectError::new(code, message).with_http_status(status)
+}
+
+/// `None` to leave a failed answer to connectrpc's decoder, unless the other
+/// SDKs read it differently. They decode a ConnectRPC error only from a body
+/// with its exact content type (see [`BodyType::ConnectJson`]): any other
+/// JSON object reads by its status alone, as a body connectrpc can't decode
+/// does. A `null` detail makes a malformed answer whose outcome is unknown.
+fn connect_reads(status: StatusCode, body_type: BodyType, body: &[u8]) -> Option<ConnectError> {
+    let object = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .filter(serde_json::Value::is_object)?;
+    if body_type != BodyType::ConnectJson {
+        let message = bare_http_message(status, body);
+        let err = match status.as_u16() {
+            404 => sdk_marked_error(
+                ErrorCode::Unimplemented,
+                message,
+                status,
+                BARE_HTTP_ERROR_TYPE,
+            ),
+            504 => sdk_marked_error(
+                ErrorCode::Unavailable,
+                message,
+                status,
+                BARE_HTTP_ERROR_TYPE,
+            ),
+            code => {
+                let code = match code {
+                    400 => ErrorCode::Internal,
+                    401 => ErrorCode::Unauthenticated,
+                    403 => ErrorCode::PermissionDenied,
+                    408 => ErrorCode::DeadlineExceeded,
+                    429 | 502 | 503 => ErrorCode::Unavailable,
+                    _ => ErrorCode::Unknown,
+                };
+                ConnectError::new(code, message).with_http_status(status)
+            }
+        };
+        return Some(err.with_detail(ErrorDetail {
+            type_url: BY_STATUS_TYPE.into(),
+            value: None,
+            debug: None,
+        }));
+    }
+    object
+        .get("details")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|details| details.iter().any(serde_json::Value::is_null))
+        .then(|| {
+            rest_reading(
+                status,
+                "an error answer with a null detail".to_owned(),
+                "contract",
+                String::new(),
+                None,
+            )
+        })
 }
 
 /// A REST problem read by the transport, carried to the error mapping:
@@ -1602,7 +1663,7 @@ mod tests {
             .to_string();
             let err = classify_failed_response(
                 StatusCode::GATEWAY_TIMEOUT,
-                true,
+                BodyType::ConnectJson,
                 body.as_bytes(),
                 "/transfer.v1.InternalTransferService/BatchCreateInternalTransfers",
             )
@@ -1633,7 +1694,11 @@ mod tests {
         let classify = |status: u16, is_json: bool, body: &str| {
             classify_failed_response(
                 StatusCode::from_u16(status).unwrap(),
-                is_json,
+                if is_json {
+                    BodyType::ConnectJson
+                } else {
+                    BodyType::Other
+                },
                 body.as_bytes(),
                 "/orders.v1.OrdersService/CreateOrder",
             )
@@ -1707,8 +1772,11 @@ mod tests {
         );
         let denied = classify(403, true, r#"{"code":"IP_NOT_ALLOWED"}"#).unwrap();
         assert_eq!(denied.code, ErrorCode::PermissionDenied);
-        // A JSON body is only read for its code when it is JSON.
-        assert!(classify(401, false, r#"{"code":"TIMESTAMP_SKEW"}"#).is_none());
+        // A JSON body is only read for its code when it is JSON: any other
+        // reads by its status, as a body connectrpc can't decode does.
+        let by_status = classify(401, false, r#"{"code":"TIMESTAMP_SKEW"}"#).unwrap();
+        assert_eq!(by_status.code, ErrorCode::Unauthenticated);
+        assert!(marker(&by_status).is_empty(), "{by_status:?}");
 
         // REST answers a sub-account owner role lock as a 412 problem; it
         // maps like the ConnectRPC answer.

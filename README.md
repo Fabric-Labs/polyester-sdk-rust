@@ -2450,9 +2450,10 @@ decision: `mutation_outcome_unknown()` is false, and the error is retryable only
 says to retry the code. An answer is read in one order, and the first step that applies decides:
 
 1. A ConnectRPC error with a `null` detail is a malformed answer, an `Error::ResponseContract` with
-   an unknown outcome.
+   an unknown outcome. A REST problem is read by its code, whatever its details hold.
 2. An `*_OUTCOME_UNKNOWN` code, in an orders or claims detail or as the whole message, is an unknown
-   outcome that keeps its code.
+   outcome that keeps its code. A REST problem names it as its code; at a 504 also in an orders or
+   claims detail, or as the whole of its `message`.
 3. Generic codes that a service can answer after it already sent a write on are an unknown outcome
    under every status, not retryable: orders and triggers `ERROR_CODE_UNAVAILABLE` and
    `ERROR_CODE_UPSTREAM_ERROR`, `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw,
@@ -2465,7 +2466,10 @@ says to retry the code. An answer is read in one order, and the first step that 
    `ERROR_CODE_TRIGGER_FIRE_LIMIT_REACHED`, `ERROR_CODE_QUICKSWAP_CAPACITY_REACHED`,
    `ERROR_CODE_ACCOUNT_RESERVATION_LIMIT_REACHED`, `ERROR_CODE_TRIGGER_LIMIT_EXCEEDED`), answered by
    the orders or triggers service, are a definite `Error::Api` that is not retryable under every
-   status, a 504 included.
+   status, a 504 included, unless step 2 or 3 reads first. A ConnectRPC message that only names
+   one, with no typed detail, reads by its ConnectRPC code instead: a refusal under a code that
+   refuses, an unknown outcome under `unavailable`, `internal`, `unknown`, `data_loss`, `canceled`
+   or `deadline_exceeded`.
 5. An unrecognised code, an enum number this SDK can't name or a REST code the called service does
    not define, is an unknown outcome under a server failure (ConnectRPC `unavailable`, `internal`,
    `unknown`, `data_loss`, `canceled` or `deadline_exceeded`; any HTTP 5xx). Under `aborted`, or in
@@ -2492,8 +2496,10 @@ says to retry the code. An answer is read in one order, and the first step that 
    recognised code carries them.
 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
-without a code (apart from step 4), `unavailable` or `internal` without a typed code, and a REST
-502 with no code or with a code its service defines. An `Error::Api` from a REST problem names the
+without a code (apart from step 4), `unavailable` or `internal` without a typed code, a REST
+502 with no code or with a code its service defines, and, at a status other than 401 and 403, an
+error body with no code of its own whose content type is not `application/json` (such as a
+problem's `application/problem+json`): it reads by its status, whatever typed detail it carries. An `Error::Api` from a REST problem names the
 service the request went to in its `metadata`, under `service`.
 
 Specific admission refusals such as `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE` and
@@ -2521,15 +2527,16 @@ These behave the same on REST, typed Connect and code-only Connect messages.
 The resource codes without retry guidance are `ORDER_SEQUENCE_EXHAUSTED`,
 `TRIGGER_FIRE_LIMIT_REACHED`, `QUICKSWAP_CAPACITY_REACHED`,
 `ACCOUNT_RESERVATION_LIMIT_REACHED` and `TRIGGER_LIMIT_EXCEEDED`: outcome known,
-non-retryable, including message-only responses.
+non-retryable, as step 4 above reads them.
 
 Recognized temporary refusals return `Error::AdmissionUnavailable`, including their canonical
 service code and REST problem when present.
 
 A REST 504 returns `Error::GatewayTimeout` whatever code its body names, a
-retryable rate-limit or admission code included (only an `*_OUTCOME_UNKNOWN`
-code keeps its `Error::Api`): `is_retryable()` is false and
-`mutation_outcome_unknown()` is true. Every error that comes from an answer
+retryable rate-limit or admission code included: `is_retryable()` is false and
+`mutation_outcome_unknown()` is true. An `*_OUTCOME_UNKNOWN` code keeps its
+`Error::Api`, still an unknown outcome, and a final order code of step 4 is
+a definite `Error::Api` that is not retryable. Every error that comes from an answer
 carries its answer in `answer()` (the HTTP status and the delay its
 `Retry-After` asked for) and the delay in `retry_after()`, seconds,
 `None` when none; the SDK's own read retries wait at least that long.

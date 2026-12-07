@@ -7,7 +7,9 @@
 //! once, and a trigger read retries them. A typed code whose own status is
 //! unavailable, answered so by the service that defines it, is definite and
 //! retryable; a code newer than this SDK at a REST 4xx is a definite refusal;
-//! and a code the called service does not define proves nothing at a 5xx.
+//! and a code the called service does not define proves nothing at a 5xx. An
+//! unknown outcome is read before a final order code, whichever part of the
+//! answer carries either.
 
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok, on_backoff_clock};
 use base64::Engine as _;
@@ -15,7 +17,7 @@ use buffa::Enumeration as _;
 use polyester::codecs::scalars::format_id;
 use polyester::models::{
     CreateApiKeyTradingWithdrawParams, CreateInternalTransferParams, CreateOrderParams,
-    CreateOrderType, CreateSide, CreateTimeInForce, SubAccountScope,
+    CreateOrderType, CreateSide, CreateTimeInForce, ModifyTriggerParams, SubAccountScope,
 };
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
 use polyester::{AssetAmount, Client, Config, Error, Price, Quantity, QuantityDomain};
@@ -31,6 +33,7 @@ const PROBLEM: &str = "application/problem+json";
 enum Op {
     CreateOrder,
     GetTrigger,
+    ModifyTrigger,
     Withdraw,
     Transfer,
 }
@@ -40,6 +43,7 @@ impl Op {
         match self {
             Op::CreateOrder => "/orders.v1.OrdersService/CreateOrder",
             Op::GetTrigger => "/triggers.v1.TriggersService/GetTrigger",
+            Op::ModifyTrigger => "/triggers.v1.TriggersService/ModifyTrigger",
             Op::Withdraw => "/chain.withdraw.v1.WithdrawService/CreateTradingWithdraw",
             Op::Transfer => "/transfer.v1.InternalTransferService/CreateInternalTransfer",
         }
@@ -119,6 +123,22 @@ async fn call(
         Op::GetTrigger => client
             .triggers
             .get_by_id(&format_id(9), SubAccountScope::Default)
+            .await
+            .err(),
+        Op::ModifyTrigger => client
+            .triggers
+            .modify(ModifyTriggerParams {
+                trigger_id: format_id(9),
+                subaccount_id: SubAccountScope::Default,
+                symbol: Some("BTC-USDT".into()),
+                symbol_id: None,
+                trigger_price: None,
+                activation_price: None,
+                trailing_distance_ticks: None,
+                trailing_distance_bps: None,
+                max_slippage_ticks: None,
+                max_slippage_bps: Some(50),
+            })
             .await
             .err(),
         Op::Withdraw => {
@@ -209,6 +229,65 @@ fn transfer_body(code: &str) -> String {
         ..Default::default()
     };
     connect_body("transfer.v1.ErrorDetail", &detail)
+}
+
+/// A typed detail as an error body carries it.
+fn typed_detail<M: buffa::Message>(type_name: &str, message: &M) -> serde_json::Value {
+    json!({
+        "type": type_name,
+        "value": base64::engine::general_purpose::STANDARD.encode(message.encode_to_vec()),
+    })
+}
+
+fn orders_detail(code: &str) -> serde_json::Value {
+    use polyester::proto::orders::v1::{ErrorCode, ErrorDetail};
+    let detail = ErrorDetail {
+        code: ErrorCode::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    typed_detail("orders.v1.ErrorDetail", &detail)
+}
+
+fn claims_detail(code: &str) -> serde_json::Value {
+    use polyester::proto::claims::v1::{ErrorCode, ErrorDetail};
+    let detail = ErrorDetail {
+        code: ErrorCode::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    typed_detail("claims.v1.ErrorDetail", &detail)
+}
+
+fn transfer_detail(code: &str) -> serde_json::Value {
+    use polyester::proto::transfer::v1::{ErrorCode, ErrorDetail};
+    let detail = ErrorDetail {
+        code: ErrorCode::from_proto_name(&format!("ERROR_CODE_{code}"))
+            .expect(code)
+            .into(),
+        ..Default::default()
+    };
+    typed_detail("transfer.v1.ErrorDetail", &detail)
+}
+
+/// Field 1, the code, is 999999: a number this SDK can't name.
+fn unnamed_detail(type_name: &str) -> serde_json::Value {
+    json!({
+        "type": type_name,
+        "value": base64::engine::general_purpose::STANDARD.encode([0x08, 0xBF, 0x84, 0x3D]),
+    })
+}
+
+/// The code an error names and its two flags.
+fn reading(err: &Error) -> (Option<&str>, bool, bool) {
+    let code = match err {
+        Error::Api { code, .. } => Some(code.as_str()),
+        Error::Server { code, .. } => code.as_deref(),
+        _ => None,
+    };
+    (code, err.mutation_outcome_unknown(), err.is_retryable())
 }
 
 fn server_code(err: &Error) -> Option<&str> {
@@ -454,5 +533,259 @@ async fn another_services_code_leaves_a_money_write_unknown() {
         assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
         assert!(!err.is_retryable(), "{case}: {err:?}");
         assert_eq!(calls, 1, "{case}: a write is sent once");
+    }
+}
+
+/// An unknown outcome is read before a final order code, wherever either
+/// sits: an orders or claims `_OUTCOME_UNKNOWN` detail beside a final code at
+/// a REST 504, a problem's message that is only such a code at a 504, and an
+/// orders outcome detail beside an orders detail with a final code in a
+/// ConnectRPC error, in either order and under any ConnectRPC code. A write
+/// is sent once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_outcome_reads_before_a_final_order_code() {
+    let unknown = orders_detail("ORDER_CREATE_OUTCOME_UNKNOWN");
+    let claim = claims_detail("CLAIM_OUTCOME_UNKNOWN");
+    let fin = orders_detail("TRIGGER_LIMIT_EXCEEDED");
+    let order_unknown = "ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN";
+    let mut cases = Vec::new();
+    for content_type in [PROBLEM, JSON] {
+        cases.push((
+            504,
+            content_type,
+            json!({"status": 504, "code": "ORDER_SEQUENCE_EXHAUSTED", "details": [unknown]}),
+            order_unknown,
+        ));
+        cases.push((
+            504,
+            content_type,
+            json!({"status": 504, "code": "TRIGGER_LIMIT_EXCEEDED", "details": [claim]}),
+            "ERROR_CODE_CLAIM_OUTCOME_UNKNOWN",
+        ));
+        cases.push((
+            504,
+            content_type,
+            json!({
+                "status": 504,
+                "code": "TRIGGER_LIMIT_EXCEEDED",
+                "message": "ORDER_CREATE_OUTCOME_UNKNOWN",
+            }),
+            order_unknown,
+        ));
+    }
+    for (status, connect) in [
+        (504, "deadline_exceeded"),
+        (429, "resource_exhausted"),
+        (400, "failed_precondition"),
+        (403, "permission_denied"),
+        (503, "unavailable"),
+    ] {
+        for details in [[&fin, &unknown], [&unknown, &fin]] {
+            cases.push((
+                status,
+                JSON,
+                json!({"code": connect, "message": "m", "details": details}),
+                order_unknown,
+            ));
+        }
+    }
+    for op in [Op::CreateOrder, Op::ModifyTrigger] {
+        for (status, content_type, body, expected) in &cases {
+            let case = format!("{}/{status}/{body}", op.path());
+            let (err, calls) = call(op, *status, content_type, body.to_string(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                reading(&err),
+                (Some(*expected), true, false),
+                "{case}: {err:?}"
+            );
+            assert_eq!(calls, 1, "{case}: a write is sent once");
+        }
+    }
+}
+
+/// A final order code alone is a refusal that is not retryable at every
+/// status, a 504 included, from an orders or triggers call. A problem's
+/// message is read for an unknown outcome only at a 504, so a message that
+/// names one changes nothing at any other status.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_final_order_code_alone_is_definite_at_every_status() {
+    let fin = "ERROR_CODE_TRIGGER_LIMIT_EXCEEDED";
+    for op in [Op::CreateOrder, Op::ModifyTrigger] {
+        for status in [400, 404, 409, 412, 422, 429, 500, 501, 502, 503, 504] {
+            let mut bodies = vec![(
+                PROBLEM,
+                json!({"status": status, "code": "TRIGGER_LIMIT_EXCEEDED"}),
+            )];
+            if status != 504 {
+                for message in [
+                    "ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN",
+                    "ORDER_CREATE_OUTCOME_UNKNOWN",
+                ] {
+                    for content_type in [PROBLEM, JSON] {
+                        bodies.push((
+                            content_type,
+                            json!({
+                                "status": status,
+                                "code": "TRIGGER_LIMIT_EXCEEDED",
+                                "message": message,
+                            }),
+                        ));
+                    }
+                }
+            }
+            for (content_type, body) in bodies {
+                let case = format!("{}/{status}/{content_type}/{body}", op.path());
+                let (err, calls) = call(op, status, content_type, body.to_string(), None).await;
+                let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+                assert_eq!(reading(&err), (Some(fin), false, false), "{case}: {err:?}");
+                assert_eq!(calls, 1, "{case}");
+            }
+        }
+        let body = json!({
+            "code": "deadline_exceeded",
+            "message": "m",
+            "details": [orders_detail("TRIGGER_LIMIT_EXCEEDED")],
+        });
+        let (err, calls) = call(op, 504, JSON, body.to_string(), None).await;
+        let err = err.expect("a ConnectRPC deadline at 504");
+        assert_eq!(reading(&err), (Some(fin), false, false), "{err:?}");
+        assert_eq!(calls, 1);
+    }
+}
+
+/// A `null` detail makes a ConnectRPC error malformed, an unknown outcome,
+/// but a REST problem is read by its code: a `null` among its details hides
+/// nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_null_detail_hides_no_problem_code() {
+    let mut cases = vec![(400, "MIN_QTY")];
+    for status in [400, 409, 500, 503, 504] {
+        cases.push((status, "TRIGGER_LIMIT_EXCEEDED"));
+    }
+    for op in [Op::CreateOrder, Op::ModifyTrigger] {
+        for (status, code) in &cases {
+            for content_type in [PROBLEM, JSON] {
+                let body = json!({"status": status, "code": code, "details": [null]});
+                let case = format!("{}/{status}/{content_type}/{body}", op.path());
+                let (err, calls) = call(op, *status, content_type, body.to_string(), None).await;
+                let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+                let expected = format!("ERROR_CODE_{code}");
+                assert_eq!(
+                    reading(&err),
+                    (Some(expected.as_str()), false, false),
+                    "{case}: {err:?}"
+                );
+                assert_eq!(calls, 1, "{case}");
+            }
+        }
+        let body = json!({"code": "failed_precondition", "message": "m", "details": [null]});
+        let (err, calls) = call(op, 400, JSON, body.to_string(), None).await;
+        let err = err.expect("a malformed ConnectRPC error");
+        assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+        assert!(
+            err.mutation_outcome_unknown() && !err.is_retryable(),
+            "{err:?}"
+        );
+        assert_eq!(calls, 1);
+    }
+}
+
+/// A ConnectRPC message that is only a code names it as an orders code, as
+/// the other SDKs read it: under `resource_exhausted`, the internal transfer
+/// `ERROR_CODE_DUST_BUSY` named so is a refusal that is not retryable, while
+/// the same code in a typed internal-transfer detail, and an orders
+/// `ERROR_CODE_ACCOUNT_REPAIRING` named so, may be retried.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_only_message_reads_as_an_orders_code() {
+    let dust = "ERROR_CODE_DUST_BUSY";
+    let cases = [
+        (
+            Op::Transfer,
+            json!({"code": "resource_exhausted", "message": dust}),
+            dust,
+            false,
+        ),
+        (
+            Op::Transfer,
+            json!({
+                "code": "resource_exhausted",
+                "message": "busy",
+                "details": [transfer_detail("DUST_BUSY")],
+            }),
+            dust,
+            true,
+        ),
+        (
+            Op::CreateOrder,
+            json!({"code": "resource_exhausted", "message": "ERROR_CODE_ACCOUNT_REPAIRING"}),
+            "ERROR_CODE_ACCOUNT_REPAIRING",
+            true,
+        ),
+    ];
+    for (op, body, expected, retryable) in cases {
+        let case = format!("{}/{body}", op.path());
+        let (err, calls) = call(op, 429, JSON, body.to_string(), None).await;
+        let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+        assert!(matches!(err, Error::Api { .. }), "{case}: {err:?}");
+        assert_eq!(
+            reading(&err),
+            (Some(expected), false, retryable),
+            "{case}: {err:?}"
+        );
+        assert_eq!(calls, 1, "{case}: a write is sent once");
+    }
+}
+
+/// An answer without a code of its own is read by its typed details only as
+/// a ConnectRPC error, which has the content type `application/json`. A
+/// problem (`application/problem+json`) with a typed detail and no code reads
+/// by its status, as the other SDKs read it: an unknown outcome. A typed
+/// detail with a number this SDK can't name, and no code, proves nothing in
+/// either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_detail_without_a_code_reads_as_a_connect_error_only() {
+    for op in [Op::CreateOrder, Op::ModifyTrigger] {
+        for status in [400, 409, 422] {
+            let body = json!({"status": status, "details": [orders_detail("MIN_QTY")]});
+            let case = format!("{}/{status}", op.path());
+            let (err, _) = call(op, status, JSON, body.to_string(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                reading(&err),
+                (Some("ERROR_CODE_MIN_QTY"), false, false),
+                "{case}: {err:?}"
+            );
+            let (err, calls) = call(op, status, PROBLEM, body.to_string(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+            assert!(
+                err.mutation_outcome_unknown() && !err.is_retryable(),
+                "{case}: {err:?}"
+            );
+            assert_eq!(calls, 1, "{case}");
+        }
+    }
+    for (op, detail_type) in [
+        (Op::CreateOrder, "orders.v1.ErrorDetail"),
+        (Op::Withdraw, "chain.withdraw.v1.ErrorDetail"),
+    ] {
+        for status in [400, 404, 409, 412, 422] {
+            for content_type in [JSON, PROBLEM] {
+                let body = json!({"status": status, "details": [unnamed_detail(detail_type)]});
+                let case = format!("{}/{status}/{content_type}", op.path());
+                let (err, calls) = call(op, status, content_type, body.to_string(), None).await;
+                let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+                assert!(
+                    !matches!(err, Error::Api { .. }),
+                    "{case}: proves no refusal: {err:?}"
+                );
+                assert!(
+                    err.mutation_outcome_unknown() && !err.is_retryable(),
+                    "{case}: {err:?}"
+                );
+                assert_eq!(calls, 1, "{case}");
+            }
+        }
     }
 }
