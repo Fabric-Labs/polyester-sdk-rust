@@ -2244,6 +2244,11 @@ impl OrdersService {
     /// [`crate::models::Order`] model as the order reads and, with the
     /// catalogs loaded, the same base quantity scale. The stream reconnects and resumes
     /// by itself and ends only on a terminal error.
+    ///
+    /// Reconnects wait a jittered backoff of 0.5 s doubling to 10 s, longer
+    /// when the server is at capacity: an upgrade or connect token refused
+    /// with `Retry-After` waits that delay (up to a day), and a connection
+    /// closed with 1013 (Try Again Later) waits at least 1 s.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,

@@ -701,7 +701,7 @@ impl Shared {
         .map_err(|_| Error::realtime("market stream connect timed out"))?
         .map_err(|e| match e {
             // A refused upgrade's answer: its status and the delay it asks
-            // for, which the next connection waits at least.
+            // for, which the next connection waits at least, up to a day.
             tokio_tungstenite::tungstenite::Error::Http(response) => Error::Realtime {
                 message: format!(
                     "market stream connect: the upgrade was refused (HTTP {})",

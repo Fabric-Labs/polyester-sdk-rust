@@ -2,7 +2,7 @@
 //!
 //! Every [`crate::tradews`] session and [`crate::marketstream`] stream
 //! reconnects on its own, with jittered backoff and at least the delay a
-//! refused upgrade asked for with `Retry-After`. When thousands of them drop
+//! refused upgrade asked for with `Retry-After`, up to a day. When thousands of them drop
 //! together, the jitter spreads their reconnects out but does not bound how
 //! many upgrades are in flight at once. A [`ReconnectLimiter`], created once and
 //! given to the config of every session that shares it, does.
@@ -27,8 +27,8 @@ use crate::errors::{Error, Result};
 ///
 /// Sessions waiting for a slot get one in the order they asked (first in,
 /// first out), so none starves. The wait for a slot comes after the session's
-/// own wait and is never counted toward it: a server's `Retry-After` is never
-/// shortened. Closing a session that waits for a slot ends the wait, and it
+/// own wait and is never counted toward it: a server's `Retry-After`, up to a
+/// day, is never shortened. Closing a session that waits for a slot ends the wait, and it
 /// makes no upgrade afterwards; dropping a `connect` future that waits does the
 /// same.
 ///

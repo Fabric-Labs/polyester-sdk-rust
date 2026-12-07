@@ -3364,7 +3364,7 @@ do not match its layout ends the connection with `TradeError::Frame`.
 A process that runs many trading sessions or market-data streams, such as one
 trading session per sub-account, can share one `ReconnectLimiter` among them.
 Each session reconnects on its own with jittered backoff and waits at least the
-`Retry-After` of a refused upgrade. When many sessions drop together, the jitter
+`Retry-After` of a refused upgrade, up to a day. When many sessions drop together, the jitter
 spreads their reconnects out but does not bound them. A shared limiter does: at
 most `max_concurrent_upgrades` upgrades of the sessions that share it are in
 flight at once, and the rest wait their turn.
@@ -3373,7 +3373,7 @@ flight at once, and the rest wait their turn.
   `Retry-After` wait have run out, and gives it back as soon as the upgrade
   ends: accepted, refused or timed out. It holds no slot while it waits to
   reconnect or while it is connected.
-- **`Retry-After` is never shortened.** The wait for a slot comes after the
+- **`Retry-After` is never shortened, up to a day.** The wait for a slot comes after the
   session's own wait and adds to it. `Event::Disconnected`'s `delay` is the
   session's own wait, without the time spent waiting for a slot.
 - **Fair.** Sessions waiting for a slot get one first in, first out, so none
@@ -3523,7 +3523,11 @@ higher `version`; equal versions are identical. Wait for `Ready` before
 relying on the stream: to combine it with an order read, read first, then
 subscribe, wait for `Ready`, and merge both by `version`. The stream reconnects with
 backoff, resumes from its last applied position, and takes a fresh snapshot
-when it cannot resume. If the server does not confirm a subscribe within 30 s, a
+when it cannot resume. The backoff is jittered, 0.5 s doubling to 10 s. A server
+at capacity gets longer: an upgrade or connect token refused with `Retry-After`
+(HTTP 503 at capacity, delta-seconds or an HTTP-date) waits that delay when it
+is longer than the backoff, up to a day, and a connection closed with 1013 (Try
+Again Later) waits at least 1 s. If the server does not confirm a subscribe within 30 s, a
 new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one reports it
 as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
 one server subscription.

@@ -135,12 +135,8 @@ fn is_real_unavailability(err: &ConnectError) -> bool {
 /// retry loop reads the delay here, from the one place the SDK keeps it:
 /// [`Error::retry_after`] of the mapped error.
 pub(crate) fn retry_wait(err: &ConnectError, fallback: Duration) -> Duration {
-    const MAX_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
     match Factory::map_error(err.clone()).retry_after() {
-        Some(seconds) => Duration::try_from_secs_f64(seconds)
-            .unwrap_or(MAX_WAIT)
-            .min(MAX_WAIT)
-            .max(fallback),
+        Some(seconds) => super::retry_clock::retry_after_wait(seconds).max(fallback),
         None => fallback,
     }
 }

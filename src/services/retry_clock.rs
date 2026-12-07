@@ -42,6 +42,18 @@ pub(crate) async fn sleep(wait: Duration) {
     tokio::time::sleep(wait).await;
 }
 
+/// The longest wait a `Retry-After` gets from a read's retry or a stream's
+/// reconnect: a day. A longer or unrepresentable delay waits this long.
+pub(crate) const MAX_RETRY_AFTER_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The wait for a `Retry-After` of `seconds` ([`crate::Error::retry_after`]),
+/// at most [`MAX_RETRY_AFTER_WAIT`].
+pub(crate) fn retry_after_wait(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds)
+        .unwrap_or(MAX_RETRY_AFTER_WAIT)
+        .min(MAX_RETRY_AFTER_WAIT)
+}
+
 /// The wall clock an HTTP-date `Retry-After` is counted from: the system's,
 /// or the one a test fixed for the current scope.
 pub(crate) fn wall_now() -> SystemTime {
