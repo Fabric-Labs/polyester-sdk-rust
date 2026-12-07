@@ -32,6 +32,14 @@ pub type OwnedDecideApprovalRequestView = ::buffa::view::OwnedView<
 pub type OwnedDecideApprovalResponseView = ::buffa::view::OwnedView<
     crate::proto::ai::v1::__buffa::view::DecideApprovalResponseView<'static>,
 >;
+///Shorthand for `OwnedView<SubmitUiToolResultRequestView<'static>>`.
+pub type OwnedSubmitUiToolResultRequestView = ::buffa::view::OwnedView<
+    crate::proto::ai::v1::__buffa::view::SubmitUiToolResultRequestView<'static>,
+>;
+///Shorthand for `OwnedView<SubmitUiToolResultResponseView<'static>>`.
+pub type OwnedSubmitUiToolResultResponseView = ::buffa::view::OwnedView<
+    crate::proto::ai::v1::__buffa::view::SubmitUiToolResultResponseView<'static>,
+>;
 ///Shorthand for `OwnedView<ListConversationsRequestView<'static>>`.
 pub type OwnedListConversationsRequestView = ::buffa::view::OwnedView<
     crate::proto::ai::v1::__buffa::view::ListConversationsRequestView<'static>,
@@ -216,6 +224,26 @@ for crate::proto::ai::v1::__buffa::view::DecideApprovalResponseView<'_> {
 impl ::connectrpc::Encodable<crate::proto::ai::v1::DecideApprovalResponse>
 for ::buffa::view::OwnedView<
     crate::proto::ai::v1::__buffa::view::DecideApprovalResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::ai::v1::SubmitUiToolResultResponse>
+for crate::proto::ai::v1::__buffa::view::SubmitUiToolResultResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::ai::v1::SubmitUiToolResultResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::ai::v1::__buffa::view::SubmitUiToolResultResponseView<'static>,
 > {
     fn encode(
         &self,
@@ -542,6 +570,15 @@ pub const ASSISTANT_SERVICE_DECIDE_APPROVAL_SPEC: ::connectrpc::Spec = ::connect
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `SubmitUiToolResult` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const ASSISTANT_SERVICE_SUBMIT_UI_TOOL_RESULT_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/ai.v1.AssistantService/SubmitUiToolResult",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `ListConversations` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -860,6 +897,42 @@ pub trait AssistantService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::ai::v1::DecideApprovalResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// SubmitUiToolResult records the result of a UI tool call the run asked the
+    /// caller's browser tab to run (UiToolRequested), and the run continues with
+    /// it. The result is recorded once: repeating the same result returns the
+    /// recorded status.
+    /// Errors:
+    /// - INVALID_ARGUMENT: malformed request; UI_TOOL_RESULT_TOO_LARGE for a
+    /// result over 24 KiB, which leaves the call waiting for a smaller one.
+    /// - NOT_FOUND: UI_TOOL_CALL_NOT_FOUND.
+    /// - FAILED_PRECONDITION: UI_TOOL_ALREADY_RESOLVED, with the call's status,
+    /// for another result or one that arrived after the call timed out or was
+    /// cancelled; UI_TOOL_SESSION_MISMATCH. Nothing is recorded.
+    /// - UNAVAILABLE, DEADLINE_EXCEEDED: SERVICE_UNAVAILABLE or an unknown
+    /// outcome; retry the same request.
+    /// - UNAUTHENTICATED: missing or invalid credentials.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn submit_ui_tool_result<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::ai::v1::SubmitUiToolResultRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::ai::v1::SubmitUiToolResultResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -1445,6 +1518,35 @@ impl<S: AssistantService> AssistantServiceExt for S {
                 },
             )
             .with_spec(ASSISTANT_SERVICE_DECIDE_APPROVAL_SPEC)
+            .route_view(
+                ASSISTANT_SERVICE_SERVICE_NAME,
+                "SubmitUiToolResult",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::ai::v1::__buffa::view::SubmitUiToolResultRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::ai::v1::SubmitUiToolResultRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.submit_ui_tool_result(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::ai::v1::SubmitUiToolResultResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(ASSISTANT_SERVICE_SUBMIT_UI_TOOL_RESULT_SPEC)
             .route_view_idempotent(
                 ASSISTANT_SERVICE_SERVICE_NAME,
                 "ListConversations",
@@ -1923,6 +2025,12 @@ impl<T: AssistantService> ::connectrpc::Dispatcher for AssistantServiceServer<T>
                         .with_spec(ASSISTANT_SERVICE_DECIDE_APPROVAL_SPEC),
                 )
             }
+            "SubmitUiToolResult" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(ASSISTANT_SERVICE_SUBMIT_UI_TOOL_RESULT_SPEC),
+                )
+            }
             "ListConversations" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
@@ -2077,6 +2185,27 @@ impl<T: AssistantService> ::connectrpc::Dispatcher for AssistantServiceServer<T>
                     svc.decide_approval(ctx, req)
                         .await?
                         .encode::<crate::proto::ai::v1::DecideApprovalResponse>(format)
+                })
+            }
+            "SubmitUiToolResult" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::ai::v1::SubmitUiToolResultRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::ai::v1::__buffa::view::SubmitUiToolResultRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::ai::v1::SubmitUiToolResultRequest,
+                    >::from_parts(&req, &body);
+                    svc.submit_ui_tool_result(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::ai::v1::SubmitUiToolResultResponse,
+                        >(format)
                 })
             }
             "ListConversations" => {
@@ -2641,6 +2770,51 @@ where
                 &self.config,
                 ASSISTANT_SERVICE_SERVICE_NAME,
                 "DecideApproval",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the SubmitUiToolResult RPC. Sends a request to /ai.v1.AssistantService/SubmitUiToolResult.
+    pub async fn submit_ui_tool_result(
+        &self,
+        request: crate::proto::ai::v1::SubmitUiToolResultRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::ai::v1::__buffa::view::SubmitUiToolResultResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.submit_ui_tool_result_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the SubmitUiToolResult RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn submit_ui_tool_result_with_options(
+        &self,
+        request: crate::proto::ai::v1::SubmitUiToolResultRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::ai::v1::__buffa::view::SubmitUiToolResultResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                ASSISTANT_SERVICE_SERVICE_NAME,
+                "SubmitUiToolResult",
                 request,
                 options,
             )

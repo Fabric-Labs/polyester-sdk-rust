@@ -9606,8 +9606,8 @@ pub struct ListTriggersRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub client_trigger_id: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Maximum number of triggers to return. Defaults to 100 when omitted;
-    /// maximum is 1000.
+    /// Max number of triggers to return (1-1000, default 100). 0 or omitted means
+    /// the default.
     ///
     /// Field 10: `limit`
     #[serde(
@@ -10181,8 +10181,8 @@ pub struct ListTriggerEventsRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub subaccount_id: ::core::option::Option<u64>,
-    /// Maximum number of events to return. Defaults to 100 when omitted; maximum
-    /// is 1000.
+    /// Max number of events to return (1-1000, default 100). 0 or omitted means
+    /// the default.
     ///
     /// Field 3: `limit`
     #[serde(
@@ -28340,8 +28340,8 @@ pub mod __buffa {
             ///
             /// Field 8: `client_trigger_id`
             pub client_trigger_id: ::core::option::Option<&'a str>,
-            /// Maximum number of triggers to return. Defaults to 100 when omitted;
-            /// maximum is 1000.
+            /// Max number of triggers to return (1-1000, default 100). 0 or omitted means
+            /// the default.
             ///
             /// Field 10: `limit`
             pub limit: u32,
@@ -28903,8 +28903,8 @@ pub mod __buffa {
             pub fn client_trigger_id(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().client_trigger_id
             }
-            /// Maximum number of triggers to return. Defaults to 100 when omitted;
-            /// maximum is 1000.
+            /// Max number of triggers to return (1-1000, default 100). 0 or omitted means
+            /// the default.
             ///
             /// Field 10: `limit`
             #[must_use]
@@ -29300,8 +29300,8 @@ pub mod __buffa {
             ///
             /// Field 2: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
-            /// Maximum number of events to return. Defaults to 100 when omitted; maximum
-            /// is 1000.
+            /// Max number of events to return (1-1000, default 100). 0 or omitted means
+            /// the default.
             ///
             /// Field 3: `limit`
             pub limit: u32,
@@ -29650,8 +29650,8 @@ pub mod __buffa {
             pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().subaccount_id
             }
-            /// Maximum number of events to return. Defaults to 100 when omitted; maximum
-            /// is 1000.
+            /// Max number of events to return (1-1000, default 100). 0 or omitted means
+            /// the default.
             ///
             /// Field 3: `limit`
             #[must_use]

@@ -497,3 +497,104 @@ fn flow_models_stay_eq() {
     assert_eq!(flow, flow.clone());
     assert_ne!(flow, LifecycleFlowSummary::default());
 }
+
+/// Every flow read keeps the Zipper request ID as the exact text sent, past
+/// 64 bits included; `"0"` is request zero, and an absent one (no request
+/// observed yet, or a flow without one) reads `None`.
+#[test]
+fn every_flow_read_keeps_the_zipper_request_id() {
+    const BEYOND_U64: &str = "340282366920938463463374607431768211455";
+    let summary = |id: Option<&str>| {
+        let mut view = open_withdraw_view();
+        view.zipper_request_id = id.map(str::to_owned);
+        view
+    };
+    let tx_match = |id: Option<&str>| FlowTxMatchView {
+        flow_id: "flow_m".into(),
+        zipper_request_id: id.map(str::to_owned),
+        ..Default::default()
+    };
+    for id in [Some(BEYOND_U64), Some("0"), Some("42"), None] {
+        let want = id.map(str::to_owned);
+        let reads: Vec<(&str, LifecycleFlowSummary)> = vec![
+            (
+                "ListFlows",
+                flows_list_from_proto(&ListFlowsResponse {
+                    flows: vec![summary(id)],
+                    ..Default::default()
+                })
+                .unwrap()
+                .flows
+                .remove(0),
+            ),
+            (
+                "GetFlowById",
+                flow_from_get_response(&GetFlowResponse {
+                    flow: detail(summary(id)).into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+            ),
+            (
+                "ListAccountFlows",
+                account_flows_list_from_proto(&ListAccountFlowsResponse {
+                    flows: vec![summary(id)],
+                    ..Default::default()
+                })
+                .unwrap()
+                .flows
+                .remove(0),
+            ),
+            (
+                "GetAccountFlow",
+                account_flow_from_get_response(&GetAccountFlowResponse {
+                    flow: detail(summary(id)).into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+            ),
+            (
+                "flow update",
+                flow_summary_from_bytes(&summary(id).encode_to_vec()).unwrap(),
+            ),
+            (
+                "flow detail update",
+                flow_detail_from_bytes(&detail(summary(id)).encode_to_vec()).unwrap(),
+            ),
+            (
+                "ListFlowsByTx",
+                flows_by_tx_list_from_proto(&ListFlowsByTxResponse {
+                    matches: vec![tx_match(id)],
+                    ..Default::default()
+                })
+                .unwrap()
+                .flows
+                .remove(0),
+            ),
+            (
+                "ListFlowsByTx (get)",
+                flow_from_get_by_tx_response(&ListFlowsByTxResponse {
+                    matches: vec![tx_match(id)],
+                    ..Default::default()
+                })
+                .unwrap()
+                .flows
+                .remove(0),
+            ),
+        ];
+        for (read, flow) in reads {
+            assert_eq!(flow.zipper_request_id, want, "{read}");
+        }
+    }
+    // The JSON answer names it `zipperRequestId`, a string.
+    let view: FlowSummaryView =
+        serde_json::from_str(&OPEN_WITHDRAW_JSON.replacen('{', r#"{"zipperRequestId": "0","#, 1))
+            .unwrap();
+    assert_eq!(
+        flow_summary_message_from_proto(&view)
+            .unwrap()
+            .zipper_request_id
+            .as_deref(),
+        Some("0")
+    );
+}

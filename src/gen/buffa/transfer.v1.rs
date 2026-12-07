@@ -4907,19 +4907,23 @@ pub enum DustAssetEligibility {
     DUST_ASSET_ELIGIBILITY_ELIGIBLE = 1i32,
     /// The asset is the conversion's target; it is never a source.
     DUST_ASSET_ELIGIBILITY_TARGET_ASSET = 2i32,
-    /// An open market accepts an order for the balance at the current index price:
-    /// sell it, or for an asset only quoted, spend it, instead.
+    /// The step-rounded balance meets an open market's minimum quantity and
+    /// notional for a Market Sell at its default slippage. This estimate uses
+    /// current index prices. The live order price may give a different minimum.
     DUST_ASSET_ELIGIBILITY_TRADABLE = 3i32,
     /// The balance is worth more than 10 USD.
     DUST_ASSET_ELIGIBILITY_ABOVE_VALUE_LIMIT = 4i32,
-    /// The asset, or the quote asset of a market it trades on, has no current
-    /// index price. A balance without a price is never valued at zero.
+    /// The source asset has no current USD index price. Its USD value is unset.
     DUST_ASSET_ELIGIBILITY_NO_PRICE = 5i32,
     /// The asset is not convertible.
     DUST_ASSET_ELIGIBILITY_UNSUPPORTED_ASSET = 6i32,
     /// One conversion takes at most 20 balances, the highest-valued first; this
-    /// one waits for the next conversion.
+    /// one waits for the next conversion. It is not a property of the balance:
+    /// a quote's source_asset_ids can select it.
     DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT = 7i32,
+    /// The account has no available Trading balance of the asset. Only a refusal
+    /// of a quote's source_asset_ids names it; balance lists never hold it.
+    DUST_ASSET_ELIGIBILITY_NO_BALANCE = 8i32,
 }
 impl DustAssetEligibility {
     ///Idiomatic alias for [`Self::DUST_ASSET_ELIGIBILITY_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -4946,6 +4950,9 @@ impl DustAssetEligibility {
     ///Idiomatic alias for [`Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SourceLimit: Self = Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT;
+    ///Idiomatic alias for [`Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NoBalance: Self = Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE;
 }
 impl ::core::default::Default for DustAssetEligibility {
     fn default() -> Self {
@@ -5066,6 +5073,7 @@ impl ::buffa::Enumeration for DustAssetEligibility {
             7i32 => {
                 ::core::option::Option::Some(Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT)
             }
+            8i32 => ::core::option::Option::Some(Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE),
             _ => ::core::option::Option::None,
         }
     }
@@ -5091,6 +5099,9 @@ impl ::buffa::Enumeration for DustAssetEligibility {
             }
             Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT => {
                 "DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT"
+            }
+            Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE => {
+                "DUST_ASSET_ELIGIBILITY_NO_BALANCE"
             }
         }
     }
@@ -5124,6 +5135,9 @@ impl ::buffa::Enumeration for DustAssetEligibility {
             "DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT" => {
                 ::core::option::Option::Some(Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT)
             }
+            "DUST_ASSET_ELIGIBILITY_NO_BALANCE" => {
+                ::core::option::Option::Some(Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -5137,6 +5151,7 @@ impl ::buffa::Enumeration for DustAssetEligibility {
             Self::DUST_ASSET_ELIGIBILITY_NO_PRICE,
             Self::DUST_ASSET_ELIGIBILITY_UNSUPPORTED_ASSET,
             Self::DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT,
+            Self::DUST_ASSET_ELIGIBILITY_NO_BALANCE,
         ]
     }
 }
@@ -5346,8 +5361,8 @@ pub struct DustBalance {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub eligibility: ::buffa::EnumValue<DustAssetEligibility>,
-    /// The balance's USD value in 18-decimal fixed point, rounded down. Unset when
-    /// the asset has no current price.
+    /// The balance's USD value in 18-decimal fixed point, rounded down. Set for
+    /// every asset with a current USD index price, including the target.
     ///
     /// Field 4: `usd_value_e18`
     #[serde(
@@ -6924,6 +6939,22 @@ pub struct QuoteDustConversionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub target_asset_id: u32,
+    /// Optional asset ids of the balances to convert: at most 20 distinct
+    /// positive ids. Empty means every eligible balance, the highest-valued 20
+    /// first. Each selected balance is judged by the same rules as without a
+    /// selection, except the 20-balance limit, which applies to the selection
+    /// itself: a balance listed DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT can be
+    /// selected. Each selected balance must be eligible; otherwise the quote is
+    /// refused with DUST_NOT_ELIGIBLE, naming every selected id that is not.
+    ///
+    /// Field 3: `source_asset_ids`
+    #[serde(
+        rename = "sourceAssetIds",
+        alias = "source_asset_ids",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub source_asset_ids: ::buffa::alloc::vec::Vec<u32>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6933,6 +6964,7 @@ impl ::core::fmt::Debug for QuoteDustConversionRequest {
         f.debug_struct("QuoteDustConversionRequest")
             .field("subaccount_id", &self.subaccount_id)
             .field("target_asset_id", &self.target_asset_id)
+            .field("source_asset_ids", &self.source_asset_ids)
             .finish()
     }
 }
@@ -6969,6 +7001,15 @@ impl ::buffa::Message for QuoteDustConversionRequest {
                 += 1u32
                     + ::buffa::types::uint32_encoded_len(self.target_asset_id) as u32;
         }
+        if !self.source_asset_ids.is_empty() {
+            let payload: u32 = self
+                .source_asset_ids
+                .iter()
+                .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6984,6 +7025,17 @@ impl ::buffa::Message for QuoteDustConversionRequest {
         }
         if self.target_asset_id != 0u32 {
             ::buffa::types::put_uint32_field(2u32, self.target_asset_id, buf);
+        }
+        if !self.source_asset_ids.is_empty() {
+            let payload: u32 = self
+                .source_asset_ids
+                .iter()
+                .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(3u32, payload, buf);
+            for &v in &self.source_asset_ids {
+                ::buffa::types::encode_uint32(v, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7012,6 +7064,37 @@ impl ::buffa::Message for QuoteDustConversionRequest {
                 )?;
                 self.target_asset_id = ::buffa::types::decode_uint32(buf)?;
             }
+            3u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.source_asset_ids.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.source_asset_ids
+                            .push(::buffa::types::decode_uint32(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.source_asset_ids.push(::buffa::types::decode_uint32(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7022,6 +7105,7 @@ impl ::buffa::Message for QuoteDustConversionRequest {
     fn clear(&mut self) {
         self.subaccount_id = 0u64;
         self.target_asset_id = 0u32;
+        self.source_asset_ids.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7120,7 +7204,8 @@ pub struct QuoteDustConversionResponse {
     )]
     pub payout_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
     /// Every nonzero available Trading balance, sources and others, in asset id
-    /// order.
+    /// order. With source_asset_ids, only the selected balances: every one a
+    /// source.
     ///
     /// Field 7: `balances`
     #[serde(
@@ -7720,6 +7805,335 @@ pub const __CREATE_DUST_CONVERSION_RESPONSE_JSON_ANY: ::buffa::type_registry::Js
     type_url: "type.googleapis.com/transfer.v1.CreateDustConversionResponse",
     to_json: ::buffa::type_registry::any_to_json::<CreateDustConversionResponse>,
     from_json: ::buffa::type_registry::any_from_json::<CreateDustConversionResponse>,
+    is_wkt: false,
+};
+/// DustNotEligibleDetail explains a DUST_NOT_ELIGIBLE refusal of
+/// CreateDustConversion or QuoteDustConversion. ConnectRPC errors carry it
+/// beside ErrorDetail. REST continues to return the DUST_NOT_ELIGIBLE code in
+/// its problem response, unchanged.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DustNotEligibleDetail {
+    /// The quoted balances that no longer convert as dust or, for
+    /// QuoteDustConversion, the selected ones that do not, in ascending asset id
+    /// order. Empty when payout_rounds_to_zero is true.
+    ///
+    /// Field 1: `sources`
+    #[serde(
+        rename = "sources",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub sources: ::buffa::alloc::vec::Vec<DustIneligibleSource>,
+    /// True when every quoted balance still converts as dust but their payout,
+    /// less the fee, rounds down to zero in the target asset's quantity
+    /// precision. Always false for QuoteDustConversion.
+    ///
+    /// Field 2: `payout_rounds_to_zero`
+    #[serde(
+        rename = "payoutRoundsToZero",
+        alias = "payout_rounds_to_zero",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub payout_rounds_to_zero: bool,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DustNotEligibleDetail {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DustNotEligibleDetail")
+            .field("sources", &self.sources)
+            .field("payout_rounds_to_zero", &self.payout_rounds_to_zero)
+            .finish()
+    }
+}
+impl DustNotEligibleDetail {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustNotEligibleDetail";
+}
+::buffa::impl_default_instance!(DustNotEligibleDetail);
+impl ::buffa::MessageName for DustNotEligibleDetail {
+    const PACKAGE: &'static str = "transfer.v1";
+    const NAME: &'static str = "DustNotEligibleDetail";
+    const FULL_NAME: &'static str = "transfer.v1.DustNotEligibleDetail";
+    const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustNotEligibleDetail";
+}
+impl ::buffa::Message for DustNotEligibleDetail {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.sources {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.payout_rounds_to_zero {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.sources {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.payout_rounds_to_zero {
+            ::buffa::types::put_bool_field(2u32, self.payout_rounds_to_zero, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.sources.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.payout_rounds_to_zero = ::buffa::types::decode_bool(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.sources.clear();
+        self.payout_rounds_to_zero = false;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DustNotEligibleDetail {
+    const PROTO_FQN: &'static str = "transfer.v1.DustNotEligibleDetail";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DustNotEligibleDetail {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DUST_NOT_ELIGIBLE_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/transfer.v1.DustNotEligibleDetail",
+    to_json: ::buffa::type_registry::any_to_json::<DustNotEligibleDetail>,
+    from_json: ::buffa::type_registry::any_from_json::<DustNotEligibleDetail>,
+    is_wkt: false,
+};
+/// DustIneligibleSource is one quoted or selected balance that does not
+/// convert as dust.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DustIneligibleSource {
+    /// Canonical public unified asset id.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Why the balance does not convert, judged at current index prices: never
+    /// DUST_ASSET_ELIGIBILITY_ELIGIBLE or DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT.
+    ///
+    /// Field 2: `eligibility`
+    #[serde(
+        rename = "eligibility",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub eligibility: ::buffa::EnumValue<DustAssetEligibility>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DustIneligibleSource {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DustIneligibleSource")
+            .field("asset_id", &self.asset_id)
+            .field("eligibility", &self.eligibility)
+            .finish()
+    }
+}
+impl DustIneligibleSource {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustIneligibleSource";
+}
+::buffa::impl_default_instance!(DustIneligibleSource);
+impl ::buffa::MessageName for DustIneligibleSource {
+    const PACKAGE: &'static str = "transfer.v1";
+    const NAME: &'static str = "DustIneligibleSource";
+    const FULL_NAME: &'static str = "transfer.v1.DustIneligibleSource";
+    const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustIneligibleSource";
+}
+impl ::buffa::Message for DustIneligibleSource {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.eligibility.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        {
+            let val = self.eligibility.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.eligibility = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.eligibility = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DustIneligibleSource {
+    const PROTO_FQN: &'static str = "transfer.v1.DustIneligibleSource";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DustIneligibleSource {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DUST_INELIGIBLE_SOURCE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/transfer.v1.DustIneligibleSource",
+    to_json: ::buffa::type_registry::any_to_json::<DustIneligibleSource>,
+    from_json: ::buffa::type_registry::any_from_json::<DustIneligibleSource>,
     is_wkt: false,
 };
 /// GetDustConversionRequest reads one of the account's conversions.
@@ -14540,8 +14954,8 @@ pub mod __buffa {
             ///
             /// Field 3: `eligibility`
             pub eligibility: ::buffa::EnumValue<super::super::DustAssetEligibility>,
-            /// The balance's USD value in 18-decimal fixed point, rounded down. Unset when
-            /// the asset has no current price.
+            /// The balance's USD value in 18-decimal fixed point, rounded down. Set for
+            /// every asset with a current USD index price, including the target.
             ///
             /// Field 4: `usd_value_e18`
             pub usd_value_e18: ::buffa::MessageFieldView<
@@ -14945,8 +15359,8 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::DustAssetEligibility> {
                 self.0.reborrow().eligibility
             }
-            /// The balance's USD value in 18-decimal fixed point, rounded down. Unset when
-            /// the asset has no current price.
+            /// The balance's USD value in 18-decimal fixed point, rounded down. Set for
+            /// every asset with a current USD index price, including the target.
             ///
             /// Field 4: `usd_value_e18`
             #[must_use]
@@ -17586,6 +18000,16 @@ pub mod __buffa {
             ///
             /// Field 2: `target_asset_id`
             pub target_asset_id: u32,
+            /// Optional asset ids of the balances to convert: at most 20 distinct
+            /// positive ids. Empty means every eligible balance, the highest-valued 20
+            /// first. Each selected balance is judged by the same rules as without a
+            /// selection, except the 20-balance limit, which applies to the selection
+            /// itself: a balance listed DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT can be
+            /// selected. Each selected balance must be eligible; otherwise the quote is
+            /// refused with DUST_NOT_ELIGIBLE, naming every selected id that is not.
+            ///
+            /// Field 3: `source_asset_ids`
+            pub source_asset_ids: ::buffa::RepeatedView<'a, u32>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for QuoteDustConversionRequestView<'a> {
@@ -17633,6 +18057,31 @@ pub mod __buffa {
                         )?;
                         view.target_asset_id = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    3u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.source_asset_ids
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.source_asset_ids
+                                    .push(::buffa::types::decode_uint32(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.source_asset_ids
+                                .push(::buffa::types::decode_uint32(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -17664,6 +18113,7 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::QuoteDustConversionRequest {
                     subaccount_id: self.subaccount_id,
                     target_asset_id: self.target_asset_id,
+                    source_asset_ids: self.source_asset_ids.to_vec(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -17687,6 +18137,16 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.target_asset_id)
                                 as u32;
                 }
+                if !self.source_asset_ids.is_empty() {
+                    let payload: u32 = self
+                        .source_asset_ids
+                        .iter()
+                        .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -17703,6 +18163,17 @@ pub mod __buffa {
                 }
                 if self.target_asset_id != 0u32 {
                     ::buffa::types::put_uint32_field(2u32, self.target_asset_id, buf);
+                }
+                if !self.source_asset_ids.is_empty() {
+                    let payload: u32 = self
+                        .source_asset_ids
+                        .iter()
+                        .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(3u32, payload, buf);
+                    for &v in &self.source_asset_ids {
+                        ::buffa::types::encode_uint32(v, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17737,6 +18208,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "targetAssetId",
                             &::buffa::json_helpers::ProtoJson(&self.target_asset_id),
+                        )?;
+                }
+                if !self.source_asset_ids.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "sourceAssetIds",
+                            &::buffa::json_helpers::RepeatedJson(&self.source_asset_ids),
                         )?;
                 }
                 __map.end()
@@ -17854,6 +18332,19 @@ pub mod __buffa {
             pub fn target_asset_id(&self) -> u32 {
                 self.0.reborrow().target_asset_id
             }
+            /// Optional asset ids of the balances to convert: at most 20 distinct
+            /// positive ids. Empty means every eligible balance, the highest-valued 20
+            /// first. Each selected balance is judged by the same rules as without a
+            /// selection, except the 20-balance limit, which applies to the selection
+            /// itself: a balance listed DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT can be
+            /// selected. Each selected balance must be eligible; otherwise the quote is
+            /// refused with DUST_NOT_ELIGIBLE, naming every selected id that is not.
+            ///
+            /// Field 3: `source_asset_ids`
+            #[must_use]
+            pub fn source_asset_ids(&self) -> &::buffa::RepeatedView<'_, u32> {
+                &self.0.reborrow().source_asset_ids
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<QuoteDustConversionRequestView<'static>>,
@@ -17932,7 +18423,8 @@ pub mod __buffa {
                 >,
             >,
             /// Every nonzero available Trading balance, sources and others, in asset id
-            /// order.
+            /// order. With source_asset_ids, only the selected balances: every one a
+            /// source.
             ///
             /// Field 7: `balances`
             pub balances: ::buffa::RepeatedView<
@@ -18531,7 +19023,8 @@ pub mod __buffa {
                 &self.0.reborrow().payout_e18
             }
             /// Every nonzero available Trading balance, sources and others, in asset id
-            /// order.
+            /// order. With source_asset_ids, only the selected balances: every one a
+            /// source.
             ///
             /// Field 7: `balances`
             #[must_use]
@@ -19252,6 +19745,673 @@ pub mod __buffa {
             type ViewHandle = CreateDustConversionResponseOwnedView;
         }
         impl ::serde::Serialize for CreateDustConversionResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DustNotEligibleDetail explains a DUST_NOT_ELIGIBLE refusal of
+        /// CreateDustConversion or QuoteDustConversion. ConnectRPC errors carry it
+        /// beside ErrorDetail. REST continues to return the DUST_NOT_ELIGIBLE code in
+        /// its problem response, unchanged.
+        #[derive(Clone, Debug, Default)]
+        pub struct DustNotEligibleDetailView<'a> {
+            /// The quoted balances that no longer convert as dust or, for
+            /// QuoteDustConversion, the selected ones that do not, in ascending asset id
+            /// order. Empty when payout_rounds_to_zero is true.
+            ///
+            /// Field 1: `sources`
+            pub sources: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::DustIneligibleSourceView<'a>,
+            >,
+            /// True when every quoted balance still converts as dust but their payout,
+            /// less the fee, rounds down to zero in the target asset's quantity
+            /// precision. Always false for QuoteDustConversion.
+            ///
+            /// Field 2: `payout_rounds_to_zero`
+            pub payout_rounds_to_zero: bool,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DustNotEligibleDetailView<'a> {
+            type Owned = super::super::DustNotEligibleDetail;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.payout_rounds_to_zero = ::buffa::types::decode_bool(
+                            &mut cur,
+                        )?;
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.sources
+                            .push(
+                                <super::super::__buffa::view::DustIneligibleSourceView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DustNotEligibleDetail,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DustNotEligibleDetail,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DustNotEligibleDetail {
+                    sources: self
+                        .sources
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    payout_rounds_to_zero: self.payout_rounds_to_zero,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DustNotEligibleDetailView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.sources {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.payout_rounds_to_zero {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.sources {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.payout_rounds_to_zero {
+                    ::buffa::types::put_bool_field(
+                        2u32,
+                        self.payout_rounds_to_zero,
+                        buf,
+                    );
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DustNotEligibleDetailView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.sources.is_empty() {
+                    __map.serialize_entry("sources", &*self.sources)?;
+                }
+                if self.payout_rounds_to_zero {
+                    __map
+                        .serialize_entry(
+                            "payoutRoundsToZero",
+                            &self.payout_rounds_to_zero,
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DustNotEligibleDetailView<'a> {
+            const PACKAGE: &'static str = "transfer.v1";
+            const NAME: &'static str = "DustNotEligibleDetail";
+            const FULL_NAME: &'static str = "transfer.v1.DustNotEligibleDetail";
+            const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustNotEligibleDetail";
+        }
+        ::buffa::impl_default_view_instance!(DustNotEligibleDetailView);
+        ::buffa::impl_view_reborrow!(DustNotEligibleDetailView);
+        /** Self-contained, `'static` owned view of a `DustNotEligibleDetail` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DustNotEligibleDetailView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DustNotEligibleDetailView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DustNotEligibleDetailOwnedView(
+            ::buffa::OwnedView<DustNotEligibleDetailView<'static>>,
+        );
+        impl DustNotEligibleDetailOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustNotEligibleDetailOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustNotEligibleDetailOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DustNotEligibleDetail,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustNotEligibleDetailOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DustNotEligibleDetailView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DustNotEligibleDetailView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DustNotEligibleDetail,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The quoted balances that no longer convert as dust or, for
+            /// QuoteDustConversion, the selected ones that do not, in ascending asset id
+            /// order. Empty when payout_rounds_to_zero is true.
+            ///
+            /// Field 1: `sources`
+            #[must_use]
+            pub fn sources(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::DustIneligibleSourceView<'_>,
+            > {
+                &self.0.reborrow().sources
+            }
+            /// True when every quoted balance still converts as dust but their payout,
+            /// less the fee, rounds down to zero in the target asset's quantity
+            /// precision. Always false for QuoteDustConversion.
+            ///
+            /// Field 2: `payout_rounds_to_zero`
+            #[must_use]
+            pub fn payout_rounds_to_zero(&self) -> bool {
+                self.0.reborrow().payout_rounds_to_zero
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<DustNotEligibleDetailView<'static>>,
+        > for DustNotEligibleDetailOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<DustNotEligibleDetailView<'static>>,
+            ) -> Self {
+                DustNotEligibleDetailOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DustNotEligibleDetailOwnedView>
+        for ::buffa::OwnedView<DustNotEligibleDetailView<'static>> {
+            fn from(wrapper: DustNotEligibleDetailOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<DustNotEligibleDetailView<'static>>,
+        > for DustNotEligibleDetailOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DustNotEligibleDetailView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DustNotEligibleDetail {
+            type View<'a> = DustNotEligibleDetailView<'a>;
+            type ViewHandle = DustNotEligibleDetailOwnedView;
+        }
+        impl ::serde::Serialize for DustNotEligibleDetailOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DustIneligibleSource is one quoted or selected balance that does not
+        /// convert as dust.
+        #[derive(Clone, Debug, Default)]
+        pub struct DustIneligibleSourceView<'a> {
+            /// Canonical public unified asset id.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Why the balance does not convert, judged at current index prices: never
+            /// DUST_ASSET_ELIGIBILITY_ELIGIBLE or DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT.
+            ///
+            /// Field 2: `eligibility`
+            pub eligibility: ::buffa::EnumValue<super::super::DustAssetEligibility>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DustIneligibleSourceView<'a> {
+            type Owned = super::super::DustIneligibleSource;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.eligibility = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DustIneligibleSource,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DustIneligibleSource,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DustIneligibleSource {
+                    asset_id: self.asset_id,
+                    eligibility: self.eligibility,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DustIneligibleSourceView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.eligibility.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.eligibility.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DustIneligibleSourceView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.eligibility,
+                ) {
+                    __map.serialize_entry("eligibility", &self.eligibility)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DustIneligibleSourceView<'a> {
+            const PACKAGE: &'static str = "transfer.v1";
+            const NAME: &'static str = "DustIneligibleSource";
+            const FULL_NAME: &'static str = "transfer.v1.DustIneligibleSource";
+            const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.DustIneligibleSource";
+        }
+        ::buffa::impl_default_view_instance!(DustIneligibleSourceView);
+        ::buffa::impl_view_reborrow!(DustIneligibleSourceView);
+        /** Self-contained, `'static` owned view of a `DustIneligibleSource` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DustIneligibleSourceView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DustIneligibleSourceView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DustIneligibleSourceOwnedView(
+            ::buffa::OwnedView<DustIneligibleSourceView<'static>>,
+        );
+        impl DustIneligibleSourceOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustIneligibleSourceOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustIneligibleSourceOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DustIneligibleSource,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DustIneligibleSourceOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DustIneligibleSourceView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DustIneligibleSourceView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DustIneligibleSource,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Canonical public unified asset id.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Why the balance does not convert, judged at current index prices: never
+            /// DUST_ASSET_ELIGIBILITY_ELIGIBLE or DUST_ASSET_ELIGIBILITY_SOURCE_LIMIT.
+            ///
+            /// Field 2: `eligibility`
+            #[must_use]
+            pub fn eligibility(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::DustAssetEligibility> {
+                self.0.reborrow().eligibility
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DustIneligibleSourceView<'static>>>
+        for DustIneligibleSourceOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<DustIneligibleSourceView<'static>>,
+            ) -> Self {
+                DustIneligibleSourceOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DustIneligibleSourceOwnedView>
+        for ::buffa::OwnedView<DustIneligibleSourceView<'static>> {
+            fn from(wrapper: DustIneligibleSourceOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<DustIneligibleSourceView<'static>>,
+        > for DustIneligibleSourceOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DustIneligibleSourceView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DustIneligibleSource {
+            type View<'a> = DustIneligibleSourceView<'a>;
+            type ViewHandle = DustIneligibleSourceOwnedView;
+        }
+        impl ::serde::Serialize for DustIneligibleSourceOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -20750,6 +21910,8 @@ pub mod __buffa {
         reg.register_json_any(super::__QUOTE_DUST_CONVERSION_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__CREATE_DUST_CONVERSION_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CREATE_DUST_CONVERSION_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__DUST_NOT_ELIGIBLE_DETAIL_JSON_ANY);
+        reg.register_json_any(super::__DUST_INELIGIBLE_SOURCE_JSON_ANY);
         reg.register_json_any(super::__GET_DUST_CONVERSION_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_DUST_CONVERSION_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LIST_DUST_CONVERSIONS_REQUEST_JSON_ANY);
@@ -20852,6 +22014,14 @@ pub use self::__buffa::view::CreateDustConversionRequestOwnedView;
 pub use self::__buffa::view::CreateDustConversionResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::CreateDustConversionResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DustNotEligibleDetailView;
+#[doc(inline)]
+pub use self::__buffa::view::DustNotEligibleDetailOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DustIneligibleSourceView;
+#[doc(inline)]
+pub use self::__buffa::view::DustIneligibleSourceOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetDustConversionRequestView;
 #[doc(inline)]

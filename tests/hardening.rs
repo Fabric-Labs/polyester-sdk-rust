@@ -30,6 +30,8 @@ mod contract_1945423c;
 mod contract_74af7f3;
 #[path = "contract_8894e54/mod.rs"]
 mod contract_8894e54;
+#[path = "contract_b1e3b035/mod.rs"]
+mod contract_b1e3b035;
 #[path = "contract_e339360/mod.rs"]
 mod contract_e339360;
 #[path = "contract_ebbbeac/mod.rs"]

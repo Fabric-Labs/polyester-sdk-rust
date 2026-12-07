@@ -21,6 +21,7 @@ ai.v1.BalanceHistoryChart.account_id	not_required	reference to an account; 0 or 
 ai.v1.BalancesTable.account_id	not_required	reference to an account; 0 or empty where the contract allows
 ai.v1.CancelTriggerPreview.symbol_id	not_required	reference to a market
 ai.v1.CancelTriggerPreview.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
+ai.v1.ChoicesOffered.tool_call_id	not_required	reference to another object; 0 or empty when none
 ai.v1.Conversation.conversation_id	required	
 ai.v1.ConversationAccount.subaccount_id	not_required	reference to an account; 0 for the main account
 ai.v1.DepositAddressCard.account_id	not_required	reference to an account; 0 or empty where the contract allows
@@ -39,6 +40,7 @@ ai.v1.MessageImage.image_id	required
 ai.v1.OrderChange.order_id	not_required	reference to another order, trigger or batch; 0 when none
 ai.v1.OrderChangePreview.symbol_id	not_required	reference to a market
 ai.v1.OrderPreview.symbol_id	not_required	reference to a market
+ai.v1.OrderToCancel.client_order_id	not_required	client correlation ID; empty when none was supplied
 ai.v1.OrderToCancel.order_id	not_required	reference to another order, trigger or batch; 0 when none
 ai.v1.OrdersTable.account_id	not_required	reference to an account; 0 or empty where the contract allows
 ai.v1.PrepareAssistantKeysResponse.setup_id	required	
@@ -58,6 +60,10 @@ ai.v1.TransfersTable.account_id	not_required	reference to an account; 0 or empty
 ai.v1.TriggerChangePreview.symbol_id	not_required	reference to a market
 ai.v1.TriggerChangePreview.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
 ai.v1.TriggersTable.account_id	not_required	reference to an account; 0 or empty where the contract allows
+ai.v1.UiOpenDestination.destination_id	not_required	reference to a destination in the app; empty when none
+ai.v1.UiToolRequested.client_session_id	not_required	client correlation ID: the browser tab the call is for
+ai.v1.UiToolRequested.tool_call_id	required	
+ai.v1.UiToolResolved.tool_call_id	required	
 alerts.v1.PriceAlert.alert_id	required	
 alerts.v1.PriceAlert.symbol_id	not_required	reference to a market
 auth.v1.AccountScopeRef.root_account_id	not_required	reference to an account; 0 or empty where the contract allows
@@ -65,6 +71,9 @@ auth.v1.AccountScopeRef.subaccount_id	not_required	reference to an account; 0 or
 auth.v1.ActivityActor.account_id	not_required	reference to an account; absent for the system and an unauthenticated request
 auth.v1.ActivityActor.api_key_id	not_required	reference to an API key; set for an API key actor only
 auth.v1.ActivityApiKeyDetails.strategy_bot_id	not_required	optional reference; set only for a strategy bot key
+auth.v1.ActivityAutoWithdrawDestination.asset_id	not_required	reference to an asset
+auth.v1.ActivityAutoWithdrawDestination.destination_chain_id	not_required	reference to a chain
+auth.v1.ActivityAutoWithdrawRuleDetails.pause_asset_id	not_required	reference to an asset; 0 unless the rule paused for one asset
 auth.v1.ActivityBrokerAllowlistDetails.destination_chain_id	not_required	reference to a chain
 auth.v1.ActivityEvent.subaccount_id	not_required	reference to an account; 0 for the main account's own events
 auth.v1.ActivityIdChange.from_id	not_required	previous value of a changed reference; empty when none
@@ -82,6 +91,7 @@ auth.v1.ActivityItem.subaccount_id	not_required	the item's ID, one of the oneof;
 auth.v1.ActivityItem.subaccount_policy_id	not_required	the item's ID, one of the oneof; empty for an item with a name but no ID
 auth.v1.ActivityPolicyDetails.source_template_id	not_required	optional reference; 0 or empty means none
 auth.v1.ActivityPolicyDetails.strategy_bot_id	not_required	optional reference; 0 or empty means none
+auth.v1.ActivityWhitelistDetails.destination_chain_id	not_required	reference to a chain; 0 for an address that is not external
 auth.v1.AddressBookEntry.address_book_entry_id	required	
 auth.v1.AddressBookTag.tag_id	required	
 auth.v1.AddressBookTagSummary.tag_id	required	
@@ -157,8 +167,10 @@ chain.lifecycle.v1.FlowStepView.milestone_tx_chain_id	not_required	reference to 
 chain.lifecycle.v1.FlowStepView.polyester_chain_id	not_required	reference to a chain
 chain.lifecycle.v1.FlowSummaryView.flow_id	required	
 chain.lifecycle.v1.FlowSummaryView.polyester_chain_id	not_required	reference to a chain
+chain.lifecycle.v1.FlowSummaryView.zipper_request_id	not_required	reference to a Zipper request; absent before the request exists and for a flow without one, and "0" is request zero
 chain.lifecycle.v1.FlowTxMatchView.flow_id	required	
 chain.lifecycle.v1.FlowTxMatchView.polyester_chain_id	not_required	reference to a chain
+chain.lifecycle.v1.FlowTxMatchView.zipper_request_id	not_required	reference to a Zipper request; absent before the request exists and for a flow without one, and "0" is request zero
 chain.withdraw.v1.AutoWithdrawConversion.source_asset_id	not_required	reference to an asset
 chain.withdraw.v1.AutoWithdrawConversion.swap_id	not_required	reference to the swap; 0 when the asset was not converted
 chain.withdraw.v1.AutoWithdrawDestination.asset_id	not_required	reference to an asset
@@ -242,6 +254,12 @@ notifications.v1.AdminKeyActionNotice.admin_key_id	required
 notifications.v1.AdminKeyActionNotice.key_id	not_required	reference to another API key; 0 when the change has none
 notifications.v1.AdminKeyActionNotice.policy_id	not_required	reference to a policy; 0 when the change has none
 notifications.v1.AdminKeyActionNotice.subaccount_id	not_required	reference to an account; 0 when the change has none
+notifications.v1.AutoWithdrawNotice.account_id	not_required	reference to an account; 0 or empty where the contract allows
+notifications.v1.AutoWithdrawNotice.asset_id	not_required	reference to an asset
+notifications.v1.AutoWithdrawNotice.destination_chain_id	not_required	reference to a chain
+notifications.v1.AutoWithdrawNotice.rule_id	not_required	reference to another object; 0 or empty when none
+notifications.v1.AutoWithdrawNotice.run_id	not_required	reference to another object; 0 when the notice names no run
+notifications.v1.AutoWithdrawNotice.subaccount_id	not_required	reference to an account; 0 for the main account
 notifications.v1.BrokerAllowlistNotice.change_id	not_required	reference to another object; 0 or empty when none
 notifications.v1.BrokerAllowlistNotice.destination_chain_id	not_required	reference to a chain
 notifications.v1.BrokerAllowlistNotice.requested_by_account_id	not_required	reference to an account; 0 or empty where the contract allows
@@ -292,6 +310,7 @@ orders.v1.Order.order_id	required
 orders.v1.Order.symbol_id	not_required	reference to a market
 orders.v1.OrderLineage.id	required	
 orders.v1.OrderOrigin.parent_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.OrderOrigin.swap_id	not_required	reference to another object; set only for an order a Swap placed
 orders.v1.OrderOrigin.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderTransfer.asset_id	not_required	reference to an asset
 orders.v1.OrderTransfer.match_id	not_required	reference to a trade; absent for transfers of no trade
@@ -315,6 +334,8 @@ strategies.v1.Bot.strategy_id	not_required	reference to the strategy the bot was
 strategies.v1.Bot.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 strategies.v1.Bot.version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.BotFunding.subaccount_id	not_required	reference to an account; 0 for the main account
+strategies.v1.BotFundingChange.bot_id	not_required	reference to the bot the change funds
+strategies.v1.BotFundingChange.change_id	required	
 strategies.v1.BotFundsReturn.bot_id	not_required	reference to the bot
 strategies.v1.BotFundsReturn.return_id	required	
 strategies.v1.BotVersion.strategy_id	not_required	reference to the strategy the run was deployed from; 0 when the run has no linked strategy
@@ -330,6 +351,32 @@ strategies.v1.DeployStatus.bot_id	not_required	reference to the bot; 0 until it 
 strategies.v1.DeployStatus.proposal_id	required	
 strategies.v1.DeployStatus.subaccount_id	not_required	reference to an account; 0 until it exists
 strategies.v1.ExplainStrategyResponse.version_id	required	
+strategies.v1.FilmCause.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmCause.line_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmCause.other_line_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmChart.id	required	
+strategies.v1.FilmCloseUp.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmCloseUpScene.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmDecisionScene.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmLevel.chart_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmLevel.id	required	
+strategies.v1.FilmLevel.line_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmLine.chart_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmLine.id	required	
+strategies.v1.FilmMark.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmRuleScene.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmStep.id	required	
+strategies.v1.FilmStep.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmStep.placed_by_step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmStepAction.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmStretchScene.stretch_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTapeLevel.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTapeMoment.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTapeMoment.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTapeSnapshot.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTradeMomentScene.lead_step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmTradeMomentScene.step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmWatchScene.near_step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FlowEdge.from_node_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.FlowEdge.to_node_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.FlowNode.node_id	required	
@@ -343,6 +390,8 @@ strategies.v1.Strategy.strategy_id	required
 strategies.v1.StrategyBacktest.version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.StrategyBot.bot_id	required	
 strategies.v1.StrategyDuplicateOrigin.source_version_id	not_required	reference to another object; 0 or empty when none
+strategies.v1.StrategyFilm.film_id	not_required	set only on a READY film
+strategies.v1.StrategyFilm.version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.StrategyForkOrigin.listing_id	not_required	reference to the forked listing; 0 once the listing is not public
 strategies.v1.StrategyForkOrigin.source_version_id	not_required	reference to the copied version
 strategies.v1.StrategyListing.listing_id	required	
@@ -351,6 +400,7 @@ strategies.v1.StrategyNotes.strategy_id	required
 strategies.v1.StrategyOrigin.template_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.StrategyRevision.version_id	required	
 strategies.v1.StrategyTemplate.template_id	required	
+strategies.v1.StrategyTemplate.version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.VersionValidation.version_id	required	
 swap.quickswap.v1.AffiliateShare.account_id	not_required	reference to an account; 0 or empty where the contract allows
 swap.quickswap.v1.AffiliateVault.account_id	required	
@@ -389,6 +439,7 @@ swap.quickswap.v1.PayoutStep.destination_chain_id	not_required	reference to a ch
 swap.quickswap.v1.QuickSwap.refund_zipped_asset_id	not_required	reference to an asset
 swap.quickswap.v1.QuickSwap.swap_id	required	
 swap.quickswap.v1.QuickSwapQuote.intermediate_asset_id	not_required	reference to an asset
+swap.quickswap.v1.QuickSwapSummary.deposited_zipped_asset_id	not_required	reference to an asset; 0 while no deposit has been taken
 swap.quickswap.v1.QuickSwapSummary.swap_id	required	
 swap.quickswap.v1.QuickSwapTerms.destination_zipped_asset_id	not_required	reference to an asset
 swap.quickswap.v1.QuickSwapTerms.source_zipped_asset_id	not_required	reference to an asset

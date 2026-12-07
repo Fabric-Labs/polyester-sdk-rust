@@ -120,7 +120,13 @@ pub const PROFIT_AND_LOSS_SERVICE_GET_TRADING_STATISTICS_SPEC: ::connectrpc::Spe
 /// Every trade is valued with the USD price at its execution time. Deposits,
 /// withdrawals and transfers are never PnL: deposited coins have no known
 /// cost, and a transfer between the main account and its subaccounts carries
-/// its cost along.
+/// its cost along. A dust conversion is a sale of the converted balances.
+/// Its proceeds are the asset received plus the conversion's fee, valued at
+/// the received asset's USD price when the conversion completed and shared
+/// among the converted balances in proportion to their quoted values. Each
+/// balance realizes its share minus its average cost, the fee is a realized
+/// expense like a trade's, and the asset received has a known cost, its USD
+/// value.
 /// Figures follow settled trades and transfers within seconds; as_of says when
 /// they were last published. Every read needs the READ_PNL action, which every subaccount role and
 /// every subaccount's read floor include; an API key needs it in its policy.
