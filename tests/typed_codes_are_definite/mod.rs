@@ -789,3 +789,59 @@ async fn a_typed_detail_without_a_code_reads_as_a_connect_error_only() {
         }
     }
 }
+
+/// The content type of a ConnectRPC error is matched exactly, as the other
+/// SDKs match it: `application/json`, alone or with `charset=utf-8`. A body
+/// whose content type differs only in case (`application/json;
+/// charset=UTF-8`, `Application/JSON`) is no ConnectRPC error, so a typed
+/// detail in it, with no code of its own, proves nothing: it reads by its
+/// status alone, as an `application/problem+json` body does. At 400 an orders
+/// `ORDER_SEQUENCE_EXHAUSTED` detail is then an unknown outcome, not a
+/// refusal; at 401 and 403 an `ORDER_CREATE_OUTCOME_UNKNOWN` detail is a
+/// refused credential, not an unknown outcome.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connect_error_content_type_is_matched_exactly() {
+    let cases = [
+        (400, "ORDER_SEQUENCE_EXHAUSTED", false),
+        (401, "ORDER_SEQUENCE_EXHAUSTED", false),
+        (403, "ORDER_SEQUENCE_EXHAUSTED", false),
+        (401, "ORDER_CREATE_OUTCOME_UNKNOWN", true),
+        (403, "ORDER_CREATE_OUTCOME_UNKNOWN", true),
+    ];
+    for (status, code, unknown) in cases {
+        let body = json!({"details": [orders_detail(code)]}).to_string();
+        let expected = format!("ERROR_CODE_{code}");
+        for content_type in ["application/json", "application/json; charset=utf-8"] {
+            let case = format!("{status}/{code}/{content_type}");
+            let (err, calls) =
+                call(Op::CreateOrder, status, content_type, body.clone(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert_eq!(
+                reading(&err),
+                (Some(expected.as_str()), unknown, false),
+                "{case}: {err:?}"
+            );
+            assert_eq!(calls, 1, "{case}");
+        }
+        let (by_status, _) = call(Op::CreateOrder, status, PROBLEM, body.clone(), None).await;
+        let by_status = by_status.expect("a problem read by its status");
+        for content_type in ["application/json; charset=UTF-8", "Application/JSON"] {
+            let case = format!("{status}/{code}/{content_type}");
+            let (err, calls) =
+                call(Op::CreateOrder, status, content_type, body.clone(), None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            assert!(!matches!(err, Error::Api { .. }), "{case}: {err:?}");
+            assert_eq!(
+                std::mem::discriminant(&err),
+                std::mem::discriminant(&by_status),
+                "{case}: {err:?} / {by_status:?}"
+            );
+            assert_eq!(
+                (err.mutation_outcome_unknown(), err.is_retryable()),
+                (status == 400, false),
+                "{case}: {err:?}"
+            );
+            assert_eq!(calls, 1, "{case}");
+        }
+    }
+}

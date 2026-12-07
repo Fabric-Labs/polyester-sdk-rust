@@ -2498,8 +2498,9 @@ says to retry the code. An answer is read in one order, and the first step that 
 An outcome is also unknown when nothing proves it: transport failures, deadlines, a 504 with or
 without a code (apart from step 4), `unavailable` or `internal` without a typed code, a REST
 502 with no code or with a code its service defines, and, at a status other than 401 and 403, an
-error body with no code of its own whose content type is not `application/json` (such as a
-problem's `application/problem+json`): it reads by its status, whatever typed detail it carries. An `Error::Api` from a REST problem names the
+error body with no code of its own whose content type is not exactly `application/json` or
+`application/json; charset=utf-8`, case included (such as a problem's `application/problem+json`):
+it reads by its status, whatever typed detail it carries. An `Error::Api` from a REST problem names the
 service the request went to in its `metadata`, under `service`.
 
 Specific admission refusals such as `FEE_SCHEDULE_UNAVAILABLE`, `POLICY_UNAVAILABLE` and

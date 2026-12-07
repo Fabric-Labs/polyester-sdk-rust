@@ -541,8 +541,9 @@ enum BodyType {
     /// JSON or a problem (`application/problem+json`), but not with the
     /// exact content type a ConnectRPC error has.
     Json,
-    /// `application/json`, alone or with `charset=utf-8`: the only content
-    /// type the other SDKs decode a ConnectRPC error from.
+    /// `application/json`, alone or with `charset=utf-8`, exactly as written
+    /// here, case included: the only content type the other SDKs decode a
+    /// ConnectRPC error from.
     ConnectJson,
 }
 
@@ -563,16 +564,18 @@ fn inspected_failure<B>(response: &Response<B>) -> Option<BodyType> {
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .map(str::to_ascii_lowercase)
         .unwrap_or_default();
+    // The ConnectRPC content type is matched as sent, case included; JSON in
+    // any case.
+    let lowercase = content_type.to_ascii_lowercase();
     Some(
         if matches!(
-            content_type.as_str(),
+            content_type,
             "application/json" | "application/json; charset=utf-8"
         ) {
             BodyType::ConnectJson
-        } else if content_type.starts_with("application/json")
-            || content_type.starts_with("application/problem+json")
+        } else if lowercase.starts_with("application/json")
+            || lowercase.starts_with("application/problem+json")
         {
             BodyType::Json
         } else {
