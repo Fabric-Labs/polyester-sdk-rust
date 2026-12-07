@@ -707,6 +707,62 @@ fn classify_failed_response_inner(
             format!("HTTP {}: redirect not followed", status.as_u16()),
         ));
     }
+    // An orders resource limit the contract marks not retryable
+    // (`ORDER_SEQUENCE_EXHAUSTED`, `TRIGGER_LIMIT_EXCEEDED`, ...) is a
+    // definite refusal at every status when the orders or triggers service
+    // answers it: a REST problem's code, or the orders detail of a ConnectRPC
+    // deadline at a 504, which would otherwise read as an unknown outcome. A
+    // generic code that comes with it reads first.
+    let orders_call = path
+        .rsplit('/')
+        .nth(1)
+        .and_then(|service| service.rsplit_once('.'))
+        .is_some_and(|(package, _)| matches!(package, "orders.v1" | "triggers.v1"));
+    if orders_call
+        && !body_details
+            .iter()
+            .any(|detail| crate::errors::generic_outcome_unknown_code(detail).is_some())
+    {
+        let connect_body = code
+            .as_deref()
+            .is_some_and(|code| code.parse::<ErrorCode>().is_ok());
+        let final_detail = if connect_body {
+            (status == StatusCode::GATEWAY_TIMEOUT)
+                .then(|| {
+                    body_details
+                        .iter()
+                        .find(|detail| {
+                            detail.type_url.ends_with("orders.v1.ErrorDetail")
+                                && crate::errors::typed_detail_code(detail)
+                                    .is_some_and(|code| crate::errors::final_resource_code(&code))
+                        })
+                        .cloned()
+                })
+                .flatten()
+        } else {
+            code.as_deref()
+                .filter(|code| crate::errors::final_resource_code(code))
+                .and_then(|code| crate::errors::rest_code_detail(path, code))
+        };
+        if let Some(detail) = final_detail {
+            let message = parsed
+                .as_ref()
+                .and_then(|body| {
+                    [&body.detail, &body.title, &body.message]
+                        .into_iter()
+                        .flatten()
+                        .find(|message| !message.is_empty())
+                        .cloned()
+                })
+                .or_else(|| code.clone())
+                .unwrap_or_else(|| body_message.clone());
+            return Some(
+                ConnectError::new(ErrorCode::ResourceExhausted, message)
+                    .with_http_status(status)
+                    .with_detail(detail),
+            );
+        }
+    }
     // The HTTP status decides outcome certainty first. A 504 never proves a
     // refusal: the API answers it only where a write's outcome is unknown,
     // and an edge answers it for a request that may have reached the API. So
@@ -974,13 +1030,10 @@ fn classify_failed_response_inner(
         }
         // The typed detail the code stands for, when the service the path
         // names has an error code of that name: a 503 answer then reads as
-        // that service's ConnectRPC `unavailable` detail does. An orders
-        // resource limit without retry guidance keeps the unknown outcome a
-        // REST 503 always gave it.
-        let service_detail = (status == StatusCode::SERVICE_UNAVAILABLE
-            && !crate::errors::final_resource_code(&order_name))
-        .then(|| crate::errors::rest_code_detail(path, &code))
-        .flatten();
+        // that service's ConnectRPC `unavailable` detail does.
+        let service_detail = (status == StatusCode::SERVICE_UNAVAILABLE)
+            .then(|| crate::errors::rest_code_detail(path, &code))
+            .flatten();
         // A code in the contract's form that this SDK does not know yet is
         // still the server's own refusal at a 4xx other than 401 and 403: a
         // definite refusal that keeps the code as sent. At a 5xx it proves

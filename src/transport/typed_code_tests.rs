@@ -427,28 +427,6 @@ fn rest_retryable_code_is_retryable_only_from_its_own_service() {
     }
 }
 
-/// An orders resource limit without retry guidance, whose own status is 429,
-/// keeps the unknown outcome a REST 503 always gave it.
-#[test]
-fn rest_503_final_resource_limit_keeps_its_reading() {
-    for code in [
-        "ACCOUNT_RESERVATION_LIMIT_REACHED",
-        "QUICKSWAP_CAPACITY_REACHED",
-        "TRIGGER_FIRE_LIMIT_REACHED",
-        "TRIGGER_LIMIT_EXCEEDED",
-    ] {
-        for path in [CREATE_ORDER, CREATE_TRIGGER] {
-            let case = format!("{path} {code}");
-            let err = rest(503, code, path);
-            assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
-            assert!(
-                err.mutation_outcome_unknown() && !err.is_retryable(),
-                "{case}"
-            );
-        }
-    }
-}
-
 /// A REST problem with a generic code of the called service is an unknown
 /// outcome before any other reading, at any status: a 401 or 403 does not
 /// make it an authentication or permission refusal, a 501 not an
@@ -507,5 +485,169 @@ fn rest_claims_conflict_is_retryable_only_at_409() {
         let err = rest(status, "CONFLICT", CLAIMS);
         assert!(!err.mutation_outcome_unknown(), "{status}: {err:?}");
         assert_eq!(err.is_retryable(), retryable, "{status}: {err:?}");
+    }
+}
+
+const FINAL_RESOURCE_CODES: [&str; 5] = [
+    "ORDER_SEQUENCE_EXHAUSTED",
+    "TRIGGER_FIRE_LIMIT_REACHED",
+    "QUICKSWAP_CAPACITY_REACHED",
+    "ACCOUNT_RESERVATION_LIMIT_REACHED",
+    "TRIGGER_LIMIT_EXCEEDED",
+];
+
+/// The orders resource limits the contract marks not retryable are a
+/// definite `Error::Api` that is not retryable at every REST status, when the
+/// orders or triggers service answers. From another service they are codes
+/// it does not define: a definite refusal at a 4xx, an unknown outcome at a
+/// 5xx.
+#[test]
+fn rest_final_resource_limits_are_definite_from_orders() {
+    for code in FINAL_RESOURCE_CODES {
+        let want = format!("ERROR_CODE_{code}");
+        for path in [CREATE_ORDER, CREATE_TRIGGER, GET_TRIGGER] {
+            for status in [
+                400, 401, 403, 404, 409, 412, 422, 429, 500, 501, 502, 503, 504,
+            ] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(
+                    matches!(&err, Error::Api { code, .. } if *code == want),
+                    "{case}: {err:?}"
+                );
+                assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+                assert!(!err.is_retryable(), "{case}: {err:?}");
+            }
+        }
+        for path in [WITHDRAW, TRANSFER] {
+            for status in [400, 409, 429] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+                assert!(!err.is_retryable(), "{case}: {err:?}");
+            }
+            for status in [500, 501, 503, 504] {
+                let case = format!("{status} {path} {code}");
+                let err = rest(status, code, path);
+                assert!(err.mutation_outcome_unknown(), "{case}: {err:?}");
+                assert!(!err.is_retryable(), "{case}: {err:?}");
+            }
+        }
+    }
+}
+
+/// A ConnectRPC answer whose orders detail names one of those limits is the
+/// same definite `Error::Api` under every ConnectRPC code, a deadline at a
+/// 504 included, unless a generic code comes with it.
+#[test]
+fn connect_final_resource_limits_are_definite_under_every_code() {
+    use base64::Engine as _;
+    for code in FINAL_RESOURCE_CODES {
+        let want = format!("ERROR_CODE_{code}");
+        let value = base64::engine::general_purpose::STANDARD.encode(
+            crate::proto::orders::v1::ErrorDetail {
+                code: crate::proto::orders::v1::ErrorCode::from_proto_name(&want)
+                    .expect(code)
+                    .into(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        for connect in [
+            "canceled",
+            "unknown",
+            "invalid_argument",
+            "deadline_exceeded",
+            "not_found",
+            "already_exists",
+            "permission_denied",
+            "resource_exhausted",
+            "failed_precondition",
+            "aborted",
+            "out_of_range",
+            "unimplemented",
+            "internal",
+            "unavailable",
+            "data_loss",
+            "unauthenticated",
+        ] {
+            let connect_code: ErrorCode = connect.parse().expect(connect);
+            let mapped = map_connect_error(answered(
+                ConnectError::new(connect_code, "refused").with_detail(orders(code)),
+                connect_code_http_status(connect_code),
+            ));
+            let case = format!("{connect} {code}");
+            assert!(
+                matches!(&mapped, Error::Api { code, .. } if *code == want),
+                "{case}: {mapped:?}"
+            );
+            assert!(
+                !mapped.mutation_outcome_unknown() && !mapped.is_retryable(),
+                "{case}"
+            );
+        }
+        // A deadline answered at 504 through the transport.
+        let body = serde_json::json!({
+            "code": "deadline_exceeded",
+            "message": "m",
+            "details": [{"type": "orders.v1.ErrorDetail", "value": value}],
+        })
+        .to_string();
+        let err = classify_failed_response(
+            StatusCode::GATEWAY_TIMEOUT,
+            true,
+            body.as_bytes(),
+            CREATE_ORDER,
+        )
+        .expect("classified");
+        let mapped = map_connect_error(answered(err, 504));
+        assert!(
+            matches!(&mapped, Error::Api { code, .. } if *code == want),
+            "504 {code}: {mapped:?}"
+        );
+        assert!(
+            !mapped.mutation_outcome_unknown() && !mapped.is_retryable(),
+            "504 {code}"
+        );
+    }
+    // A generic code still reads first.
+    let mapped = map_connect_error(answered(
+        ConnectError::new(ErrorCode::ResourceExhausted, "refused")
+            .with_detail(orders("TRIGGER_LIMIT_EXCEEDED"))
+            .with_detail(orders("UNAVAILABLE")),
+        429,
+    ));
+    assert!(
+        mapped.mutation_outcome_unknown() && !mapped.is_retryable(),
+        "{mapped:?}"
+    );
+}
+
+fn connect_code_http_status(code: ErrorCode) -> u16 {
+    ConnectError::new(code, "").http_status().as_u16()
+}
+
+/// A code the called service defines, in a REST 409 problem, is a definite
+/// refusal that is not retryable, unless the contract marks it retryable:
+/// only the claims service's `CONFLICT`.
+#[test]
+fn rest_409_typed_code_is_definite_and_final() {
+    for (path, code, retryable) in [
+        (CREATE_ORDER, "RATE_LIMIT_EXCEEDED", false),
+        (CREATE_ORDER, "SYSTEM_RATE_LIMITED", false),
+        (CREATE_ORDER, "OVERLOADED", false),
+        (CREATE_ORDER, "ACCOUNT_REPAIRING", false),
+        (CREATE_TRIGGER, "REQUEST_DEADLINE_EXCEEDED", false),
+        (WITHDRAW, "RATE_LIMIT_EXCEEDED", false),
+        (TRANSFER, "RATE_LIMIT_EXCEEDED", false),
+        (DUST, "DUST_BUSY", false),
+        (ALERTS, "PRICE_UNAVAILABLE", false),
+        (CLAIMS, "CLAIM_TEMPORARILY_UNAVAILABLE", false),
+        (CLAIMS, "CONFLICT", true),
+    ] {
+        let case = format!("409 {path} {code}");
+        let err = rest(409, code, path);
+        assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+        assert_eq!(err.is_retryable(), retryable, "{case}: {err:?}");
     }
 }

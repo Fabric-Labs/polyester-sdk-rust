@@ -1336,7 +1336,7 @@ async fn trigger_activation_price_not_modifiable_is_final_on_both_transports() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
     on_backoff_clock(async {
-    let bodies: [Body; 10] = [
+    let bodies: [Body; 9] = [
         (
             "rate-limit",
             PROBLEM,
@@ -1365,11 +1365,9 @@ async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
             r#"{"code":"AUTH_TEMPORARILY_UNAVAILABLE"}"#,
         ),
         ("skew", PROBLEM, r#"{"code":"TIMESTAMP_SKEW"}"#),
-        (
-            "sequence",
-            PROBLEM,
-            r#"{"code":"ORDER_SEQUENCE_EXHAUSTED"}"#,
-        ),
+        // ORDER_SEQUENCE_EXHAUSTED, an orders resource limit the contract
+        // marks not retryable, is a definite refusal at every status,
+        // a 504 included.
         (
             "connect-resource-exhausted",
             JSON,

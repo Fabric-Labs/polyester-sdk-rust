@@ -634,3 +634,104 @@ fn claims_conflict_is_retryable_only_as_aborted() {
         assert_eq!(err.is_retryable(), retryable, "{status:?}: {err:?}");
     }
 }
+
+/// A code this SDK names, answered as `aborted` (HTTP 409), is a definite
+/// refusal that is not retryable, whichever service answers, unless the
+/// contract marks it retryable: only the claims service's `CONFLICT`. A code
+/// newer than this SDK under `aborted`, such as a bot pause's ID mismatch,
+/// reads the same.
+#[test]
+fn aborted_typed_code_is_definite_and_final() {
+    use crate::proto::polyester::ratelimit::v1::RateLimitDetail as Backoff;
+    let hinted = |code: &str| {
+        let detail = OrderErrorDetail {
+            code: OrderErrorCode::from_proto_name(code).expect(code).into(),
+            rate_limit: Some(Backoff {
+                retry_after_ms: Some(1250),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        ErrorDetail::from_message("orders.v1.ErrorDetail", &detail)
+    };
+    let cases = [
+        (
+            "orders RATE_LIMIT_EXCEEDED",
+            orders("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+        ),
+        (
+            "orders SYSTEM_RATE_LIMITED",
+            orders("ERROR_CODE_SYSTEM_RATE_LIMITED"),
+        ),
+        ("orders OVERLOADED", orders("ERROR_CODE_OVERLOADED")),
+        (
+            "orders ACCOUNT_REPAIRING",
+            orders("ERROR_CODE_ACCOUNT_REPAIRING"),
+        ),
+        (
+            "orders REQUEST_DEADLINE_EXCEEDED",
+            orders("ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"),
+        ),
+        ("orders NOT_FOUND hinted", hinted("ERROR_CODE_NOT_FOUND")),
+        (
+            "orders PAIR_BACKLOGGED",
+            orders("ERROR_CODE_PAIR_BACKLOGGED"),
+        ),
+        (
+            "withdraw RATE_LIMIT_EXCEEDED",
+            withdraw("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+        ),
+        (
+            "transfer RATE_LIMIT_EXCEEDED",
+            transfer("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+        ),
+        ("transfer DUST_BUSY", transfer("ERROR_CODE_DUST_BUSY")),
+        ("alerts PRICE_UNAVAILABLE", alerts("PRICE_UNAVAILABLE")),
+        ("alerts SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
+        (
+            "claims RATE_LIMIT_EXCEEDED",
+            claims("ERROR_CODE_RATE_LIMIT_EXCEEDED"),
+        ),
+        (
+            "claims CLAIM_TEMPORARILY_UNAVAILABLE",
+            claims("ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE"),
+        ),
+        (
+            "strategies DRAFT_REVISION_CONFLICT",
+            strategies("DRAFT_REVISION_CONFLICT"),
+        ),
+        ("ai IDEMPOTENCY_CONFLICT", ai("IDEMPOTENCY_CONFLICT")),
+        ("swap IDEMPOTENCY_CONFLICT", swap("IDEMPOTENCY_CONFLICT")),
+        (
+            "notifications NOTIFICATION_NOT_FOUND",
+            notifications("NOTIFICATION_NOT_FOUND"),
+        ),
+        (
+            "market overview NOT_FOUND",
+            market_overview("ERROR_CODE_NOT_FOUND"),
+        ),
+        (
+            "profile PROFILE_FIELD_TOO_LONG",
+            profile("PROFILE_FIELD_TOO_LONG"),
+        ),
+        (
+            "strategies unknown number",
+            unknown_number("strategies.v1.ErrorDetail"),
+        ),
+        (
+            "orders unknown number",
+            unknown_number("orders.v1.ErrorDetail"),
+        ),
+    ];
+    for (case, detail) in cases {
+        let err = map(ErrorCode::Aborted, detail);
+        assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");
+        assert!(!err.is_retryable(), "{case}: {err:?}");
+    }
+    let err = map(ErrorCode::Aborted, claims("ERROR_CODE_CONFLICT"));
+    assert!(
+        !err.mutation_outcome_unknown() && err.is_retryable(),
+        "{err:?}"
+    );
+}

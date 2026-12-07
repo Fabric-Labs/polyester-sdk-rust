@@ -703,8 +703,9 @@ pub mod alert_codes {
     pub const PRICE_UNAVAILABLE: &str = "PRICE_UNAVAILABLE";
     /// "A required service is temporarily unavailable; retry the same
     /// request." Answered with HTTP 503 (ConnectRPC `unavailable`), its own
-    /// status, nothing changed and it is retryable. Answered with any other
-    /// status, the outcome of a create, update or cancel is unknown
+    /// status, nothing changed and it is retryable. Answered as `aborted`
+    /// (HTTP 409) it is a definite refusal. Answered with any other status,
+    /// the outcome of a create, update or cancel is unknown
     /// ([`super::Error::mutation_outcome_unknown`]): send it again with the
     /// same idempotency key (cancel is idempotent), or read the alerts back.
     pub const SERVICE_UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
@@ -1230,7 +1231,7 @@ fn names_code(set: &[(&str, &str)], service: &str, code: &str) -> bool {
 
 /// The code of `detail` when it is one of [`GENERIC_OUTCOME_UNKNOWN_CODES`]
 /// for the service whose `ErrorDetail` it is.
-fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<String> {
+pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<String> {
     let package = detail
         .type_url
         .rsplit('/')
@@ -1815,6 +1816,13 @@ impl Error {
             // A code retryable by its contract is retryable only from the
             // service that defines it; trigger calls answer with the orders
             // codes.
+            // A typed code answered as `aborted` or a REST 409 is a definite
+            // refusal: only the claims service's CONFLICT is retryable there.
+            Self::Api { code, .. } if self.answer().is_some_and(|answer| answer.status == 409) => {
+                code == auth_codes::TEMPORARILY_UNAVAILABLE
+                    || (code == claim_codes::CONFLICT
+                        && self.api_metadata(SERVICE_METADATA) == Some(CLAIMS_SERVICE))
+            }
             Self::Api { code, .. } => {
                 code == auth_codes::TEMPORARILY_UNAVAILABLE
                     || ((code == order_codes::ACCOUNT_REPAIRING
@@ -1883,7 +1891,9 @@ impl Error {
             Self::Api { code, .. } => {
                 is_outcome_unknown_code(code)
                     || is_internal_error_code(code)
-                    || (code == alert_codes::SERVICE_UNAVAILABLE && !self.answered_unavailable())
+                    || (code == alert_codes::SERVICE_UNAVAILABLE
+                        && !self.answered_unavailable()
+                        && self.answer().is_none_or(|answer| answer.status != 409))
             }
             Self::JsonRpc { method, code, .. } => !is_jsonrpc_refusal_code(method, *code),
             Self::TradeSession(trade) => trade.mutation_outcome_unknown(),
@@ -2497,7 +2507,7 @@ fn claim_error(
         detail.code.to_i32(),
     );
     match detail.code.as_known() {
-        Some(ClaimErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED) => {
+        Some(ClaimErrorCode::ERROR_CODE_RATE_LIMIT_EXCEEDED) if status != 409 => {
             rate_limit_error(fallback_message, None, header_retry, Some(code))
         }
         Some(ClaimErrorCode::ERROR_CODE_PERMISSION_DENIED)
@@ -2957,6 +2967,9 @@ fn known_admission_refusal(code: &str) -> bool {
     )
 }
 
+/// Whether `code` is an orders resource limit the contract marks not
+/// retryable. Answered by the orders or triggers service, it is a definite
+/// refusal under every status.
 pub(crate) fn final_resource_code(code: &str) -> bool {
     matches!(
         code.trim_start_matches("ERROR_CODE_"),
@@ -3524,9 +3537,12 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
                 order_detail.code.as_known().map(|c| c.proto_name()),
                 order_detail.code.to_i32(),
             );
+            // A typed code answered as `aborted` (HTTP 409, over REST too) is a
+            // definite refusal, never a rate limit to retry.
             let is_rate_limit = (order_detail.rate_limit.is_set()
                 || retryable_resource_code(&code))
-                && !is_internal_error_code(&code);
+                && !is_internal_error_code(&code)
+                && status != 409;
             if is_rate_limit && !is_outcome_unknown_code(&code) && !final_resource_code(&code) {
                 let detail = order_detail
                     .rate_limit
@@ -3573,6 +3589,7 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             if err.code == ErrorCode::PermissionDenied
                 && order_detail.code.as_known().is_some()
                 && !is_internal_error_code(&code)
+                && !final_resource_code(&code)
             {
                 return Error::PermissionDenied {
                     message: if raw_message.is_empty() {
@@ -3632,7 +3649,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             if matches!(
                 withdraw_detail.code.as_known(),
                 Some(WithdrawErrorCode::RateLimitExceeded)
-            ) {
+            ) && status != 409
+            {
                 return rate_limit_error(fallback_message.clone(), None, header_retry, Some(code));
             }
             if let Some(typed) =
@@ -3737,7 +3755,8 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             if matches!(
                 transfer_detail.code.as_known(),
                 Some(TransferErrorCode::RateLimitExceeded)
-            ) {
+            ) && status != 409
+            {
                 return rate_limit_error(fallback_message.clone(), None, header_retry, Some(code));
             }
             // A missing grant (`ERROR_CODE_PERMISSION_DENIED`, or
