@@ -1242,7 +1242,7 @@ their `claims.v1.ErrorCode` in `Error::Api`'s `code`, listed in
 `errors::claim_codes`: `CLAIM_UNAVAILABLE` (no reward today),
 `SOCIAL_VERIFICATION_REQUIRED` (verify an X or Discord account first),
 `SUBACCOUNT_NOT_FOUND` and `SUBACCOUNT_INACTIVE` (the destination) and
-`CONFLICT` (retryable when answered with HTTP 409, ConnectRPC `aborted`). `CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is
+`CONFLICT` (retryable when answered as ConnectRPC `aborted` or a REST HTTP 409 problem). `CLAIM_TEMPORARILY_UNAVAILABLE` ("The claim reward is
 temporarily unavailable. Please try again later.") and
 `CLAIM_PAYOUT_UNAVAILABLE` ("Today's claim is kept and paid automatically once
 payouts resume.") are `Error::Api` refusals with a known outcome: nothing was

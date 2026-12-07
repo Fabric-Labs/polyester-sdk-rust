@@ -506,8 +506,6 @@ fn rest_claims_conflict_is_retryable_only_at_409() {
     for (status, retryable) in [(409, true), (400, false), (412, false)] {
         let err = rest(status, "CONFLICT", CLAIMS);
         assert!(!err.mutation_outcome_unknown(), "{status}: {err:?}");
-        // A REST claims refusal names the claims service, as daily claims do.
-        let err = err.with_claims_origin();
         assert_eq!(err.is_retryable(), retryable, "{status}: {err:?}");
     }
 }

@@ -751,9 +751,9 @@ pub mod claim_codes {
     pub const CLAIM_UNAVAILABLE: &str = "ERROR_CODE_CLAIM_UNAVAILABLE";
     /// "The request encountered concurrent claim activity. Retry the
     /// request." Retryable ([`super::Error::is_retryable`]) only when the
-    /// daily claims service answered it with HTTP 409 (ConnectRPC
-    /// `aborted`): withdraw and internal transfers use the same code for a
-    /// conflict with existing state.
+    /// daily claims service answered it as ConnectRPC `aborted` or as a REST
+    /// HTTP 409 problem: withdraw and internal transfers use the same code
+    /// for a conflict with existing state.
     pub const CONFLICT: &str = "ERROR_CODE_CONFLICT";
     /// The claim request was not permitted (an [`super::Error::PermissionDenied`]).
     pub const PERMISSION_DENIED: &str = "ERROR_CODE_PERMISSION_DENIED";
@@ -1798,8 +1798,9 @@ impl Error {
     /// `ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE` are not. Rate refusals (replay
     /// capacity included), timestamp skew, a request deadline exceeded before
     /// admission, account repairing, `AUTH_TEMPORARILY_UNAVAILABLE`, the
-    /// claims service's `ERROR_CODE_CONFLICT` answered with HTTP 409
-    /// (ConnectRPC `aborted`), its `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`,
+    /// claims service's `ERROR_CODE_CONFLICT` answered as ConnectRPC
+    /// `aborted` or a REST HTTP 409 problem, its
+    /// `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`,
     /// and the alert service's
     /// `PRICE_UNAVAILABLE` are retryable too.
     pub fn is_retryable(&self) -> bool {
@@ -2221,9 +2222,10 @@ impl Error {
         self.api_metadata(CLAIM_ID_METADATA)
     }
 
-    /// Marks an [`Error::Api`] as the claims service's refusal (metadata
-    /// `service` = `claims.v1.ClaimsService`), whatever transport carried
-    /// it, so its [`claim_codes::CONFLICT`] keeps the claims meaning.
+    /// Marks an [`Error::Api`] read from a claims detail as the claims
+    /// service's refusal (metadata `service` = `claims.v1.ClaimsService`), so
+    /// its [`claim_codes::CONFLICT`] keeps the claims meaning. A REST problem
+    /// names its service from the request path.
     pub(crate) fn with_claims_origin(self) -> Self {
         self.with_service(CLAIMS_SERVICE.to_owned())
     }
@@ -3681,15 +3683,23 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             };
         }
         if let Some(claim_detail) = decode_claim_error_detail(detail) {
-            return claim_error(
+            // "Retry the request." stands as the claims service's own
+            // ERROR_CODE_CONFLICT only as the contract answers it, `aborted`.
+            let conflict =
+                claim_detail.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CONFLICT);
+            let refusal = claim_error(
                 claim_detail,
                 err.code,
                 status,
                 raw_message,
                 fallback_message.clone(),
                 header_retry,
-            )
-            .with_claims_origin();
+            );
+            return if conflict && err.code != ErrorCode::Aborted {
+                refusal
+            } else {
+                refusal.with_claims_origin()
+            };
         }
         if let Some(ledger_detail) = decode_ledger_error_detail(detail) {
             let code = known_or_unknown_code(

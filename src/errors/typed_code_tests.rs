@@ -619,11 +619,13 @@ fn generic_code_reads_before_every_shortcut() {
 }
 
 /// The claims service's `ERROR_CODE_CONFLICT` ("Retry the request.") is
-/// retryable only as the contract answers it: `aborted`, HTTP 409.
+/// retryable only as the contract answers it, `aborted`: not as
+/// `already_exists`, though both are HTTP 409.
 #[test]
 fn claims_conflict_is_retryable_only_as_aborted() {
     for (status, retryable) in [
         (ErrorCode::Aborted, true),
+        (ErrorCode::AlreadyExists, false),
         (ErrorCode::FailedPrecondition, false),
         (ErrorCode::InvalidArgument, false),
     ] {
