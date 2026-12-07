@@ -575,6 +575,79 @@ async fn delivers_units_with_orders_removals_and_events() {
     assert_eq!(expect_snapshot(&mut late).await, vec![order(1, 2)]);
 }
 
+/// The self-trade prevention total of each order, by order ID.
+fn stp_totals(orders: &[Order]) -> Vec<(String, Option<i64>)> {
+    let mut totals: Vec<_> = orders
+        .iter()
+        .map(|o| (o.order_id.clone(), o.stp_reduced_quantity))
+        .collect();
+    totals.sort();
+    totals
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_stream_and_its_cached_view_keep_the_stp_reduced_quantity() {
+    let reduced = |id, version, total| ProtoOrder {
+        stp_reduced_quantity: total,
+        ..proto_order(id, version)
+    };
+    let mut harness = Harness::new();
+    let mut consumer = harness.connect(ACCOUNT);
+    let (mut server, _) = harness.accept("s1").await;
+    expect_connected(&mut consumer).await;
+
+    // A snapshot of an order reduced by 4 and one recorded before the total.
+    server.send("s1", 1, SnapshotBegin::default()).await;
+    server
+        .send(
+            "s1",
+            2,
+            SnapshotPage {
+                orders: vec![reduced(1, 1, Some(4)), reduced(2, 1, None)],
+                ..Default::default()
+            },
+        )
+        .await;
+    server
+        .send(
+            "s1",
+            3,
+            SnapshotEnd {
+                cursor: "c1".into(),
+                count: 2,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(
+        stp_totals(&expect_snapshot(&mut consumer).await),
+        vec![(format_uint64(1), Some(4)), (format_uint64(2), None)]
+    );
+
+    // A unit: order 1 reduced again, to 5 in total, and a new order with
+    // nothing removed.
+    let mut change = unit("c1", "c2", &[]);
+    change.orders = vec![reduced(1, 2, Some(5)), reduced(3, 1, Some(0))];
+    server.send("s1", 4, change).await;
+    assert_eq!(
+        stp_totals(&expect_unit(&mut consumer).await.orders),
+        vec![(format_uint64(1), Some(5)), (format_uint64(3), Some(0))]
+    );
+
+    // A consumer that joins now catches up on the cached view: absence stays
+    // unknown, never 0.
+    let mut late = harness.connect(ACCOUNT);
+    expect_connected(&mut late).await;
+    assert_eq!(
+        stp_totals(&expect_snapshot(&mut late).await),
+        vec![
+            (format_uint64(1), Some(5)),
+            (format_uint64(2), None),
+            (format_uint64(3), Some(0)),
+        ]
+    );
+}
+
 fn format_uint64(id: u64) -> String {
     crate::codecs::scalars::format_uint64_id(id)
 }

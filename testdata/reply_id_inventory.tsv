@@ -292,6 +292,7 @@ orders.v1.Order.order_id	required
 orders.v1.Order.symbol_id	not_required	reference to a market
 orders.v1.OrderLineage.id	required	
 orders.v1.OrderOrigin.parent_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.OrderOrigin.swap_id	not_required	reference to the owning Swap; absent unless scope is SWAP
 orders.v1.OrderOrigin.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderTransfer.asset_id	not_required	reference to an asset
 orders.v1.OrderTransfer.match_id	not_required	reference to a trade; absent for transfers of no trade

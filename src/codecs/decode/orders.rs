@@ -70,6 +70,10 @@ pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {
             msg.inherited_cum_qty_scaled,
             "Order.inherited_cum_qty_scaled",
         )?),
+        stp_reduced_quantity: msg
+            .stp_reduced_quantity
+            .map(|scaled| order_qty(scaled, "Order.stp_reduced_quantity").map(|_| scaled))
+            .transpose()?,
         price: decode_price_ticks(msg.price_ticks, None),
         avg_px: decode_price_ticks(msg.avg_price_ticks, None),
         avg_price_e18: u128_field(msg.avg_price_e18.as_option()),
@@ -168,6 +172,7 @@ fn order_origin_from_proto(msg: &ProtoOrderOrigin) -> Option<OrderOrigin> {
             .map(format_uint64_id)
             .unwrap_or_default(),
         child_seq: msg.child_seq,
+        swap_id: msg.swap_id.map(format_uint64_id).unwrap_or_default(),
     };
     (origin != OrderOrigin::default()).then_some(origin)
 }
@@ -2753,6 +2758,94 @@ mod tests {
         ]
     }
 
+    /// `stp_reduced_quantity` keeps its absence on every read: set, 0 and
+    /// absent read `Some(n)`, `Some(0)` and `None`, never 0 for absent, in
+    /// the binary and ConnectRPC JSON encodings alike.
+    #[test]
+    fn order_reads_keep_the_stp_reduced_quantity_and_its_absence() {
+        use crate::proto::orders::v1::CancelReason;
+        for (wire, want) in [(Some(4), Some(4)), (Some(0), Some(0)), (None, None)] {
+            let msg = ProtoOrder {
+                stp_reduced_quantity: wire,
+                ..canceled_unfilled(CancelReason::StpDecrement)
+            };
+            for (path, order) in order_read_paths(msg.clone()) {
+                assert_eq!(order.stp_reduced_quantity, want, "{path} {wire:?}");
+            }
+            let bytes = buffa::Message::encode_to_vec(&msg);
+            let back = <ProtoOrder as buffa::Message>::decode_from_slice(&bytes).unwrap();
+            assert_eq!(back.stp_reduced_quantity, wire);
+            assert_eq!(order_from_proto(&back).unwrap().stp_reduced_quantity, want);
+        }
+        // ConnectRPC JSON carries the int64 as a string; a present 0 is
+        // written, and history recorded before the total leaves the key out.
+        for (field, want) in [
+            (r#", "stpReducedQuantity": "4""#, Some(4)),
+            (r#", "stpReducedQuantity": "0""#, Some(0)),
+            ("", None),
+        ] {
+            let json = format!(r#"{{"orderId": "51", "symbolId": 3, "version": "2"{field}}}"#);
+            let msg: ProtoOrder = serde_json::from_str(&json).unwrap();
+            assert_eq!(
+                order_from_proto(&msg).unwrap().stp_reduced_quantity,
+                want,
+                "{json}"
+            );
+        }
+        // A negative total is refused, as a negative order quantity is.
+        let msg = ProtoOrder {
+            stp_reduced_quantity: Some(-1),
+            ..canceled_unfilled(CancelReason::StpDecrement)
+        };
+        match order_from_proto(&msg) {
+            Err(Error::ResponseContract { context, message }) => assert_eq!(
+                (context.as_str(), message.as_str()),
+                ("Order.stp_reduced_quantity", "negative quantity -1")
+            ),
+            other => panic!("want Error::ResponseContract, got {other:?}"),
+        }
+    }
+
+    /// An order placed for a Swap reads scope `swap` and the owning Swap's
+    /// ID on every read.
+    #[test]
+    fn order_reads_name_the_swap_that_placed_an_order() {
+        use crate::proto::orders::v1::{OrderOrigin as ProtoOrigin, OrderOriginScope};
+        let msg = ProtoOrder {
+            order_id: 12,
+            symbol_id: 1,
+            status: OrderStatus::Working.into(),
+            origin: Some(ProtoOrigin {
+                scope: OrderOriginScope::Swap.into(),
+                swap_id: Some(99),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        let want = Some(OrderOrigin {
+            scope: "swap".into(),
+            swap_id: format_uint64_id(99),
+            ..Default::default()
+        });
+        for (path, order) in order_read_paths(msg) {
+            assert_eq!(order.origin, want, "{path}");
+        }
+        // Any other origin has no Swap.
+        let direct = ProtoOrder {
+            origin: Some(ProtoOrigin {
+                scope: OrderOriginScope::Direct.into(),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            order_from_proto(&direct).unwrap().origin.unwrap().swap_id,
+            ""
+        );
+    }
+
     type ReadFields = (String, Option<OrderOrigin>, Option<i64>, Option<i64>, i32);
 
     fn read_fields(order: &Order) -> ReadFields {
@@ -2797,6 +2890,7 @@ mod tests {
                         trigger_id: format_uint64_id(77),
                         parent_order_id: String::new(),
                         child_seq: 3,
+                        swap_id: String::new(),
                     }),
                     None,
                     None,
@@ -2828,6 +2922,7 @@ mod tests {
                         trigger_id: format_uint64_id(79),
                         parent_order_id: String::new(),
                         child_seq: 4,
+                        swap_id: String::new(),
                     }),
                     None,
                     None,
@@ -2861,6 +2956,7 @@ mod tests {
                         trigger_id: format_uint64_id(78),
                         parent_order_id: format_uint64_id(10),
                         child_seq: 0,
+                        swap_id: String::new(),
                     }),
                     Some(50_000_000_000),
                     Some(2_500_000),

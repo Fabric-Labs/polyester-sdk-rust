@@ -73,6 +73,18 @@ pub struct Order {
     /// when it was accepted; zero for an original order. `cum_qty` minus
     /// this is what this generation executed itself.
     pub inherited_cum_qty: Option<Quantity>,
+    /// Base quantity self-trade prevention in `decrement` mode has removed
+    /// from this order, in total, at the pair's base quantity scale (scaled
+    /// by `base_quantity_scale`). `Some(0)` when nothing was removed. A
+    /// replacement starts again at 0 under its new order ID; an amend keeps
+    /// it. It includes the final reduction of an order a reduction ended
+    /// (`cancel_reason` `stp_decrement`). `None` means unknown, never 0: the
+    /// server leaves it out on order history recorded before it reported the
+    /// total, and never fills it in later. The trading WebSocket reports the
+    /// same total as [`crate::tradews::OrderUpdate::stp_reduced_qty`]. A
+    /// negative wire value fails the read with
+    /// [`crate::Error::ResponseContract`].
+    pub stp_reduced_quantity: Option<i64>,
     /// For a LIMIT order, its limit price. For a MARKET order, its protection
     /// price: the worst price it may fill at, whatever placed it (a direct
     /// market order, or the market order of a stop-loss, take-profit, attached
@@ -337,14 +349,16 @@ impl Order {
 
 /// How an order was created.
 ///
-/// `scope` is `direct`, `attached_risk`, `standalone_trigger` or `system`
+/// `scope` is `direct`, `attached_risk`, `standalone_trigger`, `system` or
+/// `swap`, an order placed for a Swap, a scheduled slice included
 /// (`UNKNOWN(<number>)` for a scope newer than this SDK). `trigger_type` names
 /// the trigger strategy that placed the order (`stop_loss`, `take_profit`,
 /// `trailing_stop`, `twap`, `ladder` or `pov`) and is empty for a direct
 /// order. `trigger_id` is that trigger, `parent_order_id` the parent order of
 /// an attached-risk child, and `child_seq` the child's sequence number in a
-/// multi-child strategy such as a TWAP or POV; each is empty or 0 when it
-/// does not apply.
+/// multi-child strategy such as a TWAP or POV; `swap_id` is the Swap that
+/// owns a `swap` order, set exactly when `scope` is `swap`. Each is empty or 0
+/// when it does not apply.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderOrigin {
     pub scope: String,
@@ -352,6 +366,7 @@ pub struct OrderOrigin {
     pub trigger_id: String,
     pub parent_order_id: String,
     pub child_seq: u32,
+    pub swap_id: String,
 }
 
 /// Stable replacement-chain identity. `id` is the first generation's public
