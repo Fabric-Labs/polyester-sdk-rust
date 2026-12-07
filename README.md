@@ -3245,7 +3245,8 @@ good-till-cancelled limit orders.
   as its idempotency identity. `Event::Disconnected` lists the correlation IDs
   a lost connection left unanswered.
 - **Events.** `Event::Order` (with `CancelReason`, including `CancelAllAfter`
-  and `CancelOnDisconnect`), `Event::Execution`, `Event::MarketResync`
+  and `CancelOnDisconnect`, and the self-trade prevention reduction below),
+  `Event::Execution`, `Event::MarketResync`
   (reconcile the pair through the Orders API) and
   `Event::BatchReplaceItemReject`: a batch-replace item admitted in its
   `BatchReplaceAck` and then refused when it applied (for example
@@ -3259,6 +3260,18 @@ good-till-cancelled limit orders.
   `#[non_exhaustive]`, so match them with a `_ =>` arm; the acks, refusals and
   event payloads the session decodes are `#[non_exhaustive]` structs, so
   destructure them with `..`.
+- **Self-trade prevention reductions.** An `OrderUpdate` carries
+  `stp_reduced_qty`, the base quantity self-trade prevention mode DECREMENT
+  has removed from the order so far (zero from its first event, never
+  decreasing; `None` when the server could not give the total), and
+  `working_reason`. A reduction that leaves the order working is a `Working`
+  event with `working_reason` `Some(WorkingReason::StpDecrement)`: its
+  `remaining_qty` fell, its `cumulative_qty` did not, and it is not the
+  account's own amend. A reduction that ends the order is a `Canceled` event
+  with `CancelReason::StpDecrement` and `working_reason` `None`; its
+  `stp_reduced_qty` includes that last reduction. An amend keeps the total and
+  a replacement starts again at zero. After missed events, read the order's
+  reduced quantity from the Orders API at its highest version.
 
 - **Concurrency.** `TradeSession::split` divides a session into a
   `TradeSender` and a `TradeEvents`, as a WebSocket stream splits into its
@@ -3352,8 +3365,9 @@ async fn quote(sender: &TradeSender, order: &PostOnlyOrder) -> polyester::Result
 # }
 ```
 
-The codecs are generated from the published schema with Real Logic's sbe-tool
-(`sbe/tradews-v<version>.xml`, schema id 7, pinned by `sbe/tradews.lock.json`;
+The codecs are generated from the schema with Real Logic's sbe-tool
+(`sbe/tradews-v<version>.xml`, schema id 7, version 51, pinned by
+`sbe/tradews.lock.json`, whose `source` says whether the schema is published;
 `scripts/generate_tradews_sbe.sh --check` regenerates and compares them). The
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes

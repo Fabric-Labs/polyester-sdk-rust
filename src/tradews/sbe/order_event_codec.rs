@@ -7,7 +7,7 @@ pub use super::SBE_SCHEMA_ID;
 pub use super::SBE_SCHEMA_VERSION;
 pub use super::SBE_SEMANTIC_VERSION;
 
-pub const SBE_BLOCK_LENGTH: u16 = 77;
+pub const SBE_BLOCK_LENGTH: u16 = 86;
 pub const SBE_TEMPLATE_ID: u16 = 25;
 
 pub mod encoder {
@@ -242,6 +242,28 @@ pub mod encoder {
             let offset = self.offset + 69;
             self.get_buf_mut().put_i64_at(offset, value);
         }
+
+        /// primitive field 'stpReducedQtyScaled'
+        /// - min value: -9223372036854775807
+        /// - max value: 9223372036854775807
+        /// - null value: -9223372036854775808_i64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 77
+        /// - encodedLength: 8
+        /// - version: 51
+        #[inline]
+        pub fn stp_reduced_qty_scaled(&mut self, value: i64) {
+            let offset = self.offset + 77;
+            self.get_buf_mut().put_i64_at(offset, value);
+        }
+
+        /// REQUIRED enum
+        #[inline]
+        pub fn working_reason(&mut self, value: working_reason::WorkingReason) {
+            let offset = self.offset + 85;
+            self.get_buf_mut().put_u8_at(offset, value as u8)
+        }
     }
 } // end encoder
 
@@ -432,6 +454,31 @@ pub mod decoder {
             }
 
             self.get_buf().get_i64_at(self.offset + 69)
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '-9223372036854775808_i64' }
+        #[inline]
+        pub fn stp_reduced_qty_scaled(&self) -> Option<i64> {
+            if self.acting_version() < 51 {
+                return None;
+            }
+
+            let value = self.get_buf().get_i64_at(self.offset + 77);
+            if value == -9223372036854775808_i64 {
+                None
+            } else {
+                Some(value)
+            }
+        }
+
+        /// REQUIRED enum
+        #[inline]
+        pub fn working_reason(&self) -> working_reason::WorkingReason {
+            if self.acting_version() < 51 {
+                return working_reason::WorkingReason::default();
+            }
+
+            self.get_buf().get_u8_at(self.offset + 85).into()
         }
     }
 } // end decoder

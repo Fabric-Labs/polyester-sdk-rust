@@ -15,13 +15,14 @@ use crate::tradews::sbe::{
     batch_replace_item_reject_codec, cancel_all_after_codec, cancel_all_listing_status,
     cancel_all_orders_codec, command_ack_codec, command_reject_codec, command_type,
     execution_event_codec, fee_asset, market_resync_codec, market_resync_reason, oco_ack_codec,
-    order_event_codec, order_status, reject_code, replace_action, side,
+    order_event_codec, order_status, reject_code, replace_action, side, working_reason,
 };
 use crate::tradews::{
     BatchCancelOrders, BatchCreateOrders, BatchReplaceOrders, BatchStatus, CancelAllAfterOptions,
     CancelAllListing, CancelAllOrders, CancelItem, CancelReason, CancelledOrder, Deadline,
     FeeAsset, ModifyBehavior, ModifyOrder, OcoAck, OcoCommand, OrderRef, OrderStatus,
     PostOnlyOrder, RejectCode, ReplaceAction, ReplaceItem, ResyncReason, Side, TradeError,
+    WorkingReason,
 };
 use crate::types::{Price, Quantity, QuantityDomain};
 
@@ -154,6 +155,7 @@ fn executions_and_order_events_decode_with_their_reasons() {
         (o.cancel_reason, o.reject_reason),
         (Some(CancelReason::CancelAllAfter), None)
     );
+    assert_eq!((o.stp_reduced_qty, o.working_reason), (Some(qty(0)), None));
     assert!(o.status.is_terminal());
 
     let Msg::Order(o) = decoded(6) else {
@@ -164,6 +166,136 @@ fn executions_and_order_events_decode_with_their_reasons() {
         (2, OrderStatus::Rejected, None)
     );
     assert_eq!(o.reject_reason, Some(RejectCode::POST_ONLY_CROSS));
+    assert_eq!((o.stp_reduced_qty, o.working_reason), (Some(qty(0)), None));
+}
+
+/// An `OrderEvent` of version 4 of `ORDER` as the generated encoder writes
+/// it, 1,000,000 ordered: `stp_reduced` is its `stpReducedQtyScaled`
+/// (`None` writes the null); `cancel` and `working` are its `cancelReason`
+/// and `workingReason`, written raw so a number this client does not name
+/// can be sent. No reject reason.
+fn order_event(
+    status: order_status::OrderStatus,
+    cancel: u8,
+    remaining: i64,
+    stp_reduced: Option<i64>,
+    working: u8,
+) -> Vec<u8> {
+    let mut buf = vec![0u8; HEADER + order_event_codec::SBE_BLOCK_LENGTH as usize];
+    let mut e = order_event_codec::OrderEventEncoder::default()
+        .wrap(WriteBuf::new(&mut buf), HEADER)
+        .header(0)
+        .parent()
+        .unwrap();
+    e.symbol_id(PAIR);
+    e.order_id(ORDER);
+    e.version(4);
+    e.status(status);
+    e.remaining_qty_scaled(remaining);
+    e.cumulative_qty_scaled(0);
+    e.event_ts_ns(ACK_NS);
+    e.gateway_ts_ns(GATEWAY_NS);
+    e.stp_reduced_qty_scaled(stp_reduced.unwrap_or(i64::MIN));
+    e.working_reason(working_reason::WorkingReason::NONE);
+    buf[HEADER + codec::ORDER_CANCEL_REASON] = cancel;
+    buf[HEADER + codec::ORDER_WORKING_REASON] = working;
+    buf
+}
+
+#[test]
+fn stp_decrement_reductions_decode_with_the_reduced_quantity() {
+    use order_status::OrderStatus as Wire;
+    let order = |frame: Vec<u8>| match codec::decode(&frame).unwrap() {
+        Msg::Order(o) => o,
+        other => panic!("not an order event: {other:?}"),
+    };
+    // A DECREMENT reduction that left the order working: 250,000 removed,
+    // nothing executed, told apart from an amend by its working reason.
+    let o = order(order_event(Wire::WORKING, 0, 750_000, Some(250_000), 19));
+    assert_eq!(
+        (o.order_id, o.version, o.status),
+        (ORDER, 4, OrderStatus::Working)
+    );
+    assert_eq!(
+        (o.remaining_qty, o.cumulative_qty, o.stp_reduced_qty),
+        (qty(750_000), qty(0), Some(qty(250_000)))
+    );
+    assert_eq!(
+        (o.working_reason, o.cancel_reason, o.reject_reason),
+        (Some(WorkingReason::StpDecrement), None, None)
+    );
+    // The reduction that ends the order is a CANCELED event whose working
+    // reason is NONE; its total includes that final reduction.
+    let o = order(order_event(Wire::CANCELED, 19, 0, Some(1_000_000), 0));
+    assert_eq!(
+        (o.status, o.cancel_reason, o.working_reason),
+        (
+            OrderStatus::Canceled,
+            Some(CancelReason::StpDecrement),
+            None
+        )
+    );
+    assert_eq!(o.stp_reduced_qty, Some(qty(1_000_000)));
+    // An amend of the account's own: zero reduced, no working reason.
+    let o = order(order_event(Wire::WORKING, 0, 900_000, Some(0), 0));
+    assert_eq!((o.stp_reduced_qty, o.working_reason), (Some(qty(0)), None));
+    // The null: the total is unavailable, which is not zero.
+    let o = order(order_event(Wire::WORKING, 0, 900_000, None, 0));
+    assert_eq!(o.stp_reduced_qty, None);
+    // A working reason this client does not name keeps its number.
+    let o = order(order_event(Wire::WORKING, 0, 900_000, Some(0), 42));
+    assert_eq!(o.working_reason, Some(WorkingReason::Unknown(42)));
+    assert_eq!(WorkingReason::Unknown(42).name(), "UNKNOWN(42)");
+    // A negative total is refused, as a negative remaining quantity is.
+    let negative = order_event(Wire::WORKING, 0, 900_000, Some(-1), 0);
+    assert!(frame_error(codec::decode(&negative)));
+    // What the handwritten layer reads is what the generated decoder reads.
+    let frame = order_event(Wire::WORKING, 0, 750_000, Some(250_000), 19);
+    let d = order_event_codec::OrderEventDecoder::default().header(
+        sbe::message_header_codec::MessageHeaderDecoder::default()
+            .wrap(sbe::ReadBuf::new(&frame), 0),
+        0,
+    );
+    assert_eq!(
+        (d.stp_reduced_qty_scaled(), d.working_reason()),
+        (Some(250_000), working_reason::WorkingReason::STP_DECREMENT)
+    );
+    // A version 51 header over version 50's shorter block is refused.
+    let mut short_block = frame.clone();
+    short_block[..2].copy_from_slice(&77u16.to_le_bytes());
+    short_block.truncate(HEADER + 77);
+    assert!(frame_error(codec::decode(&short_block)));
+}
+
+#[test]
+fn version_50_frames_are_refused_with_the_version_error() {
+    let v50 = |mut frame: Vec<u8>| {
+        frame[6..8].copy_from_slice(&50u16.to_le_bytes());
+        frame
+    };
+    // Every server frame, as the version 50 server sent it.
+    let mut frames = server();
+    // An OrderEvent in version 50's own layout: a 77-byte block without
+    // stpReducedQtyScaled and workingReason.
+    let mut order = server()[5].clone();
+    order[..2].copy_from_slice(&77u16.to_le_bytes());
+    order.truncate(HEADER + 77);
+    frames.push(order);
+    frames.push(unknown(33));
+    for frame in frames {
+        let got = codec::decode(&v50(frame));
+        assert!(
+            matches!(
+                got,
+                Err(Error::TradeSession(TradeError::Schema {
+                    schema_id: 7,
+                    version: 50
+                }))
+            ),
+            "{got:?}"
+        );
+    }
+    assert_eq!(codec::SCHEMA_VERSION, 51);
 }
 
 #[test]
@@ -863,6 +995,10 @@ fn raw_offsets_are_the_generated_codecs() {
         308
     );
     assert_eq!(f[HEADER + codec::ORDER_CANCEL_REASON], 21);
+    let f = generated!(order_event_codec::OrderEventEncoder, |e| {
+        e.working_reason(working_reason::WorkingReason::STP_DECREMENT);
+    });
+    assert_eq!(f[HEADER + codec::ORDER_WORKING_REASON], 19);
     let f = generated!(execution_event_codec::ExecutionEventEncoder, |e| {
         e.fee_asset(fee_asset::FeeAsset::BASE);
     });
@@ -1034,6 +1170,23 @@ fn named_codes_and_reasons_are_the_schemas() {
         "CANCEL_ON_DISCONNECT"
     );
     assert_eq!(CancelReason::from_raw(22), Some(CancelReason::Unknown(22)));
+
+    assert_eq!(WorkingReason::from_raw(0), None);
+    assert_eq!(
+        WorkingReason::from_raw(19),
+        Some(WorkingReason::StpDecrement)
+    );
+    assert_eq!(WorkingReason::StpDecrement.raw(), 19);
+    assert_eq!(
+        WorkingReason::StpDecrement.name(),
+        sbe::working_reason::WorkingReason::from(19).to_string()
+    );
+    assert_eq!(WorkingReason::StpDecrement.name(), "STP_DECREMENT");
+    assert_eq!(
+        WorkingReason::from_raw(20),
+        Some(WorkingReason::Unknown(20))
+    );
+    assert_eq!(WorkingReason::Unknown(20).raw(), 20);
 }
 
 fn validation(result: crate::errors::Result<Vec<u8>>) -> bool {

@@ -59,10 +59,11 @@ pub mod subscription_ack_codec;
 pub mod time_in_force;
 pub mod trigger_price_source;
 pub mod var_data_encoding_codec;
+pub mod working_reason;
 
 pub const SBE_SCHEMA_ID: u16 = 7;
-pub const SBE_SCHEMA_VERSION: u16 = 50;
-pub const SBE_SEMANTIC_VERSION: &str = "2.8.0";
+pub const SBE_SCHEMA_VERSION: u16 = 51;
+pub const SBE_SEMANTIC_VERSION: &str = "3.0.0";
 
 pub type SbeResult<T> = core::result::Result<T, SbeErr>;
 
