@@ -3514,7 +3514,7 @@ streams. Events arrive as `PrivateOrdersEvent`:
 | `Snapshot(orders)` | The account's full live view; replace local state with it |
 | `Unit(unit)` | One change: changed orders (complete), removed order IDs, and events (fills, cancels, rejections, command outcomes) |
 | `Ready` | The stream reached the account's read boundary: it reflects every acknowledgement and order read made before the subscription. Once per server subscription, so again after a reconnect |
-| `Stale(stale)` | `stale.stale` true: the view is temporarily not current, with a `reason` such as `view_behind`. For `order_unavailable` only the orders in `order_ids` are not current; the rest of the view is, and units keep arriving. A later report replaces the earlier one. `stale.stale` false: all of the view is current again |
+| `Stale(stale)` | `stale.stale` true: the view is temporarily not current, with a `reason` such as `view_behind`. For `order_unavailable` only the orders in `order_ids` are not current; the rest of the view is, and units keep arriving. A later report replaces the earlier one, and a reconnect keeps it: the view stays stale until the resumed subscription's `Ready` with no new report before it, or until the server reports the view current. `stale.stale` false: all of the view is current again. Each change is reported once |
 | `Disconnected` | The stream dropped; it resumes by itself unless an error ended it |
 | `Error(error)` | A stream error; a terminal one is followed by `Disconnected` and the end of the stream |
 

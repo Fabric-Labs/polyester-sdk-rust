@@ -41,7 +41,10 @@ pub enum PrivateOrdersEvent {
     /// that joins a ready stream gets it right after its catch-up snapshot.
     Ready,
     /// Some or all of the account's live view is temporarily not current, or
-    /// all of it is current again. The stream recovers by itself.
+    /// all of it is current again. Sent once per change. A reconnect or
+    /// resubscribe keeps the report: the view stays stale until the new
+    /// subscription's [`Self::Ready`] with no new report before it, or until
+    /// the server reports the view current. The stream recovers by itself.
     Stale(OrdersStale),
     /// The connection or subscription carrying the stream dropped. It resumes
     /// from the last applied position by itself unless an [`Self::Error`]
@@ -54,8 +57,9 @@ pub enum PrivateOrdersEvent {
 
 /// Freshness of an account's live order view.
 ///
-/// A later stale report replaces the earlier reason and order IDs. A report
-/// with `stale` false means the whole view is current again.
+/// A later stale report replaces the earlier reason and order IDs, also
+/// across a reconnect. A report with `stale` false means the whole view is
+/// current again, which a reconnect alone never implies.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrdersStale {
     pub stale: bool,
