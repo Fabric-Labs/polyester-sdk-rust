@@ -101,6 +101,8 @@ mod orders_lineage_filter;
 mod pov_triggers;
 #[path = "private_channel_names/mod.rs"]
 mod private_channel_names;
+#[path = "private_orders_capacity/mod.rs"]
+mod private_orders_capacity;
 #[path = "private_orders_stale/mod.rs"]
 mod private_orders_stale;
 #[path = "profit_and_loss/mod.rs"]

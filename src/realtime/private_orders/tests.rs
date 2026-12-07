@@ -15,9 +15,10 @@ use crate::proto::privatews::v1::{
     UnavailableReason, Unit, UnitEvent, order_event, resync_required, server_message::Frame,
 };
 use futures_util::Sink;
+use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::io::DuplexStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite;
 
@@ -32,6 +33,11 @@ struct FakeState {
     subscribe_error: Mutex<Option<Error>>,
     /// How the client's outgoing writes on the current socket behave.
     writes: Arc<Mutex<Writes>>,
+    /// HTTP answers that refuse the next upgrades, in order.
+    refusals: Mutex<VecDeque<String>>,
+    /// The wall clock an HTTP-date `Retry-After` of a refusal is read at.
+    #[cfg(feature = "test-util")]
+    wall_now: Mutex<Option<std::time::SystemTime>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,24 +114,45 @@ impl Transport for FakeTransport {
         let servers = self.0.servers.clone();
         let writes = self.0.writes.clone();
         *writes.lock().unwrap() = Writes::Pass;
-        Box::pin(async move {
-            let (client_io, server_io) = tokio::io::duplex(1 << 20);
+        let refusal = self.0.refusals.lock().unwrap().pop_front();
+        let open = async move {
+            let (client_io, mut server_io) = tokio::io::duplex(1 << 20);
             tokio::spawn(async move {
+                if let Some(answer) = refusal {
+                    // Read the upgrade request, then refuse it.
+                    let mut request = Vec::new();
+                    let mut buf = [0u8; 1024];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = server_io.read(&mut buf).await.expect("upgrade request");
+                        assert!(n > 0, "the client hung up before its request ended");
+                        request.extend_from_slice(&buf[..n]);
+                    }
+                    server_io.write_all(answer.as_bytes()).await.unwrap();
+                    return;
+                }
                 let ws = tokio_tungstenite::accept_async(server_io)
                     .await
                     .expect("server handshake");
                 let _ = servers.send(FakeServer { ws });
             });
+            // The live transport's mapping of a failed upgrade.
             let (ws, _) = tokio_tungstenite::client_async("ws://fake/v1/ws/private", client_io)
                 .await
-                .map_err(|e| Error::realtime(e.to_string()))?;
+                .map_err(|e| {
+                    crate::realtime::upgrade_error(format!("private WebSocket connect: {e}"), &e)
+                })?;
             let (sink, stream) = ws.split();
             let sink = ControlledSink {
                 inner: Box::pin(sink),
                 writes,
             };
             Ok((Box::pin(sink) as WsSink, Box::pin(stream) as WsStream))
-        })
+        };
+        #[cfg(feature = "test-util")]
+        if let Some(now) = *self.0.wall_now.lock().unwrap() {
+            return Box::pin(crate::services::retry_clock::wall::scope(now, open));
+        }
+        Box::pin(open)
     }
 }
 
@@ -283,6 +310,9 @@ impl Harness {
             subscribe_channels: Mutex::new(Vec::new()),
             subscribe_error: Mutex::new(None),
             writes: Arc::new(Mutex::new(Writes::Pass)),
+            refusals: Mutex::new(VecDeque::new()),
+            #[cfg(feature = "test-util")]
+            wall_now: Mutex::new(None),
         }));
         Self {
             streams: PrivateOrderStreams::new(max_queue),
@@ -315,6 +345,14 @@ impl Harness {
 
     fn connect_tokens(&self) -> usize {
         self.transport.0.connect_tokens.load(Ordering::SeqCst)
+    }
+
+    /// Refuses the next upgrade as a server at capacity does: HTTP 503 with
+    /// `Retry-After: retry_after`.
+    fn refuse_next_upgrade(&self, retry_after: &str) {
+        self.transport.0.refusals.lock().unwrap().push_back(format!(
+            "HTTP/1.1 503 Service Unavailable\r\nRetry-After: {retry_after}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ));
     }
 
     fn subscribe_channels(&self) -> Vec<String> {
@@ -1386,6 +1424,276 @@ fn reconnect_backoff_doubles_from_half_a_second_to_ten_seconds() {
             assert!((low..=high).contains(&delay), "attempt {attempt}: {delay}");
         }
     }
+}
+
+/// A jitter seed whose first backoff draw at `attempt` is `delay`.
+fn seed_drawing(attempt: u32, delay: Duration) -> u64 {
+    (1u64..)
+        .find(|seed| backoff(attempt, &mut seed.clone()) == delay)
+        .expect("a seed")
+}
+
+/// The lowest first reconnect backoff: the floor of 0.5 to 1 s.
+const LOWEST_FIRST_BACKOFF: Duration = Duration::from_millis(500);
+
+/// An actor with `ACCOUNT` subscribed and its first connect in flight, drawing
+/// its jitter from `seed`. Nothing runs it: a test drives its handlers.
+fn actor_with_seed(harness: &Harness, seed: u64) -> (Actor, mpsc::Receiver<PrivateOrdersEvent>) {
+    let (_commands_tx, commands_rx) = mpsc::unbounded_channel();
+    let mut actor = Actor::new(Arc::new(harness.transport.clone()), commands_rx);
+    actor.jitter = seed;
+    let (tx, rx) = mpsc::channel(8);
+    actor.on_command(Command::Add {
+        account: ACCOUNT,
+        consumer: Consumer {
+            id: 1,
+            tx,
+            ended: Arc::default(),
+            catch_up: false,
+        },
+    });
+    assert!(actor.connecting);
+    (actor, rx)
+}
+
+/// [`actor_with_seed`], connected and subscribed on socket 7.
+fn connected_actor_with_seed(
+    harness: &Harness,
+    seed: u64,
+) -> (Actor, mpsc::Receiver<PrivateOrdersEvent>) {
+    let (mut actor, rx) = actor_with_seed(harness, seed);
+    let (out, _) = mpsc::unbounded_channel();
+    actor.connecting = false;
+    actor.conn = Some(Connection {
+        id: 7,
+        out,
+        reader: tokio::spawn(std::future::pending()),
+        opened_at: Instant::now(),
+    });
+    let s = actor.subs.get_mut(&ACCOUNT).unwrap();
+    s.sub = "s1".into();
+    s.state = State::Connected;
+    s.cursor = "c1".into();
+    (actor, rx)
+}
+
+fn refused(retry_after: Option<f64>) -> Error {
+    Error::Realtime {
+        message: "private WebSocket connect: HTTP error: 503 Service Unavailable".into(),
+        answer: Some(Box::new(crate::errors::AnswerMeta {
+            status: 503,
+            retry_after,
+        })),
+    }
+}
+
+/// A server at capacity sheds a connection with 1013 (Try Again Later): the
+/// next connect waits at least a second, even when the backoff drew its lowest.
+#[tokio::test(start_paused = true)]
+async fn close_1013_waits_at_least_a_second_even_at_the_lowest_jitter() {
+    let harness = Harness::new();
+    let (mut actor, _rx) =
+        connected_actor_with_seed(&harness, seed_drawing(0, LOWEST_FIRST_BACKOFF));
+    let now = Instant::now();
+    actor.on_closed(7, 1013, "");
+    assert_eq!(actor.reconnect_at, Some(now + Duration::from_secs(1)));
+    assert_eq!(actor.subs[&ACCOUNT].cursor, "c1", "the cursor is kept");
+}
+
+/// A 1013 close never shortens a backoff that is already longer than a second.
+#[tokio::test(start_paused = true)]
+async fn close_1013_keeps_a_longer_backoff() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    let (mut actor, _rx) = connected_actor_with_seed(&harness, seed);
+    actor.reconnect_attempt = 2;
+    let want = backoff(2, &mut seed.clone());
+    assert!(want >= Duration::from_secs(2), "{want:?}");
+    let now = Instant::now();
+    actor.on_closed(7, 1013, "");
+    assert_eq!(actor.reconnect_at, Some(now + want));
+}
+
+/// Every other close keeps the backoff as it was: at the lowest jitter, the
+/// first reconnect follows half a second after the close.
+#[tokio::test(start_paused = true)]
+async fn other_closes_keep_the_plain_backoff() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    for code in [1000, 1001, 1006, 1011, 1012, HEARTBEAT_CLOSE_CODE, 4408] {
+        let (mut actor, _rx) = connected_actor_with_seed(&harness, seed);
+        let now = Instant::now();
+        actor.on_closed(7, code, "");
+        assert_eq!(
+            actor.reconnect_at,
+            Some(now + LOWEST_FIRST_BACKOFF),
+            "close {code}"
+        );
+    }
+}
+
+/// A refused connect waits for the longer of the backoff and the answer's
+/// `Retry-After`, whether the upgrade or its connect token was refused, and
+/// never more than a day, as a read's retry.
+#[tokio::test(start_paused = true)]
+async fn a_refused_connect_waits_for_its_retry_after_up_to_a_day() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    let day = Duration::from_secs(24 * 60 * 60);
+    let cases = [
+        (
+            "upgrade, 2 s",
+            OpenFailure::Socket(refused(Some(2.0))),
+            Duration::from_secs(2),
+        ),
+        (
+            "token, 5 s",
+            OpenFailure::Token(refused(Some(5.0))),
+            Duration::from_secs(5),
+        ),
+        (
+            "under the backoff",
+            OpenFailure::Socket(refused(Some(0.1))),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        (
+            "a date already passed",
+            OpenFailure::Socket(refused(Some(0.0))),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        (
+            "no Retry-After",
+            OpenFailure::Socket(refused(None)),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        (
+            "no answer",
+            OpenFailure::Socket(Error::realtime("reset")),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        (
+            "two days",
+            OpenFailure::Socket(refused(Some(172_800.0))),
+            day,
+        ),
+        ("absurd", OpenFailure::Socket(refused(Some(1e300))), day),
+    ];
+    for (name, failure, want) in cases {
+        let (mut actor, mut rx) = actor_with_seed(&harness, seed);
+        let now = Instant::now();
+        actor.on_internal(Internal::Opened {
+            generation: actor.generation,
+            result: Err(failure),
+        });
+        assert_eq!(actor.reconnect_at, Some(now + want), "{name}");
+        assert!(
+            matches!(rx.try_recv(), Ok(PrivateOrdersEvent::Error(_))),
+            "{name}: the refusal is reported"
+        );
+    }
+}
+
+/// An upgrade refused with HTTP 503 and `Retry-After: 2` is reported with its
+/// answer, and the next upgrade waits the 2 s: longer than any first backoff.
+#[tokio::test(start_paused = true)]
+async fn a_refused_upgrade_waits_for_its_retry_after() {
+    let mut harness = Harness::new();
+    harness.refuse_next_upgrade("2");
+    let started = Instant::now();
+    let mut consumer = harness.connect(ACCOUNT);
+    let error = expect_error(&mut consumer).await;
+    assert_eq!(error.answer().map(|answer| answer.status), Some(503));
+    assert_eq!(error.retry_after(), Some(2.0));
+    let (_server, request) = harness.accept("s1").await;
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_secs(2), "{waited:?}");
+    assert!(waited < Duration::from_millis(2_100), "{waited:?}");
+    assert_eq!(request.cursor, "");
+    expect_connected(&mut consumer).await;
+    assert_eq!(harness.connect_tokens(), 2);
+}
+
+/// An HTTP-date `Retry-After` on a refused upgrade is read against the wall
+/// clock: 3 s past it, the next upgrade waits 3 s.
+#[cfg(feature = "test-util")]
+#[tokio::test(start_paused = true)]
+async fn a_refused_upgrade_waits_for_its_http_date_retry_after() {
+    let mut harness = Harness::new();
+    // Sun, 06 Dec 2026 15:10:00 GMT.
+    *harness.transport.0.wall_now.lock().unwrap() =
+        Some(std::time::UNIX_EPOCH + Duration::from_secs(1_796_569_800));
+    harness.refuse_next_upgrade("Sun, 06 Dec 2026 15:10:03 GMT");
+    let started = Instant::now();
+    let mut consumer = harness.connect(ACCOUNT);
+    assert_eq!(expect_error(&mut consumer).await.retry_after(), Some(3.0));
+    let _ = harness.accept("s1").await;
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_secs(3), "{waited:?}");
+    assert!(waited < Duration::from_millis(3_100), "{waited:?}");
+    expect_connected(&mut consumer).await;
+}
+
+/// A 1013 close waits at least a second, then resumes as any reconnect does:
+/// a snapshot cut off by the close is discarded and taken again, and a stream
+/// with an applied view resumes from its cursor.
+#[tokio::test(start_paused = true)]
+async fn close_1013_reconnects_after_a_second_and_resumes() {
+    let mut harness = Harness::new();
+    let mut consumer = harness.connect(ACCOUNT);
+    let (mut server, _) = harness.accept("s1").await;
+    expect_connected(&mut consumer).await;
+    server.send("s1", 1, SnapshotBegin::default()).await;
+    server
+        .send(
+            "s1",
+            2,
+            SnapshotPage {
+                orders: vec![proto_order(1, 1)],
+                ..Default::default()
+            },
+        )
+        .await;
+    let closed = Instant::now();
+    server.close(1013).await;
+    expect_disconnected(&mut consumer).await;
+    let (mut server, request) = harness.accept("s2").await;
+    let waited = closed.elapsed();
+    assert!(waited >= Duration::from_secs(1), "{waited:?}");
+    assert!(waited <= Duration::from_millis(1_100), "{waited:?}");
+    assert_eq!(request.cursor, "", "nothing was applied to resume from");
+    expect_connected(&mut consumer).await;
+    let seq = server.snapshot("s2", 1, "c1", &[2]).await;
+    assert_eq!(expect_snapshot(&mut consumer).await, vec![order(2, 1)]);
+    server.send("s2", seq, unit("c1", "c2", &[2])).await;
+    expect_unit(&mut consumer).await;
+
+    // The second reconnect in a row backs off 1 to 2 s.
+    let closed = Instant::now();
+    server.close(1013).await;
+    expect_disconnected(&mut consumer).await;
+    let (_server, request) = harness.accept("s3").await;
+    let waited = closed.elapsed();
+    assert!(waited >= Duration::from_secs(1), "{waited:?}");
+    assert!(waited <= Duration::from_millis(2_100), "{waited:?}");
+    assert_eq!(request.cursor, "c2");
+    expect_connected(&mut consumer).await;
+}
+
+/// A plain close still reconnects after the first backoff, 0.5 to 1 s.
+#[tokio::test(start_paused = true)]
+async fn a_plain_close_reconnects_after_the_first_backoff() {
+    let mut harness = Harness::new();
+    let mut consumer = harness.connect(ACCOUNT);
+    let (mut server, _) = harness.accept("s1").await;
+    expect_connected(&mut consumer).await;
+    let closed = Instant::now();
+    server.close(1001).await;
+    expect_disconnected(&mut consumer).await;
+    let _ = harness.accept("s2").await;
+    let waited = closed.elapsed();
+    assert!(waited >= LOWEST_FIRST_BACKOFF, "{waited:?}");
+    assert!(waited <= Duration::from_secs(1), "{waited:?}");
+    expect_connected(&mut consumer).await;
 }
 
 /// Heartbeats keep the connection alive without answering a subscribe: a new

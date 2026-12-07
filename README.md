@@ -3523,7 +3523,11 @@ higher `version`; equal versions are identical. Wait for `Ready` before
 relying on the stream: to combine it with an order read, read first, then
 subscribe, wait for `Ready`, and merge both by `version`. The stream reconnects with
 backoff, resumes from its last applied position, and takes a fresh snapshot
-when it cannot resume. If the server does not confirm a subscribe within 30 s, a
+when it cannot resume. The backoff is jittered, 0.5 s doubling to 10 s. A server
+at capacity gets longer: an upgrade or connect token refused with `Retry-After`
+(HTTP 503 at capacity, delta-seconds or an HTTP-date) waits that delay when it
+is longer than the backoff, up to a day, and a connection closed with 1013 (Try
+Again Later) waits at least 1 s. If the server does not confirm a subscribe within 30 s, a
 new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one reports it
 as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
 one server subscription.

@@ -229,11 +229,11 @@ fn clear_subscription_error(state: &Arc<Mutex<SubscriptionErrorState>>) {
 /// How long a stream waits before its next connection: the backoff's delay,
 /// or longer when the answer behind `err`, such as a refused WebSocket
 /// upgrade, asked for more with `Retry-After` ([`crate::Error::retry_after`]).
-/// A server's `Retry-After` is never shortened; the backoff's ceiling applies
-/// to the backoff alone.
+/// The backoff's ceiling applies to the backoff alone: a server's
+/// `Retry-After` is waited in full, up to the day a read's retry waits at most.
 pub(crate) fn reconnect_wait(backoff: Duration, err: &crate::Error) -> Duration {
     match err.retry_after() {
-        Some(seconds) => backoff.max(Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)),
+        Some(seconds) => backoff.max(crate::services::retry_clock::retry_after_wait(seconds)),
         None => backoff,
     }
 }
@@ -449,6 +449,11 @@ impl Client {
     /// subscription, and a consumer that joins a running one first receives
     /// its current state. The stream reconnects and resumes from its last
     /// applied position by itself; it ends only on a terminal error.
+    ///
+    /// Reconnects wait a jittered backoff of 0.5 s doubling to 10 s, longer
+    /// when the server is at capacity: an upgrade or connect token refused
+    /// with `Retry-After` waits that delay (up to a day), and a connection
+    /// closed with 1013 (Try Again Later) waits at least 1 s.
     pub async fn subscribe_private_orders(
         &self,
         account_id: &str,
@@ -1924,10 +1929,16 @@ mod tests {
                 Duration::from_secs(45),
             ),
             (
+                "two days, past a day",
+                ms(300),
+                refused(172_800.0),
+                Duration::from_secs(86_400),
+            ),
+            (
                 "an absurd Retry-After",
                 ms(300),
                 refused(1e300),
-                Duration::MAX,
+                Duration::from_secs(86_400),
             ),
         ];
         for (name, backoff, err, want) in cases {

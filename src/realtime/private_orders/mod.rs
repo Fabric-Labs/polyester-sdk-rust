@@ -51,6 +51,10 @@ const SUBSCRIBE_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 /// A malformed frame (4400) and a rejected connect token (4403) recur on every reconnect.
 const TERMINAL_CLOSE_CODES: [u16; 2] = [4400, 4403];
 const HEARTBEAT_CLOSE_CODE: u16 = 4000;
+/// A server at capacity sheds a connection with 1013 (Try Again Later).
+const TRY_AGAIN_LATER_CLOSE_CODE: u16 = 1013;
+/// The least wait before connecting again after a 1013 close.
+const TRY_AGAIN_LATER_WAIT: Duration = Duration::from_secs(1);
 const ABNORMAL_CLOSE_CODE: u16 = 1006;
 
 use super::{BoxFuture, Transport, WsSink, WsStream};
@@ -689,8 +693,11 @@ impl Actor {
                         self.terminate_all(err);
                     }
                     Err(OpenFailure::Token(err) | OpenFailure::Socket(err)) => {
+                        // A refusal's Retry-After, such as a 503 upgrade at capacity,
+                        // outlasts a shorter backoff.
+                        let delay = super::reconnect_wait(self.next_backoff(), &err);
                         self.report_all(&err);
-                        self.schedule_reconnect();
+                        self.schedule_reconnect(delay);
                     }
                 }
             }
@@ -1290,7 +1297,11 @@ impl Actor {
             )));
             return;
         }
-        self.schedule_reconnect();
+        let mut delay = self.next_backoff();
+        if code == TRY_AGAIN_LATER_CLOSE_CODE {
+            delay = delay.max(TRY_AGAIN_LATER_WAIT);
+        }
+        self.schedule_reconnect(delay);
         // A close that reconnects is not an error.
         let accounts: Vec<u64> = self.subs.keys().copied().collect();
         for account in accounts {
@@ -1303,9 +1314,14 @@ impl Actor {
         }
     }
 
-    fn schedule_reconnect(&mut self) {
+    /// The reconnect backoff's next delay.
+    fn next_backoff(&mut self) -> Duration {
         let delay = backoff(self.reconnect_attempt, &mut self.jitter);
         self.reconnect_attempt += 1;
+        delay
+    }
+
+    fn schedule_reconnect(&mut self, delay: Duration) {
         self.reconnect_at = Some(Instant::now() + delay);
     }
 
