@@ -1328,6 +1328,18 @@ impl OrdersService {
     }
 
     /// Place an order. Quantity and price must be `Quantity` / `Price` wrappers.
+    ///
+    /// A disabled or halted pair answers `ERROR_CODE_PAIR_DISABLED` or
+    /// `ERROR_CODE_MARKET_HALTED` before any quote is looked at, and a market
+    /// order on a symbol the exchange does not list `ERROR_CODE_UNKNOWN_SYMBOL`,
+    /// before any quote code such as `ERROR_CODE_MARKET_PRICE_UNAVAILABLE`. An
+    /// order whose attached take-profit or stop-loss market exit has no
+    /// positive protection price at its trigger price is refused at creation
+    /// with `ERROR_CODE_MAX_SLIPPAGE_INVALID`. A market order, or a market
+    /// exit, with no slippage cap of its own is protected by its pair's
+    /// default for its side (`defaultMarketSlippageBpsBuy` or
+    /// `defaultMarketSlippageBpsSell` of the pair in
+    /// [`crate::services::MarketDataService::get_spot_config`]).
     pub async fn create(&self, params: CreateOrderParams) -> Result<OrderMutationResult> {
         self.ctx.wait_for_catalogs().await?;
         let market = self

@@ -184,7 +184,13 @@ impl Socket {
 
     /// A one-page snapshot as seq 1..=3, ending at `cursor`; returns the next seq.
     async fn snapshot(&mut self, sub: &str, cursor: &str, ids: &[u64]) -> u64 {
-        self.send(sub, 1, SnapshotBegin::default()).await;
+        self.snapshot_at(sub, 1, cursor, ids).await
+    }
+
+    /// A one-page snapshot from seq `first`, ending at `cursor`; returns the
+    /// next seq.
+    async fn snapshot_at(&mut self, sub: &str, first: u64, cursor: &str, ids: &[u64]) -> u64 {
+        self.send(sub, first, SnapshotBegin::default()).await;
         let page = SnapshotPage {
             orders: ids
                 .iter()
@@ -197,14 +203,14 @@ impl Socket {
                 .collect(),
             ..Default::default()
         };
-        self.send(sub, 2, page).await;
+        self.send(sub, first + 1, page).await;
         let end = SnapshotEnd {
             cursor: cursor.into(),
             count: ids.len() as u32,
             ..Default::default()
         };
-        self.send(sub, 3, end).await;
-        4
+        self.send(sub, first + 2, end).await;
+        first + 3
     }
 
     async fn close(&mut self, code: u16) {
@@ -414,5 +420,58 @@ async fn unavailable_then_available_without_a_reconnect() {
     assert_eq!(expect_stale(&mut orders).await, stale(&[9]));
     expect_ready(&mut orders).await;
     assert_eq!(expect_stale(&mut orders).await, OrdersStale::default());
+    expect_quiet(&mut orders).await;
+}
+
+/// Every Unavailable that applies when the server sends Ready arrives before
+/// it, wherever it falls: here before the snapshot of a fresh subscribe. The
+/// view is still stale at Ready, Ready clears nothing, and a consumer that
+/// joins later is told so.
+#[tokio::test]
+async fn an_unavailable_ahead_of_the_snapshot_keeps_the_view_stale_at_ready() {
+    let mut ws = PrivateWs::start().await;
+    let client = ws.client();
+    let mut orders = client.orders.subscribe(None).await.unwrap();
+    let (mut socket, request) = ws.accept().await;
+    socket.confirm(&request, "s1").await;
+    socket.send("s1", 1, order_unavailable(&[9])).await;
+    let seq = socket.snapshot_at("s1", 2, "c1", &[7, 9]).await;
+    socket.send("s1", seq, Ready::default()).await;
+    expect_connected(&mut orders).await;
+    let mut stale_reports = Vec::new();
+    loop {
+        match next(&mut orders).await {
+            PrivateOrdersEvent::Stale(report) => stale_reports.push(report),
+            PrivateOrdersEvent::Snapshot(snapshot) => assert_eq!(snapshot.len(), 2),
+            PrivateOrdersEvent::Ready => break,
+            other => panic!("expected the snapshot, Stale or Ready, got {other:?}"),
+        }
+    }
+    assert_eq!(stale_reports, vec![stale(&[9])]);
+    expect_quiet(&mut orders).await;
+
+    let mut late = client.orders.subscribe(None).await.unwrap();
+    expect_connected(&mut late).await;
+    expect_snapshot(&mut late).await;
+    expect_ready(&mut late).await;
+    assert_eq!(expect_stale(&mut late).await, stale(&[9]));
+}
+
+/// A temporary failure before Ready on a resume, Unavailable then Available:
+/// the Available ends the outage, so the view is current at the Ready that
+/// follows, and nothing turns it stale again.
+#[tokio::test]
+async fn an_outage_that_ends_before_ready_leaves_the_view_current() {
+    let mut ws = PrivateWs::start().await;
+    let client = ws.client();
+    let (mut orders, mut socket, _) = resumed_with_stale_orders(&mut ws, &client, &[9], &[9]).await;
+    expect_quiet(&mut orders).await;
+
+    socket.send("s2", 1, order_unavailable(&[7])).await;
+    assert_eq!(expect_stale(&mut orders).await, stale(&[7]));
+    socket.send("s2", 2, Available::default()).await;
+    assert_eq!(expect_stale(&mut orders).await, OrdersStale::default());
+    socket.send("s2", 3, Ready::default()).await;
+    expect_ready(&mut orders).await;
     expect_quiet(&mut orders).await;
 }

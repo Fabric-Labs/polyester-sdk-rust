@@ -197,8 +197,9 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// DECIMALS_MISMATCH, SOURCE_WALLET_INVALID, FEES_INVALID,
     /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
-    /// PROTECTION_UNACHIEVABLE, AFFILIATE_VAULT_UNKNOWN, REFERRAL_CODE_UNKNOWN
-    /// or REFERRAL_PARTNER_INACTIVE.
+    /// PROTECTION_UNACHIEVABLE, AFFILIATE_VAULT_UNKNOWN,
+    /// AFFILIATE_VAULT_DISABLED, REFERRAL_CODE_UNKNOWN or
+    /// REFERRAL_PARTNER_INACTIVE.
     /// - UNAVAILABLE: QUOTE_UNAVAILABLE; retry later.
     /// - PERMISSION_DENIED: BROKER_DISABLED, or SOURCE_WALLET_REJECTED when the
     /// source_wallet failed risk screening; nothing is bound.
@@ -240,8 +241,9 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
     /// PROTECTION_UNACHIEVABLE, REFUND_ADDRESS_REQUIRED,
-    /// AFFILIATE_VAULT_UNKNOWN, REFERRAL_CODE_UNKNOWN or
-    /// REFERRAL_PARTNER_INACTIVE; nothing is bound to the key.
+    /// AFFILIATE_VAULT_UNKNOWN, AFFILIATE_VAULT_DISABLED,
+    /// REFERRAL_CODE_UNKNOWN or REFERRAL_PARTNER_INACTIVE; nothing is bound to
+    /// the key.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original QuickSwap stands.
     /// - UNAVAILABLE: ADDRESS_UNAVAILABLE; the QuickSwap is kept and gets its
     /// address automatically; follow it with GetQuickSwap or the same request.
@@ -815,6 +817,18 @@ where
     }
 }
 
+///Shorthand for `OwnedView<ListBrokerActivityRequestView<'static>>`.
+pub type OwnedListBrokerActivityRequestView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListBrokerActivityResponseView<'static>>`.
+pub type OwnedListBrokerActivityResponseView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<GetBrokerRequestView<'static>>`.
 pub type OwnedGetBrokerRequestView = ::buffa::view::OwnedView<
     crate::proto::swap::quickswap::v1::__buffa::view::GetBrokerRequestView<'static>,
@@ -1087,6 +1101,34 @@ pub type OwnedRequestVaultAllowlistChangeResponseView = ::buffa::view::OwnedView
         'static,
     >,
 >;
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::ListBrokerActivityResponse,
+>
+for crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::ListBrokerActivityResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::swap::quickswap::v1::GetBrokerResponse>
 for crate::proto::swap::quickswap::v1::__buffa::view::GetBrokerResponseView<'_> {
     fn encode(
@@ -1741,6 +1783,15 @@ for ::buffa::view::OwnedView<
 }
 /// Full service name for this service.
 pub const QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME: &str = "swap.quickswap.v1.QuickSwapBrokerService";
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListBrokerActivity` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const QUICK_SWAP_BROKER_SERVICE_LIST_BROKER_ACTIVITY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `GetBroker` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -2087,6 +2138,30 @@ pub const QUICK_SWAP_BROKER_SERVICE_REQUEST_VAULT_ALLOWLIST_CHANGE_SPEC: ::conne
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait QuickSwapBrokerService: Send + Sync + 'static {
+    /// List recorded broker provisioning, membership, invitation, ownership and
+    /// vault allowlist activity. Requires an Owner, Admin or Finance session.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_broker_activity<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::swap::quickswap::v1::ListBrokerActivityResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
     /// GetBroker returns the broker, its limits and current usage of them, and
     /// the caller's role.
     /// Errors:
@@ -2985,6 +3060,35 @@ impl<S: QuickSwapBrokerService> QuickSwapBrokerServiceExt for S {
         router
             .route_view(
                 QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
+                "ListBrokerActivity",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_broker_activity(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::swap::quickswap::v1::ListBrokerActivityResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(QUICK_SWAP_BROKER_SERVICE_LIST_BROKER_ACTIVITY_SPEC)
+            .route_view(
+                QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
                 "GetBroker",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -3881,6 +3985,12 @@ for QuickSwapBrokerServiceServer<T> {
     ) -> Option<::connectrpc::dispatcher::codegen::MethodDescriptor> {
         let method = path.strip_prefix("swap.quickswap.v1.QuickSwapBrokerService/")?;
         match method {
+            "ListBrokerActivity" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(QUICK_SWAP_BROKER_SERVICE_LIST_BROKER_ACTIVITY_SPEC),
+                )
+            }
             "GetBroker" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -4077,6 +4187,27 @@ for QuickSwapBrokerServiceServer<T> {
         };
         let _ = (&ctx, &request, &format);
         match method {
+            "ListBrokerActivity" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_broker_activity(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::swap::quickswap::v1::ListBrokerActivityResponse,
+                        >(format)
+                })
+            }
             "GetBroker" => {
                 let svc = ::std::sync::Arc::clone(&self.inner);
                 Box::pin(async move {
@@ -4752,7 +4883,7 @@ for QuickSwapBrokerServiceServer<T> {
 /// message, so field access is zero-copy:
 ///
 /// ```rust,ignore
-/// let resp = client.get_broker(request).await?;
+/// let resp = client.list_broker_activity(request).await?;
 /// let name: &str = resp.view().name;  // borrow into the response buffer
 /// ```
 ///
@@ -4760,7 +4891,7 @@ for QuickSwapBrokerServiceServer<T> {
 /// [`into_owned()`](::connectrpc::client::UnaryResponse::into_owned):
 ///
 /// ```rust,ignore
-/// let owned = client.get_broker(request).await?.into_owned();
+/// let owned = client.list_broker_activity(request).await?.into_owned();
 /// ```
 ///
 /// [`into_view()`](::connectrpc::client::UnaryResponse::into_view) keeps the
@@ -4790,6 +4921,51 @@ where
     /// Get a mutable reference to the client configuration.
     pub fn config_mut(&mut self) -> &mut ::connectrpc::client::ClientConfig {
         &mut self.config
+    }
+    /// Call the ListBrokerActivity RPC. Sends a request to /swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity.
+    pub async fn list_broker_activity(
+        &self,
+        request: crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_broker_activity_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListBrokerActivity RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_broker_activity_with_options(
+        &self,
+        request: crate::proto::swap::quickswap::v1::ListBrokerActivityRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::ListBrokerActivityResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
+                "ListBrokerActivity",
+                request,
+                options,
+            )
+            .await
     }
     /// Call the GetBroker RPC. Sends a request to /swap.quickswap.v1.QuickSwapBrokerService/GetBroker.
     pub async fn get_broker(
@@ -6251,10 +6427,11 @@ pub const QUICK_SWAP_EXPLORER_SERVICE_GET_QUICK_SWAP_STATS_SPEC: ::connectrpc::S
 /// Only completed QuickSwaps are shown, listed or read by swap_id: one in
 /// progress, refunded, returned or expired never is. Each shows its assets
 /// and networks, the amounts deposited and delivered with their USD values
-/// fixed when they happened, the markets traded, and the transactions and
-/// addresses of its deposit and destination payout, as public on their
-/// networks. It shows no memo or destination tag, no return or refund
-/// address and nothing about the broker (see ExplorerQuickSwap).
+/// fixed when they happened, the network fees withheld from the deposit and
+/// the payout, the markets traded, and the transactions and addresses of its
+/// deposit and destination payout, as public on their networks. It shows no
+/// memo or destination tag, no return or refund address and nothing about
+/// the broker or its fees (see ExplorerQuickSwap).
 /// GetQuickSwapStats aggregates the same completed QuickSwaps over a window:
 /// totals with exact amounts per asset, a time series of counts and USD
 /// values, and per-route totals, with USD values fixed when they happened.

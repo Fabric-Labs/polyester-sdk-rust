@@ -362,6 +362,8 @@ pub enum ProfitAndLossNotice {
     PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE = 8i32,
     /// Closed-sell figures are awaiting their first publication.
     PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION = 9i32,
+    /// The Sharpe ratio is undefined because the account's daily returns did not vary.
+    PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE = 10i32,
 }
 impl ProfitAndLossNotice {
     ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -394,6 +396,9 @@ impl ProfitAndLossNotice {
     ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ClosedTradesPendingPublication: Self = Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION;
+    ///Idiomatic alias for [`Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SharpeZeroVariance: Self = Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE;
 }
 impl ::core::default::Default for ProfitAndLossNotice {
     fn default() -> Self {
@@ -538,6 +543,11 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
                     Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
                 )
             }
+            10i32 => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -575,6 +585,9 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
             }
             Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION => {
                 "PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION"
+            }
+            Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE => {
+                "PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE"
             }
         }
     }
@@ -626,6 +639,11 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
                     Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
                 )
             }
+            "PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE" => {
+                ::core::option::Option::Some(
+                    Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -641,6 +659,7 @@ impl ::buffa::Enumeration for ProfitAndLossNotice {
             Self::PROFIT_AND_LOSS_NOTICE_SHARPE_INSUFFICIENT_DAYS,
             Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADE_COVERAGE_UNAVAILABLE,
             Self::PROFIT_AND_LOSS_NOTICE_CLOSED_TRADES_PENDING_PUBLICATION,
+            Self::PROFIT_AND_LOSS_NOTICE_SHARPE_ZERO_VARIANCE,
         ]
     }
 }
@@ -970,8 +989,9 @@ pub struct HoldingProfitAndLoss {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub entry_price_usd: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Current USD price per unit used for unrealized PnL. Omitted when not
-    /// available.
+    /// Current USD price per unit at mark_time, including for holdings with
+    /// unknown cost. Multiply by position_quantity to value the whole holding.
+    /// Omitted when the price is unavailable.
     ///
     /// Field 6: `mark_price_usd`
     #[serde(
@@ -982,7 +1002,7 @@ pub struct HoldingProfitAndLoss {
     pub mark_price_usd: ::core::option::Option<::buffa::alloc::string::String>,
     /// Unrealized PnL in USD: the quantity with a known cost valued at
     /// mark_price_usd, minus cost_usd. Signed base-10 decimal string. Omitted
-    /// when mark_price_usd is.
+    /// when the mark is unavailable or no quantity has a known cost.
     ///
     /// Field 7: `unrealized_pnl_usd`
     #[serde(
@@ -1260,8 +1280,8 @@ pub struct ProductProfitAndLoss {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub product: ::buffa::EnumValue<ProfitAndLossProduct>,
-    /// Realized PnL in USD of the product's trades in the period, after fees.
-    /// Signed base-10 decimal string.
+    /// Realized PnL in USD of the product's trades and dust conversions in the
+    /// period, after fees. Signed base-10 decimal string.
     ///
     /// Field 2: `realized_pnl_usd`
     #[serde(
@@ -1271,7 +1291,8 @@ pub struct ProductProfitAndLoss {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub realized_pnl_usd: ::buffa::alloc::string::String,
-    /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+    /// Fees paid net of rebates in USD, dust conversion fees included. Signed
+    /// base-10 decimal string.
     ///
     /// Field 3: `fees_usd`
     #[serde(
@@ -1738,8 +1759,8 @@ pub struct GetProfitAndLossResponse {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub pnl_usd: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-    /// decimal string.
+    /// Realized PnL in USD of the period's trades and dust conversions, after
+    /// fees. Signed base-10 decimal string.
     ///
     /// Field 5: `realized_pnl_usd`
     #[serde(
@@ -1772,8 +1793,8 @@ pub struct GetProfitAndLossResponse {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub unrealized_pnl_usd: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Fees paid in the period net of rebates, in USD. Signed base-10 decimal
-    /// string.
+    /// Fees paid in the period net of rebates, in USD, dust conversion fees
+    /// included. Signed base-10 decimal string.
     ///
     /// Field 8: `fees_usd`
     #[serde(
@@ -1803,7 +1824,8 @@ pub struct GetProfitAndLossResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub products: ::buffa::alloc::vec::Vec<ProductProfitAndLoss>,
-    /// Realized PnL by market, ordered by symbol_id.
+    /// Realized PnL by market, ordered by symbol_id. A dust conversion is in no
+    /// market.
     ///
     /// Field 11: `markets`
     #[serde(
@@ -2294,8 +2316,8 @@ pub struct DailyProfitAndLoss {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub pnl_usd: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Realized PnL in USD of the day's trades, after fees. Signed base-10
-    /// decimal string.
+    /// Realized PnL in USD of the day's trades and dust conversions, after
+    /// fees. Signed base-10 decimal string.
     ///
     /// Field 3: `realized_pnl_usd`
     #[serde(
@@ -2318,8 +2340,8 @@ pub struct DailyProfitAndLoss {
     pub unrealized_pnl_at_close_usd: ::core::option::Option<
         ::buffa::alloc::string::String,
     >,
-    /// Fees paid in the day net of rebates, in USD. Signed base-10 decimal
-    /// string.
+    /// Fees paid in the day net of rebates, in USD, dust conversion fees
+    /// included. Signed base-10 decimal string.
     ///
     /// Field 5: `fees_usd`
     #[serde(
@@ -2386,9 +2408,9 @@ pub struct DailyProfitAndLoss {
     /// Net external flows of the day in USD: deposits and transfers in, minus
     /// withdrawals and transfers out, each valued at the USD price when it
     /// settled. Transfers between the main account and its own subaccounts
-    /// count for a single subaccount and cancel out for the main account.
-    /// Signed base-10 decimal string. Omitted when a price it needs is not
-    /// available.
+    /// count for a single subaccount and cancel out for the main account. A
+    /// dust conversion is not a flow. Signed base-10 decimal string. Omitted
+    /// when a price it needs is not available.
     ///
     /// Field 11: `net_flow_usd`
     #[serde(
@@ -3130,7 +3152,9 @@ pub struct ListDailyProfitAndLossRequest {
     )]
     pub start_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Day after the last one (UTC), exclusive: 00:00 UTC of a day, at most 366
-    /// days after start_time.
+    /// days after start_time. Days after the current UTC day are not listed: a
+    /// range that runs past today ends with today, and a range that starts after
+    /// today returns no days.
     ///
     /// Field 3: `end_time`
     #[serde(
@@ -3365,7 +3389,8 @@ pub const __LIST_DAILY_PROFIT_AND_LOSS_REQUEST_JSON_ANY: ::buffa::type_registry:
     is_wkt: false,
 };
 /// ListDailyProfitAndLossResponse is a page of days, oldest first. Every day
-/// of the range is listed, days without activity included.
+/// of the range through the current UTC day is listed, days without activity
+/// included. Days after the current UTC day are not listed.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -4247,7 +4272,8 @@ pub struct GetTradingStatisticsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub volume_usd: ::buffa::alloc::string::String,
-    /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+    /// Fees paid net of rebates in USD. Signed base-10 decimal string. Without
+    /// a market filter, dust conversion fees are included.
     ///
     /// Field 5: `fees_usd`
     #[serde(
@@ -4258,7 +4284,7 @@ pub struct GetTradingStatisticsResponse {
     )]
     pub fees_usd: ::buffa::alloc::string::String,
     /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-    /// decimal string.
+    /// decimal string. Without a market filter, dust conversions are included.
     ///
     /// Field 6: `realized_pnl_usd`
     #[serde(
@@ -4311,7 +4337,8 @@ pub struct GetTradingStatisticsResponse {
     /// is the mean daily return divided by the sample standard deviation,
     /// multiplied by the square root of 365 (zero risk-free rate). Signed
     /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
-    /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
+    /// A complete sample of at least 14 returns with zero deviation gives
+    /// SHARPE_ZERO_VARIANCE. Missing equity or flow and TODAY also omit the ratio.
     ///
     /// Field 10: `sharpe`
     #[serde(rename = "sharpe", skip_serializing_if = "::core::option::Option::is_none")]
@@ -4434,7 +4461,8 @@ pub struct GetTradingStatisticsResponse {
         ::buffa_types::google::protobuf::Timestamp,
     >,
     /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
-    /// return count. Days before first funding do not.
+    /// return count. Days before first funding do not. For TODAY the sample is
+    /// not computed and the count is zero.
     ///
     /// Field 22: `sharpe_days`
     #[serde(
@@ -5592,14 +5620,15 @@ pub mod __buffa {
             ///
             /// Field 5: `entry_price_usd`
             pub entry_price_usd: ::core::option::Option<&'a str>,
-            /// Current USD price per unit used for unrealized PnL. Omitted when not
-            /// available.
+            /// Current USD price per unit at mark_time, including for holdings with
+            /// unknown cost. Multiply by position_quantity to value the whole holding.
+            /// Omitted when the price is unavailable.
             ///
             /// Field 6: `mark_price_usd`
             pub mark_price_usd: ::core::option::Option<&'a str>,
             /// Unrealized PnL in USD: the quantity with a known cost valued at
             /// mark_price_usd, minus cost_usd. Signed base-10 decimal string. Omitted
-            /// when mark_price_usd is.
+            /// when the mark is unavailable or no quantity has a known cost.
             ///
             /// Field 7: `unrealized_pnl_usd`
             pub unrealized_pnl_usd: ::core::option::Option<&'a str>,
@@ -5996,8 +6025,9 @@ pub mod __buffa {
             pub fn entry_price_usd(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().entry_price_usd
             }
-            /// Current USD price per unit used for unrealized PnL. Omitted when not
-            /// available.
+            /// Current USD price per unit at mark_time, including for holdings with
+            /// unknown cost. Multiply by position_quantity to value the whole holding.
+            /// Omitted when the price is unavailable.
             ///
             /// Field 6: `mark_price_usd`
             #[must_use]
@@ -6006,7 +6036,7 @@ pub mod __buffa {
             }
             /// Unrealized PnL in USD: the quantity with a known cost valued at
             /// mark_price_usd, minus cost_usd. Signed base-10 decimal string. Omitted
-            /// when mark_price_usd is.
+            /// when the mark is unavailable or no quantity has a known cost.
             ///
             /// Field 7: `unrealized_pnl_usd`
             #[must_use]
@@ -6054,12 +6084,13 @@ pub mod __buffa {
             ///
             /// Field 1: `product`
             pub product: ::buffa::EnumValue<super::super::ProfitAndLossProduct>,
-            /// Realized PnL in USD of the product's trades in the period, after fees.
-            /// Signed base-10 decimal string.
+            /// Realized PnL in USD of the product's trades and dust conversions in the
+            /// period, after fees. Signed base-10 decimal string.
             ///
             /// Field 2: `realized_pnl_usd`
             pub realized_pnl_usd: &'a str,
-            /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+            /// Fees paid net of rebates in USD, dust conversion fees included. Signed
+            /// base-10 decimal string.
             ///
             /// Field 3: `fees_usd`
             pub fees_usd: &'a str,
@@ -6366,15 +6397,16 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::ProfitAndLossProduct> {
                 self.0.reborrow().product
             }
-            /// Realized PnL in USD of the product's trades in the period, after fees.
-            /// Signed base-10 decimal string.
+            /// Realized PnL in USD of the product's trades and dust conversions in the
+            /// period, after fees. Signed base-10 decimal string.
             ///
             /// Field 2: `realized_pnl_usd`
             #[must_use]
             pub fn realized_pnl_usd(&self) -> &'_ str {
                 self.0.reborrow().realized_pnl_usd
             }
-            /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+            /// Fees paid net of rebates in USD, dust conversion fees included. Signed
+            /// base-10 decimal string.
             ///
             /// Field 3: `fees_usd`
             #[must_use]
@@ -6854,8 +6886,8 @@ pub mod __buffa {
             ///
             /// Field 4: `pnl_usd`
             pub pnl_usd: ::core::option::Option<&'a str>,
-            /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-            /// decimal string.
+            /// Realized PnL in USD of the period's trades and dust conversions, after
+            /// fees. Signed base-10 decimal string.
             ///
             /// Field 5: `realized_pnl_usd`
             pub realized_pnl_usd: &'a str,
@@ -6870,8 +6902,8 @@ pub mod __buffa {
             ///
             /// Field 7: `unrealized_pnl_usd`
             pub unrealized_pnl_usd: ::core::option::Option<&'a str>,
-            /// Fees paid in the period net of rebates, in USD. Signed base-10 decimal
-            /// string.
+            /// Fees paid in the period net of rebates, in USD, dust conversion fees
+            /// included. Signed base-10 decimal string.
             ///
             /// Field 8: `fees_usd`
             pub fees_usd: &'a str,
@@ -6887,7 +6919,8 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::ProductProfitAndLossView<'a>,
             >,
-            /// Realized PnL by market, ordered by symbol_id.
+            /// Realized PnL by market, ordered by symbol_id. A dust conversion is in no
+            /// market.
             ///
             /// Field 11: `markets`
             pub markets: ::buffa::RepeatedView<
@@ -7621,8 +7654,8 @@ pub mod __buffa {
             pub fn pnl_usd(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().pnl_usd
             }
-            /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-            /// decimal string.
+            /// Realized PnL in USD of the period's trades and dust conversions, after
+            /// fees. Signed base-10 decimal string.
             ///
             /// Field 5: `realized_pnl_usd`
             #[must_use]
@@ -7646,8 +7679,8 @@ pub mod __buffa {
             pub fn unrealized_pnl_usd(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().unrealized_pnl_usd
             }
-            /// Fees paid in the period net of rebates, in USD. Signed base-10 decimal
-            /// string.
+            /// Fees paid in the period net of rebates, in USD, dust conversion fees
+            /// included. Signed base-10 decimal string.
             ///
             /// Field 8: `fees_usd`
             #[must_use]
@@ -7674,7 +7707,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().products
             }
-            /// Realized PnL by market, ordered by symbol_id.
+            /// Realized PnL by market, ordered by symbol_id. A dust conversion is in no
+            /// market.
             ///
             /// Field 11: `markets`
             #[must_use]
@@ -7763,8 +7797,8 @@ pub mod __buffa {
             ///
             /// Field 2: `pnl_usd`
             pub pnl_usd: ::core::option::Option<&'a str>,
-            /// Realized PnL in USD of the day's trades, after fees. Signed base-10
-            /// decimal string.
+            /// Realized PnL in USD of the day's trades and dust conversions, after
+            /// fees. Signed base-10 decimal string.
             ///
             /// Field 3: `realized_pnl_usd`
             pub realized_pnl_usd: &'a str,
@@ -7774,8 +7808,8 @@ pub mod __buffa {
             ///
             /// Field 4: `unrealized_pnl_at_close_usd`
             pub unrealized_pnl_at_close_usd: ::core::option::Option<&'a str>,
-            /// Fees paid in the day net of rebates, in USD. Signed base-10 decimal
-            /// string.
+            /// Fees paid in the day net of rebates, in USD, dust conversion fees
+            /// included. Signed base-10 decimal string.
             ///
             /// Field 5: `fees_usd`
             pub fees_usd: &'a str,
@@ -7812,9 +7846,9 @@ pub mod __buffa {
             /// Net external flows of the day in USD: deposits and transfers in, minus
             /// withdrawals and transfers out, each valued at the USD price when it
             /// settled. Transfers between the main account and its own subaccounts
-            /// count for a single subaccount and cancel out for the main account.
-            /// Signed base-10 decimal string. Omitted when a price it needs is not
-            /// available.
+            /// count for a single subaccount and cancel out for the main account. A
+            /// dust conversion is not a flow. Signed base-10 decimal string. Omitted
+            /// when a price it needs is not available.
             ///
             /// Field 11: `net_flow_usd`
             pub net_flow_usd: ::core::option::Option<&'a str>,
@@ -8575,8 +8609,8 @@ pub mod __buffa {
             pub fn pnl_usd(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().pnl_usd
             }
-            /// Realized PnL in USD of the day's trades, after fees. Signed base-10
-            /// decimal string.
+            /// Realized PnL in USD of the day's trades and dust conversions, after
+            /// fees. Signed base-10 decimal string.
             ///
             /// Field 3: `realized_pnl_usd`
             #[must_use]
@@ -8594,8 +8628,8 @@ pub mod __buffa {
             ) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().unrealized_pnl_at_close_usd
             }
-            /// Fees paid in the day net of rebates, in USD. Signed base-10 decimal
-            /// string.
+            /// Fees paid in the day net of rebates, in USD, dust conversion fees
+            /// included. Signed base-10 decimal string.
             ///
             /// Field 5: `fees_usd`
             #[must_use]
@@ -8652,9 +8686,9 @@ pub mod __buffa {
             /// Net external flows of the day in USD: deposits and transfers in, minus
             /// withdrawals and transfers out, each valued at the USD price when it
             /// settled. Transfers between the main account and its own subaccounts
-            /// count for a single subaccount and cancel out for the main account.
-            /// Signed base-10 decimal string. Omitted when a price it needs is not
-            /// available.
+            /// count for a single subaccount and cancel out for the main account. A
+            /// dust conversion is not a flow. Signed base-10 decimal string. Omitted
+            /// when a price it needs is not available.
             ///
             /// Field 11: `net_flow_usd`
             #[must_use]
@@ -8775,7 +8809,9 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Day after the last one (UTC), exclusive: 00:00 UTC of a day, at most 366
-            /// days after start_time.
+            /// days after start_time. Days after the current UTC day are not listed: a
+            /// range that runs past today ends with today, and a range that starts after
+            /// today returns no days.
             ///
             /// Field 3: `end_time`
             pub end_time: ::buffa::MessageFieldView<
@@ -9195,7 +9231,9 @@ pub mod __buffa {
                 &self.0.reborrow().start_time
             }
             /// Day after the last one (UTC), exclusive: 00:00 UTC of a day, at most 366
-            /// days after start_time.
+            /// days after start_time. Days after the current UTC day are not listed: a
+            /// range that runs past today ends with today, and a range that starts after
+            /// today returns no days.
             ///
             /// Field 3: `end_time`
             #[must_use]
@@ -9260,7 +9298,8 @@ pub mod __buffa {
             }
         }
         /// ListDailyProfitAndLossResponse is a page of days, oldest first. Every day
-        /// of the range is listed, days without activity included.
+        /// of the range through the current UTC day is listed, days without activity
+        /// included. Days after the current UTC day are not listed.
         #[derive(Clone, Debug, Default)]
         pub struct ListDailyProfitAndLossResponseView<'a> {
             /// Days, oldest first.
@@ -10672,12 +10711,13 @@ pub mod __buffa {
             ///
             /// Field 4: `volume_usd`
             pub volume_usd: &'a str,
-            /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+            /// Fees paid net of rebates in USD. Signed base-10 decimal string. Without
+            /// a market filter, dust conversion fees are included.
             ///
             /// Field 5: `fees_usd`
             pub fees_usd: &'a str,
             /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-            /// decimal string.
+            /// decimal string. Without a market filter, dust conversions are included.
             ///
             /// Field 6: `realized_pnl_usd`
             pub realized_pnl_usd: &'a str,
@@ -10712,7 +10752,8 @@ pub mod __buffa {
             /// is the mean daily return divided by the sample standard deviation,
             /// multiplied by the square root of 365 (zero risk-free rate). Signed
             /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
-            /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
+            /// A complete sample of at least 14 returns with zero deviation gives
+            /// SHARPE_ZERO_VARIANCE. Missing equity or flow and TODAY also omit the ratio.
             ///
             /// Field 10: `sharpe`
             pub sharpe: ::core::option::Option<&'a str>,
@@ -10769,7 +10810,8 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
-            /// return count. Days before first funding do not.
+            /// return count. Days before first funding do not. For TODAY the sample is
+            /// not computed and the count is zero.
             ///
             /// Field 22: `sharpe_days`
             pub sharpe_days: u32,
@@ -11675,7 +11717,8 @@ pub mod __buffa {
             pub fn volume_usd(&self) -> &'_ str {
                 self.0.reborrow().volume_usd
             }
-            /// Fees paid net of rebates in USD. Signed base-10 decimal string.
+            /// Fees paid net of rebates in USD. Signed base-10 decimal string. Without
+            /// a market filter, dust conversion fees are included.
             ///
             /// Field 5: `fees_usd`
             #[must_use]
@@ -11683,7 +11726,7 @@ pub mod __buffa {
                 self.0.reborrow().fees_usd
             }
             /// Realized PnL in USD of the period's trades, after fees. Signed base-10
-            /// decimal string.
+            /// decimal string. Without a market filter, dust conversions are included.
             ///
             /// Field 6: `realized_pnl_usd`
             #[must_use]
@@ -11732,7 +11775,8 @@ pub mod __buffa {
             /// is the mean daily return divided by the sample standard deviation,
             /// multiplied by the square root of 365 (zero risk-free rate). Signed
             /// decimal string. Fewer than 14 usable returns give SHARPE_INSUFFICIENT_DAYS.
-            /// Missing equity or flow, zero deviation, and TODAY also omit the ratio.
+            /// A complete sample of at least 14 returns with zero deviation gives
+            /// SHARPE_ZERO_VARIANCE. Missing equity or flow and TODAY also omit the ratio.
             ///
             /// Field 10: `sharpe`
             #[must_use]
@@ -11831,7 +11875,8 @@ pub mod __buffa {
                 &self.0.reborrow().coverage_start_time
             }
             /// Usable returns in the Sharpe sample (0 to 30). Funded days with zero
-            /// return count. Days before first funding do not.
+            /// return count. Days before first funding do not. For TODAY the sample is
+            /// not computed and the count is zero.
             ///
             /// Field 22: `sharpe_days`
             #[must_use]

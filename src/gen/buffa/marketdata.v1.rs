@@ -8356,7 +8356,10 @@ pub struct PairConfig {
     )]
     pub status: ::buffa::EnumValue<PairStatus>,
     /// Default MARKET order slippage cap for BUY orders, in basis points
-    /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+    /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+    /// applies to a BUY market order, or a BUY market child of a trigger, that
+    /// sets no slippage of its own. A request-level slippage setting can
+    /// override this value.
     ///
     /// Field 16: `default_market_slippage_bps_buy`
     #[serde(
@@ -8367,7 +8370,10 @@ pub struct PairConfig {
     )]
     pub default_market_slippage_bps_buy: i32,
     /// Default MARKET order slippage cap for SELL orders, in basis points
-    /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+    /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+    /// applies to a SELL market order, or a SELL market child of a trigger, that
+    /// sets no slippage of its own. A request-level slippage setting can
+    /// override this value.
     ///
     /// Field 17: `default_market_slippage_bps_sell`
     #[serde(
@@ -8378,8 +8384,8 @@ pub struct PairConfig {
     )]
     pub default_market_slippage_bps_sell: i32,
     /// Maximum allowed drift between client reference price and server reference
-    /// price for MARKET orders, in basis points (1 bp = 0.01%), when client
-    /// reference pricing is used.
+    /// price for MARKET orders, in basis points (1 bp = 0.01%), from 1 to 10000,
+    /// when client reference pricing is used. Always set.
     ///
     /// Field 18: `max_client_ref_drift_bps`
     #[serde(
@@ -25370,18 +25376,24 @@ pub mod __buffa {
             /// Field 15: `status`
             pub status: ::buffa::EnumValue<super::super::PairStatus>,
             /// Default MARKET order slippage cap for BUY orders, in basis points
-            /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+            /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+            /// applies to a BUY market order, or a BUY market child of a trigger, that
+            /// sets no slippage of its own. A request-level slippage setting can
+            /// override this value.
             ///
             /// Field 16: `default_market_slippage_bps_buy`
             pub default_market_slippage_bps_buy: i32,
             /// Default MARKET order slippage cap for SELL orders, in basis points
-            /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+            /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+            /// applies to a SELL market order, or a SELL market child of a trigger, that
+            /// sets no slippage of its own. A request-level slippage setting can
+            /// override this value.
             ///
             /// Field 17: `default_market_slippage_bps_sell`
             pub default_market_slippage_bps_sell: i32,
             /// Maximum allowed drift between client reference price and server reference
-            /// price for MARKET orders, in basis points (1 bp = 0.01%), when client
-            /// reference pricing is used.
+            /// price for MARKET orders, in basis points (1 bp = 0.01%), from 1 to 10000,
+            /// when client reference pricing is used. Always set.
             ///
             /// Field 18: `max_client_ref_drift_bps`
             pub max_client_ref_drift_bps: i32,
@@ -26527,7 +26539,10 @@ pub mod __buffa {
                 self.0.reborrow().status
             }
             /// Default MARKET order slippage cap for BUY orders, in basis points
-            /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+            /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+            /// applies to a BUY market order, or a BUY market child of a trigger, that
+            /// sets no slippage of its own. A request-level slippage setting can
+            /// override this value.
             ///
             /// Field 16: `default_market_slippage_bps_buy`
             #[must_use]
@@ -26535,7 +26550,10 @@ pub mod __buffa {
                 self.0.reborrow().default_market_slippage_bps_buy
             }
             /// Default MARKET order slippage cap for SELL orders, in basis points
-            /// (1 bp = 0.01%). A request-level slippage setting can override this value.
+            /// (1 bp = 0.01%), from 1 to 10000. Always set: it is the cap the exchange
+            /// applies to a SELL market order, or a SELL market child of a trigger, that
+            /// sets no slippage of its own. A request-level slippage setting can
+            /// override this value.
             ///
             /// Field 17: `default_market_slippage_bps_sell`
             #[must_use]
@@ -26543,8 +26561,8 @@ pub mod __buffa {
                 self.0.reborrow().default_market_slippage_bps_sell
             }
             /// Maximum allowed drift between client reference price and server reference
-            /// price for MARKET orders, in basis points (1 bp = 0.01%), when client
-            /// reference pricing is used.
+            /// price for MARKET orders, in basis points (1 bp = 0.01%), from 1 to 10000,
+            /// when client reference pricing is used. Always set.
             ///
             /// Field 18: `max_client_ref_drift_bps`
             #[must_use]

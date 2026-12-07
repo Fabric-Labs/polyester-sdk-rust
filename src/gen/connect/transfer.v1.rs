@@ -1447,13 +1447,16 @@ pub trait DustConversionService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// Price the account's dust into a target. The quote is valid for 30 seconds
-    /// and reserves nothing.
+    /// Price the account's dust into a target: every eligible balance, or only
+    /// those source_asset_ids selects. The quote is valid for 30 seconds and
+    /// reserves nothing.
     /// Errors:
-    /// - INVALID_ARGUMENT: INVALID_REQUEST (target_asset_id is not a target) or
+    /// - INVALID_ARGUMENT: INVALID_REQUEST (target_asset_id is not a target, or
+    /// source_asset_ids holds 0, a repeated id or more than 20 ids) or
     /// INVALID_SUBACCOUNT_ID.
-    /// - FAILED_PRECONDITION: DUST_TARGET_UNAVAILABLE (the target cannot be paid
-    /// now or has no current price) or SOURCE_ACCOUNT_INACTIVE.
+    /// - FAILED_PRECONDITION: DUST_NOT_ELIGIBLE (a selected balance is not
+    /// eligible), DUST_TARGET_UNAVAILABLE (the target cannot be paid now or has
+    /// no current price) or SOURCE_ACCOUNT_INACTIVE.
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
@@ -1485,7 +1488,8 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// Errors:
     /// - FAILED_PRECONDITION: DUST_QUOTE_EXPIRED, DUST_PRICE_MOVED (the payout fell
     /// more than 1% below the quote), DUST_NOT_ELIGIBLE (a quoted balance is no
-    /// longer dust), DUST_TARGET_UNAVAILABLE, DUST_BALANCE_CHANGED (a source
+    /// longer dust, or the payout rounds to zero; over ConnectRPC a
+    /// DustNotEligibleDetail says which balances and why), DUST_TARGET_UNAVAILABLE, DUST_BALANCE_CHANGED (a source
     /// balance moved since the quote) or DUST_CONVERSION_FAILED.
     /// - RESOURCE_EXHAUSTED: DUST_WINDOW_ACTIVE (the account converted within the
     /// last 6 hours or a conversion is still processing), DUST_DAILY_LIMIT or

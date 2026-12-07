@@ -91,7 +91,9 @@ pub struct Order {
     /// risk leg, TWAP or trailing stop). A BUY fills at or below it and a SELL
     /// at or above it. It is the order's reference price moved by its maximum
     /// slippage (`market_max_slippage_bps` or `market_max_slippage`), or
-    /// by the pair's default market slippage for its side, then put on the
+    /// by the pair's default market slippage for its side
+    /// (`defaultMarketSlippageBpsBuy` or `defaultMarketSlippageBpsSell` of
+    /// the pair in the spot config, which every pair carries), then put on the
     /// pair's tick grid toward the reference (a BUY's rounded down, a SELL's
     /// up), so it never allows more than the slippage and can be up to one
     /// tick tighter; a triggered market order takes the price that fired it
@@ -350,15 +352,23 @@ impl Order {
 /// How an order was created.
 ///
 /// `scope` is `direct`, `attached_risk`, `standalone_trigger`, `system` or
-/// `swap`, an order placed for a Swap, a scheduled slice included
-/// (`UNKNOWN(<number>)` for a scope newer than this SDK). `trigger_type` names
-/// the trigger strategy that placed the order (`stop_loss`, `take_profit`,
+/// `swap` (`UNKNOWN(<number>)` for a scope newer than this SDK: treat it as an
+/// order the user did not place by hand). `trigger_type` names the trigger
+/// strategy that placed the order (`stop_loss`, `take_profit`,
 /// `trailing_stop`, `twap`, `ladder` or `pov`) and is empty for a direct
 /// order. `trigger_id` is that trigger, `parent_order_id` the parent order of
 /// an attached-risk child, and `child_seq` the child's sequence number in a
-/// multi-child strategy such as a TWAP or POV; `swap_id` is the Swap that
-/// owns a `swap` order, set exactly when `scope` is `swap`. Each is empty or 0
-/// when it does not apply.
+/// multi-child strategy such as a TWAP or POV; each is empty or 0 when it
+/// does not apply.
+///
+/// `swap_id` is the user's Swap the order was placed for, set exactly when
+/// `scope` is `swap`: every leg of a routed Swap and every scheduled slice of
+/// a TWAP Swap, from the order's first, pending version. It is the Swap's
+/// public ID in base58, without the `swp_` prefix REST adds, and the ID the
+/// Swap API (`swap.v1.SwapService.GetSwap`) takes. Such an order has no
+/// trigger type, trigger, parent order or child sequence. Orders placed
+/// before devnet 0.94.3 keep their earlier origin; the scope is never derived
+/// from the client order ID.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderOrigin {
     pub scope: String,

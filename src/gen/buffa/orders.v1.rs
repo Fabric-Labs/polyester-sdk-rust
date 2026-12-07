@@ -9826,8 +9826,9 @@ pub const __ERROR_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
 };
 /// RiskMarketIoc configures an attached risk leg that submits a market child
 /// with implicit immediate-or-cancel behavior. It takes no max-slippage cap:
-/// the child always uses the pair's default market slippage for its side, or
-/// 200 basis points if no positive default is configured. A cap cannot be
+/// the child always uses the pair's default market slippage for its side
+/// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+/// GetSpotConfig). A cap cannot be
 /// added later either: ModifyTrigger with max_slippage on a take-profit or
 /// stop-loss leg that uses it is rejected with
 /// ERROR_CODE_TRIGGER_NOT_MODIFIABLE and leaves the leg unchanged, while its
@@ -22211,9 +22212,11 @@ pub struct Order {
     /// For a MARKET order, whatever placed it, its protection price: the worst
     /// price it may fill at, a BUY at or below it and a SELL at or above it. It
     /// is the order's reference price moved by its maximum slippage, or by the
-    /// pair's default market slippage for its side (200 basis points if none is
-    /// configured), put on the pair's tick grid toward the reference: a BUY's
-    /// rounded down and a SELL's up, so it never allows more than the slippage.
+    /// pair's default market slippage for its side
+    /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+    /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+    /// BUY's rounded down and a SELL's up, so it never allows more than the
+    /// slippage.
     /// The reference and the slippage need not be on the tick grid themselves
     /// (see MarketIoc). A stop-loss's, take-profit's or
     /// trailing stop's market order takes the price that fired it as its
@@ -35332,8 +35335,9 @@ pub mod __buffa {
         }
         /// RiskMarketIoc configures an attached risk leg that submits a market child
         /// with implicit immediate-or-cancel behavior. It takes no max-slippage cap:
-        /// the child always uses the pair's default market slippage for its side, or
-        /// 200 basis points if no positive default is configured. A cap cannot be
+        /// the child always uses the pair's default market slippage for its side
+        /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+        /// GetSpotConfig). A cap cannot be
         /// added later either: ModifyTrigger with max_slippage on a take-profit or
         /// stop-loss leg that uses it is rejected with
         /// ERROR_CODE_TRIGGER_NOT_MODIFIABLE and leaves the leg unchanged, while its
@@ -51920,9 +51924,11 @@ pub mod __buffa {
             /// For a MARKET order, whatever placed it, its protection price: the worst
             /// price it may fill at, a BUY at or below it and a SELL at or above it. It
             /// is the order's reference price moved by its maximum slippage, or by the
-            /// pair's default market slippage for its side (200 basis points if none is
-            /// configured), put on the pair's tick grid toward the reference: a BUY's
-            /// rounded down and a SELL's up, so it never allows more than the slippage.
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+            /// BUY's rounded down and a SELL's up, so it never allows more than the
+            /// slippage.
             /// The reference and the slippage need not be on the tick grid themselves
             /// (see MarketIoc). A stop-loss's, take-profit's or
             /// trailing stop's market order takes the price that fired it as its
@@ -53674,9 +53680,11 @@ pub mod __buffa {
             /// For a MARKET order, whatever placed it, its protection price: the worst
             /// price it may fill at, a BUY at or below it and a SELL at or above it. It
             /// is the order's reference price moved by its maximum slippage, or by the
-            /// pair's default market slippage for its side (200 basis points if none is
-            /// configured), put on the pair's tick grid toward the reference: a BUY's
-            /// rounded down and a SELL's up, so it never allows more than the slippage.
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig), put on the pair's tick grid toward the reference: a
+            /// BUY's rounded down and a SELL's up, so it never allows more than the
+            /// slippage.
             /// The reference and the slippage need not be on the tick grid themselves
             /// (see MarketIoc). A stop-loss's, take-profit's or
             /// trailing stop's market order takes the price that fired it as its
@@ -62283,8 +62291,9 @@ pub mod __buffa {
             /// Optional slippage override for the trailing-stop child. When set, the
             /// child uses an IOC limit bounded by this delta from the trigger price and,
             /// for a buy, by limit_price_ticks. When omitted, a market child uses the
-            /// pair's default market slippage for its side, or 200 basis points if no
-            /// positive default is configured. A buy child remains bounded by
+            /// pair's default market slippage for its side
+            /// (default_market_slippage_bps_buy or default_market_slippage_bps_sell in
+            /// GetSpotConfig). A buy child remains bounded by
             /// limit_price_ticks. Set at most one of these fields.
             #[derive(Clone, PartialEq, Debug)]
             pub enum MaxSlippage {

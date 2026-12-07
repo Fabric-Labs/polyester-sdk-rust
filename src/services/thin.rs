@@ -968,7 +968,8 @@ impl SubAccountsService {
 
     /// List a sub-account's activity. An API key needs
     /// `READ_SUBACCOUNT_ACTIVITY`. A request that leaves `subaccount_id` 0
-    /// lists the configured default sub-account's.
+    /// lists the configured default sub-account's. It carries the same
+    /// events, and the same details, as [`Self::list_account_activity`].
     pub async fn list_activity(
         &self,
         mut req: crate::proto::auth::v1::ListSubaccountEventsRequest,
@@ -1001,7 +1002,17 @@ impl SubAccountsService {
     /// List the security and activity events of the main account and its
     /// sub-accounts in one feed, newest first
     /// (`auth.v1.AccountActivityService/ListAccountActivity`): sign-ins, API
-    /// key, MFA, policy, member, invite and saved-destination changes. Only
+    /// key, MFA, policy, member, invite and saved-destination changes, and
+    /// the security events of guard signers (`guard_signer`), the withdraw
+    /// and internal transfer whitelists (`withdraw_whitelist`,
+    /// `internal_transfer_whitelist`), auto-withdraw rules
+    /// (`auto_withdraw_rule`) and bridge deposit pauses (`bridge_deposits`),
+    /// whose details read as [`crate::models::ActivityDetails::GuardSigner`],
+    /// `Whitelist`, `AutoWithdrawRule` and `BridgeDeposits`. A change the
+    /// chain confirms has the system actor with
+    /// [`crate::models::ActivitySystemReason::ChainConfirmed`], and its
+    /// details name the confirming transaction, whose block time can be
+    /// earlier than the event's own time, when Polyester recorded it. Only
     /// the main account's own session, or an API key with
     /// `READ_ACCOUNT_ACTIVITY`, may call it; a key scoped to a sub-account
     /// reads only that sub-account's events.
@@ -1010,7 +1021,8 @@ impl SubAccountsService {
     /// `subaccount_ids` with `include_main_account` select the accounts
     /// (neither: the main account and every sub-account the caller may
     /// read), and `entity_kinds`, `event_actions`, `sources`, `api_key_id`,
-    /// `start_time` and `end_time` narrow the events. Follow
+    /// `start_time` and `end_time` narrow the events. A filter on a category
+    /// or action the API does not record returns no events. Follow
     /// `next_page_token` with the same filters. A `limit` above 200 is
     /// refused before sending; 0 takes the server's default of 50.
     pub async fn list_account_activity(
@@ -1497,6 +1509,19 @@ impl TransfersService {
 }
 
 impl ChainAnalyticsService {
+    /// The supply of one zipped asset over a window (a public read, sent
+    /// unsigned), as the API answers it.
+    ///
+    /// The answer is a dense grid of UTC-aligned buckets: `start_ts_sec` is
+    /// the window's start and `end_ts_sec` its inclusive end (the time of the
+    /// request when 0), each rounded down to a multiple of the bucket
+    /// duration (`1m`, `5m`, `1h`, `1d`, ...); `points` is
+    /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
+    /// holds exactly `points` values, value `i` being the bucket that starts
+    /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
+    /// its bucket: a bucket with no new record repeats the level before it,
+    /// and a `0` before the first record means no recorded value yet, not a
+    /// recorded zero.
     pub async fn get_zipped_asset_supply(
         &self,
         zipped_asset_id: u32,
@@ -1523,6 +1548,19 @@ impl ChainAnalyticsService {
         Ok(api_data_from_proto(&resp))
     }
 
+    /// The supply of every route of a zipped asset group over a window (a
+    /// public read, sent unsigned); every series shares one grid.
+    ///
+    /// The answer is a dense grid of UTC-aligned buckets: `start_ts_sec` is
+    /// the window's start and `end_ts_sec` its inclusive end (the time of the
+    /// request when 0), each rounded down to a multiple of the bucket
+    /// duration (`1m`, `5m`, `1h`, `1d`, ...); `points` is
+    /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
+    /// holds exactly `points` values, value `i` being the bucket that starts
+    /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
+    /// its bucket: a bucket with no new record repeats the level before it,
+    /// and a `0` before the first record means no recorded value yet, not a
+    /// recorded zero.
     pub async fn get_zipped_asset_supply_group(
         &self,
         group_id: &str,
@@ -1548,6 +1586,19 @@ impl ChainAnalyticsService {
         crate::codecs::decode::zipped_asset_supply_group_from_proto(&resp)
     }
 
+    /// The balances of one unified asset over a window (a public read, sent
+    /// unsigned), as the API answers it.
+    ///
+    /// The answer is a dense grid of UTC-aligned buckets: `start_ts_sec` is
+    /// the window's start and `end_ts_sec` its inclusive end (the time of the
+    /// request when 0), each rounded down to a multiple of the bucket
+    /// duration (`1m`, `5m`, `1h`, `1d`, ...); `points` is
+    /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
+    /// holds exactly `points` values, value `i` being the bucket that starts
+    /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
+    /// its bucket: a bucket with no new record repeats the level before it,
+    /// and a `0` before the first record means no recorded value yet, not a
+    /// recorded zero.
     pub async fn get_unified_asset_balances(
         &self,
         asset_id: u32,
@@ -1609,6 +1660,18 @@ impl LifecycleService {
     /// account address). A `page_token` is bound to the request it was
     /// returned for: only `limit` may change between pages. A public read,
     /// sent unsigned: a client without an API key can call it.
+    ///
+    /// `flow_kinds` and `flow_states` select several kinds and several
+    /// states in one request: a flow is listed when its kind is one of
+    /// `flow_kinds`, its state one of `flow_states` within `scope`, and it
+    /// matches every other filter, so an open-only list of failed flows is
+    /// empty. An empty list selects every value the scope allows; each row
+    /// still has one `flow_kind`. Each list takes at most 100 entries,
+    /// repeats counted and sent as given, in any order; more, an unspecified
+    /// value or a value this SDK does not know is refused with
+    /// [`crate::errors::Error::Validation`] before sending. Pass the same
+    /// lists with every page token, and discard page tokens saved before
+    /// these lists replaced `flow_kind` and `flow_state`.
     pub async fn list_flows(
         &self,
         req: crate::proto::chain::lifecycle::v1::ListFlowsRequest,
@@ -1619,6 +1682,8 @@ impl LifecycleService {
             req.limit,
             super::limits::LIST_FLOWS_LIMIT_MAX,
         )?;
+        super::limits::check_flow_filter("flow_kinds", &req.flow_kinds)?;
+        super::limits::check_flow_filter("flow_states", &req.flow_states)?;
         let client = self.connect_client();
         // "/chain.lifecycle.v1.LifecycleReadService/ListFlows"
         let resp = super::unary::await_public(client.list_flows(req))
@@ -1672,14 +1737,17 @@ impl LifecycleService {
     /// server's default (100); one above 500, the contract's maximum, is
     /// refused before sending, as is an ID filter (`polyester_chain_ids`,
     /// `zipped_asset_ids`, `unified_asset_ids`) with more than 100 IDs, an ID
-    /// of 0 or an ID listed twice. A `page_token` is bound to the account and the
-    /// request it was returned for: only `limit` may change between pages.
+    /// of 0 or an ID listed twice, and a `flow_kinds` or `flow_states` list
+    /// that [`Self::list_flows`] refuses. A `page_token` is bound to the
+    /// account and the request it was returned for: only `limit` may change
+    /// between pages.
     pub async fn list_account_flows(
         &self,
         mut req: crate::proto::chain::lifecycle::v1::ListAccountFlowsRequest,
     ) -> crate::errors::Result<crate::models::LifecycleFlowsList> {
         use super::limits::{
-            ACCOUNT_FLOWS_ID_FILTER_MAX, LIST_ACCOUNT_FLOWS_LIMIT_MAX, check_id_filter, check_limit,
+            ACCOUNT_FLOWS_ID_FILTER_MAX, LIST_ACCOUNT_FLOWS_LIMIT_MAX, check_flow_filter,
+            check_id_filter, check_limit,
         };
         use crate::codecs::decode::account_flows_list_from_proto;
         check_limit(
@@ -1694,6 +1762,8 @@ impl LifecycleService {
         ] {
             check_id_filter(field, ids, ACCOUNT_FLOWS_ID_FILTER_MAX)?;
         }
+        check_flow_filter("flow_kinds", &req.flow_kinds)?;
+        check_flow_filter("flow_states", &req.flow_states)?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         let client = self.connect_client();
         let resp = super::unary::await_auth(

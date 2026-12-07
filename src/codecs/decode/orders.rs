@@ -2806,46 +2806,6 @@ mod tests {
         }
     }
 
-    /// An order placed for a Swap reads scope `swap` and the owning Swap's
-    /// ID on every read.
-    #[test]
-    fn order_reads_name_the_swap_that_placed_an_order() {
-        use crate::proto::orders::v1::{OrderOrigin as ProtoOrigin, OrderOriginScope};
-        let msg = ProtoOrder {
-            order_id: 12,
-            symbol_id: 1,
-            status: OrderStatus::Working.into(),
-            origin: Some(ProtoOrigin {
-                scope: OrderOriginScope::Swap.into(),
-                swap_id: Some(99),
-                ..Default::default()
-            })
-            .into(),
-            ..Default::default()
-        };
-        let want = Some(OrderOrigin {
-            scope: "swap".into(),
-            swap_id: format_uint64_id(99),
-            ..Default::default()
-        });
-        for (path, order) in order_read_paths(msg) {
-            assert_eq!(order.origin, want, "{path}");
-        }
-        // Any other origin has no Swap.
-        let direct = ProtoOrder {
-            origin: Some(ProtoOrigin {
-                scope: OrderOriginScope::Direct.into(),
-                ..Default::default()
-            })
-            .into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            order_from_proto(&direct).unwrap().origin.unwrap().swap_id,
-            ""
-        );
-    }
-
     type ReadFields = (String, Option<OrderOrigin>, Option<i64>, Option<i64>, i32);
 
     fn read_fields(order: &Order) -> ReadFields {
@@ -2989,6 +2949,34 @@ mod tests {
                 ),
             ),
             (
+                "slice of a Swap",
+                ProtoOrder {
+                    order_id: 15,
+                    symbol_id: 1,
+                    status: OrderStatus::Filled.into(),
+                    terminal_ts_ns: 1_700_000_003_000_000_000,
+                    origin: Some(ProtoOrigin {
+                        scope: OrderOriginScope::SWAP.into(),
+                        swap_id: Some(0x7fff_ffff_ffff_fff1),
+                        ..Default::default()
+                    })
+                    .into(),
+                    ..Default::default()
+                },
+                (
+                    "1700000003000000000".into(),
+                    Some(OrderOrigin {
+                        scope: "swap".into(),
+                        // base58 of 0x7fff_ffff_ffff_fff1
+                        swap_id: "NQm6nKp8qEx".into(),
+                        ..Default::default()
+                    }),
+                    None,
+                    None,
+                    0,
+                ),
+            ),
+            (
                 "open order without any of them",
                 ProtoOrder {
                     order_id: 14,
@@ -3003,6 +2991,56 @@ mod tests {
             for (path, order) in order_read_paths(msg.clone()) {
                 assert_eq!(read_fields(&order), want, "{name} via {path}");
             }
+        }
+    }
+
+    /// A Swap's order names its Swap, with no trigger, parent order or child
+    /// sequence, on every read; a scope newer than this SDK keeps its number
+    /// and names no Swap.
+    #[test]
+    fn order_origin_names_its_swap() {
+        use crate::proto::orders::v1::{OrderOrigin as ProtoOrigin, OrderOriginScope};
+        let swap = ProtoOrder {
+            order_id: 21,
+            symbol_id: 1,
+            origin: Some(ProtoOrigin {
+                scope: OrderOriginScope::SWAP.into(),
+                swap_id: Some(42),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        for (path, order) in order_read_paths(swap) {
+            assert_eq!(
+                order.origin,
+                Some(OrderOrigin {
+                    scope: "swap".into(),
+                    swap_id: "j".into(), // base58 of 42
+                    ..Default::default()
+                }),
+                "{path}"
+            );
+        }
+        let newer = ProtoOrder {
+            order_id: 22,
+            symbol_id: 1,
+            origin: Some(ProtoOrigin {
+                scope: buffa::EnumValue::from(9),
+                ..Default::default()
+            })
+            .into(),
+            ..Default::default()
+        };
+        for (path, order) in order_read_paths(newer) {
+            assert_eq!(
+                order.origin,
+                Some(OrderOrigin {
+                    scope: "UNKNOWN(9)".into(),
+                    ..Default::default()
+                }),
+                "{path}"
+            );
         }
     }
 

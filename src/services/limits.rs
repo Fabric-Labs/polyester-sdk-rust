@@ -17,6 +17,11 @@ pub(crate) const LIST_ACCOUNT_FLOWS_LIMIT_MAX: u32 = 500;
 /// (`polyester_chain_ids`, `zipped_asset_ids`, `unified_asset_ids`): the
 /// `repeated.max_items` rule, with `unique: true` and `items.uint32.gt: 0`.
 pub(crate) const ACCOUNT_FLOWS_ID_FILTER_MAX: usize = 100;
+/// Most values each flow filter takes (`flow_kinds` and `flow_states` of
+/// `ListFlowsRequest` and `ListAccountFlowsRequest`): the
+/// `repeated.max_items` rule all four share, with `enum.defined_only` and
+/// `not_in: [0]` on each item. Repeats count and are allowed.
+pub(crate) const FLOW_FILTER_VALUES_MAX: usize = 100;
 /// Most legs one `BatchCreateInternalTransfers` request takes, as the
 /// generated docs of `BatchCreateInternalTransfersRequest.legs` state it
 /// ("A batch holds at most 500 legs"); the API refuses more with
@@ -40,6 +45,10 @@ pub(crate) const DUST_QUOTE_ID_MAX_LEN: usize = 64;
 /// `GetDustConversionRequest.conversion_id`, whose `pattern` is
 /// `^[1-9][0-9]*$`.
 pub(crate) const DUST_CONVERSION_ID_MAX_LEN: usize = 39;
+/// Most balances one dust quote selects: the `repeated.max_items` rule on
+/// `QuoteDustConversionRequest.source_asset_ids`, with `unique: true` and
+/// `items.uint32.gt: 0`.
+pub(crate) const DUST_QUOTE_SOURCES_MAX: usize = 20;
 /// Most conversions one `ListDustConversions` page returns: the `uint32.lte`
 /// rule on `ListDustConversionsRequest.limit`.
 pub(crate) const LIST_DUST_CONVERSIONS_LIMIT_MAX: u32 = 100;
@@ -101,7 +110,7 @@ pub(crate) const SUBACCOUNT_EVENTS_LIMIT_MAX: u32 = 200;
 /// `ListAccountActivityRequest.limit`.
 pub(crate) const ACCOUNT_ACTIVITY_LIMIT_MAX: u32 = 200;
 /// Largest `ListTriggers` and `ListTriggerEvents` page: the `uint32.lte` rule
-/// on their `limit`.
+/// on their `limit`, 1 to 1000 with 0 for the default of 100.
 pub(crate) const TRIGGER_LIST_LIMIT_MAX: u32 = 1_000;
 /// Largest address-book entries, transfer destinations and internal-transfer
 /// whitelist page: the `uint32.lte` rule on the `limit` of
@@ -166,6 +175,35 @@ pub(crate) fn check_id_filter(field: &str, ids: &[u32], max: usize) -> Result<()
     let mut seen = std::collections::HashSet::with_capacity(ids.len());
     if let Some(repeated) = ids.iter().find(|id| !seen.insert(**id)) {
         return Err(Error::validation(format!("{field} repeats {repeated}")));
+    }
+    Ok(())
+}
+
+/// Refuse a flow filter that breaks the contract's rule on it: more than
+/// [`FLOW_FILTER_VALUES_MAX`] values (repeats count), an unspecified value or
+/// one this SDK does not know. An empty filter selects every value.
+pub(crate) fn check_flow_filter<T: buffa::Enumeration>(
+    field: &str,
+    values: &[buffa::EnumValue<T>],
+) -> Result<()> {
+    if values.len() > FLOW_FILTER_VALUES_MAX {
+        return Err(Error::validation(format!(
+            "{field} holds at most {FLOW_FILTER_VALUES_MAX} values, not {}",
+            values.len()
+        )));
+    }
+    for value in values {
+        if value.to_i32() == 0 {
+            return Err(Error::validation(format!(
+                "{field} holds an unspecified value"
+            )));
+        }
+        if value.as_known().is_none() {
+            return Err(Error::validation(format!(
+                "{field} holds {}, a value this SDK does not know",
+                value.to_i32()
+            )));
+        }
     }
     Ok(())
 }
@@ -415,12 +453,12 @@ mod tests {
             (
                 triggers,
                 "ListTriggersRequest",
-                maximum_is(TRIGGER_LIST_LIMIT_MAX),
+                format!("(1-{TRIGGER_LIST_LIMIT_MAX}, default 100)"),
             ),
             (
                 triggers,
                 "ListTriggerEventsRequest",
-                maximum_is(TRIGGER_LIST_LIMIT_MAX),
+                format!("(1-{TRIGGER_LIST_LIMIT_MAX}, default 100)"),
             ),
             (
                 auth,
@@ -483,6 +521,28 @@ mod tests {
         }
     }
 
+    /// A dust quote's selection limit is the one the generated docs of
+    /// `QuoteDustConversionRequest.source_asset_ids` state.
+    #[test]
+    fn dust_quote_selection_limit_matches_the_generated_contract_docs() {
+        let transfer = include_str!("../gen/buffa/transfer.v1.rs");
+        let start = transfer
+            .find("pub struct QuoteDustConversionRequest {\n")
+            .expect("QuoteDustConversionRequest is generated");
+        let body = &transfer[start..];
+        let field = body
+            .find("    pub source_asset_ids:")
+            .expect("QuoteDustConversionRequest has source_asset_ids");
+        let doc: String = body[..field]
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("///"))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let text = format!("at most {DUST_QUOTE_SOURCES_MAX} distinct positive ids");
+        assert!(doc.contains(&text), "{doc:?} lacks {text:?}");
+    }
+
     /// The generated docs do not state these rules, so their values are
     /// pinned here: legs `min_items: 1`; idempotency keys `max_len: 128`;
     /// `quote_id` `max_len: 64`; `conversion_id` and the batch `request_id`
@@ -491,6 +551,11 @@ mod tests {
     /// export period `duration('8784h')`.
     #[test]
     fn limits_the_generated_docs_do_not_state_are_the_contract_rules() {
+        // `repeated.max_items: 100` on `flow_kinds` and `flow_states` of both
+        // `ListFlowsRequest` and `ListAccountFlowsRequest`: one limit for the
+        // four, checked by `lifecycle.list_flows` and
+        // `lifecycle.list_account_flows`.
+        assert_eq!(FLOW_FILTER_VALUES_MAX, 100);
         assert_eq!(BATCH_TRANSFER_LEGS_MIN, 1);
         assert_eq!(IDEMPOTENCY_KEY_MAX_LEN, 128);
         assert_eq!(DUST_QUOTE_ID_MAX_LEN, 64);

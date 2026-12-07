@@ -202,6 +202,11 @@ pub enum ActivitySystemReason {
     /// A strategy bot stopped, so Polyester revoked its API key: its access
     /// to its sub-account ended.
     StrategyBotStopped,
+    /// The chain confirmed a change the account made on chain: a whitelist
+    /// change or a bridge deposit pause or resume.
+    ChainConfirmed,
+    /// An auto-withdraw rule paused itself.
+    AutoWithdrawRulePaused,
     /// A value this SDK does not know, kept as its number.
     Unknown(i32),
 }
@@ -387,6 +392,17 @@ pub enum ActivityDetails {
     BrokerAllowlist(ActivityBrokerAllowlistDetails),
     /// An MFA or recovery-code change.
     Security(ActivitySecurityDetails),
+    /// A guard signer change; the event's item names the signer by its
+    /// address.
+    GuardSigner(ActivityGuardSignerDetails),
+    /// A change to the external withdraw whitelist or the internal transfer
+    /// whitelist, recorded once the chain confirms it.
+    Whitelist(ActivityWhitelistDetails),
+    /// An auto-withdraw rule created, changed, enabled or resumed, or paused.
+    AutoWithdrawRule(ActivityAutoWithdrawRuleDetails),
+    /// The account pausing (`disabled`) or resuming (`enabled`) the
+    /// crediting of its bridge deposits.
+    BridgeDeposits(ActivityBridgeDepositsDetails),
 }
 
 /// What an account event changed.
@@ -546,6 +562,111 @@ pub struct ActivitySecurityDetails {
     pub challenge_purpose: EnumValue<pb::MFAChallengePurpose>,
     /// The recovery codes were replaced by new ones.
     pub recovery_codes_rotated: bool,
+}
+
+/// The transaction that confirmed a change on the Polyester chain.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ActivityChainConfirmation {
+    /// Hash of the transaction: `0x` and 64 lowercase hex digits.
+    pub transaction_hash: String,
+    /// Time of the block that holds the transaction, at full precision;
+    /// `None` when the server sends none. The event's time is when Polyester
+    /// recorded the change, which can be later.
+    pub block_time: Option<Timestamp>,
+}
+
+// Every field compares reflexively (a `Timestamp` is two integers), so the
+// details that hold one stay `Eq`.
+impl Eq for ActivityChainConfirmation {}
+
+/// What a guard signer event recorded: a signer wallet created (`created`),
+/// activated on chain (`enabled`), a rotation requested (`requested`) or
+/// applied (`applied`), or its key exported (`exported`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActivityGuardSignerDetails {
+    /// The signer the event is about, lowercase: the wallet created, the
+    /// signer activated, the signer a rotation was requested to or changed
+    /// to, or the signer whose key was exported.
+    pub signer_address: String,
+    /// The signer a rotation replaces, lowercase; set on a rotation request
+    /// and a rotation only, `""` otherwise.
+    pub previous_signer_address: String,
+    /// The transaction that confirmed an activation or a rotation; `None`
+    /// otherwise. A rotation request stays open until its rotation is
+    /// confirmed; it does not expire.
+    pub chain: Option<ActivityChainConfirmation>,
+}
+
+/// What a whitelist event recorded: an address added (`added`) or removed
+/// (`removed`), or the whitelist requirement turned on (`enabled`) or off
+/// (`disabled`). Its actor is the system, with
+/// [`ActivitySystemReason::ChainConfirmed`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActivityWhitelistDetails {
+    /// The address added or removed, as stored: on the external withdraw
+    /// whitelist, the destination address in its canonical form on
+    /// `destination_chain_id`; on the internal transfer whitelist, the
+    /// destination account's address, lowercase. `""` on a requirement
+    /// change.
+    pub address: String,
+    /// Polyester chain ID of the destination network, for an external
+    /// withdraw whitelist address only; 0 otherwise.
+    pub destination_chain_id: u64,
+    /// Whether movements are restricted to the whitelist, before and after;
+    /// set on a requirement change only.
+    pub required: Option<ActivityChange<bool>>,
+    /// The transaction that confirmed the change.
+    pub chain: Option<ActivityChainConfirmation>,
+}
+
+/// One destination of an auto-withdraw rule.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActivityAutoWithdrawDestination {
+    /// Ledger asset paid.
+    pub asset_id: u32,
+    /// Polyester chain ID of the destination network.
+    pub destination_chain_id: u64,
+    /// Destination address on `destination_chain_id`, in its canonical form.
+    pub destination_address: String,
+}
+
+/// What an auto-withdraw rule event changed: a rule created (`created`),
+/// changed (`updated`), enabled or resumed (`enabled`) or paused
+/// (`disabled`). A rule that paused itself has the system actor, with
+/// [`ActivitySystemReason::AutoWithdrawRulePaused`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActivityAutoWithdrawRuleDetails {
+    /// The rule's version, before and after, from 0 on the account's first
+    /// rule; `None` when the rule paused itself, which does not change it.
+    pub version: Option<ActivityChange<u64>>,
+    /// Whether the rule is enabled, before and after; `None` when the rule
+    /// paused itself: it stays enabled and carries a pause.
+    pub enabled: Option<ActivityChange<bool>>,
+    /// Destinations the new version pays and the previous one did not. A
+    /// changed address is one removed and one added destination.
+    pub destinations_added: Vec<ActivityAutoWithdrawDestination>,
+    /// Destinations the previous version paid and the new one does not.
+    pub destinations_removed: Vec<ActivityAutoWithdrawDestination>,
+    /// The schedule changed; the schedule itself is not shown.
+    pub schedule_changed: bool,
+    /// An amount limit, the USD minimum or the payout asset changed; the
+    /// values themselves are not shown.
+    pub limits_changed: bool,
+    /// Asset whose payout paused the rule; 0 when no payout did. Set when the
+    /// rule paused itself.
+    pub pause_asset_id: u32,
+    /// Why the rule paused itself, as the rule's own pause names it (for
+    /// example `destination_not_whitelisted`); `""` otherwise.
+    pub pause_reason: String,
+}
+
+/// What a bridge deposit pause event recorded. Its actor is the system, with
+/// [`ActivitySystemReason::ChainConfirmed`]: the account makes the change on
+/// chain.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActivityBridgeDepositsDetails {
+    /// The transaction that confirmed the change.
+    pub chain: Option<ActivityChainConfirmation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
