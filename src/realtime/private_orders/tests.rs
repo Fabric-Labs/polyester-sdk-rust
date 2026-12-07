@@ -1532,6 +1532,81 @@ async fn other_closes_keep_the_plain_backoff() {
     }
 }
 
+/// Puts `actor` back on a connected socket `id`, as a reconnect does.
+fn reattach(actor: &mut Actor, id: u64) {
+    let (out, _) = mpsc::unbounded_channel();
+    actor.connecting = false;
+    actor.conn = Some(Connection {
+        id,
+        out,
+        reader: tokio::spawn(std::future::pending()),
+        opened_at: Instant::now(),
+    });
+}
+
+/// Each reconnect in a row backs off one step further, whichever way it was
+/// lost: the delays are the backoff's draws at attempts 0, 1, 2 and 3 from the
+/// same jitter, a 1013 floor and a shorter `Retry-After` changing none of them.
+#[tokio::test(start_paused = true)]
+async fn consecutive_reconnects_step_the_backoff() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    let mut jitter = seed;
+    let want: Vec<Duration> = (0..4)
+        .map(|attempt| backoff(attempt, &mut jitter))
+        .collect();
+    assert_eq!(want[0], LOWEST_FIRST_BACKOFF);
+    assert!(want[1] >= Duration::from_secs(1), "{want:?}");
+    assert!(want[2] >= Duration::from_secs(2), "{want:?}");
+    assert!(want[3] >= Duration::from_secs(4), "{want:?}");
+
+    let (mut actor, _rx) = connected_actor_with_seed(&harness, seed);
+    let now = Instant::now();
+    actor.on_closed(7, 1001, "");
+    assert_eq!(actor.reconnect_at, Some(now + want[0]), "a plain close");
+
+    actor.on_internal(Internal::Opened {
+        generation: actor.generation,
+        result: Err(OpenFailure::Socket(refused(None))),
+    });
+    assert_eq!(actor.reconnect_at, Some(now + want[1]), "a refused upgrade");
+
+    actor.on_internal(Internal::Opened {
+        generation: actor.generation,
+        result: Err(OpenFailure::Socket(refused(Some(1.5)))),
+    });
+    assert_eq!(
+        actor.reconnect_at,
+        Some(now + want[2]),
+        "a refusal asking for less than the backoff"
+    );
+
+    reattach(&mut actor, 8);
+    actor.on_closed(8, 1013, "");
+    assert_eq!(actor.reconnect_at, Some(now + want[3]), "a 1013 close");
+}
+
+/// A connection that stayed up 10 s resets the backoff: its close reconnects
+/// after the first step again. One closed sooner keeps counting.
+#[tokio::test(start_paused = true)]
+async fn a_stable_connection_resets_the_backoff() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    for (up, attempt) in [
+        (STABLE_CONNECTION, 0),
+        (STABLE_CONNECTION - Duration::from_millis(1), 3),
+    ] {
+        let (mut actor, _rx) = connected_actor_with_seed(&harness, seed);
+        actor.reconnect_attempt = 3;
+        tokio::time::advance(up).await;
+        let now = Instant::now();
+        actor.on_closed(7, 1001, "");
+        let want = backoff(attempt, &mut seed.clone());
+        assert_eq!(actor.reconnect_at, Some(now + want), "up {up:?}");
+        assert_eq!(actor.reconnect_attempt, attempt + 1, "up {up:?}");
+    }
+}
+
 /// A refused connect waits for the longer of the backoff and the answer's
 /// `Retry-After`, whether the upgrade or its connect token was refused, and
 /// never more than a day, as a read's retry.

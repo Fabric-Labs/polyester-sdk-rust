@@ -3364,7 +3364,7 @@ do not match its layout ends the connection with `TradeError::Frame`.
 A process that runs many trading sessions or market-data streams, such as one
 trading session per sub-account, can share one `ReconnectLimiter` among them.
 Each session reconnects on its own with jittered backoff and waits at least the
-`Retry-After` of a refused upgrade. When many sessions drop together, the jitter
+`Retry-After` of a refused upgrade, up to a day. When many sessions drop together, the jitter
 spreads their reconnects out but does not bound them. A shared limiter does: at
 most `max_concurrent_upgrades` upgrades of the sessions that share it are in
 flight at once, and the rest wait their turn.
@@ -3373,7 +3373,7 @@ flight at once, and the rest wait their turn.
   `Retry-After` wait have run out, and gives it back as soon as the upgrade
   ends: accepted, refused or timed out. It holds no slot while it waits to
   reconnect or while it is connected.
-- **`Retry-After` is never shortened.** The wait for a slot comes after the
+- **`Retry-After` is never shortened, up to a day.** The wait for a slot comes after the
   session's own wait and adds to it. `Event::Disconnected`'s `delay` is the
   session's own wait, without the time spent waiting for a slot.
 - **Fair.** Sessions waiting for a slot get one first in, first out, so none
