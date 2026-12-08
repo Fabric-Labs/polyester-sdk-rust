@@ -1440,7 +1440,9 @@ pub struct CreateOrderParams {
     pub subaccount_id: SubAccountScope,
     pub post_only: Option<bool>,
     /// Client reference price for MARKET order reservation (price ticks domain).
-    /// Rejected on limit orders.
+    /// Rejected on limit orders. `None` sends no reference; a value must be
+    /// positive, and a zero is refused before sending with
+    /// `ERROR_CODE_BAD_PRICE`, never sent as no reference.
     pub market_client_ref_price: Option<Price>,
     /// Fee asset. `Base` is valid only for BUY orders; SELL orders use `Quote`.
     pub fee_asset: Option<FeeAsset>,
@@ -1589,6 +1591,8 @@ pub struct PreviewOrderParams {
     pub client_order_id: Option<String>,
     pub subaccount_id: SubAccountScope,
     pub post_only: Option<bool>,
+    /// As [`CreateOrderParams::market_client_ref_price`]: a zero is refused
+    /// before sending with `ERROR_CODE_BAD_PRICE`.
     pub market_client_ref_price: Option<Price>,
     pub fee_asset: Option<FeeAsset>,
     pub self_trade_prevention: Option<OrderSelfTradePrevention>,

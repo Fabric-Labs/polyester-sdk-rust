@@ -784,7 +784,19 @@ impl OrdersService {
                 }
                 let mut market = MarketIoc::default();
                 if let Some(ref_price) = params.market_client_ref_price.as_ref() {
-                    market.client_ref_price_ticks = resolve_price_ticks(ref_price, Some(symbol))?;
+                    // The wire field has no presence: a 0 would be dropped and
+                    // read as no reference. An explicit value is never omitted:
+                    // one that is not positive is refused before sending, with
+                    // the code of the SDK's other non-positive price refusals.
+                    ref_price.compatible_with(Some(symbol))?;
+                    let ticks = ref_price.as_ticks();
+                    if ticks <= 0 {
+                        return Err(order_code_refusal(
+                            "ERROR_CODE_BAD_PRICE",
+                            "market_client_ref_price must be positive",
+                        ));
+                    }
+                    market.client_ref_price_ticks = ticks;
                 }
                 market.max_slippage = match params.market_max_slippage {
                     Some(MaxSlippage::Ticks(value)) if value > 0 => {
@@ -4300,6 +4312,135 @@ mod tests {
             matches!(&err, Error::Validation(message) if message.contains(want)),
             "want {want:?}, got {err:?}"
         );
+    }
+
+    fn market_with_ref_price(ref_price: Option<Price>) -> CreateOrderParams {
+        let mut params =
+            CreateOrderParams::new("BTC-USDT", CreateSide::Buy, CreateOrderType::Market);
+        params.quantity = Some(btc_qty(10_000_000));
+        params.market_client_ref_price = ref_price;
+        params
+    }
+
+    fn preview_with_ref_price(ref_price: Option<Price>) -> PreviewOrderParams {
+        let mut params =
+            PreviewOrderParams::new("BTC-USDT", CreateSide::Buy, CreateOrderType::Market);
+        params.quantity = Some(btc_qty(10_000_000));
+        params.market_client_ref_price = ref_price;
+        params
+    }
+
+    fn sent_ref_price_ticks(intent: &OrderIntent) -> i64 {
+        match &intent.execution {
+            Some(order_intent::Execution::MarketIoc(market)) => market.client_ref_price_ticks,
+            other => panic!("expected a market IOC execution, got {other:?}"),
+        }
+    }
+
+    /// The SDK's refusal: `ERROR_CODE_BAD_PRICE`, the code of its other
+    /// non-positive price refusals (attached legs), with no violation; a
+    /// definite refusal that is not retryable.
+    fn assert_ref_price_refused(err: &Error) {
+        assert!(
+            matches!(
+                err,
+                Error::Api { code, violations, answer: None, .. }
+                    if code == "ERROR_CODE_BAD_PRICE" && violations.is_empty()
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.to_string(), "market_client_ref_price must be positive");
+        assert!(!err.is_retryable(), "{err:?}");
+        assert!(!err.mutation_outcome_unknown(), "{err:?}");
+    }
+
+    /// The wire's `client_ref_price_ticks` has no presence, so a 0 is dropped
+    /// and the order would be priced as if no reference was sent. An
+    /// explicit zero is refused before sending; `None` stays omitted.
+    #[test]
+    fn explicit_zero_market_client_ref_price_is_refused_on_create_and_preview() {
+        let client = client();
+
+        let symbol = Some("BTC-USDT".to_owned());
+        let zeros = [
+            btc_price(0),
+            Price::from_decimal_str("0", symbol.clone()).unwrap(),
+            Price::from_decimal_str("0.00", symbol.clone()).unwrap(),
+            Price::from_decimal(rust_decimal::Decimal::ZERO, symbol.clone()).unwrap(),
+        ];
+        for zero in zeros {
+            let create = market_with_ref_price(Some(zero.clone()));
+            assert_ref_price_refused(&client.orders.encode_create_params(&create).unwrap_err());
+            let preview = preview_with_ref_price(Some(zero));
+            assert_ref_price_refused(&client.orders.encode_preview_params(&preview).unwrap_err());
+        }
+        // A `Price` holds no negative value, and its decimal text has no "-0":
+        // building one is refused before any order is encoded.
+        assert!(Price::from_ticks(-1, symbol.clone()).is_err());
+        assert!(Price::from_decimal_str("-1", symbol.clone()).is_err());
+        assert!(Price::from_decimal_str("-0", symbol.clone()).is_err());
+        assert!(Price::from_decimal(-rust_decimal::Decimal::ZERO, symbol).is_err());
+
+        let omitted = client
+            .orders
+            .order_intent_from_params(&market_with_ref_price(None))
+            .unwrap();
+        assert_eq!(sent_ref_price_ticks(&omitted), 0);
+        let preview = client
+            .orders
+            .encode_preview_params(&preview_with_ref_price(None))
+            .unwrap();
+        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 0);
+
+        let one = btc_price(1);
+        let sent = client
+            .orders
+            .order_intent_from_params(&market_with_ref_price(Some(one.clone())))
+            .unwrap();
+        assert_eq!(sent_ref_price_ticks(&sent), 1);
+        let preview = client
+            .orders
+            .encode_preview_params(&preview_with_ref_price(Some(one)))
+            .unwrap();
+        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 1);
+    }
+
+    /// A batch item with an explicit zero reference price refuses the whole
+    /// batch before sending; with it omitted the batch reaches the transport.
+    #[tokio::test]
+    async fn batch_create_refuses_an_explicit_zero_market_client_ref_price_before_sending() {
+        let client = client();
+        client
+            .catalogs
+            .hydrate_zipper_config_json(json!({
+                "assets": [{
+                    "asset": "USDT",
+                    "ledger_id": 99,
+                    "quantity_scale": 6
+                }]
+            }))
+            .expect("hydrate zipper");
+        let items = vec![
+            market_with_ref_price(Some(btc_price(50_000_000_000))),
+            market_with_ref_price(Some(btc_price(0))),
+        ];
+        let err = client
+            .orders
+            .batch_create(items, SubAccountScope::Default, Some("batch-ref".into()))
+            .await
+            .expect_err("an explicit zero reference price must fail before transport");
+        assert_ref_price_refused(&err);
+
+        let items = vec![
+            market_with_ref_price(Some(btc_price(50_000_000_000))),
+            market_with_ref_price(None),
+        ];
+        let err = client
+            .orders
+            .batch_create(items, SubAccountScope::Default, Some("batch-ref".into()))
+            .await
+            .expect_err("missing credentials are reached when the reference is omitted");
+        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
     }
 
     /// An iceberg display goes on a limit GTC or GTD order, at the pair's
