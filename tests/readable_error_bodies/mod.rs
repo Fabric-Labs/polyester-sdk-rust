@@ -196,8 +196,7 @@ fn assert_flags(err: &Error, retryable: bool, unknown: bool, case: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_recognised_code_is_a_server_error_with_outcome_unknown() {
-    let extra: [Body; 4] = [
-        UNRECOGNISED,
+    let extra: [Body; 3] = [
         CONNECT_UNKNOWN,
         (
             "connect-data-loss",
@@ -220,17 +219,43 @@ async fn no_recognised_code_is_a_server_error_with_outcome_unknown() {
                 assert_flags(&err, false, true, &case);
                 // Not unavailable, so a read doesn't retry it either.
                 assert_eq!(calls, 1, "{case}");
-                if *name == "unrecognised" {
-                    assert!(err.to_string().contains("NOPE_NOT_A_CODE"), "{case}: {err}");
-                }
             }
+        }
+    }
+}
+
+/// A code in the contract's form that this SDK doesn't know yet is the
+/// server's own refusal at a 4xx other than 401 and 403: a definite
+/// `Error::Api` that keeps the code as sent. At a 5xx it proves nothing and
+/// is kept for diagnosis only. (It used to be an unknown outcome at a 4xx
+/// too; a reply that carries a contract code is a definite decision.)
+#[tokio::test(flavor = "multi_thread")]
+async fn unrecognised_contract_code_is_definite_only_at_a_4xx() {
+    let (name, content_type, body) = UNRECOGNISED;
+    for status in INTERNAL_STATUSES.into_iter().chain([404]) {
+        for op in OPS {
+            let case = format!("{status}/{name}/{op}");
+            let (err, calls) = call(op, status, content_type, body, None).await;
+            let err = err.unwrap_or_else(|| panic!("{case}: expected an error"));
+            if status < 500 {
+                assert!(
+                    matches!(&err, Error::Api { code, .. } if code == "NOPE_NOT_A_CODE"),
+                    "{case}: {err:?}"
+                );
+                assert_flags(&err, false, false, &case);
+            } else {
+                assert!(matches!(err, Error::Server { .. }), "{case}: {err:?}");
+                assert!(err.to_string().contains("NOPE_NOT_A_CODE"), "{case}: {err}");
+                assert_flags(&err, false, true, &case);
+            }
+            assert_eq!(calls, 1, "{case}");
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn json_404_without_a_code_is_not_a_missing_route() {
-    for (name, content_type, body) in NO_CODE_BODIES.iter().chain(&[UNRECOGNISED]) {
+    for (name, content_type, body) in NO_CODE_BODIES.iter() {
         for op in OPS {
             let case = format!("{name}/{op}");
             let (err, calls) = call(op, 404, content_type, body, None).await;
@@ -323,7 +348,6 @@ async fn rest_503_problems_read_as_connect_unavailable_and_504_stays_unknown() {
         let cases = [
             (503, "SERVICE_UNAVAILABLE", connect_unavailable),
             (503, "UPSTREAM_ERROR", connect_unavailable),
-            (503, "WALLET_RESOLUTION_UNAVAILABLE", connect_unavailable),
             (503, "DEADLINE_EXCEEDED", connect_deadline),
             (503, "deadline_exceeded", connect_deadline),
             (504, "SERVICE_UNAVAILABLE", connect_deadline),
@@ -1297,7 +1321,7 @@ async fn trigger_activation_price_not_modifiable_is_final_on_both_transports() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
     on_backoff_clock(async {
-    let bodies: [Body; 10] = [
+    let bodies: [Body; 9] = [
         (
             "rate-limit",
             PROBLEM,
@@ -1326,11 +1350,9 @@ async fn gateway_timeout_with_a_retryable_code_stays_unknown() {
             r#"{"code":"AUTH_TEMPORARILY_UNAVAILABLE"}"#,
         ),
         ("skew", PROBLEM, r#"{"code":"TIMESTAMP_SKEW"}"#),
-        (
-            "sequence",
-            PROBLEM,
-            r#"{"code":"ORDER_SEQUENCE_EXHAUSTED"}"#,
-        ),
+        // ORDER_SEQUENCE_EXHAUSTED, an orders resource limit the contract
+        // marks not retryable, is a definite refusal at every status,
+        // a 504 included.
         (
             "connect-resource-exhausted",
             JSON,

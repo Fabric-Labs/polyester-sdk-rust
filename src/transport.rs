@@ -397,6 +397,11 @@ pub(crate) const PERMISSION_REFUSAL_TYPE: &str = "polyester.sdk.PermissionRefusa
 /// Connect error. The error's HTTP status is the response's.
 pub(crate) const BARE_HTTP_ERROR_TYPE: &str = "polyester.sdk.BareHttpError";
 
+/// Type URL of the SDK-local Connect error detail that marks an answer read by
+/// its status alone (see `connect_reads`): nothing else of its body is kept.
+/// It never leaves the transport.
+const BY_STATUS_TYPE: &str = "polyester.sdk.ByStatus";
+
 /// Type URL of the SDK-local Connect error detail that keeps, for diagnosis
 /// only, the code a typed detail of a plain 504 named (in `debug.code`). The
 /// 504 stays an unknown outcome whatever it says; see
@@ -471,7 +476,7 @@ impl ClientTransport for GatewayTransport {
         let compression = self.compression.clone();
         Box::pin(async move {
             let response = response.await?;
-            let Some(is_json) = inspected_failure(&response) else {
+            let Some(body_type) = inspected_failure(&response) else {
                 return Ok(response.map(Either::Left));
             };
             let (mut parts, body) = response.into_parts();
@@ -511,7 +516,8 @@ impl ClientTransport for GatewayTransport {
                     )
                     .unwrap_or_default(),
             };
-            if let Some(mut err) = classify_failed_response(parts.status, is_json, &decoded, &path)
+            if let Some(mut err) =
+                classify_failed_response(parts.status, body_type, &decoded, &path)
             {
                 err.set_response_headers(parts.headers.clone());
                 return Err(err);
@@ -527,23 +533,54 @@ impl ClientTransport for GatewayTransport {
 /// leaves the client.
 pub(crate) const ANSWER_STATUS_HEADER: &str = "polyester-sdk-answer-status";
 
-/// For a failed response, whether its body is JSON; `None` for a success,
-/// which streams through untouched. Every other answer, a redirect included,
-/// is a failed answer the transport reads and classifies itself.
-fn inspected_failure<B>(response: &Response<B>) -> Option<bool> {
+/// What a failed answer's `Content-Type` says its body is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BodyType {
+    /// Neither JSON nor a problem.
+    Other,
+    /// JSON or a problem (`application/problem+json`), but not with the
+    /// exact content type a ConnectRPC error has.
+    Json,
+    /// `application/json`, alone or with `charset=utf-8`, exactly as written
+    /// here, case included: the only content type the other SDKs decode a
+    /// ConnectRPC error from.
+    ConnectJson,
+}
+
+impl BodyType {
+    fn is_json(self) -> bool {
+        self != Self::Other
+    }
+}
+
+/// For a failed response, what its body is; `None` for a success, which
+/// streams through untouched. Every other answer, a redirect included, is a
+/// failed answer the transport reads and classifies itself.
+fn inspected_failure<B>(response: &Response<B>) -> Option<BodyType> {
     if response.status().is_success() {
         return None;
     }
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    // The ConnectRPC content type is matched as sent, case included; JSON in
+    // any case.
+    let lowercase = content_type.to_ascii_lowercase();
     Some(
-        response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_ascii_lowercase)
-            .is_some_and(|value| {
-                value.starts_with("application/json")
-                    || value.starts_with("application/problem+json")
-            }),
+        if matches!(
+            content_type,
+            "application/json" | "application/json; charset=utf-8"
+        ) {
+            BodyType::ConnectJson
+        } else if lowercase.starts_with("application/json")
+            || lowercase.starts_with("application/problem+json")
+        {
+            BodyType::Json
+        } else {
+            BodyType::Other
+        },
     )
 }
 
@@ -578,8 +615,8 @@ fn body_deadline(headers: &http::HeaderMap) -> Option<tokio::time::Instant> {
 fn unreadable_answer(parts: http::response::Parts, path: &str, reason: &str) -> ConnectError {
     let status = parts.status;
     let reason = format!("unreadable body: {reason}");
-    let mut err =
-        classify_failed_response(status, false, reason.as_bytes(), path).unwrap_or_else(|| {
+    let mut err = classify_failed_response(status, BodyType::Other, reason.as_bytes(), path)
+        .unwrap_or_else(|| {
             // Statuses connectrpc reads by its own table.
             let code = match status.as_u16() {
                 401 => ErrorCode::Unauthenticated,
@@ -598,21 +635,37 @@ fn unreadable_answer(parts: http::response::Parts, path: &str, reason: &str) -> 
 /// maps as usual.
 fn classify_failed_response(
     status: StatusCode,
-    is_json: bool,
+    body_type: BodyType,
     body: &[u8],
     path: &str,
 ) -> Option<ConnectError> {
-    let mut err = classify_failed_response_inner(status, is_json, body, path)?;
+    let mut err = classify_failed_response_inner(status, body_type, body, path)?;
+    let by_status = err.details.len();
+    err.details
+        .retain(|detail| detail.type_url != BY_STATUS_TYPE);
+    if err.details.len() != by_status {
+        return Some(err);
+    }
     if let Some(problem) = crate::problem::decode_http_problem(body, status.as_u16()) {
         err = err.with_detail(ErrorDetail {
             type_url: HTTP_PROBLEM_TYPE.into(),
             value: None,
             debug: serde_json::to_value(problem).ok(),
         });
+        // The service the request went to, which a REST problem's code
+        // belongs to (crate::Error::is_retryable reads it).
+        if let Some(service) = path.rsplit('/').nth(1).filter(|s| s.contains('.')) {
+            err = err.with_detail(ErrorDetail {
+                type_url: PROBLEM_SERVICE_TYPE.into(),
+                value: None,
+                debug: Some(serde_json::json!({ "service": service })),
+            });
+        }
     }
     // The claim a REST CLAIM_OUTCOME_UNKNOWN problem names, for
     // crate::Error::claim_id.
-    if let Some(claim_id) = is_json
+    if let Some(claim_id) = body_type
+        .is_json()
         .then(|| serde_json::from_slice::<serde_json::Value>(body).ok())
         .flatten()
         .and_then(|value| value.get("claim_id")?.as_str().map(str::to_owned))
@@ -629,7 +682,7 @@ fn classify_failed_response(
 
 fn classify_failed_response_inner(
     status: StatusCode,
-    is_json: bool,
+    body_type: BodyType,
     body: &[u8],
     path: &str,
 ) -> Option<ConnectError> {
@@ -645,15 +698,20 @@ fn classify_failed_response_inner(
         title: Option<String>,
         detail: Option<String>,
         message: Option<String>,
-        details: Option<Vec<BodyDetail>>,
+        // A `null` detail is passed over here; see connect_reads.
+        details: Option<Vec<Option<BodyDetail>>>,
         #[serde(rename = "rateLimit")]
         rate_limit: Option<serde_json::Value>,
         #[serde(rename = "timestampWindow")]
         timestamp_window: Option<serde_json::Value>,
         #[serde(rename = "historyAvailableFrom")]
         history_available_from: Option<serde_json::Value>,
+        violations: Option<serde_json::Value>,
     }
-    let parsed = is_json
+    let is_json = body_type.is_json();
+    // A 504's body is read whatever its content type: it may name the
+    // outcome it leaves unknown.
+    let parsed = (is_json || status == StatusCode::GATEWAY_TIMEOUT)
         .then(|| serde_json::from_slice::<Body>(body).ok())
         .flatten();
     let history_available_from = parsed
@@ -669,6 +727,7 @@ fn classify_failed_response_inner(
         .map(|details| {
             details
                 .iter()
+                .flatten()
                 .map(|detail| ErrorDetail {
                     type_url: detail.type_url.clone().unwrap_or_default(),
                     value: detail.value.clone(),
@@ -698,16 +757,31 @@ fn classify_failed_response_inner(
             format!("HTTP {}: redirect not followed", status.as_u16()),
         ));
     }
+    // A REST problem's code from an orders or triggers call (the triggers
+    // service answers with the orders codes) that is one of the order codes
+    // the contract marks final.
+    let orders_call = path
+        .rsplit('/')
+        .nth(1)
+        .and_then(|service| service.rsplit_once('.'))
+        .is_some_and(|(package, _)| matches!(package, "orders.v1" | "triggers.v1"));
+    let final_order_code = orders_call
+        && code.as_deref().is_some_and(|code| {
+            code.parse::<ErrorCode>().is_err() && crate::errors::final_resource_code(code)
+        });
     // The HTTP status decides outcome certainty first. A 504 never proves a
     // refusal: the API answers it only where a write's outcome is unknown,
     // and an edge answers it for a request that may have reached the API. So
     // before any code, message or typed detail is read for a refusal, a 504
     // is an unknown outcome that safe reads retry: the outcome-unknown code
-    // the answer names (a problem's code, a ConnectRPC error's code-only
-    // message, or an order detail's code), else
+    // the answer names (a problem's code, its message when that is only such
+    // a code, or an orders or claims detail's code), else
     // [`crate::Error::GatewayTimeout`]. No body, a ConnectRPC code, a
     // retryable rate-limit, admission or authentication code, or a typed
-    // detail included, changes that.
+    // detail included, changes that, with one exception read after the
+    // unknown outcome: a final order code (see crate::errors::final_resource_code)
+    // in an orders detail, left to the ConnectRPC mapping, or as the code of
+    // a problem from an orders or triggers call.
     if status == StatusCode::GATEWAY_TIMEOUT {
         let outcome = code
             .clone()
@@ -774,6 +848,35 @@ fn classify_failed_response_inner(
                 }
             });
         }
+        // The ConnectRPC mapping reads a generic code first, then the final
+        // order code.
+        if body_details.iter().any(|detail| {
+            detail.type_url.ends_with("orders.v1.ErrorDetail")
+                && crate::errors::typed_detail_code(detail)
+                    .is_some_and(|code| crate::errors::final_resource_code(&code))
+        }) {
+            return connect_reads(status, body_type, body);
+        }
+        if final_order_code {
+            let code = code.unwrap_or_default();
+            let message = parsed
+                .as_ref()
+                .and_then(|body| {
+                    [&body.detail, &body.title]
+                        .into_iter()
+                        .flatten()
+                        .find(|message| !message.is_empty())
+                        .cloned()
+                })
+                .unwrap_or_else(|| code.clone());
+            return Some(rest_reading(
+                status,
+                message,
+                "api",
+                order_code_name(&code),
+                None,
+            ));
+        }
         if code.as_deref() == Some("deadline_exceeded") {
             // ConnectRPC answers its own deadline_exceeded with 504: the
             // request's deadline passed, read as the deadline it is
@@ -810,59 +913,75 @@ fn classify_failed_response_inner(
             );
             return (ambiguous && !has_service_detail)
                 .then(|| refusal_by_status(status, &body_message))
-                .flatten();
+                .flatten()
+                .or_else(|| connect_reads(status, body_type, body));
         }
-        // Preserve a known mutation outcome before falling back to HTTP's
-        // temporary-failure code. The Connect detail gives both paths the
-        // same API error and reconciliation requirement.
+        // A REST problem names one code, read in the order the ConnectRPC
+        // mapping reads an answer (crate::errors::map_connect_error); the
+        // first step that applies decides.
+        let message = parsed
+            .as_ref()
+            .and_then(|body| body.detail.clone().or_else(|| body.title.clone()))
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| code.clone());
         let order_name = if code.starts_with("ERROR_CODE_") {
             code.clone()
         } else {
             format!("ERROR_CODE_{code}")
         };
+        let read = |reading: &str, named: String| {
+            Some(rest_reading(status, message.clone(), reading, named, None))
+        };
+        // 1. An explicit unknown outcome, kept with its code.
         if order_name.ends_with("_OUTCOME_UNKNOWN") {
             use crate::proto::orders::v1::{
                 ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail,
             };
-            if let Some(order_code) = OrderErrorCode::from_proto_name(&order_name) {
-                let message = parsed
-                    .and_then(|body| body.detail.or(body.title))
-                    .filter(|message| !message.is_empty())
-                    .unwrap_or(code);
-                return Some(
-                    ConnectError::new(ErrorCode::DeadlineExceeded, message)
-                        .with_http_status(status)
-                        .with_detail(ErrorDetail::from_message(
-                            "orders.v1.ErrorDetail",
-                            &OrderErrorDetail {
-                                code: order_code.into(),
-                                ..Default::default()
-                            },
-                        )),
-                );
-            }
+            let err = ConnectError::new(ErrorCode::DeadlineExceeded, message.clone())
+                .with_http_status(status);
+            return Some(match OrderErrorCode::from_proto_name(&order_name) {
+                Some(order_code) => err.with_detail(ErrorDetail::from_message(
+                    "orders.v1.ErrorDetail",
+                    &OrderErrorDetail {
+                        code: order_code.into(),
+                        ..Default::default()
+                    },
+                )),
+                None => ConnectError::new(ErrorCode::DeadlineExceeded, code.clone())
+                    .with_http_status(status),
+            });
         }
-        if order_name.ends_with("_OUTCOME_UNKNOWN") {
-            let message = parsed
-                .and_then(|body| body.detail.or(body.title))
-                .filter(|m| !m.is_empty())
-                .unwrap_or_else(|| code.clone());
-            return Some(
-                ConnectError::new(ErrorCode::DeadlineExceeded, message).with_http_status(status),
-            );
+        let path_defines = crate::errors::path_package(path)
+            .is_some_and(|package| crate::errors::package_defines(package, &code));
+        // 2. A generic code of the called service: an unknown outcome at
+        //    every status.
+        if crate::errors::rest_generic_code(path, &code) {
+            return read("server", crate::errors::path_code_name(path, &code));
         }
-        if crate::errors::retryable_resource_code(&order_name)
-            || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED"
+        // 3. At a 5xx, a code the called service does not define proves
+        //    nothing, even when another service defines it. Every service
+        //    answers the authentication codes.
+        if status.is_server_error()
+            && crate::errors::is_service_code_message(&code)
+            && !path_defines
+            && !crate::errors::is_auth_code(&code)
         {
+            // Kept for diagnosis only.
+            return Some(rest_reading(
+                status,
+                format!("{code}: {message}"),
+                "server",
+                order_code_name(&code),
+                None,
+            ));
+        }
+        // 4. A rate refusal by its code.
+        if crate::errors::retryable_resource_code(&order_name) {
             use crate::proto::orders::v1::{
                 ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail,
             };
             let rate_limit = parsed.as_ref().and_then(|body| body.rate_limit.clone());
-            let message = parsed
-                .and_then(|body| body.detail.or(body.title))
-                .filter(|m| !m.is_empty())
-                .unwrap_or_else(|| code.clone());
-            let mut err = ConnectError::new(ErrorCode::ResourceExhausted, message)
+            let mut err = ConnectError::new(ErrorCode::ResourceExhausted, message.clone())
                 .with_http_status(status)
                 .with_detail(ErrorDetail::from_message(
                     "orders.v1.ErrorDetail",
@@ -881,23 +1000,86 @@ fn classify_failed_response_inner(
             }
             return Some(err);
         }
-        if let Some((connect_code, auth_code)) = rest_auth_problem(&code) {
-            let message = parsed
-                .and_then(|body| body.detail.or(body.title))
-                .filter(|message| !message.is_empty())
-                .unwrap_or_else(|| code.clone());
+        if let Some((connect_code, auth_code)) = rest_auth_problem(&code).filter(|(_, auth)| {
+            *auth == crate::proto::auth::v1::AuthErrorCode::AUTH_REPLAY_CAPACITY_EXHAUSTED
+        }) {
             return Some(auth_problem(status, connect_code, auth_code, message));
         }
+        // 5. A code whose reading the contract fixes: a final order code from
+        //    an orders or triggers call, and ORDER_SEQUENCE_EXHAUSTED from any
+        //    call that reaches here; a route that is not configured and
+        //    authentication briefly unavailable at 503; and the claims payout
+        //    delays.
+        if final_order_code || order_name == "ERROR_CODE_ORDER_SEQUENCE_EXHAUSTED" {
+            return read("api", order_name);
+        }
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            if order_name == "ERROR_CODE_ACCOUNT_ROUTING_INVALID" {
+                return read("api", order_name);
+            }
+            if code == crate::errors::auth_codes::TEMPORARILY_UNAVAILABLE {
+                return Some(auth_problem(
+                    status,
+                    ErrorCode::Unavailable,
+                    crate::proto::auth::v1::AuthErrorCode::AUTH_TEMPORARILY_UNAVAILABLE,
+                    message,
+                ));
+            }
+        }
+        if order_name == crate::errors::claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
+            || order_name == crate::errors::claim_codes::CLAIM_PAYOUT_UNAVAILABLE
+        {
+            return read("api", order_name);
+        }
+        // 6. Any other code at 503: a refusal to retry later when 503 is the
+        //    code's own status in the service that answered, else an unknown
+        //    outcome. Any other code at 502: an unknown outcome.
+        if status == StatusCode::SERVICE_UNAVAILABLE
+            && crate::errors::is_service_code_message(&code)
+        {
+            let reading = if crate::errors::rest_unavailable_refusal(path, &code) {
+                "admission"
+            } else {
+                "server"
+            };
+            return read(reading, crate::errors::path_code_name(path, &code));
+        }
+        if matches!(status.as_u16(), 502 | 503) && code == code.to_ascii_uppercase() {
+            return read("server", crate::errors::path_code_name(path, &code));
+        }
+        // 7. A timestamp skew, a locked owner role, a session required.
+        if code == crate::errors::auth_codes::TIMESTAMP_SKEW
+            || code == format!("AUTH_{}", crate::errors::auth_codes::TIMESTAMP_SKEW)
+        {
+            let mut err = gateway_rejection(
+                StatusCode::UNAUTHORIZED,
+                crate::errors::auth_codes::TIMESTAMP_SKEW.to_owned(),
+            )?
+            .with_http_status(status);
+            if let Some(window) = parsed
+                .as_ref()
+                .and_then(|body| body.timestamp_window.clone())
+            {
+                err = err.with_detail(ErrorDetail {
+                    type_url: TIMESTAMP_WINDOW_PROBLEM_TYPE.into(),
+                    value: None,
+                    debug: Some(window),
+                });
+            }
+            return Some(err);
+        }
+        if let Some((connect_code, auth_code)) = rest_auth_problem(&code).filter(|(_, auth)| {
+            *auth != crate::proto::auth::v1::AuthErrorCode::AUTH_TEMPORARILY_UNAVAILABLE
+        }) {
+            return Some(auth_problem(status, connect_code, auth_code, message));
+        }
+        // 8. At 401 or 403: a refused credential or operation.
         // A contract code that is no credential reason refuses the operation;
         // the API key itself was accepted.
         if status == StatusCode::FORBIDDEN
             && crate::errors::is_recognised_rest_code(&code)
             && !crate::errors::is_credential_refusal_code(&code)
         {
-            let message = parsed
-                .and_then(|body| body.detail.or(body.title))
-                .filter(|message| !message.is_empty())
-                .unwrap_or_else(|| code.clone());
             return Some(
                 ConnectError::new(ErrorCode::PermissionDenied, message)
                     .with_http_status(status)
@@ -908,76 +1090,71 @@ fn classify_failed_response_inner(
                     }),
             );
         }
-        if let Some(mut err) = gateway_rejection(status, code.clone()) {
-            if code == crate::errors::auth_codes::TIMESTAMP_SKEW
-                && let Some(window) = parsed
-                    .as_ref()
-                    .and_then(|body| body.timestamp_window.clone())
+        if let Some(err) = gateway_rejection(status, code.clone()) {
+            return Some(err);
+        }
+        let recognised = crate::errors::is_recognised_rest_code(&code);
+        // 9. Field violations with a recognised code: a refusal that names
+        //    what to fix.
+        if recognised
+            && let Some(violations) = parsed
+                .as_ref()
+                .and_then(|body| body.violations.clone())
+                .filter(|violations| violations.as_array().is_some_and(|v| !v.is_empty()))
+        {
+            return Some(rest_reading(
+                status,
+                message,
+                "api",
+                crate::errors::rest_code_name(&code),
+                Some(violations),
+            ));
+        }
+        // 10. A recognised code at 501, then at any other 5xx.
+        if recognised && status == StatusCode::NOT_IMPLEMENTED {
+            return read("not_implemented", order_code_name(&code));
+        }
+        if recognised && status.is_server_error() {
+            return read("server", crate::errors::path_code_name(path, &code));
+        }
+        // 11. A recognised code, or at a 4xx other than 401 and 403 any code
+        //     in the contract's form that is no bare status name: the
+        //     server's refusal, keeping the code as sent.
+        let refusal = recognised
+            || (status.is_client_error()
+                && crate::errors::is_service_code_message(&code)
+                && (status == StatusCode::TOO_MANY_REQUESTS
+                    || !crate::errors::is_status_echo_code(&code)));
+        if refusal {
+            let mut err = rest_reading(
+                status,
+                message,
+                "api",
+                crate::errors::rest_code_name(&code),
+                None,
+            );
+            // The REST code drops the enum's ERROR_CODE_ prefix.
+            if code.trim_start_matches("ERROR_CODE_")
+                == crate::errors::ledger_codes::STATEMENT_HISTORY_UNAVAILABLE
+                    .trim_start_matches("ERROR_CODE_")
+                && let Some(from) = history_available_from
             {
                 err = err.with_detail(ErrorDetail {
-                    type_url: TIMESTAMP_WINDOW_PROBLEM_TYPE.into(),
+                    type_url: STATEMENT_HISTORY_PROBLEM_TYPE.into(),
                     value: None,
-                    debug: Some(window),
+                    debug: Some(from),
                 });
             }
             return Some(err);
         }
-        let message = parsed
-            .and_then(|body| body.detail.or(body.title))
-            .filter(|m| !m.is_empty())
-            .unwrap_or(code.clone());
-        if status == StatusCode::GATEWAY_TIMEOUT {
-            return Some(sdk_marked_error(
-                ErrorCode::Unavailable,
-                message,
-                status,
-                BARE_HTTP_ERROR_TYPE,
-            ));
-        }
-        let known_refusal = crate::errors::is_recognised_rest_code(&code)
-            || (status == StatusCode::TOO_MANY_REQUESTS
-                && crate::errors::is_service_code_message(&code));
-        if !known_refusal {
-            // Kept for diagnosis only: the code proves nothing.
-            let message = if message == code {
-                code
-            } else {
-                format!("{code}: {message}")
-            };
-            return Some(no_recognised_code_error(status, message));
-        }
-        let connect_code = match status.as_u16() {
-            400 | 413 | 422 => ErrorCode::InvalidArgument,
-            404 => ErrorCode::NotFound,
-            409 => ErrorCode::AlreadyExists,
-            412 => ErrorCode::FailedPrecondition,
-            429 => ErrorCode::ResourceExhausted,
-            502 | 503 => ErrorCode::Unavailable,
-            501 => {
-                return Some(sdk_marked_error(
-                    ErrorCode::Unimplemented,
-                    message,
-                    status,
-                    BARE_HTTP_ERROR_TYPE,
-                ));
-            }
-            500.. => ErrorCode::Internal,
-            _ => ErrorCode::FailedPrecondition,
+        // 12. Anything else reads by its status: the code proves nothing and
+        //     is kept for diagnosis only.
+        let message = if message == code {
+            code
+        } else {
+            format!("{code}: {message}")
         };
-        let mut err = ConnectError::new(connect_code, message).with_http_status(status);
-        // The REST code drops the enum's ERROR_CODE_ prefix.
-        if code.trim_start_matches("ERROR_CODE_")
-            == crate::errors::ledger_codes::STATEMENT_HISTORY_UNAVAILABLE
-                .trim_start_matches("ERROR_CODE_")
-            && let Some(from) = history_available_from
-        {
-            err = err.with_detail(ErrorDetail {
-                type_url: STATEMENT_HISTORY_PROBLEM_TYPE.into(),
-                value: None,
-                debug: Some(from),
-            });
-        }
-        return Some(err);
+        return Some(no_recognised_code_error(status, message));
     }
     if status == StatusCode::GATEWAY_TIMEOUT {
         return Some(sdk_marked_error(
@@ -988,11 +1165,11 @@ fn classify_failed_response_inner(
         ));
     }
     if has_service_detail || !(status.is_client_error() || status.is_server_error()) {
-        return None;
+        return connect_reads(status, body_type, body);
     }
     // Connect's status table already reads these correctly.
     if matches!(status.as_u16(), 401 | 403 | 429 | 502 | 503) {
-        return None;
+        return connect_reads(status, body_type, body);
     }
     if status == StatusCode::NOT_FOUND
         && (!is_json || body.is_empty() || is_route_not_found_message(&body_message))
@@ -1022,6 +1199,111 @@ fn no_recognised_code_error(status: StatusCode, message: String) -> ConnectError
         _ => ErrorCode::Internal,
     };
     ConnectError::new(code, message).with_http_status(status)
+}
+
+/// `None` to leave a failed answer to connectrpc's decoder, unless the other
+/// SDKs read it differently. They decode a ConnectRPC error only from a body
+/// with its exact content type (see [`BodyType::ConnectJson`]): any other
+/// JSON object reads by its status alone, as a body connectrpc can't decode
+/// does. A `null` detail makes a malformed answer whose outcome is unknown.
+fn connect_reads(status: StatusCode, body_type: BodyType, body: &[u8]) -> Option<ConnectError> {
+    let object = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .filter(serde_json::Value::is_object)?;
+    if body_type != BodyType::ConnectJson {
+        let message = bare_http_message(status, body);
+        let err = match status.as_u16() {
+            404 => sdk_marked_error(
+                ErrorCode::Unimplemented,
+                message,
+                status,
+                BARE_HTTP_ERROR_TYPE,
+            ),
+            504 => sdk_marked_error(
+                ErrorCode::Unavailable,
+                message,
+                status,
+                BARE_HTTP_ERROR_TYPE,
+            ),
+            code => {
+                let code = match code {
+                    400 => ErrorCode::Internal,
+                    401 => ErrorCode::Unauthenticated,
+                    403 => ErrorCode::PermissionDenied,
+                    408 => ErrorCode::DeadlineExceeded,
+                    429 | 502 | 503 => ErrorCode::Unavailable,
+                    _ => ErrorCode::Unknown,
+                };
+                ConnectError::new(code, message).with_http_status(status)
+            }
+        };
+        return Some(err.with_detail(ErrorDetail {
+            type_url: BY_STATUS_TYPE.into(),
+            value: None,
+            debug: None,
+        }));
+    }
+    object
+        .get("details")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|details| details.iter().any(serde_json::Value::is_null))
+        .then(|| {
+            rest_reading(
+                status,
+                "an error answer with a null detail".to_owned(),
+                "contract",
+                String::new(),
+                None,
+            )
+        })
+}
+
+/// A REST problem read by the transport, carried to the error mapping:
+/// `reading` names the kind (`server`, `admission`, `api` or
+/// `not_implemented`), `code` the code and `violations` the problem's field
+/// violations.
+fn rest_reading(
+    status: StatusCode,
+    message: String,
+    reading: &str,
+    code: String,
+    violations: Option<serde_json::Value>,
+) -> ConnectError {
+    let connect_code = match status.as_u16() {
+        502..=504 => ErrorCode::Unavailable,
+        501 => ErrorCode::Unimplemented,
+        500.. => ErrorCode::Internal,
+        _ => refusal_code_by_status(status),
+    };
+    let mut debug = serde_json::json!({ "reading": reading, "code": code });
+    if let Some(violations) = violations {
+        debug["violations"] = violations;
+    }
+    ConnectError::new(connect_code, message)
+        .with_http_status(status)
+        .with_detail(ErrorDetail {
+            type_url: REST_READING_TYPE.into(),
+            value: None,
+            debug: Some(debug),
+        })
+}
+
+/// A REST code as the orders service names it (`ERROR_CODE_POLICY_UNAVAILABLE`)
+/// when the orders service defines it, else as sent.
+fn order_code_name(code: &str) -> String {
+    crate::errors::order_codes::from_status_code(code).unwrap_or_else(|| code.to_owned())
+}
+
+/// The ConnectRPC code of a REST refusal at a 4xx status.
+fn refusal_code_by_status(status: StatusCode) -> ErrorCode {
+    match status.as_u16() {
+        400 | 413 | 422 => ErrorCode::InvalidArgument,
+        404 => ErrorCode::NotFound,
+        409 => ErrorCode::AlreadyExists,
+        412 => ErrorCode::FailedPrecondition,
+        429 => ErrorCode::ResourceExhausted,
+        _ => ErrorCode::FailedPrecondition,
+    }
 }
 
 /// The refusal a 401 or 403 makes on its status alone.
@@ -1342,9 +1624,18 @@ fn build_http_client(api_url: &str) -> Result<GatewayTransport> {
 }
 
 pub(crate) const HTTP_PROBLEM_TYPE: &str = "polyester.sdk.http_problem";
+/// Carries a REST problem's reading from the transport to the error
+/// mapping, in `debug`.
+pub(crate) const REST_READING_TYPE: &str = "polyester.sdk.rest_reading";
+/// Names the service a REST problem answered for, from the request path
+/// (`orders.v1.OrdersService`), in `debug.service`.
+pub(crate) const PROBLEM_SERVICE_TYPE: &str = "polyester.sdk.problem_service";
 /// Marks the `claim_id` of a REST problem (a CLAIM_OUTCOME_UNKNOWN), in
 /// `debug.claim_id`.
 pub(crate) const PROBLEM_CLAIM_ID_TYPE: &str = "polyester.sdk.problem_claim_id";
+
+#[cfg(test)]
+mod typed_code_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1375,7 +1666,7 @@ mod tests {
             .to_string();
             let err = classify_failed_response(
                 StatusCode::GATEWAY_TIMEOUT,
-                true,
+                BodyType::ConnectJson,
                 body.as_bytes(),
                 "/transfer.v1.InternalTransferService/BatchCreateInternalTransfers",
             )
@@ -1406,7 +1697,11 @@ mod tests {
         let classify = |status: u16, is_json: bool, body: &str| {
             classify_failed_response(
                 StatusCode::from_u16(status).unwrap(),
-                is_json,
+                if is_json {
+                    BodyType::ConnectJson
+                } else {
+                    BodyType::Other
+                },
                 body.as_bytes(),
                 "/orders.v1.OrdersService/CreateOrder",
             )
@@ -1470,11 +1765,21 @@ mod tests {
             ),
             (ErrorCode::Unauthenticated, 401, Some("TIMESTAMP_SKEW"))
         );
-        assert_eq!(marker(&skew), [GATEWAY_REJECTION_TYPE, HTTP_PROBLEM_TYPE]);
+        assert_eq!(
+            marker(&skew),
+            [
+                GATEWAY_REJECTION_TYPE,
+                HTTP_PROBLEM_TYPE,
+                PROBLEM_SERVICE_TYPE
+            ]
+        );
         let denied = classify(403, true, r#"{"code":"IP_NOT_ALLOWED"}"#).unwrap();
         assert_eq!(denied.code, ErrorCode::PermissionDenied);
-        // A JSON body is only read for its code when it is JSON.
-        assert!(classify(401, false, r#"{"code":"TIMESTAMP_SKEW"}"#).is_none());
+        // A JSON body is only read for its code when it is JSON: any other
+        // reads by its status, as a body connectrpc can't decode does.
+        let by_status = classify(401, false, r#"{"code":"TIMESTAMP_SKEW"}"#).unwrap();
+        assert_eq!(by_status.code, ErrorCode::Unauthenticated);
+        assert!(marker(&by_status).is_empty(), "{by_status:?}");
 
         // REST answers a sub-account owner role lock as a 412 problem; it
         // maps like the ConnectRPC answer.

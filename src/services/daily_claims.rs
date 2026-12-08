@@ -57,8 +57,7 @@ impl DailyClaimsService {
             GetDailyClaimStatusRequest::default(),
             |req, opts| client.get_daily_claim_status_with_options(req, opts),
         )
-        .await
-        .map_err(crate::Error::with_claims_origin)?
+        .await?
         .into_owned();
         daily_claim_status_from_proto(&resp)
     }
@@ -100,8 +99,7 @@ impl DailyClaimsService {
         let resp = unary::await_auth(&self.ctx.factory, CLAIM_DAILY_REWARD, req, |req, opts| {
             client.claim_daily_reward_with_options(req, opts)
         })
-        .await
-        .map_err(crate::Error::with_claims_origin)?
+        .await?
         .into_owned();
         daily_claim_from_proto(&resp)
     }

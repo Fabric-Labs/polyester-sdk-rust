@@ -409,11 +409,12 @@ async fn claim_refusals_keep_their_codes() {
             ErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE,
             false,
         ),
+        // "Please try again later.": nothing was paid, so it is retryable.
         (
             503,
             "unavailable",
             ErrorCode::ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE,
-            false,
+            true,
         ),
     ] {
         let http = MockHttpServer::spawn(move |_| claim_error(status, connect, code, "")).await;
@@ -559,7 +560,7 @@ async fn an_unknown_claim_outcome_keeps_its_claim_on_every_shape() {
 #[tokio::test]
 async fn rest_claim_refusals_keep_their_meaning() {
     for (status, code, retryable) in [
-        (503u16, "CLAIM_TEMPORARILY_UNAVAILABLE", false),
+        (503u16, "CLAIM_TEMPORARILY_UNAVAILABLE", true),
         (503, "CLAIM_PAYOUT_UNAVAILABLE", false),
         (409, "CONFLICT", true),
     ] {
