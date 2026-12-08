@@ -202,6 +202,7 @@ pub enum RejectCode {
     MODIFY_APPLY_EXPIRED = 0x13f_u16,
     POV_RATE_INVALID = 0x13c_u16,
     POV_DURATION_INVALID = 0x13d_u16,
+    TRIGGER_WRITE_VERSION_MISMATCH = 0x141_u16,
     POV_LIMIT_PRICE_REQUIRED = 0x140_u16,
     #[default]
     NullVal = 0xffff_u16,
@@ -411,6 +412,7 @@ impl From<u16> for RejectCode {
             0x13f_u16 => Self::MODIFY_APPLY_EXPIRED,
             0x13c_u16 => Self::POV_RATE_INVALID,
             0x13d_u16 => Self::POV_DURATION_INVALID,
+            0x141_u16 => Self::TRIGGER_WRITE_VERSION_MISMATCH,
             0x140_u16 => Self::POV_LIMIT_PRICE_REQUIRED,
             _ => Self::NullVal,
         }
@@ -621,6 +623,7 @@ impl From<RejectCode> for u16 {
             RejectCode::MODIFY_APPLY_EXPIRED => 0x13f_u16,
             RejectCode::POV_RATE_INVALID => 0x13c_u16,
             RejectCode::POV_DURATION_INVALID => 0x13d_u16,
+            RejectCode::TRIGGER_WRITE_VERSION_MISMATCH => 0x141_u16,
             RejectCode::POV_LIMIT_PRICE_REQUIRED => 0x140_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
@@ -841,6 +844,7 @@ impl core::str::FromStr for RejectCode {
             "MODIFY_APPLY_EXPIRED" => Ok(Self::MODIFY_APPLY_EXPIRED),
             "POV_RATE_INVALID" => Ok(Self::POV_RATE_INVALID),
             "POV_DURATION_INVALID" => Ok(Self::POV_DURATION_INVALID),
+            "TRIGGER_WRITE_VERSION_MISMATCH" => Ok(Self::TRIGGER_WRITE_VERSION_MISMATCH),
             "POV_LIMIT_PRICE_REQUIRED" => Ok(Self::POV_LIMIT_PRICE_REQUIRED),
             _ => Ok(Self::NullVal),
         }
@@ -1075,6 +1079,7 @@ impl core::fmt::Display for RejectCode {
             Self::MODIFY_APPLY_EXPIRED => write!(f, "MODIFY_APPLY_EXPIRED"),
             Self::POV_RATE_INVALID => write!(f, "POV_RATE_INVALID"),
             Self::POV_DURATION_INVALID => write!(f, "POV_DURATION_INVALID"),
+            Self::TRIGGER_WRITE_VERSION_MISMATCH => write!(f, "TRIGGER_WRITE_VERSION_MISMATCH"),
             Self::POV_LIMIT_PRICE_REQUIRED => write!(f, "POV_LIMIT_PRICE_REQUIRED"),
             Self::NullVal => write!(f, "NullVal"),
         }
