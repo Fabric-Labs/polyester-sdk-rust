@@ -579,7 +579,10 @@ async fn delivers_units_with_orders_removals_and_events() {
 fn stp_totals(orders: &[Order]) -> Vec<(String, Option<i64>)> {
     let mut totals: Vec<_> = orders
         .iter()
-        .map(|o| (o.order_id.clone(), o.stp_reduced_quantity))
+        .map(|o| {
+            let total = o.stp_reduced_quantity.as_ref().map(|q| q.as_scaled());
+            (o.order_id.clone(), total)
+        })
         .collect();
     totals.sort();
     totals
@@ -2150,6 +2153,7 @@ async fn orders_and_fills_carry_the_catalog_base_scale() {
         orig_qty_scaled: 8_000,
         cum_qty_scaled: 5_000,
         leaves_qty_scaled: 3_000,
+        stp_reduced_quantity: Some(2_000),
         ..proto_order(id, version)
     };
     let catalogs = Arc::new(CatalogManager::default());
@@ -2216,6 +2220,10 @@ async fn orders_and_fills_carry_the_catalog_base_scale() {
         seen.push((format!("{from} orig_qty"), scale(&order.orig_qty)));
         seen.push((format!("{from} cum_qty"), scale(&order.cum_qty)));
         seen.push((format!("{from} leaves_qty"), scale(&order.leaves_qty)));
+        seen.push((
+            format!("{from} stp_reduced_quantity"),
+            scale(&order.stp_reduced_quantity),
+        ));
     }
     let Some(OrderUnitEvent::Order(OrderStreamEvent {
         fill: Some(fill), ..

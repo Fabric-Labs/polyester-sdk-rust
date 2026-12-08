@@ -730,7 +730,8 @@ pub struct OrderUpdate {
     /// [`CancelReason::StpDecrement`]). A replacement starts again at zero
     /// under its new order ID; an amend keeps it. Executions, amends,
     /// cancels and the other self-trade prevention modes add nothing. The
-    /// Orders API reads it as `stp_reduced_quantity` at the same version.
+    /// Orders API reads it as [`crate::models::Order::stp_reduced_quantity`]
+    /// at the same version; compare the two with [`Quantity::as_scaled`].
     /// `None` when the server could not give the total.
     pub stp_reduced_qty: Option<Quantity>,
     /// [`WorkingReason::StpDecrement`] on the `Working` event of a

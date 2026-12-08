@@ -72,7 +72,7 @@ pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {
         )?),
         stp_reduced_quantity: msg
             .stp_reduced_quantity
-            .map(|scaled| order_qty(scaled, "Order.stp_reduced_quantity").map(|_| scaled))
+            .map(|scaled| order_qty(scaled, "Order.stp_reduced_quantity"))
             .transpose()?,
         price: decode_price_ticks(msg.price_ticks, None),
         avg_px: decode_price_ticks(msg.avg_price_ticks, None),
@@ -133,6 +133,7 @@ pub(crate) fn attach_order_scale(order: &mut Order, base_scale: Option<u32>) {
     attach_qty_scale(&mut order.display_qty, base_scale);
     attach_qty_scale(&mut order.hidden_qty, base_scale);
     attach_qty_scale(&mut order.inherited_cum_qty, base_scale);
+    attach_qty_scale(&mut order.stp_reduced_quantity, base_scale);
     if let Some(fee) = order.fee_total.as_mut() {
         attach_qty_scale(&mut fee.qty, base_scale);
     }
@@ -2758,39 +2759,66 @@ mod tests {
         ]
     }
 
-    /// `stp_reduced_quantity` keeps its absence on every read: set, 0 and
-    /// absent read `Some(n)`, `Some(0)` and `None`, never 0 for absent, in
-    /// the binary and ConnectRPC JSON encodings alike.
+    /// The scaled value and pair of a decoded `stp_reduced_quantity`.
+    fn stp_total(order: &Order) -> Option<(i64, Option<u32>)> {
+        order
+            .stp_reduced_quantity
+            .as_ref()
+            .map(|qty| (qty.as_scaled(), qty.symbol_id()))
+    }
+
+    /// `stp_reduced_quantity` is a base quantity of the order's pair that
+    /// keeps its absence on every read: set, 0 and absent read `Some(n)`,
+    /// `Some(0)` and `None`, never 0 for absent, in the binary and
+    /// ConnectRPC JSON encodings alike.
     #[test]
     fn order_reads_keep_the_stp_reduced_quantity_and_its_absence() {
         use crate::proto::orders::v1::CancelReason;
-        for (wire, want) in [(Some(4), Some(4)), (Some(0), Some(0)), (None, None)] {
+        for (wire, want) in [
+            (Some(4), Some((4, Some(3)))),
+            (Some(0), Some((0, Some(3)))),
+            (None, None),
+        ] {
             let msg = ProtoOrder {
                 stp_reduced_quantity: wire,
                 ..canceled_unfilled(CancelReason::StpDecrement)
             };
             for (path, order) in order_read_paths(msg.clone()) {
-                assert_eq!(order.stp_reduced_quantity, want, "{path} {wire:?}");
+                assert_eq!(stp_total(&order), want, "{path} {wire:?}");
             }
             let bytes = buffa::Message::encode_to_vec(&msg);
             let back = <ProtoOrder as buffa::Message>::decode_from_slice(&bytes).unwrap();
             assert_eq!(back.stp_reduced_quantity, wire);
-            assert_eq!(order_from_proto(&back).unwrap().stp_reduced_quantity, want);
+            assert_eq!(stp_total(&order_from_proto(&back).unwrap()), want);
         }
+        // The pair's base scale reaches it as it reaches `cum_qty`: a BTC
+        // order reduced by 0.0025 at scale 8 reads 250_000 at scale 8, the
+        // quantity the trading WebSocket's `stp_reduced_qty` names.
+        let mut order = order_from_proto(&ProtoOrder {
+            stp_reduced_quantity: Some(250_000),
+            ..canceled_unfilled(CancelReason::StpDecrement)
+        })
+        .unwrap();
+        attach_order_scale(&mut order, Some(8));
+        let total = order.stp_reduced_quantity.as_ref().unwrap();
+        assert_eq!(
+            (total.as_scaled(), total.scale(), total.domain()),
+            (250_000, Some(8), crate::QuantityDomain::OrderBase)
+        );
+        assert_eq!(total.format(None).unwrap(), "0.0025");
+        let mut unknown = order_from_proto(&canceled_unfilled(CancelReason::StpDecrement)).unwrap();
+        attach_order_scale(&mut unknown, Some(8));
+        assert_eq!(unknown.stp_reduced_quantity, None);
         // ConnectRPC JSON carries the int64 as a string; a present 0 is
         // written, and history recorded before the total leaves the key out.
         for (field, want) in [
-            (r#", "stpReducedQuantity": "4""#, Some(4)),
-            (r#", "stpReducedQuantity": "0""#, Some(0)),
+            (r#", "stpReducedQuantity": "4""#, Some((4, Some(3)))),
+            (r#", "stpReducedQuantity": "0""#, Some((0, Some(3)))),
             ("", None),
         ] {
             let json = format!(r#"{{"orderId": "51", "symbolId": 3, "version": "2"{field}}}"#);
             let msg: ProtoOrder = serde_json::from_str(&json).unwrap();
-            assert_eq!(
-                order_from_proto(&msg).unwrap().stp_reduced_quantity,
-                want,
-                "{json}"
-            );
+            assert_eq!(stp_total(&order_from_proto(&msg).unwrap()), want, "{json}");
         }
         // A negative total is refused, as a negative order quantity is.
         let msg = ProtoOrder {

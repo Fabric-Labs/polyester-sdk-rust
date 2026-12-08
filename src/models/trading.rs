@@ -74,17 +74,18 @@ pub struct Order {
     /// this is what this generation executed itself.
     pub inherited_cum_qty: Option<Quantity>,
     /// Base quantity self-trade prevention in `decrement` mode has removed
-    /// from this order, in total, at the pair's base quantity scale (scaled
-    /// by `base_quantity_scale`). `Some(0)` when nothing was removed. A
-    /// replacement starts again at 0 under its new order ID; an amend keeps
-    /// it. It includes the final reduction of an order a reduction ended
+    /// from this order, in total, at the pair's base quantity scale, as
+    /// `cum_qty` is. A zero quantity when nothing was removed. A replacement
+    /// starts again at 0 under its new order ID; an amend keeps it. It
+    /// includes the final reduction of an order a reduction ended
     /// (`cancel_reason` `stp_decrement`). `None` means unknown, never 0: the
     /// server leaves it out on order history recorded before it reported the
     /// total, and never fills it in later. The trading WebSocket reports the
-    /// same total as [`crate::tradews::OrderUpdate::stp_reduced_qty`]. A
-    /// negative wire value fails the read with
-    /// [`crate::Error::ResponseContract`].
-    pub stp_reduced_quantity: Option<i64>,
+    /// same total as [`crate::tradews::OrderUpdate::stp_reduced_qty`]; compare
+    /// the two with [`Quantity::as_scaled`], since a read carries the pair's
+    /// scale only once the catalogs are loaded. A negative wire value fails
+    /// the read with [`crate::Error::ResponseContract`].
+    pub stp_reduced_quantity: Option<Quantity>,
     /// For a LIMIT order, its limit price. For a MARKET order, its protection
     /// price: the worst price it may fill at, whatever placed it (a direct
     /// market order, or the market order of a stop-loss, take-profit, attached
