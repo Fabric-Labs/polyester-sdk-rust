@@ -611,8 +611,10 @@ impl ::buffa::Enumeration for FeeAsset {
 /// DECREMENT cancels both orders when their quantities are equal. A resting
 /// order that keeps a quantity keeps its place in the queue; an incoming order
 /// that keeps one goes on matching and may rest. A base-quantity order's reduced
-/// quantity is its original quantity less the prevented quantity. Self-trade
-/// prevention does not reduce orig_qty_scaled on a quote-sized IOC order (sized
+/// quantity is its original quantity less the prevented quantity, and
+/// Order.stp_reduced_quantity reports the cumulative quantity prevention
+/// removed from each order. Self-trade prevention does not reduce
+/// orig_qty_scaled on a quote-sized IOC order (sized
 /// by max_quote_debit_scaled on a BUY or quote_proceeds_scaled on a SELL). If
 /// canceled with CANCEL_REASON_STP_DECREMENT, it keeps its original quantity
 /// when it had no fill, or reports orig_qty_scaled equal to cum_qty_scaled when
@@ -22111,6 +22113,22 @@ pub struct Order {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
     )]
     pub hidden_qty_scaled: i64,
+    /// Cumulative base-asset quantity removed from this order by self-trade
+    /// prevention in DECREMENT mode, scaled by the pair's base_quantity_scale
+    /// from GetSpotConfig. A replacement starts at zero under its new order ID.
+    /// Order history recorded before this field was introduced remains queryable
+    /// unchanged. For those records the field is absent, meaning unknown. The
+    /// amount is never synthesized as zero and is never backfilled. A present
+    /// zero means no quantity was removed from this order by DECREMENT.
+    ///
+    /// Field 42: `stp_reduced_quantity`
+    #[serde(
+        rename = "stpReducedQuantity",
+        alias = "stp_reduced_quantity",
+        with = "::buffa::json_helpers::opt_int64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub stp_reduced_quantity: ::core::option::Option<i64>,
     /// Average execution price across the lineage through this generation,
     /// in quote units scaled by 1e9, rounded down. Zero if no fills.
     /// avg_price_e18 carries the exact average.
@@ -22424,6 +22442,7 @@ impl ::core::fmt::Debug for Order {
             .field("leaves_qty_scaled", &self.leaves_qty_scaled)
             .field("display_qty_scaled", &self.display_qty_scaled)
             .field("hidden_qty_scaled", &self.hidden_qty_scaled)
+            .field("stp_reduced_quantity", &self.stp_reduced_quantity)
             .field("avg_price_ticks", &self.avg_price_ticks)
             .field("avg_price_e18", &self.avg_price_e18)
             .field("cum_notional", &self.cum_notional)
@@ -22461,6 +22480,13 @@ impl Order {
     pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.Order";
 }
 impl Order {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::stp_reduced_quantity`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_stp_reduced_quantity(mut self, value: i64) -> Self {
+        self.stp_reduced_quantity = Some(value);
+        self
+    }
     #[must_use = "with_* setters return `self` by value; assign or chain the result"]
     #[inline]
     ///Sets [`Self::submitted_max_quote_debit_scaled`] to `Some(value)`, consuming and returning `self`.
@@ -22685,6 +22711,9 @@ impl ::buffa::Message for Order {
         if let Some(v) = self.submitted_quote_proceeds_scaled {
             size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
         }
+        if let Some(v) = self.stp_reduced_quantity {
+            size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -22837,6 +22866,9 @@ impl ::buffa::Message for Order {
         }
         if let Some(v) = self.submitted_quote_proceeds_scaled {
             ::buffa::types::put_int64_field(41u32, v, buf);
+        }
+        if let Some(v) = self.stp_reduced_quantity {
+            ::buffa::types::put_int64_field(42u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -23149,6 +23181,15 @@ impl ::buffa::Message for Order {
                     ::buffa::types::decode_int64(buf)?,
                 );
             }
+            42u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.stp_reduced_quantity = ::core::option::Option::Some(
+                    ::buffa::types::decode_int64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -23193,6 +23234,7 @@ impl ::buffa::Message for Order {
         self.display_qty_scaled = 0i64;
         self.hidden_qty_scaled = 0i64;
         self.submitted_quote_proceeds_scaled = ::core::option::Option::None;
+        self.stp_reduced_quantity = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -51800,6 +51842,16 @@ pub mod __buffa {
             ///
             /// Field 40: `hidden_qty_scaled`
             pub hidden_qty_scaled: i64,
+            /// Cumulative base-asset quantity removed from this order by self-trade
+            /// prevention in DECREMENT mode, scaled by the pair's base_quantity_scale
+            /// from GetSpotConfig. A replacement starts at zero under its new order ID.
+            /// Order history recorded before this field was introduced remains queryable
+            /// unchanged. For those records the field is absent, meaning unknown. The
+            /// amount is never synthesized as zero and is never backfilled. A present
+            /// zero means no quantity was removed from this order by DECREMENT.
+            ///
+            /// Field 42: `stp_reduced_quantity`
+            pub stp_reduced_quantity: ::core::option::Option<i64>,
             /// Average execution price across the lineage through this generation,
             /// in quote units scaled by 1e9, rounded down. Zero if no fills.
             /// avg_price_e18 carries the exact average.
@@ -52159,6 +52211,15 @@ pub mod __buffa {
                         )?;
                         view.hidden_qty_scaled = ::buffa::types::decode_int64(&mut cur)?;
                     }
+                    42u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.stp_reduced_quantity = Some(
+                            ::buffa::types::decode_int64(&mut cur)?,
+                        );
+                    }
                     14u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -52480,6 +52541,7 @@ pub mod __buffa {
                     leaves_qty_scaled: self.leaves_qty_scaled,
                     display_qty_scaled: self.display_qty_scaled,
                     hidden_qty_scaled: self.hidden_qty_scaled,
+                    stp_reduced_quantity: self.stp_reduced_quantity,
                     avg_price_ticks: self.avg_price_ticks,
                     avg_price_e18: match self.avg_price_e18.as_option() {
                         Some(v) => {
@@ -52781,6 +52843,9 @@ pub mod __buffa {
                 if let Some(v) = self.submitted_quote_proceeds_scaled {
                     size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
                 }
+                if let Some(v) = self.stp_reduced_quantity {
+                    size += 2u32 + ::buffa::types::int64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -52975,6 +53040,9 @@ pub mod __buffa {
                 if let Some(v) = self.submitted_quote_proceeds_scaled {
                     ::buffa::types::put_int64_field(41u32, v, buf);
                 }
+                if let Some(v) = self.stp_reduced_quantity {
+                    ::buffa::types::put_int64_field(42u32, v, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -53096,6 +53164,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "hiddenQtyScaled",
                             &::buffa::json_helpers::ProtoJson(&self.hidden_qty_scaled),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.stp_reduced_quantity {
+                    __map
+                        .serialize_entry(
+                            "stpReducedQuantity",
+                            &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_zero_i64(&self.avg_price_ticks) {
@@ -53501,6 +53576,19 @@ pub mod __buffa {
             #[must_use]
             pub fn hidden_qty_scaled(&self) -> i64 {
                 self.0.reborrow().hidden_qty_scaled
+            }
+            /// Cumulative base-asset quantity removed from this order by self-trade
+            /// prevention in DECREMENT mode, scaled by the pair's base_quantity_scale
+            /// from GetSpotConfig. A replacement starts at zero under its new order ID.
+            /// Order history recorded before this field was introduced remains queryable
+            /// unchanged. For those records the field is absent, meaning unknown. The
+            /// amount is never synthesized as zero and is never backfilled. A present
+            /// zero means no quantity was removed from this order by DECREMENT.
+            ///
+            /// Field 42: `stp_reduced_quantity`
+            #[must_use]
+            pub fn stp_reduced_quantity(&self) -> ::core::option::Option<i64> {
+                self.0.reborrow().stp_reduced_quantity
             }
             /// Average execution price across the lineage through this generation,
             /// in quote units scaled by 1e9, rounded down. Zero if no fills.

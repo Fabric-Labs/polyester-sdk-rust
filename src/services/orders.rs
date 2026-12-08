@@ -4927,6 +4927,7 @@ mod tests {
                 display_qty: None,
                 hidden_qty: None,
                 inherited_cum_qty: None,
+                stp_reduced_quantity: None,
                 price: None,
                 avg_px: None,
                 avg_price_e18: "0".into(),

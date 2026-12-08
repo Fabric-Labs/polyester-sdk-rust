@@ -24,7 +24,7 @@ use super::{
     CancelAllAfterOptions, CancelAllListing, CancelAllOrders, CancelReason, CancelledOrder,
     Deadline, Execution, FeeAsset, MarketResync, ModifyBehavior, ModifyOrder, OcoAck, OcoCommand,
     OrderAck, OrderRef, OrderStatus, OrderUpdate, PostOnlyOrder, RejectCode, ReplaceAction,
-    ReplaceItemResult, ResyncReason, Side, TimerAck, TradeError, from_unix_ns,
+    ReplaceItemResult, ResyncReason, Side, TimerAck, TradeError, WorkingReason, from_unix_ns,
 };
 use crate::errors::{Error, Result};
 use crate::marketstream::Pairs;
@@ -62,6 +62,7 @@ pub(crate) const ACK_LISTING: usize = 66;
 pub(crate) const ORDER_STATUS: usize = 16;
 pub(crate) const ORDER_REJECT_REASON: usize = 58;
 pub(crate) const ORDER_CANCEL_REASON: usize = 60;
+pub(crate) const ORDER_WORKING_REASON: usize = 85;
 pub(crate) const EXECUTION_FEE_ASSET: usize = 30;
 pub(crate) const RESYNC_REASON: usize = 4;
 pub(crate) const REPLACE_ACK_STATUS: usize = 32;
@@ -787,6 +788,7 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
             let status = raw_u8(ORDER_STATUS);
             let reject = u16_at(frame, HEADER + ORDER_REJECT_REASON);
             let cancel = raw_u8(ORDER_CANCEL_REASON);
+            let working = raw_u8(ORDER_WORKING_REASON);
             let d =
                 order_event_codec::OrderEventDecoder::default().header(header_decoder(frame), 0);
             let symbol_id = d.symbol_id();
@@ -801,6 +803,11 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                 gateway_time: from_unix_ns(d.gateway_ts_ns()),
                 reject_reason: code(reject),
                 cancel_reason: CancelReason::from_raw(cancel),
+                stp_reduced_qty: d
+                    .stp_reduced_qty_scaled()
+                    .map(|v| qty(t, v, symbol_id))
+                    .transpose()?,
+                working_reason: WorkingReason::from_raw(working),
             }))
         }
         batch_create_ack_codec::SBE_TEMPLATE_ID => {

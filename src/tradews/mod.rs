@@ -626,6 +626,48 @@ impl CancelReason {
     }
 }
 
+/// Why a `Working` order event changed the order without the account's own
+/// request or an execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WorkingReason {
+    /// Self-trade prevention mode DECREMENT reduced the order and left it
+    /// working: the incoming order met a resting order of the same root
+    /// account, including its subaccounts, and both were reduced by the
+    /// quantity that would have traded, with no trade. `remaining_qty` fell
+    /// by the reduction, `cumulative_qty` is unchanged and `stp_reduced_qty`
+    /// includes it. A resting order keeps its place in the queue.
+    StpDecrement,
+    /// A reason this client does not know, by number.
+    Unknown(u8),
+}
+
+impl WorkingReason {
+    /// The reason of a raw value; `None` for 0, no reason.
+    pub fn from_raw(raw: u8) -> Option<Self> {
+        Some(match raw {
+            0 => return None,
+            19 => Self::StpDecrement,
+            other => Self::Unknown(other),
+        })
+    }
+
+    /// The schema's name of the reason, such as `STP_DECREMENT`.
+    pub fn name(self) -> String {
+        match self {
+            Self::Unknown(raw) => format!("UNKNOWN({raw})"),
+            known => sbe::working_reason::WorkingReason::from(known.raw()).to_string(),
+        }
+    }
+
+    pub fn raw(self) -> u8 {
+        match self {
+            Self::StpDecrement => 19,
+            Self::Unknown(raw) => raw,
+        }
+    }
+}
+
 /// An order's lifecycle state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -681,6 +723,23 @@ pub struct OrderUpdate {
     pub reject_reason: Option<RejectCode>,
     /// Why a `Canceled` order was cancelled.
     pub cancel_reason: Option<CancelReason>,
+    /// The base quantity self-trade prevention mode DECREMENT has removed
+    /// from the order so far, through this transition: zero from the
+    /// order's first event and never decreasing, including the final
+    /// reduction of an order a reduction ends (`Canceled` with
+    /// [`CancelReason::StpDecrement`]). A replacement starts again at zero
+    /// under its new order ID; an amend keeps it. Executions, amends,
+    /// cancels and the other self-trade prevention modes add nothing. The
+    /// Orders API reads it as [`crate::models::Order::stp_reduced_quantity`]
+    /// at the same version; compare the two with [`Quantity::as_scaled`].
+    /// `None` when the server could not give the total.
+    pub stp_reduced_qty: Option<Quantity>,
+    /// [`WorkingReason::StpDecrement`] on the `Working` event of a
+    /// self-trade prevention reduction that left the order working, so it
+    /// can be told apart from the account's own amend; `None` on every other
+    /// event. After missed events, read the order's reduced quantity from
+    /// the Orders API at its highest version instead.
+    pub working_reason: Option<WorkingReason>,
 }
 
 /// The asset an execution's fee is charged in.
