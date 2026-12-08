@@ -146,6 +146,8 @@ mod symbol_and_id_without_catalogs;
 mod trigger_oco_and_batch_cancel;
 #[path = "trigger_reads_and_filters/mod.rs"]
 mod trigger_reads_and_filters;
+#[path = "typed_codes_are_definite/mod.rs"]
+mod typed_codes_are_definite;
 #[path = "url_userinfo/mod.rs"]
 mod url_userinfo;
 #[path = "ws_url_query/mod.rs"]
@@ -4093,6 +4095,17 @@ fn api_key_client(http: &MockHttpServer) -> Client {
     .expect("client")
 }
 
+/// The error an orders read (`GetModifyResult`, not retried) returns from
+/// `http`. Over REST a code is read by the service the request went to, so
+/// an orders code is sent where the orders service answers it.
+async fn orders_read_error(http: &MockHttpServer) -> Error {
+    api_key_client(http)
+        .orders
+        .get_modify_result("r-1", SubAccountScope::Default)
+        .await
+        .expect_err("an orders read error")
+}
+
 async fn auth_me_error(script: fn() -> hardening_support::HttpScript) -> Error {
     let http = MockHttpServer::spawn(move |_| script()).await;
     api_key_client(&http)
@@ -6416,23 +6429,25 @@ async fn l2_rest_order_unavailable_classification() {
         let http =
             MockHttpServer::spawn(move |_| json_body(status, "application/problem+json", &body))
                 .await;
-        let err = api_key_client(&http)
-            .auth
-            .me()
-            .await
-            .expect_err("unavailable");
-        let known = matches!(
+        let err = orders_read_error(&http).await;
+        // An orders code answered at 503 is a definite refusal to retry
+        // later, except the generic orders UNAVAILABLE (an unknown outcome)
+        // and a route that is not configured (final). A code the orders
+        // service does not define, such as a withdraw code, proves nothing at
+        // a 5xx, and a 502 reads as it always did: an unknown outcome.
+        let foreign = matches!(
             code,
-            "RATE_LIMIT_POLICY_UNAVAILABLE"
-                | "POLICY_UNAVAILABLE"
-                | "FEE_SCHEDULE_UNAVAILABLE"
-                | "PAIR_BACKLOGGED"
-                | "ORDER_MODIFY_IN_PROGRESS"
-                | "ORDER_PLACEMENT_PENDING"
-                | "SETTLEMENT_BACKLOGGED"
-                | "TRIGGER_CONTROLS_BUSY"
-                | "TRIGGER_CONTROL_IN_PROGRESS"
+            "SERVICE_UNAVAILABLE"
+                | "ACCOUNT_SHARD_UNAVAILABLE"
+                | "CAPITAL_VIEW_UNAVAILABLE"
+                | "CHAIN_METADATA_UNAVAILABLE"
+                | "DESTINATION_VALIDATION_UNAVAILABLE"
+                | "FEE_UNAVAILABLE"
+                | "STEP_UP_UNAVAILABLE"
+                | "SUPPLY_UNAVAILABLE"
         );
+        let generic = status == 502 || code == "UNAVAILABLE" || foreign;
+        let routing = code == "ACCOUNT_ROUTING_INVALID";
         assert!(
             matches!(
                 err,
@@ -6441,12 +6456,8 @@ async fn l2_rest_order_unavailable_classification() {
             "{code}: {err:?}"
         );
         assert!(!matches!(err, Error::Auth { .. }));
-        assert_eq!(err.is_retryable(), known, "{code}: {err:?}");
-        assert_eq!(
-            err.mutation_outcome_unknown(),
-            !known && code != "ACCOUNT_ROUTING_INVALID",
-            "{code}: {err:?}"
-        );
+        assert_eq!(err.is_retryable(), !generic && !routing, "{code}: {err:?}");
+        assert_eq!(err.mutation_outcome_unknown(), generic, "{code}: {err:?}");
     }
 }
 
@@ -8053,11 +8064,7 @@ async fn l2_admission_error_classification() {
             let http =
                 MockHttpServer::spawn(move |_| json_body(http_status, "application/json", &body))
                     .await;
-            let err = api_key_client(&http)
-                .auth
-                .me()
-                .await
-                .expect_err("refused admission");
+            let err = orders_read_error(&http).await;
             let actual_code = match &err {
                 Error::Api { code, .. } => Some(code.as_str()),
                 Error::RateLimit { code, .. } => code.as_deref(),
@@ -8202,7 +8209,10 @@ async fn l2_retry_contract_catalog() {
         let body = json!({"code":code,"detail":"refused"}).to_string();
         let http =
             MockHttpServer::spawn(move |_| json_body(400, "application/problem+json", &body)).await;
-        let e = api_key_client(&http).auth.me().await.unwrap_err();
+        // The catalog lists orders, withdraw and internal transfer codes;
+        // only the orders ones are retryable, and an orders read answers
+        // them all as refusals.
+        let e = orders_read_error(&http).await;
         if e.is_retryable() != case["retryable"].as_bool().unwrap() || e.mutation_outcome_unknown()
         {
             failures.push(format!("400 {code}: {e:?}"));
@@ -8260,7 +8270,7 @@ async fn l2_retry_contract_catalog() {
                 script
             })
             .await;
-            let e = api_key_client(&http).auth.me().await.unwrap_err();
+            let e = orders_read_error(&http).await;
             if case["retryable"].as_bool().unwrap()
                 && !matches!(&e, Error::RateLimit{retry_after:Some(d),..} if *d==1.25)
             {
@@ -8305,8 +8315,12 @@ async fn l2_retry_contract_unavailable_refusal() {
             let status = if shape == "rest502" { 502 } else { 503 };
             let http =
                 MockHttpServer::spawn(move |_| json_body(status, "application/json", &body)).await;
-            let e = api_key_client(&http).auth.me().await.unwrap_err();
-            let unknown = shape == "rest502" || (name == "UNAVAILABLE" && shape != "detail");
+            let e = orders_read_error(&http).await;
+            // UNAVAILABLE is the generic orders code that can follow a write
+            // already sent on: an unknown outcome on every shape, whatever
+            // retryability the catalog lists for it. A REST 502 reads as it
+            // always did.
+            let unknown = shape == "rest502" || name == "UNAVAILABLE";
             if e.is_retryable() != (case["retryable"].as_bool().unwrap() && !unknown)
                 || e.mutation_outcome_unknown() != unknown
             {

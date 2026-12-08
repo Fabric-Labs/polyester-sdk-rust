@@ -498,13 +498,15 @@ async fn alert_refusals_map_to_sdk_errors() {
                 assert!(err.is_retryable(), "{detail:?}: {err:?}");
                 assert!(!err.mutation_outcome_unknown(), "{detail:?}: {err:?}");
             }
+            // "A required service is temporarily unavailable; retry the
+            // same request.": a typed code, so a definite refusal to retry.
             ErrorCode::SERVICE_UNAVAILABLE => {
                 assert!(
                     matches!(&err, Error::Api { code, .. } if code == "SERVICE_UNAVAILABLE"),
                     "{err:?}"
                 );
-                assert!(!err.is_retryable(), "{detail:?}: {err:?}");
-                assert!(err.mutation_outcome_unknown(), "{detail:?}: {err:?}");
+                assert!(err.is_retryable(), "{detail:?}: {err:?}");
+                assert!(!err.mutation_outcome_unknown(), "{detail:?}: {err:?}");
             }
             _ => {
                 let name = buffa::Enumeration::proto_name(&detail);

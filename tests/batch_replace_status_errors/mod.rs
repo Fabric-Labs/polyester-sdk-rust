@@ -60,8 +60,15 @@ async fn get_batch_replace_status_errors_and_exact_batch_id() {
         .get_batch_replace_status(&format_id(u64::MAX), SubAccountScope::Default)
         .await
         .expect_err("unavailable");
-    assert!(err.is_retryable(), "{err:?}");
-    assert!(!err.mutation_outcome_unknown(), "{err:?}");
+    // The generic orders UNAVAILABLE can follow a write already sent on, so
+    // it reads as an unknown outcome on every call; this read wrote nothing
+    // and may be sent again.
+    assert!(
+        matches!(&err, Error::Server { code: Some(code), .. } if code == "ERROR_CODE_UNAVAILABLE"),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable(), "{err:?}");
+    assert!(err.mutation_outcome_unknown(), "{err:?}");
 
     let http = MockHttpServer::spawn(|_| {
         connect_error(

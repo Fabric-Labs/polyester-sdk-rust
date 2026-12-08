@@ -257,7 +257,7 @@ async fn a_malformed_request_id_is_refused_before_sending() {
 }
 
 #[tokio::test]
-async fn unavailable_is_retryable_and_not_found_proves_nothing() {
+async fn unavailable_reads_as_unknown_and_not_found_proves_nothing() {
     let detail = ErrorDetail {
         code: ErrorCode::ERROR_CODE_UNAVAILABLE.into(),
         ..Default::default()
@@ -276,8 +276,15 @@ async fn unavailable_is_retryable_and_not_found_proves_nothing() {
         .get_modify_result("r-4", SubAccountScope::Default)
         .await
         .expect_err("unavailable");
-    assert!(err.is_retryable(), "{err:?}");
-    assert!(!err.mutation_outcome_unknown(), "{err:?}");
+    // The generic orders UNAVAILABLE can follow a write already sent on, so
+    // it reads as an unknown outcome on every call; this read wrote nothing
+    // and may be sent again.
+    assert!(
+        matches!(&err, Error::Server { code: Some(code), .. } if code == "ERROR_CODE_UNAVAILABLE"),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable(), "{err:?}");
+    assert!(err.mutation_outcome_unknown(), "{err:?}");
 
     let http = MockHttpServer::spawn(|_| {
         connect_error(

@@ -46,6 +46,24 @@ async fn me_error(script: impl Fn() -> HttpScript + Send + Sync + 'static) -> Er
     .expect_err("refused")
 }
 
+/// The error an orders read (`GetModifyResult`) returns: a REST code belongs
+/// to the service the request went to.
+async fn orders_error(script: impl Fn() -> HttpScript + Send + Sync + 'static) -> Error {
+    let http = MockHttpServer::spawn(move |_| script()).await;
+    Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        hydrate_catalogs: false,
+        ..Default::default()
+    })
+    .expect("client")
+    .orders
+    .get_modify_result("r-1", polyester::models::SubAccountScope::Default)
+    .await
+    .expect_err("refused")
+}
+
 fn connect_body(code: &str, message: &str, type_name: &str, value: Vec<u8>) -> String {
     json!({
         "code": code,
@@ -166,7 +184,7 @@ async fn request_deadline_exceeded_is_retryable_and_known() {
     let rest =
         json!({"status": 400, "code": "REQUEST_DEADLINE_EXCEEDED", "detail": message}).to_string();
     for (content_type, body) in [(JSON, connect), (PROBLEM, rest)] {
-        let err = me_error(move || response(400, content_type, &body, &[])).await;
+        let err = orders_error(move || response(400, content_type, &body, &[])).await;
         assert!(
             matches!(&err, Error::Api { code, .. } if code == polyester::order_codes::REQUEST_DEADLINE_EXCEEDED),
             "{err:?}"
