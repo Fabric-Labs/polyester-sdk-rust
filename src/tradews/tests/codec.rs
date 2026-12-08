@@ -1076,6 +1076,23 @@ fn an_absent_side_is_the_schemas_null_not_the_generated_one() {
     assert_eq!(frame[HEADER + codec::CANCEL_ALL_SIDE], 2);
 }
 
+/// 321 names a conditional trigger change refused because the trigger's
+/// live write version differs from the one supplied: a definite refusal that
+/// changed nothing, named rather than read as an unknown code.
+#[test]
+fn trigger_write_version_mismatch_is_named() {
+    let reject = RejectCode::from_raw(321);
+    assert_eq!(
+        reject.name().as_deref(),
+        Some("TRIGGER_WRITE_VERSION_MISMATCH")
+    );
+    assert_eq!(reject.to_string(), "TRIGGER_WRITE_VERSION_MISMATCH");
+    assert!(!reject.outcome_unknown());
+    assert_eq!(u16::from(reject_code::RejectCode::from(321)), 321);
+    // The next number is still unknown.
+    assert_eq!(RejectCode::from_raw(322).to_string(), "UNKNOWN(322)");
+}
+
 /// A POV refusal over the trade WebSocket has the number and name of the
 /// orders error code ConnectRPC and REST answer, as a TWAP refusal does.
 #[test]

@@ -291,6 +291,7 @@
       <validValue name="MODIFY_APPLY_EXPIRED" description="An admitted item of a BatchReplaceOrders had not applied 2 seconds after its admission, so it was refused when it applied. Nothing changed: the item left the order as it was, and a replacement's successor never exists. Send a new batch with the current quote">319</validValue>
       <validValue name="POV_RATE_INVALID" description="A POV trigger's participation rate is outside 100 to 5000 basis points (1% to 50%). Nothing changed">316</validValue>
       <validValue name="POV_DURATION_INVALID" description="A POV trigger's duration is outside 60000 to 86400000 milliseconds (1 minute to 24 hours). Nothing changed">317</validValue>
+      <validValue name="TRIGGER_WRITE_VERSION_MISMATCH" description="A conditional trigger change named a different live write version. Review the current trigger before submitting another change. The trigger was left unchanged.">321</validValue>
       <validValue name="POV_LIMIT_PRICE_REQUIRED" description="A POV trigger has no positive limit price; both a BUY and a SELL POV need one. Nothing changed">320</validValue>
     </enum>
 
