@@ -100,9 +100,16 @@ const SIGNATURE_MISSING: &str = "payload_signature is required for trading withd
 const ADDRESS_MISSING: &str = "destination_address is required for external-chain withdraw";
 
 /// A mistake the withdraw API's request schema refuses:
-/// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
-fn schema_refusal(message: &str, path: &str, rule_id: &str) -> Error {
-    Error::field_refusal(withdraw_codes::INVALID_REQUEST, path, rule_id, message)
+/// `ERROR_CODE_INVALID_REQUEST` with the field's violation, whose message is
+/// `detail`, the API's text for the rule.
+fn schema_refusal(message: &str, path: &str, rule_id: &str, detail: impl Into<String>) -> Error {
+    super::violation_text::refusal(
+        withdraw_codes::INVALID_REQUEST,
+        path,
+        rule_id,
+        message,
+        detail,
+    )
 }
 
 /// Whether `wallet` matches the contract's pattern on a wallet withdraw's
@@ -134,30 +141,67 @@ fn validate_prepared(request: &CreateTradingWithdrawRequest) -> Result<()> {
             "prepared withdraw request is missing payload",
             "payload",
             "required",
+            super::violation_text::VALUE_REQUIRED,
         ));
     };
     let zero = |value: &crate::proto::polyester::r#type::v1::U128| value.hi == 0 && value.lo == 0;
     let action = payload.action.as_known();
     let external = action == Some(TradingWithdrawAction::ToExternalChain);
     let refusal = if payload.action.to_i32() == 0 {
-        schema_refusal(ACTION, "payload.action", "required")
+        schema_refusal(
+            ACTION,
+            "payload.action",
+            "required",
+            super::violation_text::VALUE_REQUIRED,
+        )
     } else if action.is_none() {
-        schema_refusal(ACTION, "payload.action", "enum.defined_only")
+        schema_refusal(
+            ACTION,
+            "payload.action",
+            "enum.defined_only",
+            super::violation_text::DEFINED_ONLY,
+        )
     } else if payload.asset_id == 0 {
-        schema_refusal(ASSET, "payload.asset_id", "uint32.gt")
+        schema_refusal(
+            ASSET,
+            "payload.asset_id",
+            "uint32.gt",
+            super::violation_text::greater_than(0),
+        )
     } else if payload.amount_e18.as_option().is_none() {
-        schema_refusal(ASSET, "payload.amount_e18", "required")
+        schema_refusal(
+            ASSET,
+            "payload.amount_e18",
+            "required",
+            super::violation_text::VALUE_REQUIRED,
+        )
     } else if payload.deadline_ts_sec == 0 {
-        schema_refusal(SEAL, "payload.deadline_ts_sec", "uint64.gt")
+        schema_refusal(
+            SEAL,
+            "payload.deadline_ts_sec",
+            "uint64.gt",
+            super::violation_text::greater_than(0),
+        )
     } else if payload.nonce.as_option().is_none() {
-        schema_refusal(SEAL, "payload.nonce", "required")
+        schema_refusal(
+            SEAL,
+            "payload.nonce",
+            "required",
+            super::violation_text::VALUE_REQUIRED,
+        )
     } else if payload.idempotency_key.is_empty() {
-        schema_refusal(SEAL, "payload.idempotency_key", "string.min_len")
+        schema_refusal(
+            SEAL,
+            "payload.idempotency_key",
+            "string.min_len",
+            super::violation_text::min_len(1),
+        )
     } else if request.payload_signature.is_empty() {
         schema_refusal(
             "prepared withdraw request is missing payload_signature",
             "payload_signature",
             "bytes.min_len",
+            super::violation_text::min_bytes(1),
         )
     } else if !external && payload.destination_chain_id != 0 {
         Error::code_refusal(
@@ -344,7 +388,12 @@ impl WithdrawService {
         if opts.asset_id == 0 {
             held.hold_at(
                 place::payload(2),
-                schema_refusal("asset_id is required", "payload.asset_id", "uint32.gt"),
+                schema_refusal(
+                    "asset_id is required",
+                    "payload.asset_id",
+                    "uint32.gt",
+                    super::violation_text::greater_than(0),
+                ),
             );
         }
         let mut payload = TradingWithdrawIntentPayload {
@@ -380,6 +429,7 @@ impl WithdrawService {
                     "deadline_ts_sec is required when payload_signature is precomputed",
                     "payload.deadline_ts_sec",
                     "uint64.gt",
+                    super::violation_text::greater_than(0),
                 ),
             ),
             Some(0) => held.hold_at(
@@ -388,6 +438,7 @@ impl WithdrawService {
                     "deadline_ts_sec must be non-zero",
                     "payload.deadline_ts_sec",
                     "uint64.gt",
+                    super::violation_text::greater_than(0),
                 ),
             ),
             Some(_) => {}
@@ -408,6 +459,7 @@ impl WithdrawService {
                     "idempotency_key is required",
                     "payload.idempotency_key",
                     "string.min_len",
+                    super::violation_text::min_len(1),
                 ),
             );
         }
@@ -454,7 +506,12 @@ impl WithdrawService {
         if params.payload_signature.is_empty() {
             held.hold_at(
                 place::SIGNATURE,
-                schema_refusal(SIGNATURE_MISSING, "payload_signature", "bytes.min_len"),
+                schema_refusal(
+                    SIGNATURE_MISSING,
+                    "payload_signature",
+                    "bytes.min_len",
+                    super::violation_text::min_bytes(1),
+                ),
             );
         }
         let payload = Self::encode_payload(
@@ -648,6 +705,7 @@ impl WithdrawService {
                 "destination_chain_id must be non-zero",
                 "destination_chain_id",
                 "uint64.gt",
+                super::violation_text::greater_than(0),
             ));
         }
         let destination_address = destination_address.into();
@@ -656,6 +714,7 @@ impl WithdrawService {
                 "destination_address is required",
                 "destination_address",
                 "string.min_len",
+                super::violation_text::min_len(1),
             ));
         }
         if destination_address.trim().is_empty() {
@@ -765,13 +824,19 @@ impl WithdrawService {
                     "signer_wallet must be a 0x-prefixed 20-byte hex address",
                     "signer_wallet",
                     "string.pattern",
+                    super::violation_text::pattern(super::violation_text::WALLET_PATTERN),
                 ),
             );
         }
         if params.payload_signature.is_empty() {
             held.hold_at(
                 place::SIGNATURE,
-                schema_refusal(SIGNATURE_MISSING, "payload_signature", "bytes.min_len"),
+                schema_refusal(
+                    SIGNATURE_MISSING,
+                    "payload_signature",
+                    "bytes.min_len",
+                    super::violation_text::min_bytes(1),
+                ),
             );
         }
         let payload = Self::encode_payload(

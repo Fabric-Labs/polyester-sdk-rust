@@ -944,26 +944,22 @@ impl Manager {
         // The scope's size has its own code, which answers before a zero ID.
         if unique.len() > MAX_CANCEL_ALL_SYMBOL_IDS {
             // The server's violation: `symbol_ids`, rule `repeated.max_items`.
-            let message = format!("{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids");
-            return Err(Error::Api {
-                code: CANCEL_SCOPE_TOO_LARGE.to_owned(),
-                metadata: Vec::new(),
-                violations: vec![crate::models::OrderFieldViolation {
-                    field_path: "symbol_ids".to_owned(),
-                    rule_id: "repeated.max_items".to_owned(),
-                    message: message.clone(),
-                }],
-                message,
-                answer: None,
-            });
+            return Err(crate::services::violation_text::refusal(
+                CANCEL_SCOPE_TOO_LARGE,
+                "symbol_ids",
+                "repeated.max_items",
+                format!("{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"),
+                crate::services::violation_text::max_items(MAX_CANCEL_ALL_SYMBOL_IDS),
+            ));
         }
         // The contract's `uint32.gt` rule on each ID, named at the zero's
         // index among the IDs sent, each sent once.
         if let Some(index) = unique.iter().position(|id| *id == 0) {
-            return Err(Error::rule_refusal(
+            return Err(crate::services::violation_text::rule_refusal(
                 format!("symbol_ids[{index}]"),
                 "uint32.gt",
                 format!("{label} symbol_ids must be positive"),
+                crate::services::violation_text::greater_than(0),
             ));
         }
         Ok(unique)

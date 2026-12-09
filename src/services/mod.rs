@@ -24,6 +24,7 @@ pub(crate) mod system;
 mod thin;
 mod triggers;
 pub(crate) mod unary;
+pub(crate) mod violation_text;
 
 pub use alerts::AlertsService;
 pub use api_keys::ApiKeysService;

@@ -164,7 +164,7 @@ mod tests {
     }
 
     fn rule(path: &str) -> Error {
-        Error::rule_refusal(path, "rule", path)
+        crate::services::violation_text::rule_refusal(path, "rule", path, path)
     }
 
     fn path(err: &Error) -> &str {

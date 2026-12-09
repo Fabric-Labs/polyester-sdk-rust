@@ -4,6 +4,7 @@ use super::held_rule::{HeldRule, Rank, Stage};
 use super::limits::{TRIGGER_LIST_LIMIT_MAX, check_limit};
 use super::scope;
 use super::unary;
+use super::violation_text;
 use crate::codecs::decode::{
     attach_trigger_scale, batch_cancel_triggers_from_proto, cancel_all_triggers_from_proto,
     cancel_oco_from_proto, create_oco_from_proto, get_trigger_from_proto,
@@ -144,25 +145,10 @@ fn field_refusal(code: &str, message: impl Into<String>) -> Error {
 
 /// A trigger or OCO field refused before sending, as [`Error::Api`] with the
 /// contract's code and the one violation the server gives the same mistake:
-/// its field path and rule ID.
-fn field_rule_refusal(
-    code: &str,
-    field_path: &str,
-    rule_id: &str,
-    message: impl Into<String>,
-) -> Error {
-    let message = message.into();
-    Error::Api {
-        code: code.to_owned(),
-        metadata: Vec::new(),
-        violations: vec![crate::models::OrderFieldViolation {
-            field_path: field_path.to_owned(),
-            rule_id: rule_id.to_owned(),
-            message: message.clone(),
-        }],
-        message,
-        answer: None,
-    }
+/// its field path and rule ID. The rules are the trigger handler's, so the
+/// violation's message is the SDK's `message`.
+fn field_rule_refusal(code: &str, field_path: &str, rule_id: &str, message: &str) -> Error {
+    violation_text::refusal(code, field_path, rule_id, message, message)
 }
 
 /// The most trigger types a cancel-all of triggers names: the contract's
@@ -322,7 +308,12 @@ fn handler_within_range(held: &mut HeldRule, bps: i32, checked: Result<()>) -> R
 /// with `ERROR_CODE_VALIDATION_ERROR` and that violation.
 fn write_trigger_id(raw: &str, label: &str, field_path: &str) -> Result<u64> {
     id_to_u64_or(raw, label, |message| {
-        Error::rule_refusal(field_path, "fixed64.gt", message)
+        violation_text::rule_refusal(
+            field_path,
+            "fixed64.gt",
+            message,
+            violation_text::greater_than(0),
+        )
     })
 }
 
@@ -1746,10 +1737,11 @@ impl TriggersService {
         if trigger_ids.is_empty() {
             held.hold(
                 (1, 0, 0),
-                Error::rule_refusal(
+                violation_text::rule_refusal(
                     "trigger_ids",
                     "repeated.min_items",
                     "batch_cancel requires at least one trigger_id",
+                    violation_text::min_items(1),
                 ),
             );
         }
@@ -1773,10 +1765,11 @@ impl TriggersService {
             if ids.contains(&id) {
                 held.hold(
                     (1, 0, 1),
-                    Error::rule_refusal(
+                    violation_text::rule_refusal(
                         "trigger_ids",
                         "repeated.unique",
                         format!("duplicate trigger_id {raw:?} in batch_cancel"),
+                        violation_text::UNIQUE_ITEMS,
                     ),
                 );
             }
@@ -1837,13 +1830,14 @@ impl TriggersService {
         // The contract's `repeated.max_items` rule on `trigger_types`, field
         // 6, after `request_id`, field 5: each type is sent once.
         if trigger_types.len() > MAX_CANCEL_ALL_TRIGGER_TYPES {
-            return Err(Error::rule_refusal(
+            return Err(violation_text::rule_refusal(
                 "trigger_types",
                 "repeated.max_items",
                 format!(
                     "{OP} accepts at most {MAX_CANCEL_ALL_TRIGGER_TYPES} trigger_types; received {}",
                     trigger_types.len()
                 ),
+                violation_text::max_items(MAX_CANCEL_ALL_TRIGGER_TYPES),
             ));
         }
         let mut req = CancelAllTriggersRequest {
