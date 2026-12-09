@@ -4317,6 +4317,209 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
         )),
     );
 
+    // On a market the catalog does not list, a mistake of the schema that
+    // needs no pair answers as it does on a listed one: at its field, with
+    // the labels, before the sub-account and the lookup. Each probe has an
+    // earlier pair-free mistake and a later label.
+    // Prices on an unlisted market are bound to no market: one bound to
+    // another market is the SDK's own refusal.
+    let free = |decimal: &str| Price::from_decimal_str(decimal, None).unwrap();
+    let unlisted = |p: &mut CreateTriggerParams| {
+        p.symbol = UNLISTED.into();
+        if p.trigger_price.is_some() {
+            p.trigger_price = Some(free("90"));
+        }
+    };
+    let limit_child = |p: &mut CreateTriggerParams| {
+        p.order_type = CreateOrderType::Limit;
+        p.limit_price = None;
+    };
+    const NO_LIMIT: &str = "limit trigger requires limit_price";
+    add(
+        "triggers.create zero qty and a later STP label on an unlisted market",
+        create(&|p| {
+            p.qty = zero_qty(QuantityDomain::OrderBase, 8);
+            bad_stp(p);
+            unlisted(p);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    add(
+        "triggers.create empty client_trigger_id and a later source label on an unlisted market",
+        create(&|p| {
+            p.client_trigger_id = String::new();
+            bad_source(p);
+            unlisted(p);
+        }),
+        Some(want(
+            "CLIENT_TRIGGER_ID_INVALID",
+            "client_trigger_id is required and must remain stable across retries",
+        )),
+    );
+    add(
+        "triggers.create zero trigger price and a later source label on an unlisted market",
+        create(&|p| {
+            bad_source(p);
+            unlisted(p);
+            p.trigger_price = Some(free("0"));
+        }),
+        Some(want(
+            "TRIGGER_PRICE_INVALID",
+            "trigger_price must be positive",
+        )),
+    );
+    add(
+        "triggers.create limit child without its price and a later source label on an unlisted market",
+        create(&|p| {
+            limit_child(p);
+            bad_source(p);
+            unlisted(p);
+        }),
+        Some(want("BAD_PRICE", NO_LIMIT)),
+    );
+    add(
+        "triggers.create limit child without its price and a later source label",
+        create(&|p| {
+            limit_child(p);
+            bad_source(p);
+        }),
+        Some(want("BAD_PRICE", NO_LIMIT)),
+    );
+    add(
+        "triggers.create trailing zero distance and a later source label on an unlisted market",
+        trailing(&|p| {
+            p.trailing_distance_bps = None;
+            p.trailing_distance_ticks = Some(0);
+            bad_source(p);
+            unlisted(p);
+        }),
+        Some(want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+        )),
+    );
+    add(
+        "triggers.create zero qty on an unlisted market",
+        create(&|p| {
+            p.qty = zero_qty(QuantityDomain::OrderBase, 8);
+            unlisted(p);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    // A Quantity cannot be malformed: it is parsed when built. Its scale is
+    // checked against the pair, so on an unlisted market a zero quantity at
+    // another scale answers for being zero.
+    add(
+        "triggers.create zero qty at another scale on an unlisted market",
+        create(&|p| {
+            p.qty = zero_qty(QuantityDomain::OrderBase, 6);
+            unlisted(p);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    add(
+        "triggers.create zero qty with sub-account 0 on an unlisted market",
+        create(&|p| {
+            p.qty = zero_qty(QuantityDomain::OrderBase, 8);
+            p.subaccount_id = zero;
+            unlisted(p);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    // A mistake only the handler refuses waits for the pair.
+    add(
+        "triggers.create sell base fee on an unlisted market",
+        create(&|p| {
+            p.fee_asset = Some(FeeAsset::Base);
+            unlisted(p);
+        }),
+        Some(want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG)),
+    );
+    // A TWAP, ladder or POV carries no source: its label keeps its place,
+    // after the lookup.
+    let twap = |edit: &dyn Fn(&mut CreateTriggerParams)| -> Call<'_> {
+        let mut p = trigger(CreateTriggerType::Twap, Buy, Market);
+        edit(&mut p);
+        Box::pin(async move { done(t.create(p).await) })
+    };
+    add(
+        "triggers.create twap source label on an unlisted market",
+        twap(&|p| {
+            bad_source(p);
+            unlisted(p);
+        }),
+        Some(want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG)),
+    );
+    add(
+        "triggers.create twap source label",
+        twap(&|p| bad_source(p)),
+        source_want(),
+    );
+    let sl_source =
+        |p: &mut CreateOcoParams| p.stop_loss.trigger_price_source = Some("book".into());
+    const SL_SOURCE: &str = "stop_loss trigger_price_source must be last or index";
+    add(
+        "triggers.create_oco bad client_list_id and a later take-profit source label on an unlisted market",
+        create_oco(&|p| {
+            p.client_list_id = "bad id".into();
+            tp_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        Some(want(
+            "CLIENT_LIST_ID_INVALID",
+            "client_list_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+        )),
+    );
+    add(
+        "triggers.create_oco zero take-profit trigger price and a later stop-loss source label on an unlisted market",
+        create_oco(&|p| {
+            p.take_profit.trigger_price = free("0");
+            sl_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        Some(want(
+            "TRIGGER_PRICE_INVALID",
+            "take_profit trigger_price must be positive",
+        )),
+    );
+    add(
+        "triggers.create_oco bad client_list_id on an unlisted market",
+        create_oco(&|p| {
+            p.client_list_id = "bad id".into();
+            p.symbol = UNLISTED.into();
+        }),
+        Some(want(
+            "CLIENT_LIST_ID_INVALID",
+            "client_list_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+        )),
+    );
+    add(
+        "triggers.create_oco stop-loss source label on an unlisted market",
+        create_oco(&|p| {
+            sl_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        Some(want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", SL_SOURCE)),
+    );
+    add(
+        "triggers.create_oco stop-loss source label and an earlier zero take-profit trigger price",
+        create_oco(&|p| {
+            sl_source(p);
+            p.take_profit.trigger_price = px("0");
+        }),
+        Some(want(
+            "TRIGGER_PRICE_INVALID",
+            "take_profit trigger_price must be positive",
+        )),
+    );
+    add(
+        "triggers.create_oco decrement on an unlisted market",
+        create_oco(&|p| {
+            p.self_trade_prevention_mode = Some("decrement".into());
+            p.symbol = UNLISTED.into();
+        }),
+        Some(want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG)),
+    );
     let mut failures = Vec::new();
     for (name, call, want) in calls {
         let result = call.await;
