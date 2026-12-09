@@ -1,17 +1,18 @@
-//! The message the API gives a violation of a rule the SDK checks before
-//! sending, so that a refusal raised locally carries the same violation
-//! (field path, rule ID and message) as the API's answer for that mistake,
-//! and the two compare equal:
+//! The message the API gives a violation of a contract rule the SDK checks
+//! before sending, so that a refusal raised locally carries the same
+//! violation (field path, rule ID and message) as the API's answer for that
+//! mistake, and the two compare equal:
 //!
 //! - the contract's standard rules (`string.max_len`, `uint32.gt`,
 //!   `repeated.min_items`, a required oneof, ...), in the wording of the
 //!   API's request validation: the native rules of protovalidate
 //!   (`buf.build/go/protovalidate` v1.3.0);
-//! - the contract's own CEL rules, in each rule's `message`;
-//! - the checks order create, batch create and preview run on an order
-//!   intent, under the rule IDs they name.
+//! - the contract's own CEL rules, in each rule's `message`.
 //!
-//! The refusal's own message stays the SDK's sentence.
+//! A rule the order or trigger handler checks itself (`positive`, `format`,
+//! `range`, `oco_legs`, ...) is matched by code, field path and rule ID only:
+//! its wording is not part of the contract, so its violation carries the
+//! SDK's sentence. The refusal's own message is always the SDK's sentence.
 
 use crate::errors::Error;
 use crate::models::OrderFieldViolation;
@@ -97,76 +98,11 @@ pub(crate) fn timeout_range(min: impl Display, max: impl Display) -> String {
     format!("timeout_sec must be 0 or between {min} and {max}")
 }
 
-// The order intent checks of create, batch create and preview.
-
-/// `required` at `order.symbol_id`.
-pub(crate) const SYMBOL_ID_REQUIRED: &str = "symbol ID is required";
-/// `required` at `order.sizing`.
-pub(crate) const SIZING_REQUIRED: &str = "order sizing is required";
-/// `buy_only` at `order.max_quote_debit_scaled`.
-pub(crate) const MAX_QUOTE_DEBIT_BUY_ONLY: &str =
-    "max quote debit sizing is only valid for BUY orders";
-/// `ioc_only` at `order.max_quote_debit_scaled`.
-pub(crate) const MAX_QUOTE_DEBIT_IOC_ONLY: &str =
-    "max quote debit sizing is only valid for market IOC or limit IOC orders";
-/// `sell_only` at `order.quote_proceeds_scaled`.
-pub(crate) const QUOTE_PROCEEDS_SELL_ONLY: &str =
-    "quote proceeds sizing is only valid for SELL orders";
-/// `ioc_only` at `order.quote_proceeds_scaled`.
-pub(crate) const QUOTE_PROCEEDS_IOC_ONLY: &str =
-    "quote proceeds sizing is only valid for market IOC or limit IOC orders";
-/// `positive` at `order.base_qty_scaled`.
-pub(crate) const BASE_QTY_POSITIVE: &str = "base quantity must be positive";
-/// `positive` at `order.max_quote_debit_scaled`.
-pub(crate) const MAX_QUOTE_DEBIT_POSITIVE: &str = "max quote debit must be positive";
-/// `positive` at `order.quote_proceeds_scaled`.
-pub(crate) const QUOTE_PROCEEDS_POSITIVE: &str = "quote proceeds must be positive";
-/// `positive` at a limit execution's `price_ticks`.
-pub(crate) const LIMIT_PRICE_POSITIVE: &str = "limit price must be positive";
-/// `positive` at `order.market_ioc.max_slippage_ticks`.
-pub(crate) const SLIPPAGE_TICKS_POSITIVE: &str = "max slippage ticks must be positive";
-/// `range` at `order.market_ioc.max_slippage_bps`.
-pub(crate) const SLIPPAGE_BPS_RANGE: &str = "max slippage basis points must be between 1 and 10000";
-/// `timestamp` at `order.limit_gtd.expire_at`.
-pub(crate) const EXPIRY_TIMESTAMP: &str = "expiry must be a representable protobuf timestamp";
-/// `range` at `order.limit_gtd.expire_at`.
-pub(crate) const EXPIRY_RANGE: &str =
-    "expiry must be between 1 second and 30 days after admission time";
-/// `combination` at `order.peg`.
-pub(crate) const PEG_COMBINATION: &str =
-    "peg requires a book reference and base-quantity limit execution without attached risk";
-/// `format` at `order.client_order_id`.
-pub(crate) const CLIENT_ORDER_ID_FORMAT: &str = "client order ID has an invalid format";
-/// `format` at a batch create's `request_id`.
-pub(crate) const REQUEST_ID_FORMAT: &str = "request_id must match the allowed format";
-/// `min_items` at a batch create's `items`.
-pub(crate) const BATCH_ITEMS_REQUIRED: &str = "at least one item is required";
-/// `oco_legs` at an attached risk's `oco`.
-pub(crate) const OCO_LEGS: &str = "OCO requires take profit and exactly one stop leg";
-/// `buy_required` at an attached trailing stop's `limit_price_ticks`.
-pub(crate) const ATTACHED_LIMIT_REQUIRED: &str =
-    "limit_price_ticks is required when the parent order sells";
-/// `sell_unset` at an attached trailing stop's `limit_price_ticks`.
-pub(crate) const ATTACHED_LIMIT_UNSET: &str =
-    "limit_price_ticks must be unset when the parent order buys";
-/// `buy_at_least_activation` at an attached trailing stop's
-/// `limit_price_ticks`.
-pub(crate) const LIMIT_AT_LEAST_ACTIVATION: &str =
-    "limit_price_ticks must be at least activation_price_ticks";
-
-// The Triggers API's checks.
-
-/// `buy_required` at a trailing stop trigger's `limit_price_ticks`.
-pub(crate) const TRIGGER_LIMIT_REQUIRED: &str =
-    "limit_price_ticks is required for a BUY trailing stop";
-/// `sell_unset` at a trailing stop trigger's `limit_price_ticks`.
-pub(crate) const TRIGGER_LIMIT_UNSET: &str =
-    "limit_price_ticks must be unset for a SELL trailing stop";
-
 /// A refusal raised before sending: [`Error::Api`] with `code`, the SDK's
 /// `message`, and the one violation the API gives the same mistake, its
 /// `field_path` (empty when the rule is the request's own), `rule_id` and
-/// `detail`, the API's message for it. It has no answer, and is never
+/// `detail`: the API's message for a contract rule, or `message` for a rule
+/// the handler checks. It has no answer, and is never
 /// retryable and never an unknown outcome.
 pub(crate) fn refusal(
     code: &str,

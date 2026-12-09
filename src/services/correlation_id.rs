@@ -44,7 +44,7 @@ fn check_order_client_order_id(trimmed: &str, field: &str, field_path: Option<&s
             vec![crate::models::OrderFieldViolation {
                 field_path: path.to_owned(),
                 rule_id: "format".to_owned(),
-                message: violation_text::CLIENT_ORDER_ID_FORMAT.to_owned(),
+                message: message.clone(),
             }]
         })
         .unwrap_or_default();
@@ -235,7 +235,8 @@ fn check_write_request_id(value: &str, rule: RequestIdRule) -> Result<()> {
         return Ok(());
     };
     let (rule_id, detail) = match rule {
-        RequestIdRule::Format => ("format", violation_text::REQUEST_ID_FORMAT.to_owned()),
+        // Batch create's handler check, in the SDK's words.
+        RequestIdRule::Format => ("format", message.clone()),
         RequestIdRule::Contract => {
             string_violation(value, REQUEST_ID_MAX_LEN, violation_text::ID_PATTERN)
         }

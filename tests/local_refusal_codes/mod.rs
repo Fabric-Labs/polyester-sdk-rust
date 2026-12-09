@@ -327,14 +327,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "client_order_id charset",
         p,
-        with_detail(
-            want_at(
-                "INVALID_CLIENT_ORDER_ID",
-                CID_CHARSET,
-                "order.client_order_id",
-                "format",
-            ),
-            "client order ID has an invalid format",
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "order.client_order_id",
+            "format",
         ),
     );
     let mut p = limit(Buy, None);
@@ -342,14 +339,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "client_order_id length",
         p,
-        with_detail(
-            want_at(
-                "INVALID_CLIENT_ORDER_ID",
-                CID_LENGTH,
-                "order.client_order_id",
-                "format",
-            ),
-            "client order ID has an invalid format",
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_LENGTH,
+            "order.client_order_id",
+            "format",
         ),
     );
 
@@ -358,14 +352,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "qty 0",
         p,
-        with_detail(
-            want_at(
-                "BAD_QTY",
-                "qty must be positive",
-                "order.base_qty_scaled",
-                "positive",
-            ),
-            "base quantity must be positive",
+        want_at(
+            "BAD_QTY",
+            "qty must be positive",
+            "order.base_qty_scaled",
+            "positive",
         ),
     );
     let mut p = market(Buy);
@@ -374,14 +365,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "max_quote_debit 0",
         p,
-        with_detail(
-            want_at(
-                "BAD_QTY",
-                "quote amount must be positive",
-                "order.max_quote_debit_scaled",
-                "positive",
-            ),
-            "max quote debit must be positive",
+        want_at(
+            "BAD_QTY",
+            "quote amount must be positive",
+            "order.max_quote_debit_scaled",
+            "positive",
         ),
     );
     let mut p = market(Sell);
@@ -390,14 +378,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "quote_proceeds 0",
         p,
-        with_detail(
-            want_at(
-                "BAD_QTY",
-                "quote_proceeds_scaled must be positive",
-                "order.quote_proceeds_scaled",
-                "positive",
-            ),
-            "quote proceeds must be positive",
+        want_at(
+            "BAD_QTY",
+            "quote_proceeds_scaled must be positive",
+            "order.quote_proceeds_scaled",
+            "positive",
         ),
     );
 
@@ -457,14 +442,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "gtd without expire_at",
         p,
-        with_detail(
-            want_at(
-                "INVALID_TIME_IN_FORCE",
-                "tif=gtd requires expire_at",
-                "order.limit_gtd.expire_at",
-                "timestamp",
-            ),
-            "expiry must be a representable protobuf timestamp",
+        want_at(
+            "INVALID_TIME_IN_FORCE",
+            "tif=gtd requires expire_at",
+            "order.limit_gtd.expire_at",
+            "timestamp",
         ),
     );
     for (name, when) in [
@@ -479,14 +461,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             name,
             p,
-            with_detail(
-                want_at(
-                    "INVALID_TIME_IN_FORCE",
-                    "expire_at must be between 1 second and 30 days after validation",
-                    "order.limit_gtd.expire_at",
-                    "range",
-                ),
-                "expiry must be between 1 second and 30 days after admission time",
+            want_at(
+                "INVALID_TIME_IN_FORCE",
+                "expire_at must be between 1 second and 30 days after validation",
+                "order.limit_gtd.expire_at",
+                "range",
             ),
         );
     }
@@ -520,14 +499,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg on market",
         p,
-        with_detail(
-            want_at(
-                "INVALID_PEG",
-                "peg is valid only for limit orders",
-                "order.peg",
-                "combination",
-            ),
-            "peg requires a book reference and base-quantity limit execution without attached risk",
+        want_at(
+            "INVALID_PEG",
+            "peg is valid only for limit orders",
+            "order.peg",
+            "combination",
         ),
     );
     let mut p = limit(Buy, Some(Ioc));
@@ -538,14 +514,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg with quote sizing",
         p,
-        with_detail(
-            want_at(
-                "INVALID_PEG",
-                "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
-                "order.peg",
-                "combination",
-            ),
-            "peg requires a book reference and base-quantity limit execution without attached risk",
+        want_at(
+            "INVALID_PEG",
+            "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
+            "order.peg",
+            "combination",
         ),
     );
     let mut p = limit(Buy, None);
@@ -557,20 +530,15 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg with attached_risk",
         p,
-        with_detail(
-            want_at(
-                "INVALID_PEG",
-                "peg cannot be combined with attached_risk",
-                "order.peg",
-                "combination",
-            ),
-            "peg requires a book reference and base-quantity limit execution without attached risk",
+        want_at(
+            "INVALID_PEG",
+            "peg cannot be combined with attached_risk",
+            "order.peg",
+            "combination",
         ),
     );
 
-    const BPS_RANGE: &str = "max slippage basis points must be between 1 and 10000";
-    // (case, side, cap, message, field, rule, the API's violation message).
-    for (name, side, slippage, message, path, rule, detail) in [
+    for (name, side, slippage, message, path, rule) in [
         (
             "market slippage ticks 0",
             Buy,
@@ -578,7 +546,6 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage must be positive",
             "order.market_ioc.max_slippage_ticks",
             "positive",
-            "max slippage ticks must be positive",
         ),
         (
             "market slippage bps 0",
@@ -587,7 +554,6 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 10000",
             "order.market_ioc.max_slippage_bps",
             "range",
-            BPS_RANGE,
         ),
         (
             "market buy slippage bps 10001",
@@ -596,10 +562,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 10000",
             "order.market_ioc.max_slippage_bps",
             "range",
-            BPS_RANGE,
         ),
-        // Within the API's 1 to 10000: the SDK's own cap for a sell, which
-        // keeps its sentence.
         (
             "market sell slippage bps 10000",
             Sell,
@@ -607,7 +570,6 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 9999",
             "order.market_ioc.max_slippage_bps",
             "range",
-            "market_max_slippage_bps must be between 1 and 9999",
         ),
     ] {
         let mut p = market(side);
@@ -615,7 +577,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             name,
             p,
-            with_detail(want_at("MAX_SLIPPAGE_INVALID", message, path, rule), detail),
+            want_at("MAX_SLIPPAGE_INVALID", message, path, rule),
         );
     }
 
@@ -631,14 +593,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             &format!("limit without price {tif:?}"),
             p,
-            with_detail(
-                want_at(
-                    "BAD_PRICE",
-                    "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
-                    format!("order.{execution}.price_ticks"),
-                    "positive",
-                ),
-                "limit price must be positive",
+            want_at(
+                "BAD_PRICE",
+                "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
+                format!("order.{execution}.price_ticks"),
+                "positive",
             ),
         );
         let mut p = limit(Buy, tif);
@@ -646,14 +605,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             &format!("limit price 0 {tif:?}"),
             p,
-            with_detail(
-                want_at(
-                    "BAD_PRICE",
-                    "price must be positive for a limit order",
-                    format!("order.{execution}.price_ticks"),
-                    "positive",
-                ),
-                "limit price must be positive",
+            want_at(
+                "BAD_PRICE",
+                "price must be positive for a limit order",
+                format!("order.{execution}.price_ticks"),
+                "positive",
             ),
         );
     }
@@ -732,14 +688,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             trailing_stop: Some(trailing),
             ..Default::default()
         }),
-        with_detail(
-            want_at(
-                "TRAILING_CHILD_NOT_MARKET",
-                "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
-                "order.attached_risk.trailing_stop.limit_price_ticks",
-                "sell_unset",
-            ),
-            "limit_price_ticks must be unset when the parent order buys",
+        want_at(
+            "TRAILING_CHILD_NOT_MARKET",
+            "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
+            "order.attached_risk.trailing_stop.limit_price_ticks",
+            "sell_unset",
         ),
     );
 
@@ -1080,14 +1033,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "selling trailing_stop with a limit_price",
         p,
-        with_detail(
-            want_at(
-                "TRAILING_CHILD_NOT_MARKET",
-                "limit_price is only valid for a buy trailing_stop (its maximum price)",
-                TRAILING_LIMIT,
-                "sell_unset",
-            ),
-            "limit_price_ticks must be unset for a SELL trailing stop",
+        want_at(
+            "TRAILING_CHILD_NOT_MARKET",
+            "limit_price is only valid for a buy trailing_stop (its maximum price)",
+            TRAILING_LIMIT,
+            "sell_unset",
         ),
     ));
     triggers.push(create(
@@ -1103,14 +1053,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop without a limit_price",
         p,
-        with_detail(
-            want_at(
-                "TRIGGER_BUY_REQUIRES_LIMIT",
-                "a buy trailing_stop requires limit_price: the maximum price its child pays",
-                TRAILING_LIMIT,
-                "buy_required",
-            ),
-            "limit_price_ticks is required for a BUY trailing stop",
+        want_at(
+            "TRIGGER_BUY_REQUIRES_LIMIT",
+            "a buy trailing_stop requires limit_price: the maximum price its child pays",
+            TRAILING_LIMIT,
+            "buy_required",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -1118,14 +1065,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop with a limit_price of 0",
         p,
-        with_detail(
-            want_at(
-                "TRIGGER_BUY_REQUIRES_LIMIT",
-                "a buy trailing_stop limit_price (its maximum price) must be positive",
-                TRAILING_LIMIT,
-                "buy_required",
-            ),
-            "limit_price_ticks is required for a BUY trailing stop",
+        want_at(
+            "TRIGGER_BUY_REQUIRES_LIMIT",
+            "a buy trailing_stop limit_price (its maximum price) must be positive",
+            TRAILING_LIMIT,
+            "buy_required",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -2102,10 +2046,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0",
         p,
-        with_detail(
-            rule(message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(message, "order.symbol_id", "required"),
         with_detail(
             rule(message, "order.symbol_id", "uint32.gt"),
             GREATER_THAN_ZERO,
@@ -2118,10 +2059,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "no size",
         p,
-        with_detail(
-            rule(message, "order.sizing", "required"),
-            "order sizing is required",
-        ),
+        rule(message, "order.sizing", "required"),
         with_detail(rule(message, "order.sizing", "required"), ONEOF_REQUIRED),
     );
 
@@ -2134,10 +2072,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "max_quote_debit on a sell",
         p,
-        with_detail(
-            rule(message, "order.max_quote_debit_scaled", "buy_only"),
-            "max quote debit sizing is only valid for BUY orders",
-        ),
+        rule(message, "order.max_quote_debit_scaled", "buy_only"),
         rule(message, "order", "order_intent.max_quote_debit_eligibility"),
     );
     for (name, tif) in [
@@ -2150,10 +2085,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         add(
             name,
             p,
-            with_detail(
-                rule(message, "order.max_quote_debit_scaled", "ioc_only"),
-                "max quote debit sizing is only valid for market IOC or limit IOC orders",
-            ),
+            rule(message, "order.max_quote_debit_scaled", "ioc_only"),
             rule(message, "order", "order_intent.max_quote_debit_eligibility"),
         );
     }
@@ -2168,10 +2100,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "quote_proceeds on a buy",
         p,
-        with_detail(
-            rule(message, "order.quote_proceeds_scaled", "sell_only"),
-            "quote proceeds sizing is only valid for SELL orders",
-        ),
+        rule(message, "order.quote_proceeds_scaled", "sell_only"),
         rule(message, "order", "order_intent.quote_proceeds_eligibility"),
     );
     let mut p = limit(Sell, None);
@@ -2180,10 +2109,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "quote_proceeds on a GTC sell",
         p,
-        with_detail(
-            rule(message, "order.quote_proceeds_scaled", "ioc_only"),
-            "quote proceeds sizing is only valid for market IOC or limit IOC orders",
-        ),
+        rule(message, "order.quote_proceeds_scaled", "ioc_only"),
         rule(message, "order", "order_intent.quote_proceeds_eligibility"),
     );
 
@@ -2210,10 +2136,7 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         add(
             name,
             p,
-            with_detail(
-                rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-                "OCO requires take profit and exactly one stop leg",
-            ),
+            rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
             with_detail(
                 rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
                 "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
@@ -2425,13 +2348,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_create no items",
         Box::pin(async move { done(o.batch_create(vec![], SubAccountScope::Default, None).await) }),
-        with_detail(
-            rule(
-                "batch_create requires at least one item",
-                "items",
-                "min_items",
-            ),
-            "at least one item is required",
+        rule(
+            "batch_create requires at least one item",
+            "items",
+            "min_items",
         ),
     );
     add(
@@ -2498,10 +2418,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                         .await,
                 )
             }),
-            with_detail(
-                rule(message, "request_id", "format"),
-                "request_id must match the allowed format",
-            ),
+            rule(message, "request_id", "format"),
         );
     }
 
@@ -2942,14 +2859,11 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "zero max_quote_debit on a sell",
         p,
-        with_detail(
-            want_at(
-                "BAD_QTY",
-                "quote amount must be positive",
-                "order.max_quote_debit_scaled",
-                "positive",
-            ),
-            "max quote debit must be positive",
+        want_at(
+            "BAD_QTY",
+            "quote amount must be positive",
+            "order.max_quote_debit_scaled",
+            "positive",
         ),
         rule(
             debit_message,
@@ -2965,7 +2879,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "no size and a zero slippage",
         p,
-        with_detail(w(), "order sizing is required"),
+        w(),
         with_detail(w(), ONEOF_REQUIRED),
     );
 
@@ -2975,10 +2889,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a bad client_order_id",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         with_detail(
             rule(symbol_message, "order.symbol_id", "uint32.gt"),
             GREATER_THAN_ZERO,
@@ -2991,10 +2902,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a zero qty",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         with_detail(
             rule(symbol_message, "order.symbol_id", "uint32.gt"),
             GREATER_THAN_ZERO,
@@ -3009,23 +2917,17 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "no price and no GTD expiry",
         p,
-        with_detail(
-            want_at(
-                "INVALID_TIME_IN_FORCE",
-                "tif=gtd requires expire_at",
-                "order.limit_gtd.expire_at",
-                "timestamp",
-            ),
-            "expiry must be a representable protobuf timestamp",
+        want_at(
+            "INVALID_TIME_IN_FORCE",
+            "tif=gtd requires expire_at",
+            "order.limit_gtd.expire_at",
+            "timestamp",
         ),
-        with_detail(
-            want_at(
-                "BAD_PRICE",
-                "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
-                "order.limit_gtd.price_ticks",
-                "positive",
-            ),
-            "limit price must be positive",
+        want_at(
+            "BAD_PRICE",
+            "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
+            "order.limit_gtd.price_ticks",
+            "positive",
         ),
     );
     let mut p = limit(Buy, None);
@@ -3036,10 +2938,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "no price and max_quote_debit on a GTC order",
         p,
-        with_detail(
-            rule(debit_message, "order.max_quote_debit_scaled", "ioc_only"),
-            "max quote debit sizing is only valid for market IOC or limit IOC orders",
-        ),
+        rule(debit_message, "order.max_quote_debit_scaled", "ioc_only"),
         rule(
             debit_message,
             "order",
@@ -3056,10 +2955,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "oco shape and a mark source",
         p,
-        with_detail(
-            rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-            "OCO requires take profit and exactly one stop leg",
-        ),
+        rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
         with_detail(
             rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
             "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
@@ -3074,10 +2970,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and max_quote_debit on a sell",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         rule(
             debit_message,
             "order",
@@ -3091,10 +2984,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and no size",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         with_detail(
             rule(sizing_message, "order.sizing", "required"),
             ONEOF_REQUIRED,
@@ -3109,10 +2999,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a market GTC",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         with_detail(
             rule(symbol_message, "order.symbol_id", "uint32.gt"),
             GREATER_THAN_ZERO,
@@ -3122,14 +3009,11 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     p.quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
     p.post_only = Some(true);
     let w = || {
-        with_detail(
-            want_at(
-                "BAD_QTY",
-                "qty must be positive",
-                "order.base_qty_scaled",
-                "positive",
-            ),
-            "base quantity must be positive",
+        want_at(
+            "BAD_QTY",
+            "qty must be positive",
+            "order.base_qty_scaled",
+            "positive",
         )
     };
     add("zero qty and a market post_only", p, w(), w());
@@ -3139,10 +3023,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a market display",
         p,
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "required"),
-            "symbol ID is required",
-        ),
+        rule(symbol_message, "order.symbol_id", "required"),
         with_detail(
             rule(symbol_message, "order.symbol_id", "uint32.gt"),
             GREATER_THAN_ZERO,
@@ -3462,13 +3343,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(
-                "symbol_id must be non-zero when supplied",
-                "items[0].symbol_id",
-                "required",
-            ),
-            "symbol ID is required",
+        rule(
+            "symbol_id must be non-zero when supplied",
+            "items[0].symbol_id",
+            "required",
         ),
     );
     add(
@@ -3481,10 +3359,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(REQUEST_ID_CHARSET, "request_id", "format"),
-            "request_id must match the allowed format",
-        ),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
     );
     add(
         "batch_create request_id and an item's bad client_order_id",
@@ -3496,10 +3371,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(REQUEST_ID_CHARSET, "request_id", "format"),
-            "request_id must match the allowed format",
-        ),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
     );
     add(
         "batch_replace item without a patch and a later item's order_id 0",
@@ -3664,13 +3536,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(
-                "symbol_id must be non-zero when supplied",
-                "items[0].symbol_id",
-                "required",
-            ),
-            "symbol ID is required",
+        rule(
+            "symbol_id must be non-zero when supplied",
+            "items[0].symbol_id",
+            "required",
         ),
     );
     add(
@@ -4038,10 +3907,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(REQUEST_ID_CHARSET, "request_id", "format"),
-            "request_id must match the allowed format",
-        ),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
     );
     add(
         "batch_create no items and request_id",
@@ -4051,10 +3917,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        with_detail(
-            rule(REQUEST_ID_CHARSET, "request_id", "format"),
-            "request_id must match the allowed format",
-        ),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
     );
     add(
         "batch_cancel no items and request_id",
@@ -4337,14 +4200,11 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "preview with a zero qty",
         preview_of(p),
-        Some(with_detail(
-            want_at(
-                "BAD_QTY",
-                "qty must be positive",
-                "order.base_qty_scaled",
-                "positive",
-            ),
-            "base quantity must be positive",
+        Some(want_at(
+            "BAD_QTY",
+            "qty must be positive",
+            "order.base_qty_scaled",
+            "positive",
         )),
     );
     let mut p = market(Sell);
@@ -4393,10 +4253,7 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "batch_create with a bad request_id",
         batch_create(limit(Buy, None), Some("bad id".into())),
-        Some(with_detail(
-            rule(REQUEST_ID_CHARSET, "request_id", "format"),
-            "request_id must match the allowed format",
-        )),
+        Some(rule(REQUEST_ID_CHARSET, "request_id", "format")),
     );
     add(
         "batch_replace on an unlisted market",

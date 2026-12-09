@@ -145,15 +145,10 @@ fn field_refusal(code: &str, message: impl Into<String>) -> Error {
 
 /// A trigger or OCO field refused before sending, as [`Error::Api`] with the
 /// contract's code and the one violation the server gives the same mistake:
-/// its field path, rule ID and `detail`, the server's message for it.
-fn field_rule_refusal(
-    code: &str,
-    field_path: &str,
-    rule_id: &str,
-    message: impl Into<String>,
-    detail: &str,
-) -> Error {
-    violation_text::refusal(code, field_path, rule_id, message, detail)
+/// its field path and rule ID. The rules are the trigger handler's, so the
+/// violation's message is the SDK's `message`.
+fn field_rule_refusal(code: &str, field_path: &str, rule_id: &str, message: &str) -> Error {
+    violation_text::refusal(code, field_path, rule_id, message, message)
 }
 
 /// The most trigger types a cancel-all of triggers names: the contract's
@@ -880,7 +875,6 @@ impl TriggersService {
                                     LIMIT_PATH,
                                     "buy_required",
                                     message,
-                                    violation_text::TRIGGER_LIMIT_REQUIRED,
                                 ),
                             );
                         }
@@ -895,7 +889,6 @@ impl TriggersService {
                                 LIMIT_PATH,
                                 "buy_required",
                                 "a buy trailing_stop requires limit_price: the maximum price its child pays",
-                                violation_text::TRIGGER_LIMIT_REQUIRED,
                             ),
                         );
                     }
@@ -909,7 +902,6 @@ impl TriggersService {
                                 LIMIT_PATH,
                                 "sell_unset",
                                 "limit_price is only valid for a buy trailing_stop (its maximum price)",
-                                violation_text::TRIGGER_LIMIT_UNSET,
                             ),
                         );
                     }
