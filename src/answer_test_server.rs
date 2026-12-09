@@ -218,11 +218,15 @@ pub(crate) async fn answering(
                         let _ = stream.write_all(b"0\r\n\r\n").await;
                     }
                     AnswerBody::Stalled => {
-                        // Until the client gives up and closes.
+                        // Until the client gives up and closes: an hour, so a
+                        // client that waited for the body is told apart from
+                        // one that ended by its deadline.
                         let mut sink = [0u8; 1];
-                        let _ =
-                            tokio::time::timeout(Duration::from_secs(30), stream.read(&mut sink))
-                                .await;
+                        let _ = tokio::time::timeout(
+                            Duration::from_secs(60 * 60),
+                            stream.read(&mut sink),
+                        )
+                        .await;
                     }
                     AnswerBody::Empty => {}
                 }

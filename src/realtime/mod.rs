@@ -1679,22 +1679,20 @@ mod tests {
                 None,
                 Duration::from_millis(400),
             );
-            let started = std::time::Instant::now();
+            // Each ends by the 400 ms deadline, without waiting out the
+            // answer's 30 s Retry-After or a stalled body held for an hour.
+            // The guard only tells those apart, so a slow runner does not fail
+            // it.
             let err = match tokio::time::timeout(
-                Duration::from_secs(10),
+                Duration::from_secs(20),
                 client.subscribe_raw("private:spot:trades:acct:proto"),
             )
             .await
             {
                 Ok(Err(err)) => err,
                 Ok(Ok(_)) => panic!("{name}: the answer refuses the subscription"),
-                Err(_) => panic!("{name}: the subscription neither failed nor succeeded"),
+                Err(_) => panic!("{name}: the subscription outlived its deadline"),
             };
-            assert!(
-                started.elapsed() < Duration::from_secs(3),
-                "{name}: {:?}",
-                started.elapsed()
-            );
             assert_eq!(requests.load(Ordering::SeqCst), 1, "{name}: {err:?}");
             assert_eq!(
                 err.answer()
@@ -1819,7 +1817,10 @@ mod tests {
         assert!(CENTRIFUGO_READ_TIMEOUT > Duration::from_secs(0));
     }
 
-    #[tokio::test]
+    /// On paused time the 500 ms guard only passes once nothing else can
+    /// run: the aborted task is dropped before then, however slow the
+    /// runner.
+    #[tokio::test(start_paused = true)]
     async fn dropping_typed_subscription_signals_stop_and_aborts() {
         let (stop, stop_rx) = watch::channel(false);
         let (_tx, rx) = mpsc::channel::<SubscriptionEvent<u8>>(1);

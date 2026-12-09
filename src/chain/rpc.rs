@@ -316,12 +316,16 @@ mod tests {
             let client =
                 JsonRpcClient::new_insecure(format!("http://{host}"), Duration::from_millis(400))
                     .unwrap();
-            let started = std::time::Instant::now();
-            let err = client
-                .request("eth_chainId", json!([]))
-                .await
-                .expect_err(name);
-            assert!(started.elapsed() < Duration::from_secs(3), "{name}");
+            // Each ends by the 400 ms deadline: a stalled body is held for an
+            // hour, and the answer asks for a 30 s Retry-After. The guard only
+            // tells those apart, so a slow runner does not fail it.
+            let err = tokio::time::timeout(
+                Duration::from_secs(20),
+                client.request("eth_chainId", json!([])),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("{name}: the request outlived its deadline"))
+            .expect_err(name);
             assert_eq!(requests.load(Ordering::SeqCst), 1, "{name}: {err:?}");
             assert_eq!(
                 err.answer()
