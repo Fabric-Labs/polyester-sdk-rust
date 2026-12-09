@@ -721,11 +721,13 @@ where
                             break;
                         }
                         Err(err) => {
+                            // A refused upgrade or token's `Retry-After` is
+                            // waited when longer than the backoff, up to a day.
+                            let delay = crate::realtime::reconnect_wait(backoff.next_delay(), &err);
                             self.connection_tx.send_replace(Some(Err(err)));
                             if self.disposed.load(Ordering::SeqCst) {
                                 break;
                             }
-                            let delay = backoff.next_delay();
                             let stopped = tokio::select! {
                                 changed = stop_rx.changed() => {
                                     changed.is_err() || *stop_rx.borrow()
@@ -762,6 +764,10 @@ where
             if self.disposed.load(Ordering::SeqCst) || *stop_rx.borrow() {
                 break;
             }
+            // No error that asks for a delay reaches here: a refusal, which
+            // can carry a `Retry-After`, failed the stream above, and an
+            // overflow or a clean end carries none. The backoff alone paces
+            // this resubscribe.
             let delay = backoff.next_delay();
             let stopped = tokio::select! {
                 changed = stop_rx.changed() => changed.is_err() || *stop_rx.borrow(),
@@ -1943,6 +1949,84 @@ mod tests {
         let result = started.await.unwrap();
         drop(gate);
         result
+    }
+
+    /// How long after its resubscribe is refused with `Retry-After:
+    /// retry_after` a managed stream dials again. Its subscription ends when
+    /// the queue overflows, so the stream subscribes again; that dial is
+    /// refused.
+    async fn resubscribe_wait_after_refusal(retry_after: f64) -> Duration {
+        use crate::realtime::renewal_tests::{
+            RenewalServer, RenewalServerConfig, refused_upgrade, transfer_publication,
+            transfers_channel, wait_long,
+        };
+        let srv = RenewalServer::spawn(RenewalServerConfig {
+            unit: Duration::from_secs(1),
+            ..Default::default()
+        })
+        .await;
+        srv.set_open_hook(move |dial| (dial == 2).then(|| refused_upgrade(retry_after)));
+        let mut client = srv.client();
+        client.max_queue = 1;
+        let errors: Arc<Mutex<Vec<Error>>> = Arc::default();
+        let seen = errors.clone();
+        let sts = SnapshotThenStream::new(SnapshotThenStreamConfig {
+            client,
+            channel: transfers_channel(),
+            decode: Arc::new(|bytes: &[u8]| Ok(bytes.to_vec())),
+            fetch_snapshot: Arc::new(|| async { Ok(()) }.boxed()),
+            read_publication: Arc::new(|p| vec![p]),
+            apply_snapshot: Arc::new(|_s, _p| {}),
+            apply_live_publications: Arc::new(|_p| {}),
+            apply_drained_publications: None,
+            max_buffered: 8,
+            on_reconnect: None,
+            on_snapshot_refresh: None,
+            on_error: Some(Arc::new(move |err| lock_unpoisoned(&seen).push(err))),
+        });
+        sts.start().await.expect("start");
+        // Three publications in one message overflow a queue of one.
+        assert_eq!(srv.publish_together(&transfer_publication(), 3), 1);
+        wait_long("a dial after the refused one", || {
+            srv.dialed_at().len() >= 3
+        })
+        .await;
+        // The overflow is recorded, and the stream keeps going: it was not
+        // failed for good.
+        assert!(
+            lock_unpoisoned(&errors)
+                .iter()
+                .any(|err| matches!(err, Error::QueueOverflow(_))),
+            "{:?}",
+            lock_unpoisoned(&errors)
+        );
+        assert!(!sts.inner.disposed.load(Ordering::SeqCst));
+        let dialed_at = srv.dialed_at();
+        assert_eq!(dialed_at.len(), 3, "one refused resubscribe, then one more");
+        sts.close();
+        dialed_at[2] - dialed_at[1]
+    }
+
+    /// A refused resubscribe's `Retry-After` is waited when it is longer than
+    /// the backoff (under a second here), as on every other reconnect.
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_resubscribe_waits_its_retry_after() {
+        let waited = resubscribe_wait_after_refusal(30.0).await;
+        assert!(
+            waited >= Duration::from_secs(30) && waited < Duration::from_secs(31),
+            "{waited:?}"
+        );
+    }
+
+    /// A `Retry-After` longer than a day is waited for a day.
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_resubscribe_waits_at_most_a_day() {
+        let day = Duration::from_secs(24 * 60 * 60);
+        let waited = resubscribe_wait_after_refusal(2.0 * 86_400.0).await;
+        assert!(
+            waited >= day && waited < day + Duration::from_secs(1),
+            "{waited:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]

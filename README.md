@@ -2318,7 +2318,9 @@ after the initial websocket handshake succeeds; managed create methods also
 wait for the initial snapshot. After connection, use
 `recv_result().await` or `set_on_error(...)` so delivery failures cannot look
 like a clean end of stream. Reconnects use capped exponential backoff with
-per-subscription jitter. Snapshot-recovery buffers also fail closed on overflow.
+per-subscription jitter, and wait at least the `Retry-After` of a refused
+upgrade or connect token, up to a day. Snapshot-recovery buffers also fail
+closed on overflow.
 
 Pass `default_account_id` (your Profile **Account ID**) on the client for bucket
 transfers and other account-scoped ledger operations.
@@ -2786,7 +2788,18 @@ TWAP's duration and slice interval, and a POV's fee asset and STP mode. A previe
 create's, because the API checks a preview against its own request
 validation first. A mistake that cannot be put on the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
-does.
+does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
+trailing stop's or OCO leg's trigger price source label, which the schema
+checks as defined enums, are among the schema's mistakes: each answers after
+an earlier field's mistake and before a later field's and the sub-account. On
+a market the catalog does not list, every mistake of the schema that needs no
+pair answers at its field as on a listed one, before the market's refusal: a
+quantity of 0, the client trigger or list ID, a stop's trigger price and
+child, a trailing stop's distance, activation price and cap, a TWAP's,
+ladder's or POV's strategy, and an OCO leg's trigger price and child. A
+TWAP's, ladder's or POV's trigger price source, which no field carries, is
+refused where its strategy is checked, after the market's refusal. A `mark` source, which the schema allows, is refused after
+the sub-account.
 
 A request validation refusal over ConnectRPC (`buf.validate.Violations`)
 that also carries a service's error detail with a code reads with that code,
@@ -3736,7 +3749,9 @@ A Centrifugo subscription (`TypedSubscription`) yields `SubscriptionEvent`s in
 stream order: `Publication(item)`, and its connection's state in the same
 queue. A lost connection yields `Disconnected` right after the last publication
 received before it; the subscription stays open, reconnects with backoff and
-reports the cause through `set_on_error`. Only an error it will not retry ends
+reports the cause through `set_on_error`. An upgrade or connect token refused
+with `Retry-After` (HTTP 503 at capacity) waits that delay when it is longer
+than the backoff, up to a day. Only an error it will not retry ends
 it, such as a refused token or channel, or the subscription closed.
 
 On reconnect the subscription asks the server to recover every publication it
@@ -3778,7 +3793,9 @@ while let Some(event) = balances.recv_result().await? {
 
 Managed order books, market overviews and other snapshot-then-stream
 consumers keep their state across a recovered resume, and load a fresh
-snapshot after a gap.
+snapshot after a gap. When one subscribes again and the upgrade or connect
+token is refused with `Retry-After`, it waits that delay when it is longer than
+the backoff, up to a day.
 
 ### Order stream
 
@@ -3803,9 +3820,10 @@ relying on the stream: to combine it with an order read, read first, then
 subscribe, wait for `Ready`, and merge both by `version`. The stream reconnects with
 backoff, resumes from its last applied position, and takes a fresh snapshot
 when it cannot resume. The backoff is jittered, 0.5 s doubling to 10 s. A server
-at capacity gets longer: an upgrade or connect token refused with `Retry-After`
-(HTTP 503 at capacity, delta-seconds or an HTTP-date) waits that delay when it
-is longer than the backoff, up to a day, and a connection closed with 1013 (Try
+at capacity gets longer: an upgrade, connect token or subscribe token refused
+with `Retry-After` (HTTP 503 at capacity, delta-seconds or an HTTP-date) waits
+that delay when it is longer than the backoff, up to a day, and a connection
+closed with 1013 (Try
 Again Later) waits at least 1 s. If the server does not confirm a subscribe within 30 s, a
 new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one reports it
 as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
@@ -3970,8 +3988,12 @@ arrived on this client, when the list no longer has it, when the list or the
 token is refused (`cause` holds the refusal), or after 6 attempts that did not
 stay up for a minute. Requests are paced across the client, so many subscriptions
 ending together share one list read per second and at most five attempts per
-second. An API key bound to a sub-account sees that sub-account in the list; a
-root key cannot subscribe to a sub-account's channels.
+second. A list read or a resubscribe refused with `Retry-After` (HTTP 503 at
+capacity) is tried again after that delay when it is longer than the attempt's
+backoff, up to a day; the first attempt after the server ends the subscription
+has no such delay to read, and waits its backoff alone. An API key bound to a
+sub-account sees that sub-account in the list; a root key cannot subscribe to a
+sub-account's channels.
 
 Setting up a subscription has one deadline, 30 seconds or twice the configured
 HTTP timeout if longer, covering the connection, both tokens and both

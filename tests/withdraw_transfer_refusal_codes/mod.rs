@@ -74,11 +74,13 @@ type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 /// What a refusal must read.
 enum Want {
     /// [`Error::Api`] with this code and message, and this one violation
-    /// (field path and rule ID) or none.
+    /// (field path and rule ID) or none. The violation's message is
+    /// `detail`, the API's text for its rule, or `message` without one.
     Coded {
         code: &'static str,
         message: String,
         violation: Option<(String, &'static str)>,
+        detail: Option<&'static str>,
     },
     /// [`Error::Validation`] with this message.
     Uncoded(String),
@@ -87,10 +89,36 @@ enum Want {
 /// A mistake the request's schema names: `ERROR_CODE_INVALID_REQUEST` with
 /// the field's violation.
 fn schema(message: impl Into<String>, path: impl Into<String>, rule: &'static str) -> Want {
+    let path = path.into();
     Want::Coded {
         code: INVALID_REQUEST,
         message: message.into(),
-        violation: Some((path.into(), rule)),
+        detail: Some(api_text(&path, rule)),
+        violation: Some((path, rule)),
+    }
+}
+
+/// The API's text for a violation of the request's schema at `path` under
+/// `rule`: protovalidate v1.3.0's native wording of the contract's rules on
+/// the withdraw and internal transfer requests.
+fn api_text(path: &str, rule: &str) -> &'static str {
+    let field = path.rsplit('.').next().unwrap_or(path);
+    match (field, rule) {
+        (_, "uint32.gt" | "uint64.gt" | "fixed64.gt") => "must be greater than 0",
+        // A transfer's or leg's destination oneof.
+        ("destination", "required") => "exactly one field is required in oneof",
+        (_, "required") => "value is required",
+        (_, "enum.defined_only") => "value must be one of the defined enum values",
+        (_, "string.min_len") => "must be at least 1 characters",
+        // A batch request ID, decimal digits of a 128-bit number.
+        ("request_id", "string.max_len") => "must be at most 39 characters",
+        (_, "string.max_len") => "must be at most 128 characters",
+        ("signer_wallet", "string.pattern") => "does not match regex pattern `^0x[0-9a-fA-F]{40}$`",
+        ("request_id", "string.pattern") => "does not match regex pattern `^[1-9][0-9]*$`",
+        (_, "bytes.min_len") => "must be at least 1 bytes",
+        (_, "repeated.min_items") => "must contain at least 1 item(s)",
+        (_, "message.oneof") => "one of request_id, idempotency_key must be set",
+        _ => panic!("no API text pinned for {path:?} under {rule}"),
     }
 }
 
@@ -100,6 +128,7 @@ fn handler(code: &'static str, message: impl Into<String>) -> Want {
         code,
         message: message.into(),
         violation: None,
+        detail: None,
     }
 }
 
@@ -129,6 +158,7 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
             code: want_code,
             message: want_message,
             violation,
+            detail,
         } => {
             let Error::Api {
                 message,
@@ -146,7 +176,10 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
                 .collect();
             let wanted: Vec<_> = violation
                 .iter()
-                .map(|(path, rule)| (path.clone(), (*rule).to_owned(), want_message.clone()))
+                .map(|(path, rule)| {
+                    let message = detail.map_or_else(|| want_message.clone(), str::to_owned);
+                    (path.clone(), (*rule).to_owned(), message)
+                })
                 .collect();
             if code != want_code
                 || message != want_message
