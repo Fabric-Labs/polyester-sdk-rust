@@ -53,8 +53,24 @@ pub(crate) fn max_items(count: usize) -> String {
     format!("must contain no more than {count} item(s)")
 }
 
+/// `bytes.min_len`.
+pub(crate) fn min_bytes(len: usize) -> String {
+    format!("must be at least {len} bytes")
+}
+
 /// `repeated.unique`.
 pub(crate) const UNIQUE_ITEMS: &str = "repeated value must contain unique items";
+
+/// `required` on a field: a message, enum or scalar left unset.
+pub(crate) const VALUE_REQUIRED: &str = "value is required";
+
+/// `enum.defined_only`.
+pub(crate) const DEFINED_ONLY: &str = "value must be one of the defined enum values";
+
+/// `message.oneof` with none of `fields` set.
+pub(crate) fn message_oneof(fields: &[&str]) -> String {
+    format!("one of {} must be set", fields.join(", "))
+}
 
 /// A required oneof with no field set (rule `required`).
 pub(crate) const ONEOF_REQUIRED: &str = "exactly one field is required in oneof";
@@ -65,6 +81,12 @@ pub(crate) const ID_PATTERN: &str = "^[A-Za-z0-9._:/-]+$";
 /// The contract's pattern of a batch cancel item's client order ID, which
 /// may be empty.
 pub(crate) const OPTIONAL_ID_PATTERN: &str = "^[A-Za-z0-9._:/-]*$";
+
+/// The contract's pattern of a wallet withdraw's `signer_wallet`.
+pub(crate) const WALLET_PATTERN: &str = "^0x[0-9a-fA-F]{40}$";
+
+/// The contract's pattern of an internal transfer batch's request ID.
+pub(crate) const BATCH_REQUEST_ID_PATTERN: &str = "^[1-9][0-9]*$";
 
 // The contract's CEL rules.
 
@@ -140,8 +162,9 @@ mod tests {
     use super::*;
 
     /// Each standard rule's wording, as protovalidate v1.3.0's native rules
-    /// write it (`native_string.go`, `native_numeric.go`,
-    /// `native_repeated.go`, `oneof.go`).
+    /// write it (`native_string.go`, `native_bytes.go`, `native_numeric.go`,
+    /// `native_repeated.go`, `field.go`, `enum.go`, `oneof.go`,
+    /// `message_oneof.go`).
     #[test]
     fn standard_rules_read_as_request_validation_writes_them() {
         for (got, want) in [
@@ -151,6 +174,24 @@ mod tests {
             (
                 pattern(ID_PATTERN),
                 "does not match regex pattern `^[A-Za-z0-9._:/-]+$`",
+            ),
+            (min_bytes(1), "must be at least 1 bytes"),
+            (VALUE_REQUIRED.to_owned(), "value is required"),
+            (
+                DEFINED_ONLY.to_owned(),
+                "value must be one of the defined enum values",
+            ),
+            (
+                message_oneof(&["request_id", "idempotency_key"]),
+                "one of request_id, idempotency_key must be set",
+            ),
+            (
+                pattern(WALLET_PATTERN),
+                "does not match regex pattern `^0x[0-9a-fA-F]{40}$`",
+            ),
+            (
+                pattern(BATCH_REQUEST_ID_PATTERN),
+                "does not match regex pattern `^[1-9][0-9]*$`",
             ),
             (min_items(1), "must contain at least 1 item(s)"),
             (max_items(100), "must contain no more than 100 item(s)"),

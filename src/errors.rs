@@ -1872,30 +1872,6 @@ impl Error {
     }
 
     /// A request refused before sending for a mistake its API answers with
-    /// `code` and the one violation `field_path` (empty when the rule is the
-    /// request's own) and `rule_id`: [`Error::Api`] with no answer, never
-    /// retryable and never an unknown outcome.
-    pub(crate) fn field_refusal(
-        code: &str,
-        field_path: impl Into<String>,
-        rule_id: &str,
-        message: impl Into<String>,
-    ) -> Self {
-        let message = message.into();
-        Self::Api {
-            code: code.to_owned(),
-            metadata: Vec::new(),
-            violations: vec![OrderFieldViolation {
-                field_path: field_path.into(),
-                rule_id: rule_id.to_owned(),
-                message: message.clone(),
-            }],
-            message,
-            answer: None,
-        }
-    }
-
-    /// A request refused before sending for a mistake its API answers with
     /// `code`, naming no field: [`Error::Api`] with no answer, never
     /// retryable and never an unknown outcome.
     pub(crate) fn code_refusal(code: &str, message: impl Into<String>) -> Self {
