@@ -876,8 +876,9 @@ impl Manager {
     /// are accepted: more are refused as [`Error::Api`] with
     /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, and a name the catalog does not
     /// list with `ERROR_CODE_UNKNOWN_SYMBOL` once the loaded catalog lists
-    /// pairs (uncoded before), the contract's codes for the same mistakes. `symbol`, `symbols`, and `symbol_ids` are mutually
-    /// exclusive once any of them selects at least one pair.
+    /// pairs (uncoded before), the contract's codes for the same mistakes.
+    /// `symbol`, `symbols`, and `symbol_ids` are mutually exclusive once any
+    /// of them selects at least one pair.
     pub fn resolve_cancel_all_symbol_ids(
         &self,
         symbol: Option<&str>,

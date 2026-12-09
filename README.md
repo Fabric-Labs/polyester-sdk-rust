@@ -922,11 +922,9 @@ last trade price. Set `CreateTriggerParams.trigger_price_source` to `index`
 rejects an index-price leg or fails an index-price trigger with
 `index_price_unavailable`. Mark price is not supported on spot: a `mark`
 source or `TriggerPriceSourceKind::MarkPrice` leg fails locally with
-`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` (`Error::Api`; an attached leg
-carries the violation `<risk field>.<leg>.trigger_price_source`, rule
-`defined_only`), as does a trigger source label other than `last`, `index` or
-`mark`. Order and trigger reads report the source, so a read leg
-can be sent back unchanged.
+`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` (`Error::Api`, no violation), as
+does a trigger source label other than `last`, `index` or `mark`. Order and
+trigger reads report the source, so a read leg can be sent back unchanged.
 
 Stop-loss and take-profit triggers with a market child accept a slippage cap,
 `max_slippage_ticks` or `max_slippage_bps` (at most one; a SELL child takes

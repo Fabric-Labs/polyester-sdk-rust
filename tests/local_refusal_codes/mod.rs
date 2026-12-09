@@ -26,6 +26,8 @@ use std::time::{Duration, SystemTime};
 const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const PAIR: &str = "BTC-USDT";
 const UNLISTED: &str = "DOGE-USDT";
+/// A listed pair whose catalog row has no quote quantity scale.
+const NO_QUOTE_SCALE_PAIR: &str = "SOL-USDT";
 const BAD_CID: &str = "bad id";
 const CID_CHARSET: &str =
     "client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -";
@@ -96,6 +98,10 @@ async fn client_with(listed: bool) -> (Client, Arc<Mutex<Vec<String>>>, MockHttp
                     "symbol_id": 1,
                     "base_quantity_scale": 8,
                     "quote_quantity_scale": 6
+                }, {
+                    "symbol": NO_QUOTE_SCALE_PAIR,
+                    "symbol_id": 2,
+                    "base_quantity_scale": 8
                 }]
             }))
             .expect("catalog");
@@ -609,12 +615,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             take_profit: Some(mark(leg(Some(px("110")), CreateOrderType::Market, None))),
             ..Default::default()
         }),
-        want_at(
-            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
-            mark_message,
-            "order.attached_risk.take_profit.trigger_price_source",
-            "defined_only",
-        ),
+        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
     add(
         "attached stop_loss mark",
@@ -622,12 +623,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             stop_loss: Some(mark(leg(Some(px("90")), CreateOrderType::Market, None))),
             ..Default::default()
         }),
-        want_at(
-            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
-            mark_message,
-            "order.attached_risk.stop_loss.trigger_price_source",
-            "defined_only",
-        ),
+        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
     let mut trailing = TrailingStop::new(TrailingDistance::Bps(100));
     trailing.trigger_price_source = Some(TriggerPriceSourceKind::MarkPrice);
@@ -637,12 +633,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             trailing_stop: Some(trailing),
             ..Default::default()
         }),
-        want_at(
-            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
-            mark_message,
-            "order.attached_risk.trailing_stop.trigger_price_source",
-            "defined_only",
-        ),
+        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
     let mut trailing = TrailingStop::new(TrailingDistance::Bps(100));
     trailing.limit_price = Some(px("90"));
@@ -826,12 +817,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_attached_risk = Some(tp_mark());
             done(o.modify(p).await)
         }),
-        want_at(
-            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
-            mark_message,
-            "new_attached_risk.take_profit.trigger_price_source",
-            "defined_only",
-        ),
+        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
     add(
         "batch_replace attached mark",
@@ -843,12 +829,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want_at(
-            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
-            mark_message,
-            "items[0].new_attached_risk.take_profit.trigger_price_source",
-            "defined_only",
-        ),
+        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
 
     // Cancel family.
@@ -1555,6 +1536,90 @@ async fn a_market_order_with_a_price_is_refused_before_its_price_is_read() {
                     other => failures.push(format!("{path} {side:?} {form}: {other:?}")),
                 }
             }
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
+        failures.join("\n")
+    );
+}
+
+/// A size of zero that also carries another scale than the pair's is
+/// refused for the mismatch, uncoded, on every order and trigger path: only a
+/// size whose own scale fits is refused for not being positive, with its
+/// code.
+#[tokio::test]
+async fn a_zero_size_at_another_scale_keeps_the_uncoded_mismatch_refusal() {
+    use CreateOrderType::Market;
+    use CreateSide::{Buy, Sell};
+    let (client, seen, _http) = client().await;
+    // The pair's base scale is 8 and its quote scale 6.
+    let base_at_6 = zero_qty(QuantityDomain::OrderBase, 6);
+    let quote_at_8 = zero_qty(QuantityDomain::OrderQuote, 8);
+    let mut cases: Vec<(&str, Call<'_>, &str)> = Vec::new();
+    let mut order = limit(Buy, None);
+    order.quantity = Some(base_at_6.clone());
+    cases.push((
+        "orders.create quantity",
+        Box::pin(async { done(client.orders.create(order).await) }),
+        "quantity scale mismatch: value scale is 6, destination is 8",
+    ));
+    let mut debit = market(Buy);
+    debit.quantity = None;
+    debit.max_quote_debit_scaled = Some(quote_at_8.clone());
+    cases.push((
+        "orders.create max_quote_debit_scaled",
+        Box::pin(async { done(client.orders.create(debit).await) }),
+        "quantity scale mismatch: value scale is 8, destination is 6",
+    ));
+    let mut proceeds = market(Sell);
+    proceeds.quantity = None;
+    proceeds.quote_proceeds_scaled = Some(quote_at_8);
+    cases.push((
+        "orders.create quote_proceeds_scaled",
+        Box::pin(async { done(client.orders.create(proceeds).await) }),
+        "quantity scale mismatch: value scale is 8, destination is 6",
+    ));
+    // A zero quote amount with no scale, and one for a pair with no quote
+    // scale, are refused for that, not for being zero.
+    let mut unscaled = market(Sell);
+    unscaled.quantity = None;
+    unscaled.quote_proceeds_scaled =
+        Some(Quantity::from_scaled(0, None, QuantityDomain::OrderQuote, None, None).unwrap());
+    cases.push((
+        "orders.create quote_proceeds_scaled without a scale",
+        Box::pin(async { done(client.orders.create(unscaled).await) }),
+        "quote amount scale is required; use Quantity::from_quote_scaled/from_quote_decimal",
+    ));
+    let mut no_quote_scale = CreateOrderParams::new(NO_QUOTE_SCALE_PAIR, Sell, Market);
+    no_quote_scale.quote_proceeds_scaled =
+        Some(Quantity::from_quote_scaled(0, 6, None, None).unwrap());
+    cases.push((
+        "orders.create quote_proceeds_scaled on a pair with no quote scale",
+        Box::pin(async { done(client.orders.create(no_quote_scale).await) }),
+        "quote quantity scale for \"SOL-USDT\" is unavailable; await client.wait_for_catalogs() before sizing an order by a quote amount",
+    ));
+    let mut stop = trigger(CreateTriggerType::StopLoss, Sell, Market);
+    stop.qty = base_at_6.clone();
+    cases.push((
+        "triggers.create qty",
+        Box::pin(async { done(client.triggers.create(stop).await) }),
+        "quantity scale mismatch: value scale is 6, destination is 8",
+    ));
+    let mut oco = oco();
+    oco.qty = base_at_6;
+    cases.push((
+        "triggers.create_oco qty",
+        Box::pin(async { done(client.triggers.create_oco(oco).await) }),
+        "quantity scale mismatch: value scale is 6, destination is 8",
+    ));
+    let mut failures = Vec::new();
+    for (name, call, message) in cases {
+        match call.await {
+            Err(Error::Validation(got)) if got == message => {}
+            other => failures.push(format!("{name}: {other:?}")),
         }
     }
     let sent = seen.lock().unwrap().clone();

@@ -197,23 +197,29 @@ fn coded_price_ticks(
     Ok(ticks)
 }
 
-/// A trigger or OCO quantity: one that is not positive is refused with `code`.
+/// A trigger or OCO quantity. One that does not fit the market (another
+/// domain, scale, symbol or symbol ID) keeps its uncoded refusal, checked
+/// first; one that fits and is not positive is refused with `code`.
 fn coded_qty_scaled(
     qty: &crate::Quantity,
     market: &crate::catalogs::Market,
     code: &str,
 ) -> Result<i64> {
-    match resolve_qty_scaled(
-        qty,
+    let (scale, symbol, symbol_id) = (
         market.base_quantity_scale,
-        Some(&market.symbol),
+        Some(market.symbol.as_str()),
         Some(market.symbol_id),
-    ) {
-        Err(Error::Validation(message)) if qty.as_scaled() <= 0 => {
-            Err(field_refusal(code, message))
-        }
-        other => other,
+    );
+    if qty.as_scaled() <= 0 {
+        qty.compatible_with(
+            crate::QuantityDomain::OrderBase,
+            Some(scale),
+            symbol,
+            symbol_id,
+        )?;
+        return Err(field_refusal(code, "qty must be positive"));
     }
+    resolve_qty_scaled(qty, scale, symbol, symbol_id)
 }
 
 // The flat public helper must not silently discard fields when it selects a

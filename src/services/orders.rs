@@ -684,15 +684,13 @@ impl OrdersService {
                 &params.max_quote_debit_scaled,
                 &params.quote_proceeds_scaled,
             ) {
-                (Some(quantity), None, None) => order_intent::Sizing::BaseQtyScaled(coded_sizing(
-                    resolve_qty_scaled(
-                        quantity,
-                        pair.base_quantity_scale,
-                        Some(symbol),
-                        Some(pair.symbol_id),
-                    ),
+                (Some(quantity), None, None) => order_intent::Sizing::BaseQtyScaled(coded_size(
                     quantity,
+                    crate::QuantityDomain::OrderBase,
+                    pair.base_quantity_scale,
+                    pair,
                     "order.base_qty_scaled",
+                    "qty must be positive",
                 )?),
                 (None, Some(max_quote_debit), None) => {
                     // The contract's `order_intent.max_quote_debit_eligibility`
@@ -702,15 +700,13 @@ impl OrdersService {
                             "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
                         ));
                     }
-                    order_intent::Sizing::MaxQuoteDebitScaled(coded_sizing(
-                        resolve_quote_qty_scaled(
-                            max_quote_debit,
-                            Self::require_quote_quantity_scale(pair)?,
-                            Some(symbol),
-                            Some(pair.symbol_id),
-                        ),
+                    order_intent::Sizing::MaxQuoteDebitScaled(coded_size(
                         max_quote_debit,
+                        crate::QuantityDomain::OrderQuote,
+                        Self::require_quote_quantity_scale(pair)?,
+                        pair,
                         "order.max_quote_debit_scaled",
+                        "quote amount must be positive",
                     )?)
                 }
                 (None, None, Some(quote_proceeds)) => {
@@ -721,19 +717,13 @@ impl OrdersService {
                             "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
                         ));
                     }
-                    if quote_proceeds.as_scaled() <= 0 {
-                        return Err(order_field_refusal(
-                            leg_codes::BAD_QTY,
-                            "order.quote_proceeds_scaled".to_owned(),
-                            "positive",
-                            "quote_proceeds_scaled must be positive",
-                        ));
-                    }
-                    order_intent::Sizing::QuoteProceedsScaled(resolve_quote_qty_scaled(
+                    order_intent::Sizing::QuoteProceedsScaled(coded_size(
                         quote_proceeds,
+                        crate::QuantityDomain::OrderQuote,
                         Self::require_quote_quantity_scale(pair)?,
-                        Some(symbol),
-                        Some(pair.symbol_id),
+                        pair,
+                        "order.quote_proceeds_scaled",
+                        "quote_proceeds_scaled must be positive",
                     )?)
                 }
                 _ => {
@@ -1083,12 +1073,7 @@ impl OrdersService {
         })
     }
 
-    fn encode_take_profit(
-        &self,
-        leg: &RiskLeg,
-        symbol: Option<&str>,
-        risk_field: &str,
-    ) -> Result<TakeProfitPolicy> {
+    fn encode_take_profit(&self, leg: &RiskLeg, symbol: Option<&str>) -> Result<TakeProfitPolicy> {
         let mut policy = TakeProfitPolicy {
             trigger_price_ticks: coded_positive_price(
                 leg.trigger_price.as_ref().ok_or_else(|| {
@@ -1101,10 +1086,7 @@ impl OrdersService {
                 "attached_risk take_profit trigger_price",
                 leg_codes::TRIGGER_PRICE_INVALID,
             )?,
-            trigger_price_source: risk_trigger_price_source(
-                leg.trigger_price_source,
-                &format!("{risk_field}.take_profit"),
-            )?,
+            trigger_price_source: risk_trigger_price_source(leg.trigger_price_source)?,
             ..Default::default()
         };
         *policy.child.get_or_insert_default() =
@@ -1112,12 +1094,7 @@ impl OrdersService {
         Ok(policy)
     }
 
-    fn encode_stop_loss(
-        &self,
-        leg: &RiskLeg,
-        symbol: Option<&str>,
-        risk_field: &str,
-    ) -> Result<StopLossPolicy> {
+    fn encode_stop_loss(&self, leg: &RiskLeg, symbol: Option<&str>) -> Result<StopLossPolicy> {
         let mut policy = StopLossPolicy {
             trigger_price_ticks: coded_positive_price(
                 leg.trigger_price.as_ref().ok_or_else(|| {
@@ -1130,10 +1107,7 @@ impl OrdersService {
                 "attached_risk stop_loss trigger_price",
                 leg_codes::TRIGGER_PRICE_INVALID,
             )?,
-            trigger_price_source: risk_trigger_price_source(
-                leg.trigger_price_source,
-                &format!("{risk_field}.stop_loss"),
-            )?,
+            trigger_price_source: risk_trigger_price_source(leg.trigger_price_source)?,
             ..Default::default()
         };
         *policy.child.get_or_insert_default() = self.encode_risk_child(leg, symbol, "stop_loss")?;
@@ -1157,10 +1131,7 @@ impl OrdersService {
             ));
         }
         let mut proto = TrailingStopPolicy {
-            trigger_price_source: risk_trigger_price_source(
-                stop.trigger_price_source,
-                &format!("{risk_field}.trailing_stop"),
-            )?,
+            trigger_price_source: risk_trigger_price_source(stop.trigger_price_source)?,
             ..Default::default()
         };
         if let Some(activation) = stop.activation_price.as_ref() {
@@ -1323,12 +1294,11 @@ impl OrdersService {
             ..Default::default()
         };
         if let Some(tp) = risk.take_profit.as_ref() {
-            *proto.take_profit.get_or_insert_default() =
-                self.encode_take_profit(tp, symbol, risk_field)?;
+            *proto.take_profit.get_or_insert_default() = self.encode_take_profit(tp, symbol)?;
         }
         if let Some(sl) = risk.stop_loss.as_ref() {
             proto.stop_leg = Some(risk_policy::StopLeg::StopLoss(Box::new(
-                self.encode_stop_loss(sl, symbol, risk_field)?,
+                self.encode_stop_loss(sl, symbol)?,
             )));
         } else if let Some(ts) = risk.trailing_stop.as_ref() {
             proto.stop_leg = Some(risk_policy::StopLeg::TrailingStop(Box::new(
@@ -2556,22 +2526,18 @@ fn scale_orders(ctx: &ServiceContext, mut list: OrdersList) -> OrdersList {
 
 /// `None` sends nothing: the server then watches the last trade price.
 /// Mark price is refused, since spot markets have none, with
-/// `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` and the violation
-/// `<leg_field>.trigger_price_source` (rule `defined_only`), `leg_field`
-/// being the leg's field path.
+/// `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` and no violation: it is a
+/// defined source, not one the leg's field rule refuses.
 fn risk_trigger_price_source(
     kind: Option<TriggerPriceSourceKind>,
-    leg_field: &str,
 ) -> Result<buffa::EnumValue<TriggerPriceSource>> {
     Ok(match kind {
         None => TriggerPriceSource::TriggerPriceSourceUnspecified,
         Some(TriggerPriceSourceKind::LastPrice) => TriggerPriceSource::LastPrice,
         Some(TriggerPriceSourceKind::IndexPrice) => TriggerPriceSource::IndexPrice,
         Some(TriggerPriceSourceKind::MarkPrice) => {
-            return Err(order_field_refusal(
+            return Err(order_code_refusal(
                 leg_codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-                format!("{leg_field}.trigger_price_source"),
-                "defined_only",
                 "attached trigger_price_source MarkPrice is not supported: spot markets have no mark price",
             ));
         }
@@ -2579,24 +2545,41 @@ fn risk_trigger_price_source(
     .into())
 }
 
-/// A new order's base or quote size: one that is not positive is refused
-/// with `ERROR_CODE_BAD_QTY` and the violation `field_path` (rule
-/// `positive`). Any other refusal of `resolved`, such as a scale or symbol
-/// mismatch the resolver reads first, is kept.
-fn coded_sizing(resolved: Result<i64>, qty: &Quantity, field_path: &str) -> Result<i64> {
-    match resolved {
-        Err(Error::Validation(message))
-            if qty.as_scaled() <= 0 && message.ends_with("must be positive") =>
-        {
-            Err(order_field_refusal(
-                leg_codes::BAD_QTY,
-                field_path.to_owned(),
-                "positive",
-                &message,
-            ))
+/// A new order's base or quote size in `domain`, resolved for `pair` at
+/// `scale`. A value that does not fit the pair (another domain, scale,
+/// symbol or symbol ID, or a quote amount without a scale) keeps its uncoded
+/// refusal, checked first. A size that fits and is not positive is refused
+/// with `ERROR_CODE_BAD_QTY`, `message` and the violation `field_path` (rule
+/// `positive`).
+fn coded_size(
+    qty: &Quantity,
+    domain: crate::QuantityDomain,
+    scale: u32,
+    pair: &Market,
+    field_path: &str,
+    message: &str,
+) -> Result<i64> {
+    let symbol = Some(pair.symbol.as_str());
+    let resolve = || match domain {
+        crate::QuantityDomain::OrderQuote => {
+            resolve_quote_qty_scaled(qty, scale, symbol, Some(pair.symbol_id))
         }
-        other => other,
+        _ => resolve_qty_scaled(qty, scale, symbol, Some(pair.symbol_id)),
+    };
+    if qty.as_scaled() > 0 {
+        return resolve();
     }
+    // A quote amount must carry its scale: the resolver refuses one without.
+    if domain == crate::QuantityDomain::OrderQuote && qty.scale().is_none() {
+        return resolve();
+    }
+    qty.compatible_with(domain, Some(scale), symbol, Some(pair.symbol_id))?;
+    Err(order_field_refusal(
+        leg_codes::BAD_QTY,
+        field_path.to_owned(),
+        "positive",
+        message,
+    ))
 }
 
 /// The loop of [`OrdersService::wait_for_order_trades_complete`]: `poll`
