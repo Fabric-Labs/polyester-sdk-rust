@@ -70,14 +70,33 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
 }
 
 /// Trim and validate an order call's optional client order ID `field`, such
-/// as a modify's `new_client_order_id`. Blank/whitespace becomes `None`; a
-/// bad one is refused with [`INVALID_CLIENT_ORDER_ID`], a message naming
-/// `field`, and no violation.
-pub(crate) fn optional_client_order_id(value: Option<&str>, field: &str) -> Result<Option<String>> {
+/// as a modify's `new_client_order_id`. Blank/whitespace becomes `None`, sent
+/// as none. One too long or with a character outside the rule is refused as
+/// request validation answers it: [`INVALID_CLIENT_ORDER_ID`], a message
+/// naming `field`, and the violation `field_path` under the contract's string
+/// rule ([`string_violation`]: `string.max_len`, counted in characters, then
+/// `string.pattern`) in request validation's words. The contract reserves no
+/// prefix here: a modify or replacement may keep a trigger's order's own
+/// `trg:` name, which only the API can tell.
+pub(crate) fn optional_client_order_id(
+    value: Option<&str>,
+    field: &str,
+    field_path: &str,
+) -> Result<Option<String>> {
     let Some(id) = trimmed_if_any(value) else {
         return Ok(None);
     };
-    check_order_client_order_id(id, field, None)?;
+    if let Some(message) = correlation_id_problem(id, field, CLIENT_ORDER_ID_MAX_LEN) {
+        let (rule_id, detail) =
+            string_violation(id, CLIENT_ORDER_ID_MAX_LEN, violation_text::ID_PATTERN);
+        return Err(violation_text::refusal(
+            INVALID_CLIENT_ORDER_ID,
+            field_path,
+            rule_id,
+            message,
+            detail,
+        ));
+    }
     Ok(Some(id.to_owned()))
 }
 
@@ -330,13 +349,13 @@ mod tests {
 
     /// A modify's `new_client_order_id`, as orders call it.
     fn optional_client_order_id_field(value: Option<&str>) -> Result<Option<String>> {
-        optional_client_order_id(value, "new_client_order_id")
+        optional_client_order_id(value, "new_client_order_id", "new_client_order_id")
     }
 
     #[test]
     fn optional_client_order_id_accepts_boundary_and_charset() {
         assert_eq!(
-            optional_client_order_id(None, "client_order_id").unwrap(),
+            optional_client_order_id(None, "client_order_id", "client_order_id").unwrap(),
             None
         );
         assert_eq!(optional_client_order_id_field(Some("")).unwrap(), None);
@@ -366,6 +385,20 @@ mod tests {
             "new_client_order_id must be 1 to 36 characters"
         );
         assert_eq!(err.auth_error_code(), Some(INVALID_CLIENT_ORDER_ID));
+        let violation = |err: &Error| {
+            let [v] = err.violations() else {
+                panic!("one violation: {err:?}");
+            };
+            (v.field_path.clone(), v.rule_id.clone(), v.message.clone())
+        };
+        assert_eq!(
+            violation(&err),
+            (
+                "new_client_order_id".to_owned(),
+                "string.max_len".to_owned(),
+                "must be at most 36 characters".to_owned()
+            )
+        );
         for bad in ["bad id", "id!"] {
             let err = optional_client_order_id_field(Some(bad)).unwrap_err();
             assert_eq!(
@@ -373,7 +406,23 @@ mod tests {
                 "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
             );
             assert_eq!(err.auth_error_code(), Some(INVALID_CLIENT_ORDER_ID));
+            assert_eq!(
+                violation(&err),
+                (
+                    "new_client_order_id".to_owned(),
+                    "string.pattern".to_owned(),
+                    "does not match regex pattern `^[A-Za-z0-9._:/-]+$`".to_owned()
+                )
+            );
         }
+        // A batch replace item's is named under the item.
+        let err = optional_client_order_id(
+            Some("bad id"),
+            "new_client_order_id",
+            "items[3].new_client_order_id",
+        )
+        .unwrap_err();
+        assert_eq!(violation(&err).0, "items[3].new_client_order_id");
     }
 
     #[test]

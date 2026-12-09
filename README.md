@@ -654,8 +654,11 @@ cancel's or batch replace's key, blank included, with the violation the server
 gives on that path (`client_order_id` or `items[i].client_order_id`, rule
 `string.min_len`, `string.max_len` or `string.pattern`; a blank cancel key
 names no order, which the request's own `cancel_order.key_required` rule
-refuses first, with no field path); a
-`new_client_order_id` or an `orders.get` key with none. An order ID key that is
+refuses first, with no field path); a modify's or batch replace item's
+`new_client_order_id` with the violation request validation gives it
+(`new_client_order_id` or `items[i].new_client_order_id`, rule
+`string.max_len` or `string.pattern`; a blank one is sent as none); an
+`orders.get` key with none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
 WebSocket, with a client order ID that starts with it fails locally as
