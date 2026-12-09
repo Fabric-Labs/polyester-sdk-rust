@@ -2684,16 +2684,21 @@ mod tests {
         };
         assert_eq!(wire.trigger_price_source, TriggerPriceSource::IndexPrice);
 
-        // TWAP and ladder triggers have no watched price.
+        // TWAP and ladder triggers have no watched price. The TWAP's window
+        // is valid: its shape is checked first.
         let mut twap = params.clone();
         twap.trigger_type = CreateTriggerType::Twap;
         twap.trigger_price = None;
         twap.trigger_price_source = Some("index".into());
+        twap.twap_duration_ms = Some(60_000);
+        twap.twap_slice_interval_ms = Some(1_000);
         let err = client.triggers.encode_create_params(&twap).unwrap_err();
         assert!(err.to_string().contains("trigger_price_source"), "{err}");
         let mut ladder = twap;
         ladder.trigger_type = CreateTriggerType::Ladder;
         ladder.limit_price = None;
+        ladder.twap_duration_ms = None;
+        ladder.twap_slice_interval_ms = None;
         let err = client.triggers.encode_create_params(&ladder).unwrap_err();
         assert!(err.to_string().contains("trigger_price_source"), "{err}");
     }
