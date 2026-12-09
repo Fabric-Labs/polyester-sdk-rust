@@ -576,7 +576,8 @@ suspension start or end.
 
 Catalogs supply scales and symbol IDs for encoding. Tick/step/minimum
 quantity and notional checks are venue-owned (preview/admission); the SDK does
-not preflight those pair constraints client-side.
+not preflight those pair constraints client-side. To fit a quantity to the
+pair's step yourself, see "Rounding a quantity down to the pair's grid" below.
 
 Public methods may still accept display `symbol` strings. Connect is
 `symbol_id`-only except `GetSpotConfig` (which still returns both `symbol`
@@ -1094,6 +1095,71 @@ if let Some(limits) = client.catalogs.pair_order_limits_for_symbol("BTC-USDT") {
 Use **decimal strings** or `Decimal` for human-facing `qty` / `price` inputs.
 Do **not** pass floats. Price ticks are Polyester protocol price units (fixed
 1e9: one tick is 0.000000001 quote units), not market tick-size alignment (server validates tick size).
+
+### Rounding a quantity down to the pair's grid
+
+A pair's quantity has two constraints in the spot config: `base_quantity_scale`
+(how many decimals it may have) and `step_size` (what it must be a multiple of).
+They can differ: with scale 8 and step `0.000001`, `123.45678912` fits the scale
+but is off the step. `orders.create` and the other order calls never round. A
+quantity with more decimals than the scale is refused where it is built
+(`Quantity::from_decimal_str`, `Quantity::from_decimal`), and one off the step
+is sent and refused by the server with `ERROR_CODE_QTY_STEP_SIZE`.
+
+`catalogs.floor_quantity_for_symbol(symbol, qty)` rounds `qty` down to the
+largest multiple of the step, in whole units of the scale, that is not larger
+than `qty`, with exact integer arithmetic. `qty` is a `&str`, a `Decimal` or a
+base `&Quantity` such as a fill's `cum_qty` (`catalogs::QuantityInput`). It
+returns a `Quantity` bound to the pair (its scale, symbol and symbol ID), which
+an order's `quantity` takes as it is and an order on another pair refuses. It
+reads the loaded spot config only, so await `client.wait_for_catalogs()` first.
+
+For example, to sell what a buy filled, less a share the bot keeps back:
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+# let buy_order_id = String::new();
+use polyester::models::{
+    CreateOrderParams, CreateOrderType, CreateSide, OrderKey, SubAccountScope,
+};
+use rust_decimal::Decimal;
+
+client.wait_for_catalogs().await?;
+let read = client
+    .orders
+    .get(OrderKey::OrderId(buy_order_id), SubAccountScope::Default)
+    .await?;
+let filled = read.order.and_then(|o| o.cum_qty).ok_or("the buy has no fill")?;
+let filled: Decimal = filled.format(None)?.parse()?;
+let target = filled * Decimal::new(995, 3); // can be off the grid
+// With scale 8 and step 0.000001, 123.45678912 floors to 123.456789.
+let qty = client.catalogs.floor_quantity_for_symbol("DOGE-USDT", target)?;
+
+let mut sell = CreateOrderParams::new("DOGE-USDT", CreateSide::Sell, CreateOrderType::Market);
+sell.quantity = Some(qty);
+client.orders.create(sell).await?;
+# Ok(())
+# }
+```
+
+The result is never larger than the input and is less than one step below it;
+a value already on the grid comes back unchanged. Flooring only fits the
+quantity to the grid: it does not check your balance, the pair's minimum order
+size or notional, or its maximums (`catalogs.pair_order_limits_for_symbol`).
+Those stay separate checks, made by the server and, before sending, by
+`orders.preview(...)`.
+
+It returns `Error::Validation`, with no code as these are checks of the SDK's
+own, naming the field it refuses:
+
+- the result would be zero (`qty` is smaller than one step);
+- `qty` is negative, not a decimal, above the int64 range in units of the
+  scale, or a `Quantity` of another pair or a quote amount;
+- the spot config is not loaded, or does not list `symbol`;
+- the pair's `base_quantity_scale` or `step_size` is missing, the step is not
+  positive, or it is not a whole number of units of the scale.
+
+A scale of 0 is valid: the step and the result are then whole numbers.
 
 ### For bots (scaled integers)
 
