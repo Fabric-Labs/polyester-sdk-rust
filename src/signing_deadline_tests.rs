@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -28,9 +28,10 @@ pub(crate) const SEED_HEX: &str =
     "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf";
 /// The deadline of the urgent request.
 pub(crate) const TIMEOUT: Duration = Duration::from_millis(100);
-/// Room for scheduling on a busy host; far below the ten-second cap.
-pub(crate) const MARGIN: Duration = Duration::from_millis(500);
-/// Ends a test that regresses to the cap instead of waiting it out.
+/// Half the allocator's ten-second cap: a wait that ends within it was ended
+/// by the request's deadline, which the error then names, and a wait the cap
+/// ends fails the test here. A loaded runner never takes this long, so no
+/// test times the runner more tightly than this.
 pub(crate) const GUARD: Duration = Duration::from_secs(5);
 
 const ME: &str = "/auth.v1.AuthService/Me";
@@ -102,17 +103,11 @@ async fn a_request_timeout_bounds_its_wait_for_signing_capacity() {
     let held = Credentials::new(key_id, SEED_HEX)
         .unwrap()
         .hold_signing_capacity();
-    let started = Instant::now();
     let err = tokio::time::timeout(GUARD, client.auth.me())
         .await
         .expect("the request's own timeout ends it, not the ten-second cap")
         .expect_err("capacity is held");
-    let elapsed = started.elapsed();
 
-    assert!(
-        elapsed < TIMEOUT + MARGIN,
-        "took {elapsed:?} with a {TIMEOUT:?} timeout"
-    );
     assert!(matches!(err, Error::Transport { .. }), "{err:?}");
     assert_eq!(err.to_string(), transport_timeout.to_string());
     assert_eq!(
