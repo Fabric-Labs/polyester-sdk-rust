@@ -692,7 +692,7 @@ impl Shared {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_MESSAGE_BYTES));
-        let connector = crate::tls::websocket_connector()?;
+        let connector = crate::tls::websocket_connector(request.uri())?;
         let (ws, _) = tokio::time::timeout(
             self.cfg.connect_timeout(),
             connect_async_tls_with_config(request, Some(config), false, Some(connector)),

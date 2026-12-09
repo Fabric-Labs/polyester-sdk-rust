@@ -185,6 +185,22 @@ cargo test --lib
 Pin the Connect runtime: this crate depends on `connectrpc` / `buffa` **0.8.x**.
 Review upstream notes before upgrading.
 
+### TLS certificates
+
+Every TLS connection the SDK makes, to the API over HTTPS and to every
+`wss://` stream, verifies the server against the operating system's trust
+store, through
+[`rustls-platform-verifier`](https://crates.io/crates/rustls-platform-verifier):
+the system's certificate store on Windows and macOS, and the CA certificates
+installed on Linux (`SSL_CERT_FILE` and `SSL_CERT_DIR` replace them when set).
+The crate carries no root certificates of its own. A minimal container image
+must have CA certificates installed, for example the `ca-certificates`
+package; without any, `Client::new` for an `https://` API, and every `wss://`
+or HTTPS connection, fails with `Error::Transport` naming the trust store. A
+plain `http://` or `ws://` connection, such as one to a local endpoint, reads
+no trust store and works without any. A corporate or private certificate
+authority the operating system trusts is trusted by the SDK too.
+
 ## Devnet pre-releases
 
 Stable releases track testnet. While `CHANGELOG.md` has entries under
@@ -2823,8 +2839,8 @@ answer:
   alone that is empty or over 128 characters
   (`destination_smart_account_address` / `string.min_len` or
   `string.max_len`), an asset ID of 0, an empty batch (`legs` /
-  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that is not a
-  0x-prefixed 20-byte hex address (`signer_wallet` / `string.pattern`). A
+  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that does
+  not match `^0x[0-9a-fA-F]{40}$` (`signer_wallet` / `string.pattern`). A
   batch leg's field is named under its index: `legs[0].asset_id`.
 - A mistake the API's handler refuses, naming no field: an amount of 0
   (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of
