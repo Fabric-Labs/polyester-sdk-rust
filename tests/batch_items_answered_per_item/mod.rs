@@ -837,6 +837,13 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
     p.symbol_id = Some(0);
     p.max_quote_debit_scaled = Some(Quantity::from_quote_scaled(1_000_000, 6, None, None).unwrap());
     cases.push(("symbol_id 0, no symbol and a quote amount", vec![p]));
+    let mut p = CreateOrderParams::new("", Buy, CreateOrderType::Limit);
+    p.symbol_id = Some(9);
+    p.quantity =
+        Some(Quantity::from_scaled(100_000, None, QuantityDomain::OrderBase, None, None).unwrap());
+    p.price = Some(Price::from_decimal_str("100", None).unwrap());
+    p.client_order_id = Some(BAD.into());
+    cases.push(("an unlisted symbol_id, a quantity without a scale", vec![p]));
     let mut p = limit(Buy, BAD);
     p.attached_risk = Some(AttachedRisk::default());
     cases.push(("an attached_risk without a leg", vec![p]));
