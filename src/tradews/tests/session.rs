@@ -24,9 +24,10 @@ use crate::tradews::sbe::{
     order_status, pong_codec, reject_code, subscription_ack_codec,
 };
 use crate::tradews::{
-    BatchCancelOrders, BatchCreateOrders, BatchReplaceOrders, CancelAllOrders, CancelItem,
-    CancelReason, Command, Config, Deadline, Event, ModifyOrder, NotSent, OrderRef, OrderStatus,
-    PATH, PostOnlyOrder, RejectCode, ReplaceItem, Side, TradeError, TradeSession, connect,
+    BatchCancelOrders, BatchCreateOrders, BatchReplaceOrders, CancelAllAfterOptions,
+    CancelAllOrders, CancelItem, CancelReason, Command, Config, Deadline, Event, ModifyOrder,
+    NotSent, OrderRef, OrderStatus, PATH, PinnedTradeSender, PostOnlyOrder, RejectCode,
+    ReplaceItem, Side, TradeError, TradeSession, connect,
 };
 use crate::types::{Price, Quantity, QuantityDomain};
 
@@ -2016,6 +2017,7 @@ fn assert_send_sync_clone<T: Send + Sync + Clone + 'static>() {}
 #[test]
 fn the_sender_is_shared_across_tasks() {
     assert_send_sync_clone::<crate::tradews::TradeSender>();
+    assert_send_sync_clone::<PinnedTradeSender>();
     fn send<T: Send + 'static>() {}
     send::<crate::tradews::TradeEvents>();
 }
@@ -2998,4 +3000,357 @@ async fn the_connect_timeout_bounds_the_upgrade_s_wait_for_signing_capacity() {
         held,
         "a timestamp was taken"
     );
+}
+
+/// The command templates connection `index` (0 for the first) received,
+/// without its Subscribe and pings.
+fn commands_on(record: &Record, index: usize) -> Vec<u16> {
+    record.lock().unwrap()[index]
+        .frames
+        .iter()
+        .map(|(template, ..)| *template)
+        .filter(|t| !matches!(t, 1 | 6))
+        .collect()
+}
+
+/// The templates [`every_pinned_command`] sends, in its order.
+const EVERY_COMMAND: [u16; 9] = [10, 10, 2, 3, 4, 5, 7, 8, 9];
+
+/// Makes every command a pinned sender has, once, through `pinned`: the
+/// timer first, so the gate lets the orders through on a ready connection.
+/// Returns each command's kind and outcome.
+async fn every_pinned_command(
+    pinned: &PinnedTradeSender,
+) -> Vec<(Command, crate::errors::Result<()>)> {
+    let ten = Duration::from_secs(10);
+    let mut modify = ModifyOrder::new(7, OrderRef::Id(1));
+    modify.qty = Some(order("pinned-modify").qty);
+    let replace = BatchReplaceOrders::new(
+        7,
+        vec![ReplaceItem {
+            order: OrderRef::Id(1),
+            qty: Some(order("pinned-replace").qty),
+            price: None,
+        }],
+    );
+    let cancel = BatchCancelOrders::new(vec![CancelItem {
+        symbol_id: 7,
+        order: OrderRef::Id(1),
+    }]);
+    let create = BatchCreateOrders::new(vec![order("pinned-batch")]);
+    let options = CancelAllAfterOptions::default();
+    vec![
+        (
+            Command::CancelAllAfter,
+            pinned.cancel_all_after(ten, within(1_000)).await.map(drop),
+        ),
+        (
+            Command::CancelAllAfter,
+            pinned
+                .cancel_all_after_with(ten, options, within(1_000))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::CreateOrder,
+            pinned
+                .create_order(&order("pinned-create"), within(500))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::CancelOrder,
+            pinned
+                .cancel_order(7, &OrderRef::Id(1), within(500))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::ModifyOrder,
+            pinned.modify_order(&modify, within(500)).await.map(drop),
+        ),
+        (
+            Command::CancelAllOrders,
+            pinned
+                .cancel_all_orders(&CancelAllOrders::new(vec![7]), within(500))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::BatchCreateOrders,
+            pinned
+                .batch_create_orders(&create, within(500))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::BatchReplaceOrders,
+            pinned
+                .batch_replace_orders(&replace, within(500))
+                .await
+                .map(drop),
+        ),
+        (
+            Command::BatchCancelOrders,
+            pinned
+                .batch_cancel_orders(&cancel, within(500))
+                .await
+                .map(drop),
+        ),
+    ]
+}
+
+/// Every command of `pinned` is refused locally for `reason`.
+async fn every_pinned_command_refused(pinned: &PinnedTradeSender, reason: NotSent) {
+    for (command, result) in every_pinned_command(pinned).await {
+        let TradeError::NotSent {
+            command: refused,
+            reason: got,
+        } = trade_error(result)
+        else {
+            panic!("{command} was not refused locally");
+        };
+        assert_eq!((refused, got), (command, reason), "{command}");
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_sender_sends_every_command_on_its_own_connection() {
+    let (url, record) = stand_in(vec![serve()]).await;
+    let session = start(url).await;
+    let connection = ready(&session).await;
+    assert_eq!(connection, 1, "the first connection is 1");
+    let pinned = session.on(connection);
+    assert_eq!(pinned.connection(), connection);
+    for (command, result) in every_pinned_command(&pinned).await {
+        result.unwrap_or_else(|e| panic!("{command}: {e}"));
+    }
+    assert_eq!(commands_on(&record, 0), EVERY_COMMAND);
+}
+
+#[tokio::test]
+async fn a_command_pinned_to_a_replaced_connection_is_stale_and_never_sent() {
+    let close_after_arm = Script {
+        close_after: Some(1),
+        ..serve()
+    };
+    let (url, record) = stand_in(vec![close_after_arm, serve()]).await;
+    let mut session = start(url).await;
+    // The caller reads connection 1 and pins its commands to it ...
+    let seen = ready(&session).await;
+    let pinned = session.on(seen);
+    let cloned = pinned.clone();
+    // ... and the session replaces it before they are made: connection 1
+    // ends after this arm's answer and connection 2 becomes ready, all
+    // before the caller reads the events that say so.
+    arm(&session).await;
+    tokio::time::timeout(WAIT, async {
+        while session.ready().await.unwrap() == seen {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("connection 2 in time");
+    assert_eq!(ready(&session).await, 2);
+    every_pinned_command_refused(&pinned, NotSent::Stale).await;
+    every_pinned_command_refused(&cloned, NotSent::Stale).await;
+    // The caller still holds every event, the loss of connection 1 among
+    // them, unread.
+    disconnected(&mut session).await;
+    ready_on(&mut session, 2).await;
+    // An unpinned command still goes on whichever connection is ready.
+    arm(&session).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(commands_on(&record, 0), vec![10], "connection 1: the arm");
+    assert_eq!(
+        commands_on(&record, 1),
+        vec![10],
+        "connection 2: the unpinned arm, and no pinned command"
+    );
+}
+
+#[tokio::test]
+async fn a_command_pinned_between_connections_is_stale_and_waits_for_none() {
+    let close_after_arm = Script {
+        close_after: Some(1),
+        ..serve()
+    };
+    let hold = Arc::new(Hold::default());
+    let held = Script {
+        hold: Some(Arc::clone(&hold)),
+        ..serve()
+    };
+    let (url, record) = stand_in(vec![close_after_arm, held]).await;
+    let mut session = start(url).await;
+    let first = ready(&session).await;
+    lose(&mut session, first).await;
+    tokio::time::timeout(WAIT, hold.arrived.notified())
+        .await
+        .expect("the reconnect's upgrade is in flight");
+    // Between connections: one pinned to the connection that ended, and one
+    // pinned to the next, which has not opened, are both stale. Neither is
+    // kept for connection 2. An unpinned command is refused as not ready,
+    // as it always was.
+    every_pinned_command_refused(&session.on(first), NotSent::Stale).await;
+    let next = session.on(first + 1);
+    every_pinned_command_refused(&next, NotSent::Stale).await;
+    assert_eq!(
+        not_sent(
+            session
+                .cancel_all_after(Duration::from_secs(10), within(1_000))
+                .await
+        ),
+        NotSent::NotReady
+    );
+    hold.release.notify_one();
+    ready_on(&mut session, first + 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        commands_on(&record, 1),
+        Vec::<u16>::new(),
+        "nothing crossed to connection 2"
+    );
+    // Once connection 2 is ready, the sender pinned to it sends.
+    for (command, result) in every_pinned_command(&next).await {
+        result.unwrap_or_else(|e| panic!("{command}: {e}"));
+    }
+    assert_eq!(commands_on(&record, 1), EVERY_COMMAND);
+}
+
+#[tokio::test]
+async fn a_command_pinned_before_its_subscription_is_confirmed_is_not_ready() {
+    let unconfirmed = Script {
+        ack_subscribe: false,
+        ..serve()
+    };
+    let (url, record) = stand_in(vec![unconfirmed]).await;
+    let mut session = start(url).await;
+    wait(&mut session, |e| {
+        matches!(e, Event::Connected { connection: 1 }).then_some(())
+    })
+    .await;
+    // Connection 1 is open and its subscription unconfirmed: a command
+    // pinned to it waits for its readiness as an unpinned one does, and
+    // one pinned to any other connection is stale.
+    every_pinned_command_refused(&session.on(1), NotSent::NotReady).await;
+    every_pinned_command_refused(&session.on(0), NotSent::Stale).await;
+    every_pinned_command_refused(&session.on(2), NotSent::Stale).await;
+    assert_eq!(commands_on(&record, 0), Vec::<u16>::new());
+}
+
+#[tokio::test]
+async fn a_closed_session_refuses_a_pinned_command_as_closed() {
+    let (url, record) = stand_in(vec![serve()]).await;
+    let session = start(url).await;
+    let pinned = session.on(ready(&session).await);
+    session.close();
+    every_pinned_command_refused(&pinned, NotSent::Closed).await;
+    assert_eq!(commands_on(&record, 0), Vec::<u16>::new());
+}
+
+/// Callers that pin to the connection they read from `ready()` while the
+/// session reconnects under them: every command reaches the server on the
+/// connection it was pinned to, or on none. Commands are made while
+/// connections end and between them, and are queued while the writer is
+/// busy when their connection ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pinned_commands_racing_reconnects_reach_only_their_connection() {
+    const TASKS: u64 = 4;
+    const LAST: u64 = 4;
+    let rotate = Script {
+        close_after: Some(40),
+        ..serve()
+    };
+    let (url, record) = stand_in(vec![rotate.clone(), rotate.clone(), rotate, serve()]).await;
+    let mut gate_off = config(url);
+    gate_off.timer_gate = None;
+    let session = connect(gate_off).await.unwrap();
+    let (sender, mut events) = session.split();
+    let pins: Arc<Mutex<std::collections::HashMap<u64, u64>>> = Arc::default();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let callers: Vec<_> = (0..TASKS)
+        .map(|task| {
+            let (sender, pins, stop) = (sender.clone(), Arc::clone(&pins), Arc::clone(&stop));
+            tokio::spawn(async move {
+                let mut outcomes = Vec::new();
+                let mut pinned = sender.on(sender.ready().await.unwrap());
+                for i in 0.. {
+                    if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                        break;
+                    }
+                    let mut cancel = CancelAllOrders::new(vec![7]);
+                    cancel.correlation_id = (task + 1) * 1_000_000 + i;
+                    pins.lock()
+                        .unwrap()
+                        .insert(cancel.correlation_id, pinned.connection());
+                    let result = pinned.cancel_all_orders(&cancel, within(2_000)).await;
+                    let stale = matches!(
+                        &result,
+                        Err(Error::TradeSession(TradeError::NotSent {
+                            reason: NotSent::Stale,
+                            ..
+                        }))
+                    );
+                    outcomes.push((pinned.connection(), result.map(drop)));
+                    if stale {
+                        // The connection the caller pinned to is gone: read
+                        // the current one and pin to that.
+                        pinned = sender.on(sender.ready().await.unwrap());
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                }
+                outcomes
+            })
+        })
+        .collect();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Some(Event::Ready { connection: LAST }) = events.recv().await {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the last connection in time");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut outcomes = Vec::new();
+    for caller in callers {
+        outcomes.extend(tokio::time::timeout(WAIT, caller).await.unwrap().unwrap());
+    }
+
+    let pins = pins.lock().unwrap().clone();
+    let all = record.lock().unwrap().clone();
+    assert_eq!(all.len() as u64, LAST);
+    for (index, seen) in all.iter().enumerate() {
+        let connection = index as u64 + 1;
+        let cancels: Vec<u64> = seen
+            .frames
+            .iter()
+            .filter(|(t, ..)| *t == 5)
+            .map(|(.., corr)| *corr)
+            .collect();
+        assert!(!cancels.is_empty(), "connection {connection} sent nothing");
+        for corr in cancels {
+            assert_eq!(
+                pins[&corr], connection,
+                "command {corr}, pinned to connection {}, was written on connection {connection}",
+                pins[&corr]
+            );
+        }
+    }
+    let mut stale = 0;
+    for (pin, result) in outcomes {
+        match result {
+            Ok(()) => {}
+            Err(Error::TradeSession(TradeError::NotSent {
+                reason: NotSent::Stale,
+                ..
+            })) => stale += 1,
+            Err(e) if e.mutation_outcome_unknown() => {}
+            Err(e) => panic!("pinned to {pin}: {e:?}"),
+        }
+    }
+    assert!(stale > 0, "no command met a replaced connection");
 }

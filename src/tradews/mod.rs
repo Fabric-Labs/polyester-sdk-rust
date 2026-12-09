@@ -17,7 +17,10 @@
 //! [`TradeSession::split`] divides the session into a [`TradeSender`], which
 //! any number of tasks clone to keep commands in flight, and the
 //! [`TradeEvents`] one task drains; dropping the events half closes the
-//! session.
+//! session. [`TradeSender::on`] pins commands to one connection, by the
+//! number [`TradeSender::ready`] returns and the events carry: a
+//! [`PinnedTradeSender`] writes them on that connection or refuses them as
+//! [`NotSent::Stale`], never on a reconnect's replacement.
 //!
 //! Every write is answered by exactly one of:
 //!
@@ -69,7 +72,9 @@ use crate::marketstream::Pairs;
 use crate::types::{Price, Quantity, QuantityDomain};
 
 pub use codec::{SCHEMA_ID, SCHEMA_VERSION};
-pub use session::{Config, TimerGate, TradeEvents, TradeSender, TradeSession, connect, url};
+pub use session::{
+    Config, PinnedTradeSender, TimerGate, TradeEvents, TradeSender, TradeSession, connect, url,
+};
 
 /// The trading WebSocket's SBE path on the API's WebSocket host.
 pub const PATH: &str = "/ws/trade.sbe";
@@ -845,6 +850,11 @@ pub struct BatchReplaceItemReject {
 pub enum Event {
     /// A connection is open and its subscription requested; commands wait
     /// for [`Event::Ready`].
+    ///
+    /// `connection` is the connection's number, as in every event that
+    /// carries one: the session's first connection is 1, each reconnect's is
+    /// one more, and none is reused. [`TradeSender::ready`] returns it, and
+    /// [`TradeSender::on`] pins commands to it.
     Connected {
         connection: u64,
     },
@@ -1093,7 +1103,9 @@ pub enum NotSent {
     /// No connection's subscription is confirmed yet.
     NotReady,
     /// Its connection ended before it could be written; it is not carried to
-    /// the next one.
+    /// the next one. A command of a [`PinnedTradeSender`] is also refused so
+    /// when it is made while its connection is not the session's current
+    /// one.
     Stale,
     /// Its deadline passed while it waited to be written.
     Expired,
