@@ -1,6 +1,7 @@
 //! A supplied enum value must name a member. `None` (or, for a plain `&str`
 //! method, `""`, the server's default) is the only way to leave one out: an
-//! empty, blank or unknown value is refused with `Error::Validation` and
+//! empty, blank or unknown value is refused with `Error::Validation`, or an
+//! order cancel's side with the contract's `ERROR_CODE_INVALID_SIDE`, and
 //! nothing is sent. It is never read as no filter, the unspecified provider
 //! or the server's default.
 
@@ -38,6 +39,24 @@ where
         Ok(Err(other)) => panic!("{label}: want Error::Validation, got {other:?}"),
         Ok(Ok(_)) => panic!("{label}: want Error::Validation, the call went ahead"),
         Err(_) => panic!("{label}: want Error::Validation, the call went ahead and waited"),
+    }
+}
+
+/// The call is refused before sending with the contract's `code`: a definite
+/// refusal, never retryable and never an unknown outcome.
+async fn assert_coded<T, F>(label: &str, code: &str, call: F)
+where
+    F: Future<Output = polyester::Result<T>>,
+{
+    match tokio::time::timeout(Duration::from_secs(2), call).await {
+        Ok(Err(err)) => assert!(
+            matches!(&err, Error::Api { code: got, answer: None, .. } if got == code)
+                && !err.is_retryable()
+                && !err.mutation_outcome_unknown(),
+            "{label}: want {code}, got {err:?}"
+        ),
+        Ok(Ok(_)) => panic!("{label}: want {code}, the call went ahead"),
+        Err(_) => panic!("{label}: want {code}, the call went ahead and waited"),
     }
 }
 
@@ -132,15 +151,16 @@ async fn changelog_list_changes_refuses_a_sort_that_names_no_direction() {
 }
 
 /// An order cancel's side narrows it only when it names a side: a supplied
-/// empty, blank or unknown side is refused, never read as both sides. This
-/// already holds; the test guards it.
+/// empty, blank or unknown side is refused with `ERROR_CODE_INVALID_SIDE`,
+/// never read as both sides.
 #[tokio::test]
 async fn cancel_all_refuses_a_side_that_names_no_side() {
     let http = server().await;
     let c = client(&http);
     for side in ["", " ", "both", "0"] {
-        assert_refused(
+        assert_coded(
             &format!("cancel_all_with(side {side:?})"),
+            "ERROR_CODE_INVALID_SIDE",
             c.orders.cancel_all_with(CancelAllOpts {
                 side: Some(side.into()),
                 dry_run: true,
@@ -148,8 +168,9 @@ async fn cancel_all_refuses_a_side_that_names_no_side() {
             }),
         )
         .await;
-        assert_refused(
+        assert_coded(
             &format!("cancel_all_after_with(side {side:?})"),
+            "ERROR_CODE_INVALID_SIDE",
             c.orders.cancel_all_after_with(CancelAllAfterOpts {
                 timeout_sec: 15,
                 side: Some(side.into()),

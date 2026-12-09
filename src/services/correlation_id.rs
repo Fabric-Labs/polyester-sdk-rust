@@ -12,18 +12,53 @@ fn is_allowed_correlation_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-')
 }
 
-fn validate_correlation_id(trimmed: &str, field: &str, max_len: usize) -> Result<()> {
+/// What is wrong with an identifier's length or characters, if anything.
+fn correlation_id_problem(trimmed: &str, field: &str, max_len: usize) -> Option<String> {
     if trimmed.is_empty() || trimmed.len() > max_len {
-        return Err(Error::validation(format!(
-            "{field} must be 1 to {max_len} characters"
-        )));
+        return Some(format!("{field} must be 1 to {max_len} characters"));
     }
     if !trimmed.chars().all(is_allowed_correlation_char) {
-        return Err(Error::validation(format!(
+        return Some(format!(
             "{field} contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
-        )));
+        ));
     }
-    Ok(())
+    None
+}
+
+fn validate_correlation_id(trimmed: &str, field: &str, max_len: usize) -> Result<()> {
+    correlation_id_problem(trimmed, field, max_len)
+        .map_or(Ok(()), |message| Err(Error::validation(message)))
+}
+
+/// An order call's client order ID: one too long or with a character outside
+/// the rule is refused as [`Error::Api`] with [`INVALID_CLIENT_ORDER_ID`],
+/// the contract's code for it. With `field_path`, a new order's ID, it
+/// carries that field's violation (rule `format`).
+fn check_order_client_order_id(trimmed: &str, field: &str, field_path: Option<&str>) -> Result<()> {
+    let Some(message) = correlation_id_problem(trimmed, field, CLIENT_ORDER_ID_MAX_LEN) else {
+        return Ok(());
+    };
+    let violations = field_path
+        .map(|path| {
+            vec![crate::models::OrderFieldViolation {
+                field_path: path.to_owned(),
+                rule_id: "format".to_owned(),
+                message: message.clone(),
+            }]
+        })
+        .unwrap_or_default();
+    Err(Error::Api {
+        message,
+        code: INVALID_CLIENT_ORDER_ID.to_owned(),
+        metadata: Vec::new(),
+        violations,
+        answer: None,
+    })
+}
+
+/// The trimmed ID of an optional one, or `None` when it is absent or blank.
+fn trimmed_if_any(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|trimmed| !trimmed.is_empty())
 }
 
 /// Validate a request ID the caller supplied, exactly as given: it is never
@@ -33,13 +68,15 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
     Ok(value.to_owned())
 }
 
-/// Trim and validate an optional client order id. Blank/whitespace becomes `None`.
+/// Trim and validate an order call's optional client order ID, such as a
+/// modify's `new_client_order_id`. Blank/whitespace becomes `None`; a bad
+/// one is refused with [`INVALID_CLIENT_ORDER_ID`] and no violation.
 pub(crate) fn optional_client_order_id(value: Option<&str>) -> Result<Option<String>> {
-    Ok(value
-        .map(client_order_id_if_any)
-        .transpose()?
-        .flatten()
-        .map(str::to_owned))
+    let Some(id) = trimmed_if_any(value) else {
+        return Ok(None);
+    };
+    check_order_client_order_id(id, "client_order_id", None)?;
+    Ok(Some(id.to_owned()))
 }
 
 /// [`optional_client_order_id`] without allocating: the trimmed ID borrowed
@@ -62,26 +99,36 @@ pub(crate) const TRIGGER_CLIENT_ORDER_ID_PREFIX: &str = "trg:";
 /// order's `trg:` name included.
 pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDER_ID";
 
-/// A new order's optional client order ID: [`optional_client_order_id`]'s
-/// rule, and an ID that starts with [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] is
-/// refused as [`Error::Api`] with [`INVALID_CLIENT_ORDER_ID`], the API's code
-/// for it. Only a new order is checked: a modify or replace may keep a
-/// trigger's order's own name, and a lookup names that order by it.
+/// A new order's optional client order ID: one too long or with a character
+/// outside the rule is refused as [`Error::Api`] with
+/// [`INVALID_CLIENT_ORDER_ID`], the API's code for it, and the violation
+/// `order.client_order_id` (rule `format`);
+/// one that starts with [`TRIGGER_CLIENT_ORDER_ID_PREFIX`] with the same code
+/// and no violation. Only a new order is checked for the prefix: a modify or
+/// replace may keep a trigger's order's own name, and a lookup names that
+/// order by it.
 pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<Option<String>> {
-    Ok(value
-        .map(new_order_client_order_id_if_any)
-        .transpose()?
-        .flatten()
-        .map(str::to_owned))
+    let Some(id) = trimmed_if_any(value) else {
+        return Ok(None);
+    };
+    check_order_client_order_id(id, "client_order_id", Some("order.client_order_id"))?;
+    refuse_reserved_prefix(id)?;
+    Ok(Some(id.to_owned()))
 }
 
-/// [`optional_new_order_client_order_id`] without allocating, for the trade
-/// session's create and batch create.
+/// [`optional_new_order_client_order_id`]'s rule without allocating, for the
+/// trade session's create and batch create: a bad ID is an
+/// [`Error::Validation`] there, and a `trg:` one the same [`Error::Api`].
 pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
     let id = client_order_id_if_any(value)?;
-    if let Some(id) = id
-        && id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX)
-    {
+    if let Some(id) = id {
+        refuse_reserved_prefix(id)?;
+    }
+    Ok(id)
+}
+
+fn refuse_reserved_prefix(id: &str) -> Result<()> {
+    if id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX) {
         return Err(Error::Api {
             message: format!(
                 "client_order_id {id:?} starts with {TRIGGER_CLIENT_ORDER_ID_PREFIX:?}, which the API reserves for the orders a trigger places"
@@ -92,7 +139,7 @@ pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&st
             answer: None,
         });
     }
-    Ok(id)
+    Ok(())
 }
 
 /// The code the Triggers API answers for a client OCO ID that breaks its
@@ -121,9 +168,19 @@ pub(crate) fn require_client_list_id(value: &str, field: &str) -> Result<String>
     }
 }
 
-/// Trim and validate a required client-style id (client order / trigger id).
+/// Trim and validate the client order ID `field` an order call names an
+/// order by. Empty or blank is refused as an [`Error::Validation`]; one too
+/// long or with a character outside the rule as [`Error::Api`] with
+/// [`INVALID_CLIENT_ORDER_ID`] and no violation.
 pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String> {
-    client_style_id(value, field).map(str::to_owned)
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(Error::validation(format!(
+            "{field} is required and must remain stable across retries"
+        )));
+    }
+    check_order_client_order_id(trimmed, field, None)?;
+    Ok(trimmed.to_owned())
 }
 
 /// [`require_client_style_id`] without allocating: the trimmed ID, borrowed

@@ -540,9 +540,25 @@ async fn unknown_symbol_after_hydration_is_refused_as_unknown() {
         let Err(err) = outcome(name, handle).await else {
             return Err("accepted an unknown symbol".into());
         };
-        if !matches!(&err, Error::Validation(message) if message.contains("unknown symbol NOPE-USDT"))
-        {
-            return Err(format!("want the unknown-symbol validation error, got {err:?}"));
+        // An order or trigger call refuses an unlisted market with the
+        // contract's code; a market data read keeps a validation error.
+        let coded = name.starts_with("orders.") || name.starts_with("triggers.");
+        let refused = match &err {
+            Error::Validation(message) => !coded && message.contains("unknown symbol NOPE-USDT"),
+            Error::Api {
+                code,
+                message,
+                answer: None,
+                ..
+            } => {
+                coded
+                    && code == "ERROR_CODE_UNKNOWN_SYMBOL"
+                    && message.contains("unknown symbol NOPE-USDT")
+            }
+            _ => false,
+        };
+        if !refused {
+            return Err(format!("want the unknown-symbol refusal, got {err:?}"));
         }
         if !stub.sent().is_empty() {
             return Err(format!("sent {:?}", stub.sent()));

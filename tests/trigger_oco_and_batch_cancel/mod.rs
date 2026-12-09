@@ -365,7 +365,11 @@ async fn create_oco_refuses_invalid_params_before_sending() {
         let mut no_limit = sell_oco();
         no_limit.take_profit.limit_price = None;
         for (params, want, code) in [
-            (unknown_source, "trigger_price_source", None),
+            (
+                unknown_source,
+                "trigger_price_source",
+                Some("ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED"),
+            ),
             (
                 no_id,
                 "client_list_id",
@@ -498,9 +502,20 @@ async fn batch_cancel_refuses_invalid_batches_before_sending() {
     for wire in WIRES {
         let s = server(wire).await;
         let fifty_one: Vec<String> = (1..=51).map(|n: u64| id(n * 1000)).collect();
+        let err = s
+            .client
+            .triggers
+            .batch_cancel(fifty_one, SubAccountScope::Default, None)
+            .await
+            .expect_err("refused");
+        assert!(
+            matches!(&err, Error::Api { code, answer: None, .. }
+                if code == "ERROR_CODE_BATCH_TOO_LARGE"),
+            "{wire:?}: {err:?}"
+        );
+        assert!(err.to_string().contains("at most 50"), "{wire:?}: {err}");
         for (ids, want) in [
             (Vec::new(), "at least one trigger_id"),
-            (fifty_one, "at most 50"),
             (vec![id(40), id(40)], "duplicate trigger_id"),
             // A leading `1` is a base58 zero: another spelling of trigger 40.
             (vec![format!("1{}", id(40))], "canonical form"),
@@ -614,13 +629,6 @@ async fn cancel_all_refuses_invalid_filters_before_sending() {
             ),
             (
                 CancelAllTriggersOpts {
-                    symbol_ids: (1..=101).collect(),
-                    ..Default::default()
-                },
-                "at most 100 symbol_ids",
-            ),
-            (
-                CancelAllTriggersOpts {
                     request_id: Some("not valid!".into()),
                     ..Default::default()
                 },
@@ -643,6 +651,25 @@ async fn cancel_all_refuses_invalid_filters_before_sending() {
             assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
             assert!(err.to_string().contains(want), "{wire:?}: {err}");
         }
+        // More than 100 markets: the contract's code for it.
+        let err = s
+            .client
+            .triggers
+            .cancel_all(CancelAllTriggersOpts {
+                symbol_ids: (1..=101).collect(),
+                ..Default::default()
+            })
+            .await
+            .expect_err("refused");
+        assert!(
+            matches!(&err, Error::Api { code, answer: None, .. }
+                if code == "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE"),
+            "{wire:?}: {err:?}"
+        );
+        assert!(
+            err.to_string().contains("at most 100 symbol_ids"),
+            "{wire:?}: {err}"
+        );
         assert_eq!(s.sent(), 0, "{wire:?}: a refused cancel must send nothing");
     }
 }
@@ -663,7 +690,11 @@ async fn create_oco_sends_leg_order_and_sources_for_the_server_to_judge() {
             .create_oco(marked)
             .await
             .expect_err("mark is refused");
-        assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
+        assert!(
+            matches!(&err, Error::Api { code, answer: None, .. }
+                if code == "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED"),
+            "{wire:?}: {err:?}"
+        );
         assert_eq!(s.sent(), 0, "{wire:?}: a refused OCO must send nothing");
 
         let mut params = sell_oco();

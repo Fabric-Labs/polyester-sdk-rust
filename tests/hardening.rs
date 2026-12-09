@@ -55,6 +55,8 @@ mod internal_transfer_abandon;
 mod limit_market_ref_price;
 #[path = "live_write_gates/mod.rs"]
 mod live_write_gates;
+#[path = "local_refusal_codes/mod.rs"]
+mod local_refusal_codes;
 #[path = "managed_refusal/mod.rs"]
 mod managed_refusal;
 #[path = "managed_start_overflow/mod.rs"]
@@ -873,9 +875,13 @@ async fn l2_invalid_client_order_and_trigger_ids_fail_closed_without_hitting_con
         })
         .await
         .expect_err("invalid client_order_id must fail locally");
+    // The contract's code, with the violation of the field.
     assert!(
-        matches!(order_err, Error::Validation(_)),
-        "want Validation, got {order_err:?}"
+        matches!(&order_err, Error::Api { code, violations, answer: None, .. }
+            if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID"
+                && violations.len() == 1
+                && violations[0].field_path == "order.client_order_id"),
+        "want ERROR_CODE_INVALID_CLIENT_ORDER_ID, got {order_err:?}"
     );
 
     let trigger_err = client
@@ -3199,10 +3205,22 @@ async fn l2_cancel_all_after_refuses_timeouts_outside_the_contract_before_sendin
             .cancel_all_after(timeout, None, SubAccountScope::Default, None)
             .await
         {
-            Err(polyester::Error::Validation(message)) => {
-                assert!(message.contains("timeout_sec"), "{timeout}: {message}")
+            Err(err @ polyester::Error::Api { .. }) => {
+                assert_eq!(
+                    err.auth_error_code(),
+                    Some("ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID"),
+                    "{timeout}: {err:?}"
+                );
+                assert!(
+                    err.answer().is_none()
+                        && !err.is_retryable()
+                        && !err.mutation_outcome_unknown()
+                );
+                assert!(err.to_string().contains("timeout_sec"), "{timeout}: {err}")
             }
-            other => panic!("timeout {timeout}: expected a validation error, got {other:?}"),
+            other => panic!(
+                "timeout {timeout}: expected ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID, got {other:?}"
+            ),
         }
     }
     assert!(
@@ -3319,10 +3337,15 @@ async fn l2_cancel_all_and_the_switch_send_include_triggers() {
         })
         .await
     {
-        Err(polyester::Error::Validation(message)) => {
-            assert!(message.contains("timeout_sec"), "{message}")
+        Err(err @ polyester::Error::Api { .. }) => {
+            assert_eq!(
+                err.auth_error_code(),
+                Some("ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID"),
+                "{err:?}"
+            );
+            assert!(err.to_string().contains("timeout_sec"), "{err}")
         }
-        other => panic!("expected a validation error, got {other:?}"),
+        other => panic!("expected ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID, got {other:?}"),
     }
 
     assert_eq!(
@@ -7299,9 +7322,38 @@ async fn trigger_execution_applicability() {
                 executed += 1;
                 let requests = captured.lock().unwrap();
                 if !allowed {
-                    if !matches!(&result,Err(Error::Validation(message)) if message.contains(field))
-                        || !requests.is_empty()
-                    {
+                    // The contract's code where it names the mistake; an
+                    // option the child has no field for stays a validation
+                    // error.
+                    let code = match field {
+                        "post_only" => Some("ERROR_CODE_INVALID_ORDER_FLAGS"),
+                        "time_in_force" => Some("ERROR_CODE_INVALID_TIME_IN_FORCE"),
+                        // These trailing stops sell: "A trailing stop that
+                        // sells must have a MARKET child order."
+                        "limit_price" if kind == CreateTriggerType::TrailingStop => {
+                            Some("ERROR_CODE_TRAILING_CHILD_NOT_MARKET")
+                        }
+                        "max_slippage_ticks" | "max_slippage_bps"
+                            if kind == CreateTriggerType::Twap =>
+                        {
+                            Some("ERROR_CODE_LIMIT_CHILD_SLIPPAGE_SET")
+                        }
+                        _ => None,
+                    };
+                    let refused = match (&result, code) {
+                        (Err(Error::Validation(message)), None) => message.contains(field),
+                        (
+                            Err(Error::Api {
+                                code: got,
+                                message,
+                                answer: None,
+                                ..
+                            }),
+                            Some(code),
+                        ) => got == code && message.contains(field),
+                        _ => false,
+                    };
+                    if !refused || !requests.is_empty() {
                         failures.push(format!(
                             "{kind:?}/{order_type:?}/{field}: {result:?}, {} requests",
                             requests.len()
@@ -7429,8 +7481,11 @@ async fn trailing_side_execution_and_buy_maximum() {
         let requests = captured.lock().unwrap();
         executed += 1;
         if side == CreateSide::Sell {
+            // "A trailing stop that sells must have a MARKET child order."
             assert!(
-                matches!(result, Err(Error::Validation(ref message)) if message.contains("order_type=limit")),
+                matches!(result, Err(Error::Api { ref code, ref message, .. })
+                    if code == "ERROR_CODE_TRAILING_CHILD_NOT_MARKET"
+                        && message.contains("order_type=limit")),
                 "{result:?}"
             );
             assert_eq!(requests.len(), 0);

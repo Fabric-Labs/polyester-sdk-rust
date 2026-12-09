@@ -18,6 +18,35 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError, RwLock};
 use tokio::task::AbortHandle;
 
+/// The contract's code for a market it does not list.
+const UNKNOWN_SYMBOL: &str = "ERROR_CODE_UNKNOWN_SYMBOL";
+/// The contract's code for a cancel-all naming more than 100 markets.
+const CANCEL_SCOPE_TOO_LARGE: &str = "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE";
+
+fn unknown_symbol_message(symbol: &str) -> String {
+    format!("unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first")
+}
+
+/// An order or trigger refused before sending, as [`Error::Api`] with the
+/// contract's code for the same mistake and no violation.
+fn order_refusal(code: &str, message: String) -> Error {
+    Error::Api {
+        message,
+        code: code.to_owned(),
+        metadata: Vec::new(),
+        violations: Vec::new(),
+        answer: None,
+    }
+}
+
+/// An order or trigger call's market name that the loaded catalog does not
+/// list, refused before sending as [`Error::Api`] with
+/// `ERROR_CODE_UNKNOWN_SYMBOL` and no violation. Before the catalogs load,
+/// every name reads so.
+pub(crate) fn unknown_order_symbol(symbol: &str) -> Error {
+    order_refusal(UNKNOWN_SYMBOL, unknown_symbol_message(symbol))
+}
+
 fn parse_u32_id(value: Option<&Value>, field: &str) -> Result<u32> {
     let Some(value) = value else {
         return Err(Error::validation(format!("catalog {field} is required")));
@@ -600,29 +629,37 @@ impl Manager {
 
     /// Resolve a required display symbol to a Connect `symbol_id`. Fails closed.
     pub fn require_symbol_id(&self, symbol: &str) -> Result<u32> {
+        self.symbol_id_or(symbol, |symbol| {
+            Error::validation(unknown_symbol_message(symbol))
+        })
+    }
+
+    /// [`Self::require_symbol_id`] for an order or trigger call: a name the
+    /// catalog does not list is refused with [`unknown_order_symbol`].
+    pub(crate) fn require_order_symbol_id(&self, symbol: &str) -> Result<u32> {
+        self.symbol_id_or(symbol, unknown_order_symbol)
+    }
+
+    fn symbol_id_or(&self, symbol: &str, unknown: fn(&str) -> Error) -> Result<u32> {
         let Some(symbol) = Self::normalize_raw_symbol_filter(Some(symbol)) else {
             return Err(Error::validation("symbol must be non-empty"));
         };
-        self.symbol_id_for_symbol(&symbol).ok_or_else(|| {
-            Error::validation(format!(
-                "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
-            ))
-        })
+        self.symbol_id_for_symbol(&symbol)
+            .ok_or_else(|| unknown(&symbol))
     }
 
     /// Resolve a display symbol to its market for a write. The symbol is
     /// trimmed once and the ID and scales come from the same catalog read, so
     /// a quantity is always checked against the market that is sent. Fails
-    /// closed.
+    /// closed: a name the catalog does not list is refused with
+    /// [`unknown_order_symbol`].
     pub(crate) fn require_market(&self, symbol: &str) -> Result<Market> {
         let Some(symbol) = Self::normalize_raw_symbol_filter(Some(symbol)) else {
             return Err(Error::validation("symbol must be non-empty"));
         };
         let inner = read_unpoisoned(&self.inner);
         let Some(symbol_id) = inner.symbol_to_id.get(&symbol).copied() else {
-            return Err(Error::validation(format!(
-                "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
-            )));
+            return Err(unknown_order_symbol(&symbol));
         };
         let Some(base_quantity_scale) = inner.id_to_base_scale.get(&symbol_id).copied() else {
             return Err(Error::validation(format!(
@@ -674,6 +711,27 @@ impl Manager {
     /// symbols). A supplied display symbol is resolved and fails closed; a
     /// blank one is refused, never read as every market.
     pub fn optional_symbol_id(&self, symbol: Option<&str>, symbol_id: Option<u32>) -> Result<u32> {
+        self.optional_symbol_id_with(symbol, symbol_id, |symbol| self.require_symbol_id(symbol))
+    }
+
+    /// [`Self::optional_symbol_id`] for an order or trigger call: a name the
+    /// catalog does not list is refused with [`unknown_order_symbol`].
+    pub(crate) fn optional_order_symbol_id(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+    ) -> Result<u32> {
+        self.optional_symbol_id_with(symbol, symbol_id, |symbol| {
+            self.require_order_symbol_id(symbol)
+        })
+    }
+
+    fn optional_symbol_id_with(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+        resolve: impl Fn(&str) -> Result<u32>,
+    ) -> Result<u32> {
         Self::check_optional_symbol(symbol)?;
         match (Self::normalize_raw_symbol_filter(symbol), symbol_id) {
             (None, None) => Ok(0),
@@ -684,7 +742,7 @@ impl Manager {
                 "request accepts symbol or symbol_id, not both",
             )),
             (None, Some(symbol_id)) => Ok(symbol_id),
-            (Some(symbol), None) => self.require_symbol_id(&symbol),
+            (Some(symbol), None) => resolve(&symbol),
         }
     }
 
@@ -744,6 +802,31 @@ impl Manager {
         symbol_id: Option<u32>,
         label: &str,
     ) -> Result<u32> {
+        self.required_symbol_id_with(symbol, symbol_id, label, |symbol| {
+            self.require_symbol_id(symbol)
+        })
+    }
+
+    /// [`Self::required_symbol_id`] for an order or trigger call: a name the
+    /// catalog does not list is refused with [`unknown_order_symbol`].
+    pub(crate) fn required_order_symbol_id(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+        label: &str,
+    ) -> Result<u32> {
+        self.required_symbol_id_with(symbol, symbol_id, label, |symbol| {
+            self.require_order_symbol_id(symbol)
+        })
+    }
+
+    fn required_symbol_id_with(
+        &self,
+        symbol: Option<&str>,
+        symbol_id: Option<u32>,
+        label: &str,
+        resolve: impl Fn(&str) -> Result<u32>,
+    ) -> Result<u32> {
         match (Self::normalize_raw_symbol_filter(symbol), symbol_id) {
             (None, None) => Err(Error::validation(format!(
                 "{label} requires symbol or symbol_id"
@@ -755,7 +838,7 @@ impl Manager {
                 "{label} accepts symbol or symbol_id, not both"
             ))),
             (None, Some(symbol_id)) => Ok(symbol_id),
-            (Some(symbol), None) => self.require_symbol_id(&symbol),
+            (Some(symbol), None) => resolve(&symbol),
         }
     }
 
@@ -770,8 +853,11 @@ impl Manager {
     /// Resolve cancel-all Connect `symbol_ids`.
     ///
     /// Empty means all symbols. Duplicates are ignored. At most 100 positive IDs
-    /// are accepted. `symbol`, `symbols`, and `symbol_ids` are mutually exclusive
-    /// once any of them selects at least one pair.
+    /// are accepted: more are refused as [`Error::Api`] with
+    /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, and a name the catalog does not
+    /// list with `ERROR_CODE_UNKNOWN_SYMBOL`, the contract's codes for the
+    /// same mistakes. `symbol`, `symbols`, and `symbol_ids` are mutually
+    /// exclusive once any of them selects at least one pair.
     pub fn resolve_cancel_all_symbol_ids(
         &self,
         symbol: Option<&str>,
@@ -803,9 +889,11 @@ impl Manager {
                 resolved.push(*id);
             }
         } else if let Some(symbol) = normalized_symbol {
-            resolved.push(self.require_symbol_id(&symbol)?);
+            resolved.push(self.require_order_symbol_id(&symbol)?);
         } else {
-            resolved.extend(self.resolve_symbol_ids(Some(normalized_symbols.as_slice()))?);
+            for symbol in &normalized_symbols {
+                resolved.push(self.require_order_symbol_id(symbol)?);
+            }
         }
 
         let mut unique = Vec::new();
@@ -816,9 +904,10 @@ impl Manager {
             }
         }
         if unique.len() > MAX_CANCEL_ALL_SYMBOL_IDS {
-            return Err(Error::validation(format!(
-                "{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"
-            )));
+            return Err(order_refusal(
+                CANCEL_SCOPE_TOO_LARGE,
+                format!("{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"),
+            ));
         }
         Ok(unique)
     }

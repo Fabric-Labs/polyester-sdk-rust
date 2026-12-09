@@ -88,7 +88,8 @@ pub struct CreateTriggerParams {
     /// Self-trade prevention mode of the trigger's orders: `expire_taker`,
     /// `expire_maker`, `expire_both` or `decrement`, in any case; `None`
     /// uses the server default, `expire_maker`. Another label is refused
-    /// with [`crate::Error::Validation`] before sending.
+    /// before sending with `ERROR_CODE_INVALID_STP_MODE`
+    /// ([`crate::Error::Api`]).
     pub self_trade_prevention_mode: Option<String>,
 }
 
@@ -205,8 +206,9 @@ pub struct OcoLegParams {
     /// `index`, in any case. `None` or empty watches the last trade price. On
     /// a market without an index price, an `index` OCO is rejected on both
     /// legs by the server. The contract does not support `mark` on an OCO, so
-    /// it is refused with [`crate::Error::Validation`] before sending, as is
-    /// any other label.
+    /// it is refused before sending with
+    /// `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` ([`crate::Error::Api`]),
+    /// as is any other label.
     pub trigger_price_source: Option<String>,
 }
 
@@ -275,8 +277,9 @@ pub struct CreateOcoParams {
     pub subaccount_id: SubAccountScope,
     /// `expire_taker`, `expire_maker` or `expire_both`, in any case; `None`
     /// uses the server default, `expire_maker`. The contract does not support
-    /// `decrement` on an OCO, so it is refused with
-    /// [`crate::Error::Validation`] before sending, as is any other label.
+    /// `decrement` on an OCO, so it is refused before sending with
+    /// `ERROR_CODE_STP_MODE_NOT_ALLOWED`, and any other label with
+    /// `ERROR_CODE_INVALID_STP_MODE` ([`crate::Error::Api`]).
     pub self_trade_prevention_mode: Option<String>,
 }
 

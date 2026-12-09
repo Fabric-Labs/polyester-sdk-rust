@@ -2,7 +2,7 @@
 //! `market_ioc` ("Market orders always execute as immediate-or-cancel").
 //! A market order or a market / trailing-stop trigger child with any other
 //! time in force is refused before anything is sent, instead of being sent
-//! as IOC.
+//! as IOC, with the contract's `ERROR_CODE_INVALID_TIME_IN_FORCE`.
 
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
@@ -137,9 +137,10 @@ async fn market_orders_refuse_every_tif_but_ioc_before_sending() {
                 let sent = seen.lock().unwrap().len();
                 let case = format!("{tif:?} {side:?} {method}");
                 match result {
-                    Err(Error::Validation(msg))
-                        if msg.starts_with(&named)
-                            && msg.ends_with("is only valid for limit orders")
+                    Err(Error::Api { code, message, .. })
+                        if code == "ERROR_CODE_INVALID_TIME_IN_FORCE"
+                            && message.starts_with(&named)
+                            && message.ends_with("is only valid for limit orders")
                             && sent == 0 => {}
                     Err(err) => failures.push(format!("{case}: {err}; {sent} request(s) sent")),
                     Ok(()) => failures.push(format!("{case}: accepted; {sent} request(s) sent")),
@@ -248,7 +249,10 @@ async fn market_and_trailing_trigger_children_refuse_gtc_and_fok_before_sending(
                 let case = format!("{trigger_type:?} {order_type:?} {tif:?} {side:?}");
                 let refusal = format!("time_in_force={name} applies only to");
                 match result {
-                    Err(Error::Validation(msg)) if msg.contains(&refusal) && sent == 0 => {}
+                    Err(Error::Api { code, message, .. })
+                        if code == "ERROR_CODE_INVALID_TIME_IN_FORCE"
+                            && message.contains(&refusal)
+                            && sent == 0 => {}
                     Err(err) => failures.push(format!("{case}: {err}; {sent} request(s) sent")),
                     Ok(_) => failures.push(format!("{case}: accepted; {sent} request(s) sent")),
                 }
