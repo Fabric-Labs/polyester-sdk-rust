@@ -893,6 +893,26 @@ pub const GET_ORDER_PATH: &str = "/orders.v1.OrdersReadService/GetOrder";
 pub const GET_BALANCES_PATH: &str = "/ledger.read.v1.LedgerReadService/GetBalances";
 pub const GET_TRADES_PATH: &str = "/marketdata.v1.MarketDataService/GetTrades";
 
+/// The longest a test waits for something it expects at once, or by a short
+/// deadline of its own (a close, a cancel, a request's timeout). A loaded
+/// runner never takes this long, and it is a third of the SDK's 30 s
+/// Centrifugo read timeout and setup deadline, the soonest anything would end
+/// a socket the SDK forgot. Each test makes what it rules out (a stall, a
+/// late answer) take an hour, so the guard tells the two apart without timing
+/// the runner.
+pub const PROMPT: Duration = Duration::from_secs(10);
+
+/// `fut`'s output, failing the test when it does not end within [`PROMPT`].
+pub async fn prompt<F: std::future::Future>(what: &str, fut: F) -> F::Output {
+    match tokio::time::timeout(PROMPT, fut).await {
+        Ok(output) => output,
+        Err(_) => panic!("{what}: did not end within {PROMPT:?}"),
+    }
+}
+
+/// How long a test's server holds what it stalls: far past [`PROMPT`].
+pub const STALL: Duration = Duration::from_secs(60 * 60);
+
 pub async fn wait_until(pred: impl FnMut() -> bool, timeout: Duration) {
     if !eventually(pred, timeout).await {
         panic!("condition not met within {timeout:?}");
