@@ -105,8 +105,14 @@ fn schema_refusal(message: &str, path: &str, rule_id: &str) -> Error {
     Error::field_refusal(withdraw_codes::INVALID_REQUEST, path, rule_id, message)
 }
 
+/// The refusal of a wallet withdraw's `signer_wallet` that breaks the
+/// contract's pattern, worded as the Go and Python SDKs word it. Its
+/// violation carries the same text.
+const SIGNER_WALLET_MISMATCH: &str = "signer_wallet must match ^0x[0-9a-fA-F]{40}$";
+
 /// Whether `wallet` matches the contract's pattern on a wallet withdraw's
-/// `signer_wallet`, `^0x[0-9a-fA-F]{40}$`.
+/// `signer_wallet`, `^0x[0-9a-fA-F]{40}$`: `0x` and exactly 40 hex digits,
+/// in either case, with nothing after them, a newline included.
 fn is_signer_wallet(wallet: &str) -> bool {
     wallet.len() == 42
         && wallet.starts_with("0x")
@@ -719,11 +725,12 @@ impl WithdrawService {
 
     /// Wallet-signed trading withdraw. Amount must be an [`AssetAmount`].
     ///
-    /// `signer_wallet` is the wallet that signed, a 0x-prefixed 20-byte hex
-    /// address; any other is refused before sending as the request's schema
-    /// refuses it, `ERROR_CODE_INVALID_REQUEST` naming `signer_wallet` /
-    /// `string.pattern`, after the payload's own fields and before
-    /// `payload_signature`.
+    /// `signer_wallet` is the wallet that signed, matching
+    /// `^0x[0-9a-fA-F]{40}$`; any other is refused before sending as the
+    /// request's schema refuses it, `ERROR_CODE_INVALID_REQUEST` naming
+    /// `signer_wallet` / `string.pattern` with the message `signer_wallet
+    /// must match ^0x[0-9a-fA-F]{40}$`, after the payload's own fields and
+    /// before `payload_signature` and every check of the API's handler.
     pub async fn create_wallet_trading_withdraw(
         &self,
         params: CreateWalletTradingWithdrawParams,
@@ -761,11 +768,7 @@ impl WithdrawService {
         if !is_signer_wallet(&params.signer_wallet) {
             held.hold_at(
                 place::SIGNER_WALLET,
-                schema_refusal(
-                    "signer_wallet must be a 0x-prefixed 20-byte hex address",
-                    "signer_wallet",
-                    "string.pattern",
-                ),
+                schema_refusal(SIGNER_WALLET_MISMATCH, "signer_wallet", "string.pattern"),
             );
         }
         if params.payload_signature.is_empty() {
