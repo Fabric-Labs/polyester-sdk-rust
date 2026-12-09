@@ -64,15 +64,28 @@ pub(crate) trait Transport: Send + Sync + 'static {
 
     /// The REST list of the sub-accounts the key can access, as its JSON
     /// body: what decides whether a subscription the server ended resumes.
-    /// Only Centrifugo subscriptions resume, so another transport refuses.
-    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
-        Box::pin(async {
-            Err(Error::realtime(format!(
-                "{}: not available on this connection",
-                resubscribe::SUBACCOUNTS_LIST_LABEL
-            )))
-        })
-    }
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>>;
+}
+
+/// The REST list of the sub-accounts `credentials` can access, as its JSON
+/// body, from the API at `api_url`.
+pub(crate) async fn fetch_subaccount_list(
+    credentials: Credentials,
+    api_url: String,
+    timeout: Duration,
+    allow_insecure_http: bool,
+) -> Result<bytes::Bytes> {
+    crate::transport::validate_http_url(&api_url, allow_insecure_http)?;
+    let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
+    auth::signed_get(
+        &credentials,
+        &url,
+        resubscribe::SUBACCOUNTS_LIST_LABEL,
+        resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
+        timeout,
+        allow_insecure_http,
+    )
+    .await
 }
 
 /// Centrifugo's WebSocket, with tokens from the API's realtime token endpoints.
@@ -118,20 +131,9 @@ impl Transport for CentrifugoTransport {
         let credentials = self.credentials();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
-        Box::pin(async move {
-            let credentials = credentials?;
-            crate::transport::validate_http_url(&api_url, insecure)?;
-            let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
-            auth::signed_get(
-                &credentials,
-                &url,
-                resubscribe::SUBACCOUNTS_LIST_LABEL,
-                resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
-                timeout,
-                insecure,
-            )
-            .await
-        })
+        Box::pin(
+            async move { fetch_subaccount_list(credentials?, api_url, timeout, insecure).await },
+        )
     }
 
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {

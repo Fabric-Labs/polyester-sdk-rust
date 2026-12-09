@@ -297,6 +297,9 @@ impl SubaccountAccess {
                     ));
                 }
                 Ok(_) => {
+                    // The read answered: an earlier refusal no longer asks
+                    // for a wait. A resubscribe that fails sets its own.
+                    attempt.last = None;
                     let wait = self.reserve_attempt();
                     if sleep_or_stop(wait, stop).await && self.seen_removed(id) {
                         return Some(attempt.ended.stop(

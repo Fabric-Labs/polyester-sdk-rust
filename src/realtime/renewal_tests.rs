@@ -1286,3 +1286,49 @@ async fn run_renewal_interleaving(seed: u64) {
         "token fetched after close ({context})"
     );
 }
+
+/// A list read that lists the account forgets an earlier refusal: when the
+/// resubscribe it allowed ends again before it is up, the same attempt decides
+/// again after its backoff, not after the earlier `Retry-After` once more.
+#[tokio::test(start_paused = true)]
+async fn a_list_read_that_lists_the_account_forgets_an_earlier_retry_after() {
+    let srv = RenewalServer::spawn(RenewalServerConfig {
+        unit: Duration::from_secs(1),
+        ..Default::default()
+    })
+    .await;
+    srv.set_list_hook(|read| match read {
+        1 => Err(refused_list(30.0)),
+        _ => Ok(vec![RENEWAL_ACCOUNT]),
+    });
+    let client = srv.client();
+    let channel = format!(
+        "private:ledger:transfers:acc_{}:proto",
+        format_id(RENEWAL_ACCOUNT)
+    );
+    let ended = || super::resubscribe::ServerUnsubscribe {
+        code: 2000,
+        reason: "server unsubscribe".into(),
+    };
+    let (_stop_tx, mut stop) = tokio::sync::watch::channel(false);
+    let mut attempt = client.access.attempt_after(None, ended());
+    let resume = client
+        .access
+        .await_resume(&client, &channel, &mut attempt, &mut stop)
+        .await;
+    assert!(resume.is_none(), "{resume:?}");
+    assert_eq!(srv.listed_at().len(), 2);
+
+    // The resubscribe ended again before it was up: the attempt carries on.
+    let mut attempt = client.access.attempt_after(Some(attempt), ended());
+    let decided = Instant::now();
+    let resume = client
+        .access
+        .await_resume(&client, &channel, &mut attempt, &mut stop)
+        .await;
+    assert!(resume.is_none(), "{resume:?}");
+    let listed_at = srv.listed_at();
+    assert_eq!(listed_at.len(), 3);
+    let waited = listed_at[2] - decided;
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+}
