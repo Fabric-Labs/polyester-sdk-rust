@@ -3539,6 +3539,76 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         }),
         rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
     );
+    // A trigger's shape is checked before its schema, its sub-account and
+    // its market: a TWAP's window, a POV's side, fee asset and STP mode.
+    add(
+        "triggers.create TWAP of 999 ms on an unlisted market",
+        Box::pin(async move {
+            let mut p = trigger(
+                CreateTriggerType::Twap,
+                CreateSide::Buy,
+                CreateOrderType::Market,
+            );
+            p.symbol = UNLISTED.into();
+            p.twap_duration_ms = Some(999);
+            done(t.create(p).await)
+        }),
+        want(
+            "TWAP_DURATION_INVALID",
+            "twap_duration_ms 999 is below the minimum 1000",
+        ),
+    );
+    add(
+        "triggers.create TWAP slice longer than its duration on an unlisted market",
+        Box::pin(async move {
+            let mut p = trigger(
+                CreateTriggerType::Twap,
+                CreateSide::Buy,
+                CreateOrderType::Market,
+            );
+            p.symbol = UNLISTED.into();
+            p.twap_slice_interval_ms = Some(120_000);
+            done(t.create(p).await)
+        }),
+        want(
+            "TWAP_INTERVAL_INVALID",
+            "twap_slice_interval_ms must not exceed twap_duration_ms",
+        ),
+    );
+    add(
+        "triggers.create sell POV with a base fee on an unlisted market",
+        Box::pin(async move {
+            let mut p = trigger(
+                CreateTriggerType::Pov,
+                CreateSide::Sell,
+                CreateOrderType::Limit,
+            );
+            p.symbol = UNLISTED.into();
+            p.fee_asset = Some(FeeAsset::Base);
+            done(t.create(p).await)
+        }),
+        want(
+            "FEE_ASSET_NOT_ALLOWED",
+            "fee_asset=base is only valid for BUY triggers",
+        ),
+    );
+    add(
+        "triggers.create POV with an STP label on an unlisted market",
+        Box::pin(async move {
+            let mut p = trigger(
+                CreateTriggerType::Pov,
+                CreateSide::Buy,
+                CreateOrderType::Limit,
+            );
+            p.symbol = UNLISTED.into();
+            p.self_trade_prevention_mode = Some("none".into());
+            done(t.create(p).await)
+        }),
+        want(
+            "INVALID_STP_MODE",
+            "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
+        ),
+    );
 
     // Two validation-rule mistakes: the server's order.
     add(

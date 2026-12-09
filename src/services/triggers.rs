@@ -169,6 +169,47 @@ fn field_rule_refusal(
 /// `repeated.max_items` on `CancelAllTriggersRequest.trigger_types`.
 const MAX_CANCEL_ALL_TRIGGER_TYPES: usize = 5;
 
+/// A TWAP's duration and slice interval, refused as the server's shape
+/// check refuses them, the duration first: a missing or short duration with
+/// `ERROR_CODE_TWAP_DURATION_INVALID`, a missing, short or overlong interval
+/// with `ERROR_CODE_TWAP_INTERVAL_INVALID`.
+fn twap_window(params: &CreateTriggerParams) -> Result<(i64, i64)> {
+    let duration_ms = params.twap_duration_ms.ok_or_else(|| {
+        field_refusal(
+            codes::TWAP_DURATION_INVALID,
+            "twap_duration_ms is required for a twap",
+        )
+    })?;
+    if duration_ms < TWAP_DURATION_MS_MIN {
+        return Err(field_refusal(
+            codes::TWAP_DURATION_INVALID,
+            format!("twap_duration_ms {duration_ms} is below the minimum {TWAP_DURATION_MS_MIN}"),
+        ));
+    }
+    let slice_interval_ms = params.twap_slice_interval_ms.ok_or_else(|| {
+        field_refusal(
+            codes::TWAP_INTERVAL_INVALID,
+            "twap_slice_interval_ms is required for a twap",
+        )
+    })?;
+    if slice_interval_ms < TWAP_SLICE_INTERVAL_MS_MIN {
+        return Err(field_refusal(
+            codes::TWAP_INTERVAL_INVALID,
+            format!(
+                "twap_slice_interval_ms {slice_interval_ms} is below the minimum \
+                 {TWAP_SLICE_INTERVAL_MS_MIN}"
+            ),
+        ));
+    }
+    if slice_interval_ms > duration_ms {
+        return Err(field_refusal(
+            codes::TWAP_INTERVAL_INVALID,
+            "twap_slice_interval_ms must not exceed twap_duration_ms",
+        ));
+    }
+    Ok((duration_ms, slice_interval_ms))
+}
+
 /// Hold `err`, a mistake the request's schema allows, in `held` as one the
 /// server's handler refuses: after the schema and the sub-account.
 fn hold_handler(held: &mut HeldRule, err: Error) {
@@ -685,6 +726,23 @@ impl TriggersService {
         held: &mut HeldRule,
     ) -> Result<CreateTriggerRequest> {
         validate_create_option_applicability(params)?;
+        // The server checks a trigger's shape before its schema, its
+        // sub-account and its market: a TWAP's window, a POV's fee asset and
+        // STP mode. None needs the market.
+        match params.trigger_type {
+            CreateTriggerType::Twap => {
+                twap_window(params)?;
+            }
+            CreateTriggerType::Pov => {
+                if let Some(asset) = params.fee_asset {
+                    Self::fee_asset(asset, params.side)?;
+                }
+                if let Some(mode) = params.self_trade_prevention_mode.as_deref() {
+                    Self::stp_mode(mode)?;
+                }
+            }
+            _ => {}
+        }
         let subaccount_id = scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, held)?;
         // Resolve the market once: the ID sent, the quantity scale and every
         // symbol check below use the catalog's market, not the caller's text.
@@ -965,41 +1023,7 @@ impl TriggersService {
                 trigger_intent::Strategy::TrailingStop(Box::new(trailing))
             }
             CreateTriggerType::Twap => {
-                let duration_ms = params.twap_duration_ms.ok_or_else(|| {
-                    field_refusal(
-                        codes::TWAP_DURATION_INVALID,
-                        "twap_duration_ms is required for a twap",
-                    )
-                })?;
-                if duration_ms < TWAP_DURATION_MS_MIN {
-                    return Err(field_refusal(
-                        codes::TWAP_DURATION_INVALID,
-                        format!(
-                            "twap_duration_ms {duration_ms} is below the minimum {TWAP_DURATION_MS_MIN}"
-                        ),
-                    ));
-                }
-                let slice_interval_ms = params.twap_slice_interval_ms.ok_or_else(|| {
-                    field_refusal(
-                        codes::TWAP_INTERVAL_INVALID,
-                        "twap_slice_interval_ms is required for a twap",
-                    )
-                })?;
-                if slice_interval_ms < TWAP_SLICE_INTERVAL_MS_MIN {
-                    return Err(field_refusal(
-                        codes::TWAP_INTERVAL_INVALID,
-                        format!(
-                            "twap_slice_interval_ms {slice_interval_ms} is below the minimum \
-                             {TWAP_SLICE_INTERVAL_MS_MIN}"
-                        ),
-                    ));
-                }
-                if slice_interval_ms > duration_ms {
-                    return Err(field_refusal(
-                        codes::TWAP_INTERVAL_INVALID,
-                        "twap_slice_interval_ms must not exceed twap_duration_ms",
-                    ));
-                }
+                let (duration_ms, slice_interval_ms) = twap_window(params)?;
                 let mut twap = TwapTrigger {
                     side: side.into(),
                     duration_ms,
