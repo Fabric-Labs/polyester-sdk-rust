@@ -406,6 +406,83 @@ mod transfer_place {
     }
 }
 
+/// Refuse a guard signer batch's actions as the contract's request
+/// validation refuses them, with every violation in the order protovalidate
+/// reports them: the list's bounds (`repeated.min_items` or
+/// `repeated.max_items` on `actions`), then each action whose `action` is
+/// unset (`required`) or names no defined action (`enum.defined_only`), on
+/// `actions[i].action`, by index. The message names the first.
+///
+/// The guard signer contract has no error code of its own: its request
+/// validation answers `invalid_argument`, which this SDK reads as
+/// [`crate::errors::Error::Api`] with code `InvalidArgument`. The refusal
+/// carries that code and the violations, each worded as protovalidate
+/// words its rule ([`super::violation_text`]); its message is the SDK's
+/// sentence for the first.
+fn check_batch_sign_actions(
+    actions: &[crate::proto::chain::guard::v1::BatchSignProtectedActionItem],
+) -> crate::errors::Result<()> {
+    use super::limits::{GUARD_BATCH_ACTIONS_MAX, GUARD_BATCH_ACTIONS_MIN};
+    use super::violation_text as text;
+    use crate::models::OrderFieldViolation;
+    const OP: &str = "batch_sign_protected_actions";
+    let mut first = None;
+    let mut violations = Vec::new();
+    let mut note = |message: String, field_path: String, rule_id: &str, detail: String| {
+        first.get_or_insert(message);
+        violations.push(OrderFieldViolation {
+            field_path,
+            rule_id: rule_id.to_owned(),
+            message: detail,
+        });
+    };
+    let count = actions.len();
+    if count < GUARD_BATCH_ACTIONS_MIN {
+        note(
+            format!("{OP} requires at least one action"),
+            "actions".into(),
+            "repeated.min_items",
+            text::min_items(GUARD_BATCH_ACTIONS_MIN),
+        );
+    } else if count > GUARD_BATCH_ACTIONS_MAX {
+        note(
+            format!("{OP} accepts at most {GUARD_BATCH_ACTIONS_MAX} actions; received {count}"),
+            "actions".into(),
+            "repeated.max_items",
+            text::max_items(GUARD_BATCH_ACTIONS_MAX),
+        );
+    }
+    for (index, item) in actions.iter().enumerate() {
+        let path = format!("actions[{index}].action");
+        let value = item.action.to_i32();
+        if value == 0 {
+            note(
+                format!("actions[{index}]: action is required"),
+                path,
+                "required",
+                text::VALUE_REQUIRED.into(),
+            );
+        } else if item.action.as_known().is_none() {
+            note(
+                format!("actions[{index}]: action {value} is not a defined protected action"),
+                path,
+                "enum.defined_only",
+                text::DEFINED_ONLY.into(),
+            );
+        }
+    }
+    match first {
+        None => Ok(()),
+        Some(message) => Err(crate::errors::Error::Api {
+            message,
+            code: format!("{:?}", connectrpc::ErrorCode::InvalidArgument),
+            metadata: Vec::new(),
+            violations,
+            answer: None,
+        }),
+    }
+}
+
 /// A mistake the internal transfer API's request schema refuses:
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
 /// The violation carries `detail`, the API's text for the rule.
@@ -2529,11 +2606,20 @@ impl GuardSignerService {
 
     /// A `subaccount_id` of 0 (unset) takes the configured default
     /// sub-account, as the typed helpers do; a non-zero one is sent unchanged.
+    ///
+    /// A batch the contract's request validation refuses is refused before
+    /// sending, as the API answers it, before its sub-account is read, with
+    /// every violation: no action or more than 20, then each action whose
+    /// `action` is unset or names no defined action. It is an
+    /// [`crate::errors::Error::Api`] with code `InvalidArgument`, the code the
+    /// API's own answer reads with, and each violation's message is the
+    /// API's text for its rule.
     pub async fn batch_sign_protected_actions(
         &self,
         mut req: crate::proto::chain::guard::v1::BatchSignProtectedActionsRequest,
     ) -> crate::errors::Result<crate::models::BatchSignProtectedActionsResult> {
         use crate::codecs::decode::batch_sign_from_proto;
+        check_batch_sign_actions(&req.actions)?;
         req.subaccount_id = super::scope::plain_subaccount(&self.ctx, req.subaccount_id)?;
         let client = self.connect_client();
         let resp = {

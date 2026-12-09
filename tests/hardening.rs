@@ -50,6 +50,8 @@ mod daily_claims;
 mod enum_input_validation;
 #[path = "error_chain_redaction/mod.rs"]
 mod error_chain_redaction;
+#[path = "guard_signer_batch_actions/mod.rs"]
+mod guard_signer_batch_actions;
 mod hardening_support;
 #[path = "history_time_window/mod.rs"]
 mod history_time_window;
@@ -10000,9 +10002,10 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
     };
     use polyester::proto::chain::deposit::v1::CreateDepositAddressRequest;
     use polyester::proto::chain::guard::v1::{
-        BatchSignProtectedActionsRequest, CreateGuardSignerWalletRequest,
-        ExportGuardSignerWalletRequest, GetGuardSignerStatusRequest,
-        RotateGuardSignerWalletRequest, SignProtectedActionRequest,
+        BatchSignProtectedActionItem, BatchSignProtectedActionsRequest,
+        CreateGuardSignerWalletRequest, ExportGuardSignerWalletRequest,
+        GetGuardSignerStatusRequest, ProtectedAction, RotateGuardSignerWalletRequest,
+        SignProtectedActionRequest,
     };
     use polyester::proto::ledger::read::v1::{
         GetBalanceHistoryRequest, GetBalancesRequest, GetEquityHistorySeriesRequest,
@@ -10210,6 +10213,11 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
             .guard_signer
             .batch_sign_protected_actions(BatchSignProtectedActionsRequest {
                 subaccount_id: plain_id,
+                // One action, so the batch passes its own checks and is sent.
+                actions: vec![BatchSignProtectedActionItem {
+                    action: ProtectedAction::PROTECTED_ACTION_FUNDING_ADD_EXTERNAL_WHITELIST.into(),
+                    ..Default::default()
+                }],
                 ..Default::default()
             })
             .await;
@@ -10595,9 +10603,10 @@ fn zero_scale_zipped_supply_reads_whole_units() {
 async fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
     use polyester::models::GuardApproval;
     use polyester::proto::chain::guard::v1::{
-        BatchSignProtectedActionsRequest, BatchSignProtectedActionsResponse,
-        GuardApproval as ProtoApproval, RotateGuardSignerWalletRequest,
-        RotateGuardSignerWalletResponse, SignProtectedActionRequest, SignProtectedActionResponse,
+        BatchSignProtectedActionItem, BatchSignProtectedActionsRequest,
+        BatchSignProtectedActionsResponse, GuardApproval as ProtoApproval, ProtectedAction,
+        RotateGuardSignerWalletRequest, RotateGuardSignerWalletResponse,
+        SignProtectedActionRequest, SignProtectedActionResponse,
     };
     use polyester::transport::WireFormat;
 
@@ -10697,7 +10706,15 @@ async fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
 
             let batch = client
                 .guard_signer
-                .batch_sign_protected_actions(BatchSignProtectedActionsRequest::default())
+                .batch_sign_protected_actions(BatchSignProtectedActionsRequest {
+                    // One action, so the batch passes its own checks and is sent.
+                    actions: vec![BatchSignProtectedActionItem {
+                        action: ProtectedAction::PROTECTED_ACTION_FUNDING_ADD_EXTERNAL_WHITELIST
+                            .into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
                 .await
                 .unwrap();
             assert_eq!(

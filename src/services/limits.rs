@@ -81,6 +81,12 @@ pub(crate) const PNL_DAILY_PERIOD_MAX_SECS: u64 = 366 * 86_400;
 /// Longest `ListDailyProfitAndLoss` page token: the `string.max_len` rule on
 /// `ListDailyProfitAndLossRequest.page_token`.
 pub(crate) const PNL_PAGE_TOKEN_MAX_LEN: usize = 512;
+/// Fewest actions one guard signer batch takes: the `repeated.min_items`
+/// rule on `BatchSignProtectedActionsRequest.actions`.
+pub(crate) const GUARD_BATCH_ACTIONS_MIN: usize = 1;
+/// Most actions one guard signer batch takes: the `repeated.max_items` rule
+/// on the same field, as its generated docs state it ("max 20 items").
+pub(crate) const GUARD_BATCH_ACTIONS_MAX: usize = 20;
 
 /// Largest page of the order reads: the `uint32 {gte: 1, lte: 1000}` rule on
 /// the optional `limit` of `GetOpenOrdersRequest`, `GetOrderHistoryRequest`,
@@ -521,6 +527,28 @@ mod tests {
         }
     }
 
+    /// A guard signer batch's action limit is the one the generated docs of
+    /// `BatchSignProtectedActionsRequest.actions` state.
+    #[test]
+    fn guard_batch_action_limit_matches_the_generated_contract_docs() {
+        let guard = include_str!("../gen/buffa/chain.guard.v1.rs");
+        let start = guard
+            .find("pub struct BatchSignProtectedActionsRequest {\n")
+            .expect("BatchSignProtectedActionsRequest is generated");
+        let body = &guard[start..];
+        let field = body
+            .find("    pub actions:")
+            .expect("BatchSignProtectedActionsRequest has actions");
+        let doc: String = body[..field]
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("///"))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let text = format!("max {GUARD_BATCH_ACTIONS_MAX} items");
+        assert!(doc.contains(&text), "{doc:?} lacks {text:?}");
+    }
+
     /// A dust quote's selection limit is the one the generated docs of
     /// `QuoteDustConversionRequest.source_asset_ids` state.
     #[test]
@@ -544,7 +572,8 @@ mod tests {
     }
 
     /// The generated docs do not state these rules, so their values are
-    /// pinned here: legs `min_items: 1`; idempotency keys `max_len: 128`;
+    /// pinned here: legs and guard signer batch actions `min_items: 1`;
+    /// idempotency keys `max_len: 128`;
     /// `quote_id` `max_len: 64`; `conversion_id` and the batch `request_id`
     /// `max_len: 39`; page tokens
     /// `max_len: 256` (dust) and `512` (statement exports); the statement
@@ -557,6 +586,7 @@ mod tests {
         // `lifecycle.list_account_flows`.
         assert_eq!(FLOW_FILTER_VALUES_MAX, 100);
         assert_eq!(BATCH_TRANSFER_LEGS_MIN, 1);
+        assert_eq!(GUARD_BATCH_ACTIONS_MIN, 1);
         assert_eq!(IDEMPOTENCY_KEY_MAX_LEN, 128);
         assert_eq!(DUST_QUOTE_ID_MAX_LEN, 64);
         assert_eq!(DUST_CONVERSION_ID_MAX_LEN, 39);
