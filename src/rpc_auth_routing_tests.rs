@@ -2,20 +2,21 @@
 //!
 //! `testdata/rpc_auth.tsv` lists every RPC of the public contract as `public`
 //! (marked `polyester.api.public`: sent unsigned, callable without an API
-//! key), `signed` (an API key is accepted), `admin` (a session or an admin
-//! API key), `broker` (a broker API key) or `session` (a session only), from
-//! the contract's `polyester.api.authentication_methods`;
-//! `scripts/gen_rpc_auth.py` writes it from the contract's descriptor set.
-//! Every class but `public` needs credentials. This test reads the generated
-//! Connect clients under
+//! key), `signed` (an account API key is accepted), `session` (a session
+//! only), `admin` (a session or an admin API key) or `broker` (a QuickSwap
+//! broker key), from the contract's `polyester.api.authentication_methods`.
+//! `scripts/gen_rpc_auth.py --check`, which CI runs, holds it to the
+//! descriptor `manifest.json` pins. Every class but `public` needs
+//! credentials. This test reads the generated Connect clients under
 //! `src/gen/connect` and the handwritten wrappers under `src`: a wrapper
 //! signs a call by sending it through a generated `*_with_options` method
 //! with the options [`crate::services::unary::await_auth`] and its siblings
 //! sign, and sends a public call through the plain generated method inside
 //! `await_public` or `await_public_connect`. It fails when the inventory and
 //! the generated clients disagree on the set of RPCs, when a `public` RPC is
-//! signed (a client without a key could not send it), or when any other RPC
-//! is sent unsigned.
+//! signed (a client without a key could not send it), when any other RPC is
+//! sent unsigned, or when the procedures the SDK refuses as session-only
+//! (`crate::transport::session_only`) differ from the `session` rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -249,33 +250,77 @@ fn public_lifecycle_flow_reads_are_public() {
 }
 
 /// The contract's `authentication_methods` decide the class: an RPC that
-/// refuses every API key is not `signed`, though the SDK still signs it.
+/// refuses every account API key is not `signed`.
 #[test]
 fn access_follows_the_contracts_authentication_methods() {
     let access = inventory();
     for (procedure, want) in [
         // Session only.
-        ("/auth.v1.SubaccountService/CreateSubaccount", Access::Session),
-        ("/auth.v1.SubaccountService/CreateSubaccountChallenge", Access::Session),
-        ("/auth.v1.ConnectedAppService/ListConnectedApps", Access::Session),
-        ("/transfer.v1.InternalTransferService/GetInternalTransfer", Access::Session),
-        ("/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw", Access::Session),
+        (
+            "/auth.v1.SubaccountService/CreateSubaccount",
+            Access::Session,
+        ),
+        (
+            "/auth.v1.SubaccountService/CreateSubaccountChallenge",
+            Access::Session,
+        ),
+        (
+            "/auth.v1.AddressBookService/CreateAddressBookEntry",
+            Access::Session,
+        ),
+        (
+            "/transfer.v1.InternalTransferService/GetInternalTransfer",
+            Access::Session,
+        ),
+        (
+            "/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw",
+            Access::Session,
+        ),
         // A session or an admin API key.
         ("/auth.v1.ApiKeyService/CreateApiKey", Access::Admin),
         ("/auth.v1.PolicyService/SetApiKeyPolicy", Access::Admin),
-        // A broker API key, alone or beside a session.
-        ("/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap", Access::Broker),
-        ("/swap.quickswap.v1.QuickSwapBrokerService/GetBroker", Access::Broker),
-        // No methods named: a session or an API key.
+        // A broker key, alone or beside a session.
+        (
+            "/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap",
+            Access::Broker,
+        ),
+        (
+            "/swap.quickswap.v1.QuickSwapBrokerService/GetBroker",
+            Access::Broker,
+        ),
+        // A session or an account API key.
+        ("/auth.v1.SubaccountService/ListSubaccounts", Access::Signed),
+        (
+            "/auth.v1.SubaccountService/ListSubaccountMembers",
+            Access::Signed,
+        ),
+        (
+            "/transfer.v1.InternalTransferService/GetInternalTransferBatch",
+            Access::Signed,
+        ),
         ("/orders.v1.OrdersService/CreateOrder", Access::Signed),
     ] {
         assert_eq!(access[procedure], want, "{procedure}");
     }
-    let mut counts = BTreeMap::new();
-    for kind in access.values() {
-        *counts.entry(format!("{kind:?}")).or_insert(0usize) += 1;
-    }
-    for kind in ["Admin", "Broker", "Session"] {
-        assert!(counts.contains_key(kind), "no {kind} RPC in {counts:?}");
-    }
+}
+
+#[test]
+fn session_rows_are_the_procedures_the_sdk_refuses_as_session_only() {
+    let session: Vec<String> = inventory()
+        .into_iter()
+        .filter(|(_, access)| *access == Access::Session)
+        .map(|(procedure, _)| procedure)
+        .collect();
+    let refused: Vec<String> = crate::transport::session_only::SESSION_ONLY_PROCEDURES
+        .iter()
+        .map(|procedure| (*procedure).to_owned())
+        .collect();
+    assert!(
+        refused.windows(2).all(|pair| pair[0] < pair[1]),
+        "SESSION_ONLY_PROCEDURES must be sorted, without repeats"
+    );
+    assert_eq!(
+        refused, session,
+        "the SDK's session-only list and the `session` rows of testdata/rpc_auth.tsv differ"
+    );
 }

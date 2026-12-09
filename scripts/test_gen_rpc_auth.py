@@ -5,8 +5,11 @@ Run with: python3 -m unittest discover -s scripts -p 'test_*.py'
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -107,6 +110,79 @@ class ContractAccessTest(unittest.TestCase):
             table[len(gra.HEADER) :],
             "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
         )
+
+
+class RepositoryTest(unittest.TestCase):
+    """--check and the write mode against a scratch copy of the repository."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        (self.root / "testdata").mkdir()
+        connect = self.root / "src" / "gen" / "connect"
+        connect.mkdir(parents=True)
+        (connect / "example.v1.rs").write_text(
+            "/// Sends a request to /example.v1.ExampleService/A.\n"
+            "/// Sends a request to /example.v1.ExampleService/B.\n"
+        )
+        self.contract = _descriptor(_method("A", public=True), _method("B", methods=(S,)))
+        self.pin(self.contract)
+
+    def pin(self, descriptor: bytes) -> None:
+        """Pin `descriptor` in manifest.json, as a contract update does."""
+        sha = hashlib.sha256(descriptor).hexdigest()
+        (self.root / "manifest.json").write_text(json.dumps({"publicDescriptorSha256": sha}))
+
+    def write(self, descriptor: bytes) -> None:
+        source = self.root / "new.pb"
+        source.write_bytes(descriptor)
+        gra.write(self.root, source)
+
+    def test_the_write_mode_vendors_the_descriptor_and_writes_the_table(self) -> None:
+        self.write(self.contract)
+        self.assertEqual((self.root / gra.DESCRIPTOR).read_bytes(), self.contract)
+        self.assertEqual(
+            (self.root / gra.TABLE).read_text(),
+            gra.HEADER + "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
+        )
+        self.assertEqual(gra.check(self.root), [])
+
+    def test_the_write_mode_refuses_a_descriptor_the_sdk_is_not_built_on(self) -> None:
+        other = _descriptor(_method("A", public=True), _method("B"))
+        with self.assertRaises(gra.DescriptorError):
+            self.write(other)
+        self.assertFalse((self.root / gra.DESCRIPTOR).exists())
+
+    def test_check_fails_when_a_row_differs_from_the_contract(self) -> None:
+        self.write(self.contract)
+        table = self.root / gra.TABLE
+        table.write_text(table.read_text().replace("B\tsession", "B\tsigned"))
+        self.assertEqual(
+            gra.check(self.root),
+            ["/example.v1.ExampleService/B: listed signed, the contract says session"],
+        )
+
+    def test_check_fails_when_the_contract_changes_until_both_are_refreshed(self) -> None:
+        self.write(self.contract)
+        changed = _descriptor(_method("A", public=True), _method("B", methods=(S, K)))
+        self.pin(changed)
+        problems = gra.check(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("manifest.json", problems[0])
+        self.write(changed)
+        self.assertEqual(gra.check(self.root), [])
+        self.assertIn("B\tsigned", (self.root / gra.TABLE).read_text())
+
+    def test_check_fails_without_a_vendored_descriptor(self) -> None:
+        problems = gra.check(self.root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(str(gra.DESCRIPTOR), problems[0])
+
+
+class VendoredContractTest(unittest.TestCase):
+    def test_the_table_matches_the_vendored_contract(self) -> None:
+        self.assertEqual(gra.check(gra.ROOT), [])
 
 
 if __name__ == "__main__":

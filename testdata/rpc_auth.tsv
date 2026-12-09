@@ -1,43 +1,59 @@
-# Every RPC of the public contract and how a client authenticates it:
-# `public` when the contract marks the method `(polyester.api.public) = true`,
-# so the SDK sends it unsigned and a client without an API key can call it;
-# `signed` otherwise: it needs credentials, and the SDK signs the ones it
-# wraps with the API key and refuses them without one before sending. The
-# list follows the contract this SDK is built on (`manifest.json`); regenerate
-# it with the contract. Guard tests read the generated Connect clients
-# and the service wrappers: they fail when the contract gains or loses an RPC
-# not reflected here, when a wrapper signs a `public` RPC or sends a `signed`
-# one unsigned, and when a keyless client cannot send every public read.
+# Every RPC of the public contract and how a client authenticates it, from
+# the contract's method options: `(polyester.api.public)` and
+# `(polyester.api.authentication_methods)` (an RPC naming none accepts a
+# session or an API key).
+# - `public`: marked public. The SDK sends it unsigned, and a client without
+#   an API key can call it.
+# - `signed`: an account API key is accepted. The SDK signs the ones it wraps
+#   with the API key and refuses them without one before sending.
+# - `session`: a session only. The API refuses every API key, and the SDK,
+#   which authenticates only with an account API key, refuses each one
+#   before sending (`Error::SessionRequired`); `src/transport/session_only.rs`
+#   lists them.
+# - `admin`: a session, or an admin API key of the main account; the API
+#   refuses every other API key. The SDK signs it with its API key.
+# - `broker`: a QuickSwap broker key (some also accept a session), sent as a
+#   bearer token. The API refuses every account API key.
+# Every class but `public` needs credentials, and the SDK signs every one but
+# `session` with its API key.
+# The table is derived from `testdata/public.pb`, the descriptor
+# `manifest.json` pins; `python3 scripts/gen_rpc_auth.py --check` fails when
+# either is stale. After a contract update, rewrite both with
+# `python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb`.
+# Guard tests read the generated Connect clients and the service wrappers:
+# they fail when the contract gains or loses an RPC not reflected here, when
+# a wrapper signs a `public` RPC or sends any other one unsigned, and when a
+# keyless client cannot send every public read.
 procedure	access
-/ai.v1.AssistantService/CancelRun	signed
-/ai.v1.AssistantService/CompleteAssistantKeys	signed
-/ai.v1.AssistantService/DecideApproval	signed
-/ai.v1.AssistantService/DeleteMemory	signed
-/ai.v1.AssistantService/DeleteModelKey	signed
-/ai.v1.AssistantService/GetMessageImage	signed
-/ai.v1.AssistantService/GetModelKey	signed
-/ai.v1.AssistantService/GetTelegramApprovalLimits	signed
-/ai.v1.AssistantService/GetUsage	signed
-/ai.v1.AssistantService/ListAssistantKeys	signed
-/ai.v1.AssistantService/ListConversations	signed
-/ai.v1.AssistantService/ListMemories	signed
-/ai.v1.AssistantService/ListMessages	signed
-/ai.v1.AssistantService/PrepareAssistantKeys	signed
-/ai.v1.AssistantService/SendMessage	signed
-/ai.v1.AssistantService/SetModelKey	signed
-/ai.v1.AssistantService/SetTelegramApprovalLimits	signed
-/ai.v1.AssistantService/SubmitUiToolResult	signed
-/ai.v1.AssistantService/WatchRun	signed
+/ai.v1.AssistantService/CancelRun	session
+/ai.v1.AssistantService/CompleteAssistantKeys	session
+/ai.v1.AssistantService/DecideApproval	session
+/ai.v1.AssistantService/DeleteMemory	session
+/ai.v1.AssistantService/DeleteModelKey	session
+/ai.v1.AssistantService/GetMessageImage	session
+/ai.v1.AssistantService/GetModelKey	session
+/ai.v1.AssistantService/GetTelegramApprovalLimits	session
+/ai.v1.AssistantService/GetUsage	session
+/ai.v1.AssistantService/ListAssistantKeys	session
+/ai.v1.AssistantService/ListConversations	session
+/ai.v1.AssistantService/ListMemories	session
+/ai.v1.AssistantService/ListMessages	session
+/ai.v1.AssistantService/PrepareAssistantKeys	session
+/ai.v1.AssistantService/SendMessage	session
+/ai.v1.AssistantService/SetModelKey	session
+/ai.v1.AssistantService/SetTelegramApprovalLimits	session
+/ai.v1.AssistantService/SubmitUiToolResult	session
+/ai.v1.AssistantService/WatchRun	session
 /alerts.v1.PriceAlertService/CancelAlert	signed
 /alerts.v1.PriceAlertService/CreateAlert	signed
 /alerts.v1.PriceAlertService/ListAlerts	signed
 /alerts.v1.PriceAlertService/UpdateAlert	signed
 /auth.v1.AccountActivityService/ListAccountActivity	signed
-/auth.v1.AddressBookService/CopyAddressBookEntry	signed
-/auth.v1.AddressBookService/CreateAddressBookEntry	signed
-/auth.v1.AddressBookService/CreateAddressBookTag	signed
-/auth.v1.AddressBookService/DeleteAddressBookEntry	signed
-/auth.v1.AddressBookService/DeleteAddressBookTag	signed
+/auth.v1.AddressBookService/CopyAddressBookEntry	session
+/auth.v1.AddressBookService/CreateAddressBookEntry	session
+/auth.v1.AddressBookService/CreateAddressBookTag	session
+/auth.v1.AddressBookService/DeleteAddressBookEntry	session
+/auth.v1.AddressBookService/DeleteAddressBookTag	session
 /auth.v1.AddressBookService/GetAddressBookView	signed
 /auth.v1.AddressBookService/GetWithdrawWhitelistView	signed
 /auth.v1.AddressBookService/ListAddressBookEntries	signed
@@ -45,104 +61,104 @@ procedure	access
 /auth.v1.AddressBookService/ListInternalTransferWhitelistEntries	signed
 /auth.v1.AddressBookService/ListTransferCounterparties	signed
 /auth.v1.AddressBookService/ListTransferDestinations	signed
-/auth.v1.AddressBookService/UpdateAddressBookEntry	signed
-/auth.v1.AddressBookService/UpdateAddressBookTag	signed
-/auth.v1.ApiKeyService/CreateApiKey	signed
-/auth.v1.ApiKeyService/DeleteApiKey	signed
-/auth.v1.ApiKeyService/DeleteAssistantKeys	signed
-/auth.v1.ApiKeyService/EndStrategyBotAccess	signed
+/auth.v1.AddressBookService/UpdateAddressBookEntry	session
+/auth.v1.AddressBookService/UpdateAddressBookTag	session
+/auth.v1.ApiKeyService/CreateApiKey	admin
+/auth.v1.ApiKeyService/DeleteApiKey	admin
+/auth.v1.ApiKeyService/DeleteAssistantKeys	session
+/auth.v1.ApiKeyService/EndStrategyBotAccess	session
 /auth.v1.ApiKeyService/GetApiKey	signed
 /auth.v1.ApiKeyService/ListApiKeys	signed
-/auth.v1.ApiKeyService/ListAssistantKeys	signed
-/auth.v1.ApiKeyService/SetAssistantKeys	signed
-/auth.v1.ApiKeyService/SetStrategyBotAccess	signed
-/auth.v1.ApiKeyService/UpdateApiKey	signed
-/auth.v1.AuthService/AcceptTerms	signed
+/auth.v1.ApiKeyService/ListAssistantKeys	session
+/auth.v1.ApiKeyService/SetAssistantKeys	session
+/auth.v1.ApiKeyService/SetStrategyBotAccess	session
+/auth.v1.ApiKeyService/UpdateApiKey	admin
+/auth.v1.AuthService/AcceptTerms	session
 /auth.v1.AuthService/CreateWalletChallenge	public
 /auth.v1.AuthService/LoginWithWallet	public
 /auth.v1.AuthService/Me	signed
-/auth.v1.ConnectedAppService/ApproveAppConnectionRequest	signed
-/auth.v1.ConnectedAppService/DenyAppConnectionRequest	signed
-/auth.v1.ConnectedAppService/GetAppConnectionRequest	signed
-/auth.v1.ConnectedAppService/ListConnectedApps	signed
-/auth.v1.ConnectedAppService/RevokeConnectedApp	signed
-/auth.v1.MFAService/BeginMFAChallenge	signed
-/auth.v1.MFAService/BeginPasskeyEnrollment	signed
-/auth.v1.MFAService/BeginTOTPEnrollment	signed
-/auth.v1.MFAService/ClaimFreshStepUp	signed
-/auth.v1.MFAService/ConsumeFreshStepUp	signed
-/auth.v1.MFAService/DeleteMFAFactor	signed
-/auth.v1.MFAService/FinishPasskeyChallenge	signed
-/auth.v1.MFAService/FinishPasskeyEnrollment	signed
-/auth.v1.MFAService/FinishTOTPEnrollment	signed
-/auth.v1.MFAService/ListMFAFactors	signed
-/auth.v1.MFAService/RegenerateRecoveryCodes	signed
-/auth.v1.MFAService/ReleaseFreshStepUp	signed
-/auth.v1.MFAService/UpdateMFAFactor	signed
-/auth.v1.MFAService/VerifyRecoveryCodeChallenge	signed
-/auth.v1.MFAService/VerifyTOTPChallenge	signed
-/auth.v1.PolicyService/CreateApiPolicy	signed
-/auth.v1.PolicyService/CreateSubaccountPolicy	signed
-/auth.v1.PolicyService/DeleteApiPolicy	signed
-/auth.v1.PolicyService/DeleteSubaccountPolicy	signed
+/auth.v1.ConnectedAppService/ApproveAppConnectionRequest	session
+/auth.v1.ConnectedAppService/DenyAppConnectionRequest	session
+/auth.v1.ConnectedAppService/GetAppConnectionRequest	session
+/auth.v1.ConnectedAppService/ListConnectedApps	session
+/auth.v1.ConnectedAppService/RevokeConnectedApp	session
+/auth.v1.MFAService/BeginMFAChallenge	session
+/auth.v1.MFAService/BeginPasskeyEnrollment	session
+/auth.v1.MFAService/BeginTOTPEnrollment	session
+/auth.v1.MFAService/ClaimFreshStepUp	session
+/auth.v1.MFAService/ConsumeFreshStepUp	session
+/auth.v1.MFAService/DeleteMFAFactor	session
+/auth.v1.MFAService/FinishPasskeyChallenge	session
+/auth.v1.MFAService/FinishPasskeyEnrollment	session
+/auth.v1.MFAService/FinishTOTPEnrollment	session
+/auth.v1.MFAService/ListMFAFactors	session
+/auth.v1.MFAService/RegenerateRecoveryCodes	session
+/auth.v1.MFAService/ReleaseFreshStepUp	session
+/auth.v1.MFAService/UpdateMFAFactor	session
+/auth.v1.MFAService/VerifyRecoveryCodeChallenge	session
+/auth.v1.MFAService/VerifyTOTPChallenge	session
+/auth.v1.PolicyService/CreateApiPolicy	session
+/auth.v1.PolicyService/CreateSubaccountPolicy	session
+/auth.v1.PolicyService/DeleteApiPolicy	session
+/auth.v1.PolicyService/DeleteSubaccountPolicy	session
 /auth.v1.PolicyService/GetApiPolicy	signed
 /auth.v1.PolicyService/GetSubaccountPolicy	signed
 /auth.v1.PolicyService/ListApiPolicies	signed
 /auth.v1.PolicyService/ListSubaccountPolicies	signed
-/auth.v1.PolicyService/SetApiKeyPolicy	signed
-/auth.v1.PolicyService/SetSubaccountPolicy	signed
-/auth.v1.PolicyService/UpdateApiPolicy	signed
-/auth.v1.PolicyService/UpdateSubaccountPolicy	signed
-/auth.v1.ProfileService/ClaimGeneratedUsername	signed
-/auth.v1.ProfileService/GenerateUsernameOptions	signed
+/auth.v1.PolicyService/SetApiKeyPolicy	admin
+/auth.v1.PolicyService/SetSubaccountPolicy	admin
+/auth.v1.PolicyService/UpdateApiPolicy	session
+/auth.v1.PolicyService/UpdateSubaccountPolicy	admin
+/auth.v1.ProfileService/ClaimGeneratedUsername	session
+/auth.v1.ProfileService/GenerateUsernameOptions	session
 /auth.v1.ProfileService/GetProfile	signed
 /auth.v1.ProfileService/GetUsernameHistory	signed
-/auth.v1.ProfileService/UpdateProfile	signed
+/auth.v1.ProfileService/UpdateProfile	session
 /auth.v1.ResolveService/ResolveAccount	signed
-/auth.v1.SocialVerificationService/ConfirmSocialVerification	signed
+/auth.v1.SocialVerificationService/ConfirmSocialVerification	session
 /auth.v1.SocialVerificationService/GetSocialVerification	signed
-/auth.v1.SocialVerificationService/SocialVerificationReady	signed
-/auth.v1.SocialVerificationService/StartSocialVerification	signed
-/auth.v1.SocialVerificationService/UnlinkSocialAccount	signed
+/auth.v1.SocialVerificationService/SocialVerificationReady	session
+/auth.v1.SocialVerificationService/StartSocialVerification	session
+/auth.v1.SocialVerificationService/UnlinkSocialAccount	session
 /auth.v1.SubaccountRoleService/GetEffectiveSubaccountPermissions	signed
 /auth.v1.SubaccountRoleService/ListSubaccountRoles	public
-/auth.v1.SubaccountService/CreateSubaccountChallenge	signed
-/auth.v1.SubaccountService/CreateSubaccount	signed
-/auth.v1.SubaccountService/InviteSubaccountMember	signed
+/auth.v1.SubaccountService/CreateSubaccount	session
+/auth.v1.SubaccountService/CreateSubaccountChallenge	session
+/auth.v1.SubaccountService/InviteSubaccountMember	session
 /auth.v1.SubaccountService/ListSubaccountInvites	signed
 /auth.v1.SubaccountService/ListSubaccountMembers	signed
 /auth.v1.SubaccountService/ListSubaccounts	signed
-/auth.v1.SubaccountService/RemoveSubaccountMember	signed
-/auth.v1.SubaccountService/RespondSubaccountInvite	signed
-/auth.v1.SubaccountService/SetSubaccountMemberMFARequirement	signed
-/auth.v1.SubaccountService/UpdateSubaccountMemberRole	signed
-/auth.v1.SubaccountService/UpdateSubaccount	signed
+/auth.v1.SubaccountService/RemoveSubaccountMember	session
+/auth.v1.SubaccountService/RespondSubaccountInvite	session
+/auth.v1.SubaccountService/SetSubaccountMemberMFARequirement	session
+/auth.v1.SubaccountService/UpdateSubaccount	session
+/auth.v1.SubaccountService/UpdateSubaccountMemberRole	session
 /auth.v1.SubaccountViewService/GetSubaccount	signed
 /auth.v1.SubaccountViewService/ListSubaccountActivity	signed
 /chain.analytics.v1.ChainAnalyticsService/GetUnifiedAssetBalances	public
-/chain.analytics.v1.ChainAnalyticsService/GetZippedAssetSupplyGroup	public
 /chain.analytics.v1.ChainAnalyticsService/GetZippedAssetSupply	public
+/chain.analytics.v1.ChainAnalyticsService/GetZippedAssetSupplyGroup	public
 /chain.deposit.v1.DepositAddressService/CreateDepositAddress	signed
 /chain.deposit.v1.DepositAddressService/ListDepositAddresses	signed
-/chain.guard.v1.GuardSignerService/BatchSignProtectedActions	signed
-/chain.guard.v1.GuardSignerService/CreateGuardSignerWallet	signed
-/chain.guard.v1.GuardSignerService/ExportGuardSignerWallet	signed
+/chain.guard.v1.GuardSignerService/BatchSignProtectedActions	session
+/chain.guard.v1.GuardSignerService/CreateGuardSignerWallet	session
+/chain.guard.v1.GuardSignerService/ExportGuardSignerWallet	session
 /chain.guard.v1.GuardSignerService/GetGuardSignerStatus	signed
-/chain.guard.v1.GuardSignerService/RotateGuardSignerWallet	signed
-/chain.guard.v1.GuardSignerService/SignProtectedAction	signed
+/chain.guard.v1.GuardSignerService/RotateGuardSignerWallet	session
+/chain.guard.v1.GuardSignerService/SignProtectedAction	session
 /chain.lifecycle.v1.LifecycleReadService/GetAccountFlow	signed
 /chain.lifecycle.v1.LifecycleReadService/GetFlowById	public
 /chain.lifecycle.v1.LifecycleReadService/ListAccountFlows	signed
-/chain.lifecycle.v1.LifecycleReadService/ListFlowsByTx	public
 /chain.lifecycle.v1.LifecycleReadService/ListFlows	public
+/chain.lifecycle.v1.LifecycleReadService/ListFlowsByTx	public
 /chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRule	signed
 /chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRuns	signed
 /chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRun	signed
-/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRuleEnabled	signed
-/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRule	signed
+/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRule	session
+/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRuleEnabled	session
 /chain.withdraw.v1.WithdrawService/CreateTradingWithdraw	signed
-/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatch	signed
-/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw	signed
+/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatch	session
+/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw	session
 /chain.withdraw.v1.WithdrawService/GetWalletBalances	signed
 /chain.withdraw.v1.WithdrawService/ValidateWithdrawDestination	signed
 /chain.zipper.v1.ZipperService/GetDepositWithdrawConfig	public
@@ -167,8 +183,8 @@ procedure	access
 /ledger.read.v1.StatementExportService/GetStatementExportDownloadUrl	signed
 /ledger.read.v1.StatementExportService/ListStatementExports	signed
 /marketdata.v1.HeatmapService/GetOrderbookHeatmap	public
-/marketdata.v1.MarketDataService/GetCandlesColumns	public
 /marketdata.v1.MarketDataService/GetCandles	public
+/marketdata.v1.MarketDataService/GetCandlesColumns	public
 /marketdata.v1.MarketDataService/GetIndexPriceCandles	public
 /marketdata.v1.MarketDataService/GetPriceBand	public
 /marketdata.v1.MarketDataService/GetSpotConfig	public
@@ -178,18 +194,18 @@ procedure	access
 /marketoverview.v1.MarketOverviewService/GetCurrencyConversionRates	public
 /marketoverview.v1.MarketOverviewService/GetSpotVolumeHistory	public
 /marketoverview.v1.MarketOverviewService/ListMarketOverview	public
-/notifications.v1.NotificationService/GetNotificationCounts	signed
 /notifications.v1.NotificationService/GetNotification	signed
+/notifications.v1.NotificationService/GetNotificationCounts	signed
 /notifications.v1.NotificationService/ListNotifications	signed
-/notifications.v1.NotificationService/MarkAllNotificationsRead	signed
-/notifications.v1.NotificationService/MarkNotificationsRead	signed
-/notifications.v1.NotificationService/MarkNotificationsUnread	signed
+/notifications.v1.NotificationService/MarkAllNotificationsRead	session
+/notifications.v1.NotificationService/MarkNotificationsRead	session
+/notifications.v1.NotificationService/MarkNotificationsUnread	session
 /orderbook.v1.OrderbookService/GetOrderBook	public
 /orders.v1.OrdersReadService/GetBatchReplaceStatus	signed
 /orders.v1.OrdersReadService/GetModifyOrderResult	signed
 /orders.v1.OrdersReadService/GetOpenOrders	signed
-/orders.v1.OrdersReadService/GetOrderHistory	signed
 /orders.v1.OrdersReadService/GetOrder	signed
+/orders.v1.OrdersReadService/GetOrderHistory	signed
 /orders.v1.OrdersReadService/GetUserTrades	signed
 /orders.v1.OrdersService/BatchCancelOrders	signed
 /orders.v1.OrdersService/BatchCreateOrders	signed
@@ -205,13 +221,13 @@ procedure	access
 /pnl.v1.ProfitAndLossService/ListDailyProfitAndLoss	signed
 /ratelimit.v1.RateLimitService/GetRateLimitConfig	public
 /ratelimit.v1.RateLimitService/GetTradingRateLimits	signed
-/rewards.v1.RewardCampaignService/AcknowledgeMyRewardAward	signed
+/rewards.v1.RewardCampaignService/AcknowledgeMyRewardAward	session
 /rewards.v1.RewardCampaignService/ListMyRewardAwards	signed
-/rewards.v1.RewardCampaignService/SetMyRewardDestination	signed
-/strategies.v1.StrategiesService/AddBotFunds	signed
+/rewards.v1.RewardCampaignService/SetMyRewardDestination	session
+/strategies.v1.StrategiesService/AddBotFunds	session
 /strategies.v1.StrategiesService/CreateStrategy	signed
 /strategies.v1.StrategiesService/DeleteStrategy	signed
-/strategies.v1.StrategiesService/DeployBot	signed
+/strategies.v1.StrategiesService/DeployBot	session
 /strategies.v1.StrategiesService/ExplainStrategy	signed
 /strategies.v1.StrategiesService/ForkStrategy	signed
 /strategies.v1.StrategiesService/GetBacktest	signed
@@ -240,9 +256,9 @@ procedure	access
 /strategies.v1.StrategiesService/ListStrategyRevisions	signed
 /strategies.v1.StrategiesService/ListStrategyTemplates	public
 /strategies.v1.StrategiesService/ProposeDeploy	signed
-/strategies.v1.StrategiesService/PublishStrategyVersion	signed
+/strategies.v1.StrategiesService/PublishStrategyVersion	session
 /strategies.v1.StrategiesService/RenameStrategy	signed
-/strategies.v1.StrategiesService/ReportCommunityStrategy	signed
+/strategies.v1.StrategiesService/ReportCommunityStrategy	session
 /strategies.v1.StrategiesService/ResumeBot	signed
 /strategies.v1.StrategiesService/ReturnBotFunds	signed
 /strategies.v1.StrategiesService/RunScenarios	signed
@@ -250,52 +266,52 @@ procedure	access
 /strategies.v1.StrategiesService/SaveStrategyNotes	signed
 /strategies.v1.StrategiesService/StartBacktest	signed
 /strategies.v1.StrategiesService/StopBot	signed
-/strategies.v1.StrategiesService/UnpublishStrategy	signed
-/swap.quickswap.v1.QuickSwapBrokerService/CreateAffiliateVault	signed
-/swap.quickswap.v1.QuickSwapBrokerService/CreateKey	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetBroker	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetBrokerStats	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetFeeTotals	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetPayout	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetQuickSwap	signed
-/swap.quickswap.v1.QuickSwapBrokerService/GetVault	signed
-/swap.quickswap.v1.QuickSwapBrokerService/InviteMember	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListKeys	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListMembers	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListMyBrokers	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListPayouts	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListQuickSwaps	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListUpcomingPayouts	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaultAllowlistChanges	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaultAllowlist	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaultBalances	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaultLedger	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaultPayoutRules	signed
-/swap.quickswap.v1.QuickSwapBrokerService/ListVaults	signed
-/swap.quickswap.v1.QuickSwapBrokerService/RemoveMember	signed
-/swap.quickswap.v1.QuickSwapBrokerService/RequestVaultAllowlistChange	signed
-/swap.quickswap.v1.QuickSwapBrokerService/RespondToInvite	signed
-/swap.quickswap.v1.QuickSwapBrokerService/RevokeKey	signed
-/swap.quickswap.v1.QuickSwapBrokerService/RotateKey	signed
-/swap.quickswap.v1.QuickSwapBrokerService/SetMemberRole	signed
-/swap.quickswap.v1.QuickSwapBrokerService/SetVaultStatus	signed
-/swap.quickswap.v1.QuickSwapBrokerService/TransferOwnership	signed
+/strategies.v1.StrategiesService/UnpublishStrategy	session
+/swap.quickswap.v1.QuickSwapBrokerService/CreateAffiliateVault	broker
+/swap.quickswap.v1.QuickSwapBrokerService/CreateKey	session
+/swap.quickswap.v1.QuickSwapBrokerService/GetBroker	broker
+/swap.quickswap.v1.QuickSwapBrokerService/GetBrokerStats	broker
+/swap.quickswap.v1.QuickSwapBrokerService/GetFeeTotals	broker
+/swap.quickswap.v1.QuickSwapBrokerService/GetPayout	broker
+/swap.quickswap.v1.QuickSwapBrokerService/GetQuickSwap	broker
+/swap.quickswap.v1.QuickSwapBrokerService/GetVault	broker
+/swap.quickswap.v1.QuickSwapBrokerService/InviteMember	session
+/swap.quickswap.v1.QuickSwapBrokerService/ListBrokerActivity	session
+/swap.quickswap.v1.QuickSwapBrokerService/ListKeys	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListMembers	session
+/swap.quickswap.v1.QuickSwapBrokerService/ListMyBrokers	session
+/swap.quickswap.v1.QuickSwapBrokerService/ListPayouts	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListQuickSwaps	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListUpcomingPayouts	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaultAllowlist	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaultAllowlistChanges	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaultBalances	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaultLedger	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaultPayoutRules	broker
+/swap.quickswap.v1.QuickSwapBrokerService/ListVaults	broker
+/swap.quickswap.v1.QuickSwapBrokerService/RemoveMember	session
+/swap.quickswap.v1.QuickSwapBrokerService/RequestVaultAllowlistChange	session
+/swap.quickswap.v1.QuickSwapBrokerService/RespondToInvite	session
+/swap.quickswap.v1.QuickSwapBrokerService/RevokeKey	session
+/swap.quickswap.v1.QuickSwapBrokerService/RotateKey	broker
+/swap.quickswap.v1.QuickSwapBrokerService/SetMemberRole	session
+/swap.quickswap.v1.QuickSwapBrokerService/SetVaultStatus	broker
+/swap.quickswap.v1.QuickSwapBrokerService/TransferOwnership	session
 /swap.quickswap.v1.QuickSwapExplorerService/GetCompletedQuickSwap	public
 /swap.quickswap.v1.QuickSwapExplorerService/GetQuickSwapStats	public
 /swap.quickswap.v1.QuickSwapExplorerService/ListCompletedQuickSwaps	public
-/swap.quickswap.v1.QuickSwapReferralService/CheckReferralCode	signed
-/swap.quickswap.v1.QuickSwapReferralService/EnrollReferralPartner	signed
-/swap.quickswap.v1.QuickSwapReferralService/GetReferralPartner	signed
-/swap.quickswap.v1.QuickSwapReferralService/GetReferralStats	signed
-/swap.quickswap.v1.QuickSwapReferralService/GetReferredQuickSwap	signed
-/swap.quickswap.v1.QuickSwapReferralService/ListReferralLedger	signed
-/swap.quickswap.v1.QuickSwapReferralService/ListReferredQuickSwaps	signed
-/swap.quickswap.v1.QuickSwapReferralService/SetReferralCode	signed
-/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication	signed
-/swap.quickswap.v1.QuickSwapService/CreateQuickSwap	signed
-/swap.quickswap.v1.QuickSwapService/GetQuickSwap	signed
-/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap	signed
+/swap.quickswap.v1.QuickSwapReferralService/CheckReferralCode	session
+/swap.quickswap.v1.QuickSwapReferralService/EnrollReferralPartner	session
+/swap.quickswap.v1.QuickSwapReferralService/GetReferralPartner	session
+/swap.quickswap.v1.QuickSwapReferralService/GetReferralStats	session
+/swap.quickswap.v1.QuickSwapReferralService/GetReferredQuickSwap	session
+/swap.quickswap.v1.QuickSwapReferralService/ListReferralLedger	session
+/swap.quickswap.v1.QuickSwapReferralService/ListReferredQuickSwaps	session
+/swap.quickswap.v1.QuickSwapReferralService/SetReferralCode	session
+/swap.quickswap.v1.QuickSwapReferralService/SubmitPartnershipApplication	session
+/swap.quickswap.v1.QuickSwapService/CreateQuickSwap	broker
+/swap.quickswap.v1.QuickSwapService/GetQuickSwap	broker
+/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap	broker
 /swap.v1.SwapService/CancelSwap	signed
 /swap.v1.SwapService/CreateSwap	signed
 /swap.v1.SwapService/GetSwap	signed
@@ -313,7 +329,7 @@ procedure	access
 /transfer.v1.InternalTransferService/AbandonInternalTransferBatch	signed
 /transfer.v1.InternalTransferService/BatchCreateInternalTransfers	signed
 /transfer.v1.InternalTransferService/CreateInternalTransfer	signed
-/transfer.v1.InternalTransferService/GetInternalTransfer	signed
+/transfer.v1.InternalTransferService/GetInternalTransfer	session
 /transfer.v1.InternalTransferService/GetInternalTransferBatch	signed
 /triggers.v1.TriggersService/BatchCancelTriggers	signed
 /triggers.v1.TriggersService/CancelAllTriggers	signed

@@ -4,26 +4,36 @@
 The table lists every RPC the generated Connect clients send (src/gen/connect)
 with how a client authenticates it, read from the contract's method options:
 ``(polyester.api.public)`` and ``(polyester.api.authentication_methods)``.
+It is derived from ``testdata/public.pb``, a copy of the published contract's
+public FileDescriptorSet (``descriptor/public.pb`` of polyester-proto), the one
+``manifest.json`` pins by ``publicDescriptorSha256``.
 
 Usage:
-  python3 scripts/gen_rpc_auth.py --descriptor public.binpb          # write
-  python3 scripts/gen_rpc_auth.py --descriptor public.binpb --check  # compare
+  python3 scripts/gen_rpc_auth.py --check
+      Fails when testdata/public.pb is not the descriptor manifest.json pins,
+      or when the table differs from it. CI runs this.
+  python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb
+      After a contract update: copies the descriptor manifest.json pins into
+      testdata/public.pb and rewrites the table from it.
 
-``--descriptor`` is the contract's public FileDescriptorSet (binary), the
-one the SDK is generated from, such as the output of ``buf build -o``. Run it
-whenever the contract changes. Standard library only.
+Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLE = ROOT / "testdata" / "rpc_auth.tsv"
-CONNECT = ROOT / "src" / "gen" / "connect"
+# Paths relative to the repository root.
+TABLE = Path("testdata/rpc_auth.tsv")
+DESCRIPTOR = Path("testdata/public.pb")
+MANIFEST = Path("manifest.json")
+CONNECT = Path("src/gen/connect")
 
 # google.protobuf.MethodOptions extensions in polyester/api/options.proto.
 PUBLIC_FIELD = 50001
@@ -43,15 +53,22 @@ HEADER = """\
 # session or an API key).
 # - `public`: marked public. The SDK sends it unsigned, and a client without
 #   an API key can call it.
-# - `signed`: an API key is accepted. The SDK signs the ones it wraps with the
-#   API key and refuses them without one before sending.
-# - `admin`: a session or an admin API key, never another API key.
-# - `broker`: a broker API key (with or without a session), never an account's
-#   API key.
-# - `session`: a session only; the API refuses every API key.
-# Every class but `public` needs credentials, and the SDK sends it signed.
-# The list follows the contract this SDK is built on (`manifest.json`):
-# regenerate it with `python3 scripts/gen_rpc_auth.py --descriptor <set>`.
+# - `signed`: an account API key is accepted. The SDK signs the ones it wraps
+#   with the API key and refuses them without one before sending.
+# - `session`: a session only. The API refuses every API key, and the SDK,
+#   which authenticates only with an account API key, refuses each one
+#   before sending (`Error::SessionRequired`); `src/transport/session_only.rs`
+#   lists them.
+# - `admin`: a session, or an admin API key of the main account; the API
+#   refuses every other API key. The SDK signs it with its API key.
+# - `broker`: a QuickSwap broker key (some also accept a session), sent as a
+#   bearer token. The API refuses every account API key.
+# Every class but `public` needs credentials, and the SDK signs every one but
+# `session` with its API key.
+# The table is derived from `testdata/public.pb`, the descriptor
+# `manifest.json` pins; `python3 scripts/gen_rpc_auth.py --check` fails when
+# either is stale. After a contract update, rewrite both with
+# `python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb`.
 # Guard tests read the generated Connect clients and the service wrappers:
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
@@ -176,10 +193,10 @@ def access_class(procedure: str, public: bool, methods: frozenset[int] | None) -
     raise DescriptorError(f"{procedure}: no class for authentication methods {sorted(accepted)}")
 
 
-def generated_procedures(connect: Path = CONNECT) -> set[str]:
+def generated_procedures(root: Path) -> set[str]:
     """The procedures the generated Connect clients send."""
     out: set[str] = set()
-    for path in sorted(connect.glob("*.rs")):
+    for path in sorted((root / CONNECT).glob("*.rs")):
         out.update(re.findall(r"Sends a request to (/[\w.]+/\w+)\.", path.read_text()))
     return out
 
@@ -192,25 +209,88 @@ def render(access: dict[str, str], procedures: set[str]) -> str:
     return HEADER + rows
 
 
+def pinned_sha256(root: Path) -> str:
+    """The public descriptor's SHA-256 that manifest.json pins."""
+    sha = json.loads((root / MANIFEST).read_text()).get("publicDescriptorSha256")
+    if not sha:
+        raise DescriptorError(f"{MANIFEST} pins no publicDescriptorSha256")
+    return sha
+
+
+def _rows(table: str) -> dict[str, str]:
+    return dict(line.split("\t", 1) for line in table.splitlines() if line.startswith("/"))
+
+
+def check(root: Path) -> list[str]:
+    """What keeps the table from matching the contract manifest.json pins;
+    empty when it matches."""
+    descriptor = root / DESCRIPTOR
+    if not descriptor.is_file():
+        return [f"{DESCRIPTOR} is missing: copy the contract's descriptor/public.pb there"]
+    data = descriptor.read_bytes()
+    pinned = pinned_sha256(root)
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != pinned:
+        return [
+            f"{DESCRIPTOR} has SHA-256 {actual}, but {MANIFEST} pins {pinned}: "
+            "the contract changed; rerun with --descriptor <polyester-proto>/descriptor/public.pb"
+        ]
+    want = render(contract_access(data), generated_procedures(root))
+    have = (root / TABLE).read_text() if (root / TABLE).is_file() else ""
+    if have == want:
+        return []
+    listed, contract = _rows(have), _rows(want)
+    problems = []
+    for procedure in sorted(listed.keys() | contract.keys()):
+        old, new = listed.get(procedure), contract.get(procedure)
+        if old == new:
+            continue
+        if old is None:
+            problems.append(f"{procedure}: not listed, the contract says {new}")
+        elif new is None:
+            problems.append(f"{procedure}: listed {old}, not in the generated clients")
+        else:
+            problems.append(f"{procedure}: listed {old}, the contract says {new}")
+    return problems or [f"{TABLE} differs from the generated table outside its rows (header)"]
+
+
+def write(root: Path, source: Path) -> None:
+    """Vendor `source` as the contract's descriptor and rewrite the table from
+    it. Refuses a descriptor manifest.json does not pin."""
+    data = source.read_bytes()
+    pinned = pinned_sha256(root)
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != pinned:
+        raise DescriptorError(
+            f"{source} has SHA-256 {actual}, but {MANIFEST} pins {pinned}: "
+            "pass the descriptor this SDK is generated from"
+        )
+    table = render(contract_access(data), generated_procedures(root))
+    (root / DESCRIPTOR).write_bytes(data)
+    (root / TABLE).write_text(table)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--descriptor", required=True, type=Path)
-    parser.add_argument("--check", action="store_true", help="compare instead of writing")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="compare the table with the vendored contract")
+    mode.add_argument("--descriptor", type=Path, help="vendor this descriptor and rewrite the table")
     args = parser.parse_args(argv)
-    table = render(contract_access(args.descriptor.read_bytes()), generated_procedures())
-    if args.check:
-        current = TABLE.read_text()
-        if current != table:
-            old = dict(l.split("\t") for l in current.splitlines() if "\t" in l and l[0] == "/")
-            new = dict(l.split("\t") for l in table.splitlines() if "\t" in l and l[0] == "/")
-            for procedure in sorted(old.keys() | new.keys()):
-                if old.get(procedure) != new.get(procedure):
-                    print(f"{procedure}: {old.get(procedure)} -> {new.get(procedure)}", file=sys.stderr)
-            print(f"{TABLE.relative_to(ROOT)} is out of date with the descriptor", file=sys.stderr)
-            return 1
-        print(f"ok: {TABLE.relative_to(ROOT)} matches the descriptor")
-        return 0
-    TABLE.write_text(table)
+    try:
+        if args.descriptor is not None:
+            write(ROOT, args.descriptor)
+            print(f"wrote {DESCRIPTOR} and {TABLE}")
+            return 0
+        problems = check(ROOT)
+    except DescriptorError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        print(f"{TABLE} does not match the contract ({len(problems)} differences)", file=sys.stderr)
+        return 1
+    print(f"ok: {TABLE} matches the contract {MANIFEST} pins")
     return 0
 
 
