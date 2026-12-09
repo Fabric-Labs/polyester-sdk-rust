@@ -2841,13 +2841,18 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
 /// The HTTP answer behind `err`: its real status, as the transport recorded
 /// it, and the delay it asked for. `None` when the transport saw no answer.
 pub(crate) fn answer_meta(err: &ConnectError) -> Option<AnswerMeta> {
+    answer_status(err).map(|status| AnswerMeta {
+        status,
+        retry_after: retry_after_seconds(err),
+    })
+}
+
+/// The real status of the HTTP answer behind `err`, as the transport
+/// recorded it; `None` when the transport saw no answer.
+fn answer_status(err: &ConnectError) -> Option<u16> {
     err.response_headers()
         .get(crate::transport::ANSWER_STATUS_HEADER)
         .and_then(|value| value.to_str().ok()?.parse::<u16>().ok())
-        .map(|status| AnswerMeta {
-            status,
-            retry_after: retry_after_seconds(err),
-        })
 }
 
 /// The structured code a failed answer names: the first typed detail's code
@@ -3174,7 +3179,13 @@ pub fn map_connect_error(err: ConnectError) -> Error {
     // The status is the answer's own, recorded by the transport, never one
     // inferred from the error's code; an error the transport saw no answer
     // for, such as a refused connection, has none.
-    let answer = answer_meta(&err);
+    // The delay is read once, so the error's own and its answer's are the
+    // same: an HTTP-date `Retry-After` is counted from the wall clock.
+    let retry_after = retry_after_seconds(&err);
+    let answer = answer_status(&err).map(|status| AnswerMeta {
+        status,
+        retry_after,
+    });
     // The window a skew refusal states: an `auth.v1.AuthErrorDetail`'s
     // typed window, whichever path names the refusal (its detail code, or
     // the code in the message as the gateway answers it), or a REST
@@ -3223,7 +3234,7 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .as_str()
                 .map(str::to_owned)
         });
-    let mut mapped = map_connect_error_inner(err);
+    let mut mapped = map_connect_error_inner(err, retry_after);
     if let Error::TimestampSkew { window, .. } = &mut mapped
         && window.is_none()
     {
@@ -3296,7 +3307,9 @@ fn rate_limit_detail_from_json(value: &serde_json::Value) -> Option<RateLimitDet
     })
 }
 
-fn map_connect_error_inner(err: ConnectError) -> Error {
+/// [`map_connect_error`]'s reading of `err`, with the delay its answer asks
+/// for, `header_retry`, read once by the caller.
+fn map_connect_error_inner(err: ConnectError, header_retry: Option<f64>) -> Error {
     // A request validation refusal that a service also coded reads with the
     // service's code, as its detail names it. The service sends its detail
     // after the request's violations, and names none of its own unless it
@@ -3307,9 +3320,9 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
         || err.code != ErrorCode::InvalidArgument
         || !err.details.iter().any(is_coded_service_detail)
     {
-        return map_connect_answer(err);
+        return map_connect_answer(err, header_retry);
     }
-    match map_connect_answer(err) {
+    match map_connect_answer(err, header_retry) {
         // An unknown outcome and a final resource limit keep their reading.
         Error::Api {
             message,
@@ -3360,8 +3373,9 @@ fn is_coded_service_detail(detail: &ErrorDetail) -> bool {
 }
 
 /// [`map_connect_error`]'s reading of `err`, before a coded service detail
-/// takes the request's violations.
-fn map_connect_answer(err: ConnectError) -> Error {
+/// takes the request's violations, with the delay its answer asks for,
+/// `header_retry`.
+fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
     let problem_rate_limit = err
         .details
         .iter()
@@ -3376,7 +3390,6 @@ fn map_connect_answer(err: ConnectError) -> Error {
             message
         }
     };
-    let header_retry = retry_after_seconds(&err);
     let status = err.http_status().as_u16();
     let raw_message = err.message.as_deref().unwrap_or_default();
     let has_marker = |marker: &str| err.details.iter().any(|detail| detail.type_url == marker);
@@ -6030,6 +6043,41 @@ mod tests {
             }
         })
         .await;
+    }
+
+    /// A ConnectRPC error reads the wall clock once, for an HTTP-date
+    /// `Retry-After`: its own delay and its answer's are the same delay, on a
+    /// clock that moves on between two reads.
+    #[cfg(feature = "test-util")]
+    #[test]
+    fn connect_error_reads_the_wall_clock_once_for_a_date() {
+        let start = http_date_now();
+        let step = std::time::Duration::from_secs(1);
+        for in_trailers in [false, true] {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                crate::transport::ANSWER_STATUS_HEADER,
+                http::HeaderValue::from_static("429"),
+            );
+            let date = retry_after_headers(Some("Sun, 06 Dec 2026 15:11:30 GMT"));
+            let mut err = ConnectError::new(ErrorCode::ResourceExhausted, "slow down");
+            if in_trailers {
+                err = err.with_headers(headers).with_trailers(date);
+            } else {
+                headers.extend(date);
+                err = err.with_headers(headers);
+            }
+            let (mapped, next) =
+                crate::services::retry_clock::ticking::with(start, step, || map_connect_error(err));
+            assert!(matches!(mapped, Error::RateLimit { .. }), "{mapped:?}");
+            assert_eq!(mapped.retry_after(), Some(90.0), "trailers: {in_trailers}");
+            assert_eq!(
+                mapped.answer().map(|answer| answer.retry_after),
+                Some(Some(90.0)),
+                "trailers: {in_trailers}"
+            );
+            assert_eq!(next, start + step, "one read, trailers: {in_trailers}");
+        }
     }
 
     /// An HTTP answer read outside ConnectRPC (realtime token, WebSocket
