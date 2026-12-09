@@ -4426,6 +4426,61 @@ async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_
         }),
         Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
     );
+    // A TWAP's, ladder's or POV's strategy needs no pair either.
+    let strategy =
+        |trigger_type: CreateTriggerType, edit: &dyn Fn(&mut CreateTriggerParams)| -> Call<'_> {
+            let mut p = trigger(trigger_type, Buy, CreateOrderType::Limit);
+            p.symbol = UNLISTED.into();
+            p.limit_price = p.limit_price.as_ref().map(|_| free("100"));
+            p.ladder_price_min = p.ladder_price_min.as_ref().map(|_| free("90"));
+            p.ladder_price_max = p.ladder_price_max.as_ref().map(|_| free("100"));
+            edit(&mut p);
+            Box::pin(async move { done(t.create(p).await) })
+        };
+    add(
+        "triggers.create ladder of 1 level on an unlisted market",
+        strategy(CreateTriggerType::Ladder, &|p| p.ladder_levels = Some(1)),
+        Some(want(
+            "LADDER_LEVELS_INVALID",
+            "ladder_levels 1 is outside 2..=100",
+        )),
+    );
+    add(
+        "triggers.create ladder of 1 level with sub-account 0 on an unlisted market",
+        strategy(CreateTriggerType::Ladder, &|p| {
+            p.ladder_levels = Some(1);
+            p.subaccount_id = zero;
+        }),
+        Some(want(
+            "LADDER_LEVELS_INVALID",
+            "ladder_levels 1 is outside 2..=100",
+        )),
+    );
+    add(
+        "triggers.create twap limit price of 0 on an unlisted market",
+        strategy(CreateTriggerType::Twap, &|p| {
+            p.limit_price = Some(free("0"))
+        }),
+        Some(want("BAD_PRICE", "limit_price must be positive")),
+    );
+    add(
+        "triggers.create pov participation rate of 1 bp on an unlisted market",
+        strategy(CreateTriggerType::Pov, &|p| {
+            p.pov_participation_rate_bps = Some(1)
+        }),
+        Some(want(
+            "POV_RATE_INVALID",
+            "pov_participation_rate_bps 1 is outside 100..=5000",
+        )),
+    );
+    add(
+        "triggers.create pov limit price of 0 on an unlisted market",
+        strategy(CreateTriggerType::Pov, &|p| p.limit_price = Some(free("0"))),
+        Some(want(
+            "POV_LIMIT_PRICE_REQUIRED",
+            "limit_price must be positive",
+        )),
+    );
     // A mistake only the handler refuses waits for the pair.
     add(
         "triggers.create sell base fee on an unlisted market",

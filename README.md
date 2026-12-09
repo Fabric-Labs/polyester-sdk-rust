@@ -2793,10 +2793,10 @@ an earlier field's mistake and before a later field's and the sub-account. On
 a market the catalog does not list, every mistake of the schema that needs no
 pair answers at its field as on a listed one, before the market's refusal: a
 quantity of 0, the client trigger or list ID, a stop's trigger price and
-child, a trailing stop's distance, activation price and cap, and an OCO leg's
-trigger price and child. A TWAP's, ladder's or POV's trigger price source,
-which no field carries, is refused where its strategy is checked, after the
-market's refusal. A `mark` source, which the schema allows, is refused after
+child, a trailing stop's distance, activation price and cap, a TWAP's,
+ladder's or POV's strategy, and an OCO leg's trigger price and child. A
+TWAP's, ladder's or POV's trigger price source, which no field carries, is
+refused where its strategy is checked, after the market's refusal. A `mark` source, which the schema allows, is refused after
 the sub-account.
 
 A cancel of an order that has already ended, a repeat of the cancel that ended

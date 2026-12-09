@@ -934,186 +934,14 @@ impl TriggersService {
             CreateTriggerType::TrailingStop => trigger_intent::Strategy::TrailingStop(Box::new(
                 self.encode_trailing_strategy(params, side, source, held)?,
             )),
-            CreateTriggerType::Twap => {
-                let (duration_ms, slice_interval_ms) = twap_window(params)?;
-                let mut twap = TwapTrigger {
-                    side: side.into(),
-                    duration_ms,
-                    slice_interval_ms,
-                    ..Default::default()
-                };
-                twap.execution = Some(match params.order_type {
-                    CreateOrderType::Market => {
-                        let mut ioc = TwapMarketIoc::default();
-                        match (params.max_slippage_ticks, params.max_slippage_bps) {
-                            (Some(_), Some(_)) => {
-                                return Err(field_refusal(
-                                    codes::SLIPPAGE_BOUNDS_CONFLICT,
-                                    "twap market_ioc allows at most one of max_slippage_ticks or max_slippage_bps",
-                                ));
-                            }
-                            (Some(ticks), None) => {
-                                if ticks <= 0 {
-                                    return Err(field_refusal(
-                                        codes::SLIPPAGE_TICKS_INVALID,
-                                        "max_slippage_ticks must be positive",
-                                    ));
-                                }
-                                ioc.max_slippage =
-                                    Some(twap_market_ioc::MaxSlippage::MaxSlippageTicks(ticks));
-                            }
-                            (None, Some(bps)) => {
-                                // A slice that sells takes no 100% cap: it
-                                // would leave no positive price to sell at.
-                                let max = match params.side {
-                                    CreateSide::Sell => MAX_SELLING_SLIPPAGE_BPS,
-                                    CreateSide::Buy => MAX_BPS,
-                                };
-                                let checked = validate_bps_at_most(
-                                    "max_slippage_bps",
-                                    bps,
-                                    false,
-                                    max,
-                                    codes::SLIPPAGE_BPS_INVALID,
-                                );
-                                handler_within_range(held, bps, checked)?;
-                                ioc.max_slippage =
-                                    Some(twap_market_ioc::MaxSlippage::MaxSlippageBps(bps));
-                            }
-                            (None, None) => {}
-                        }
-                        twap_trigger::Execution::MarketIoc(Box::new(ioc))
-                    }
-                    CreateOrderType::Limit => {
-                        let price = params.limit_price.as_ref().ok_or_else(|| {
-                            field_refusal(codes::BAD_PRICE, "twap limit slices require limit_price")
-                        })?;
-                        twap_trigger::Execution::LimitGtc(Box::new(TwapLimitGtc {
-                            price_ticks: coded_price_ticks(
-                                price,
-                                Some(&params.symbol),
-                                "limit_price",
-                                false,
-                                codes::BAD_PRICE,
-                            )?,
-                            ..Default::default()
-                        }))
-                    }
-                });
-                trigger_intent::Strategy::Twap(Box::new(twap))
-            }
-            CreateTriggerType::Ladder => {
-                if let Some(dist) = params.ladder_distribution.as_deref() {
-                    let dist = dist.trim().to_ascii_lowercase();
-                    if !dist.is_empty() && dist != "linear" {
-                        return Err(Error::validation(
-                            "ladder_distribution must be linear: a ladder only supports linear distribution",
-                        ));
-                    }
-                }
-                let ladder_price = |price: Option<&crate::Price>, field: &str| {
-                    let price = price.ok_or_else(|| {
-                        field_refusal(
-                            codes::TRIGGER_PRICE_INVALID,
-                            format!("ladder requires {field}"),
-                        )
-                    })?;
-                    coded_price_ticks(
-                        price,
-                        Some(&params.symbol),
-                        field,
-                        false,
-                        codes::TRIGGER_PRICE_INVALID,
-                    )
-                };
-                let price_min_ticks =
-                    ladder_price(params.ladder_price_min.as_ref(), "ladder_price_min")?;
-                let price_max_ticks =
-                    ladder_price(params.ladder_price_max.as_ref(), "ladder_price_max")?;
-                let levels = params.ladder_levels.ok_or_else(|| {
-                    field_refusal(
-                        codes::LADDER_LEVELS_INVALID,
-                        "ladder_levels is required for a ladder",
-                    )
-                })?;
-                if !(LADDER_LEVELS_MIN..=LADDER_LEVELS_MAX).contains(&levels) {
-                    return Err(field_refusal(
-                        codes::LADDER_LEVELS_INVALID,
-                        format!(
-                            "ladder_levels {levels} is outside {LADDER_LEVELS_MIN}..={LADDER_LEVELS_MAX}"
-                        ),
-                    ));
-                }
-                if price_min_ticks <= 0 || price_max_ticks <= price_min_ticks {
-                    return Err(field_refusal(
-                        codes::TRIGGER_PRICE_INVALID,
-                        "ladder prices must be positive and max must exceed min",
-                    ));
-                }
-                let ladder = LadderTrigger {
-                    side: side.into(),
-                    post_only: params.post_only,
-                    price_min_ticks,
-                    price_max_ticks,
-                    levels,
-                    ..Default::default()
-                };
-                trigger_intent::Strategy::Ladder(Box::new(ladder))
-            }
+            CreateTriggerType::Twap => trigger_intent::Strategy::Twap(Box::new(
+                self.encode_twap_strategy(params, side, held)?,
+            )),
+            CreateTriggerType::Ladder => trigger_intent::Strategy::Ladder(Box::new(
+                Self::encode_ladder_strategy(params, side)?,
+            )),
             CreateTriggerType::Pov => {
-                let limit_price_ticks = params
-                    .limit_price
-                    .as_ref()
-                    .ok_or_else(|| {
-                        field_refusal(
-                            codes::POV_LIMIT_PRICE_REQUIRED,
-                            "a pov requires limit_price: the price its slices never trade beyond",
-                        )
-                    })
-                    .and_then(|price| {
-                        coded_price_ticks(
-                            price,
-                            Some(&params.symbol),
-                            "limit_price",
-                            false,
-                            codes::POV_LIMIT_PRICE_REQUIRED,
-                        )
-                    })?;
-                let rate = params.pov_participation_rate_bps.ok_or_else(|| {
-                    field_refusal(
-                        codes::POV_RATE_INVALID,
-                        "pov_participation_rate_bps is required for a pov",
-                    )
-                })?;
-                if !(POV_RATE_BPS_MIN..=POV_RATE_BPS_MAX).contains(&rate) {
-                    return Err(field_refusal(
-                        codes::POV_RATE_INVALID,
-                        format!(
-                            "pov_participation_rate_bps {rate} is outside {POV_RATE_BPS_MIN}..={POV_RATE_BPS_MAX}"
-                        ),
-                    ));
-                }
-                let duration_ms = params.pov_duration_ms.ok_or_else(|| {
-                    field_refusal(
-                        codes::POV_DURATION_INVALID,
-                        "pov_duration_ms is required for a pov",
-                    )
-                })?;
-                if !(POV_DURATION_MS_MIN..=POV_DURATION_MS_MAX).contains(&duration_ms) {
-                    return Err(field_refusal(
-                        codes::POV_DURATION_INVALID,
-                        format!(
-                            "pov_duration_ms {duration_ms} is outside {POV_DURATION_MS_MIN}..={POV_DURATION_MS_MAX}"
-                        ),
-                    ));
-                }
-                trigger_intent::Strategy::Pov(Box::new(PovTrigger {
-                    side: side.into(),
-                    limit_price_ticks,
-                    participation_rate_bps: rate,
-                    duration_ms,
-                    ..Default::default()
-                }))
+                trigger_intent::Strategy::Pov(Box::new(Self::encode_pov_strategy(params, side)?))
             }
         });
         let mut req = CreateTriggerRequest {
@@ -1124,14 +952,205 @@ impl TriggersService {
         Ok(req)
     }
 
-    /// Map flat (`order_type`, `time_in_force`, `limit_price`, `post_only`) params
-    /// onto a stop-loss / take-profit child execution variant.
+    /// A TWAP's strategy, its window checked with its shape: its execution
+    /// (a market slice's cap, a limit slice's price).
+    fn encode_twap_strategy(
+        &self,
+        params: &CreateTriggerParams,
+        side: Side,
+        held: &mut HeldRule,
+    ) -> Result<TwapTrigger> {
+        let (duration_ms, slice_interval_ms) = twap_window(params)?;
+        let mut twap = TwapTrigger {
+            side: side.into(),
+            duration_ms,
+            slice_interval_ms,
+            ..Default::default()
+        };
+        twap.execution = Some(match params.order_type {
+            CreateOrderType::Market => {
+                let mut ioc = TwapMarketIoc::default();
+                match (params.max_slippage_ticks, params.max_slippage_bps) {
+                    (Some(_), Some(_)) => {
+                        return Err(field_refusal(
+                            codes::SLIPPAGE_BOUNDS_CONFLICT,
+                            "twap market_ioc allows at most one of max_slippage_ticks or max_slippage_bps",
+                        ));
+                    }
+                    (Some(ticks), None) => {
+                        if ticks <= 0 {
+                            return Err(field_refusal(
+                                codes::SLIPPAGE_TICKS_INVALID,
+                                "max_slippage_ticks must be positive",
+                            ));
+                        }
+                        ioc.max_slippage =
+                            Some(twap_market_ioc::MaxSlippage::MaxSlippageTicks(ticks));
+                    }
+                    (None, Some(bps)) => {
+                        // A slice that sells takes no 100% cap: it
+                        // would leave no positive price to sell at.
+                        let max = match params.side {
+                            CreateSide::Sell => MAX_SELLING_SLIPPAGE_BPS,
+                            CreateSide::Buy => MAX_BPS,
+                        };
+                        let checked = validate_bps_at_most(
+                            "max_slippage_bps",
+                            bps,
+                            false,
+                            max,
+                            codes::SLIPPAGE_BPS_INVALID,
+                        );
+                        handler_within_range(held, bps, checked)?;
+                        ioc.max_slippage = Some(twap_market_ioc::MaxSlippage::MaxSlippageBps(bps));
+                    }
+                    (None, None) => {}
+                }
+                twap_trigger::Execution::MarketIoc(Box::new(ioc))
+            }
+            CreateOrderType::Limit => {
+                let price = params.limit_price.as_ref().ok_or_else(|| {
+                    field_refusal(codes::BAD_PRICE, "twap limit slices require limit_price")
+                })?;
+                twap_trigger::Execution::LimitGtc(Box::new(TwapLimitGtc {
+                    price_ticks: coded_price_ticks(
+                        price,
+                        Some(&params.symbol),
+                        "limit_price",
+                        false,
+                        codes::BAD_PRICE,
+                    )?,
+                    ..Default::default()
+                }))
+            }
+        });
+        Ok(twap)
+    }
+
+    /// A ladder's strategy: its distribution, its bounds and its levels.
+    fn encode_ladder_strategy(params: &CreateTriggerParams, side: Side) -> Result<LadderTrigger> {
+        if let Some(dist) = params.ladder_distribution.as_deref() {
+            let dist = dist.trim().to_ascii_lowercase();
+            if !dist.is_empty() && dist != "linear" {
+                return Err(Error::validation(
+                    "ladder_distribution must be linear: a ladder only supports linear distribution",
+                ));
+            }
+        }
+        let ladder_price = |price: Option<&crate::Price>, field: &str| {
+            let price = price.ok_or_else(|| {
+                field_refusal(
+                    codes::TRIGGER_PRICE_INVALID,
+                    format!("ladder requires {field}"),
+                )
+            })?;
+            coded_price_ticks(
+                price,
+                Some(&params.symbol),
+                field,
+                false,
+                codes::TRIGGER_PRICE_INVALID,
+            )
+        };
+        let price_min_ticks = ladder_price(params.ladder_price_min.as_ref(), "ladder_price_min")?;
+        let price_max_ticks = ladder_price(params.ladder_price_max.as_ref(), "ladder_price_max")?;
+        let levels = params.ladder_levels.ok_or_else(|| {
+            field_refusal(
+                codes::LADDER_LEVELS_INVALID,
+                "ladder_levels is required for a ladder",
+            )
+        })?;
+        if !(LADDER_LEVELS_MIN..=LADDER_LEVELS_MAX).contains(&levels) {
+            return Err(field_refusal(
+                codes::LADDER_LEVELS_INVALID,
+                format!(
+                    "ladder_levels {levels} is outside {LADDER_LEVELS_MIN}..={LADDER_LEVELS_MAX}"
+                ),
+            ));
+        }
+        if price_min_ticks <= 0 || price_max_ticks <= price_min_ticks {
+            return Err(field_refusal(
+                codes::TRIGGER_PRICE_INVALID,
+                "ladder prices must be positive and max must exceed min",
+            ));
+        }
+        let ladder = LadderTrigger {
+            side: side.into(),
+            post_only: params.post_only,
+            price_min_ticks,
+            price_max_ticks,
+            levels,
+            ..Default::default()
+        };
+        Ok(ladder)
+    }
+
+    /// A POV's strategy, its side, fee asset and STP mode checked with its
+    /// shape: its limit price, participation rate and duration.
+    fn encode_pov_strategy(params: &CreateTriggerParams, side: Side) -> Result<PovTrigger> {
+        let limit_price_ticks = params
+            .limit_price
+            .as_ref()
+            .ok_or_else(|| {
+                field_refusal(
+                    codes::POV_LIMIT_PRICE_REQUIRED,
+                    "a pov requires limit_price: the price its slices never trade beyond",
+                )
+            })
+            .and_then(|price| {
+                coded_price_ticks(
+                    price,
+                    Some(&params.symbol),
+                    "limit_price",
+                    false,
+                    codes::POV_LIMIT_PRICE_REQUIRED,
+                )
+            })?;
+        let rate = params.pov_participation_rate_bps.ok_or_else(|| {
+            field_refusal(
+                codes::POV_RATE_INVALID,
+                "pov_participation_rate_bps is required for a pov",
+            )
+        })?;
+        if !(POV_RATE_BPS_MIN..=POV_RATE_BPS_MAX).contains(&rate) {
+            return Err(field_refusal(
+                codes::POV_RATE_INVALID,
+                format!(
+                    "pov_participation_rate_bps {rate} is outside {POV_RATE_BPS_MIN}..={POV_RATE_BPS_MAX}"
+                ),
+            ));
+        }
+        let duration_ms = params.pov_duration_ms.ok_or_else(|| {
+            field_refusal(
+                codes::POV_DURATION_INVALID,
+                "pov_duration_ms is required for a pov",
+            )
+        })?;
+        if !(POV_DURATION_MS_MIN..=POV_DURATION_MS_MAX).contains(&duration_ms) {
+            return Err(field_refusal(
+                codes::POV_DURATION_INVALID,
+                format!(
+                    "pov_duration_ms {duration_ms} is outside {POV_DURATION_MS_MIN}..={POV_DURATION_MS_MAX}"
+                ),
+            ));
+        }
+        Ok(PovTrigger {
+            side: side.into(),
+            limit_price_ticks,
+            participation_rate_bps: rate,
+            duration_ms,
+            ..Default::default()
+        })
+    }
+
     /// Hold in `held`, at its field's place, the first mistake of a trigger
     /// create's schema that needs no pair and is not a label (those are held
     /// already): a quantity that is not positive (field 2), the client
-    /// trigger ID (5), then a stop-loss's, take-profit's or trailing stop's
-    /// strategy before its trigger price source (its trigger price and
-    /// child; its distance, activation price, cap and maximum price). Only
+    /// trigger ID (5), then its strategy: a stop-loss's, take-profit's or
+    /// trailing stop's before its trigger price source (its trigger price and
+    /// child; its distance, activation price, cap and maximum price), a
+    /// TWAP's execution, a ladder's bounds and levels, a POV's limit price,
+    /// rate and duration. Only
     /// a pair the catalog does not list needs this: with the pair, each is
     /// checked in its place. A mistake only the handler refuses is not one;
     /// the server refuses it after the pair lookup.
@@ -1159,7 +1178,11 @@ impl TriggersService {
             CreateTriggerType::TrailingStop => self
                 .encode_trailing_strategy(params, side, Ok(None), &mut handler)
                 .map(drop),
-            _ => Ok(()),
+            CreateTriggerType::Twap => self
+                .encode_twap_strategy(params, side, &mut handler)
+                .map(drop),
+            CreateTriggerType::Ladder => Self::encode_ladder_strategy(params, side).map(drop),
+            CreateTriggerType::Pov => Self::encode_pov_strategy(params, side).map(drop),
         };
         let _ = held.note((0, strategy_field(params.trigger_type), 1), strategy);
     }
@@ -1409,6 +1432,8 @@ impl TriggersService {
         Ok(trailing)
     }
 
+    /// Map flat (`order_type`, `time_in_force`, `limit_price`, `post_only`) params
+    /// onto a stop-loss / take-profit child execution variant.
     fn encode_conditional_child(
         &self,
         params: &CreateTriggerParams,
