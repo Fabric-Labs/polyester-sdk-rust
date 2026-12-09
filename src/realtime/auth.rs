@@ -168,6 +168,18 @@ pub(super) async fn signed_get(
         if !status.is_success() {
             failed_answer = Some(answer.clone());
         }
+        // A signed request is never redirected: the signature, key ID and
+        // timestamp would reach the target, and asking again gets the same
+        // redirect. It is refused for its status, its body unread, so a body
+        // cut short, too large or still arriving changes nothing; the
+        // refusal carries the answer's status and delay.
+        if status.is_redirection() {
+            return Err(Error::RedirectRefused {
+                context: label.to_owned(),
+                status: status.as_u16(),
+                answer: None,
+            });
+        }
         if content_length_exceeds_limit(resp.headers(), max_bytes) {
             return Err(Error::realtime(format!(
                 "{label}: response exceeds {max_bytes} bytes"
@@ -226,15 +238,6 @@ pub(super) async fn signed_get(
             status_code,
             &body,
         ));
-    }
-    // A signed request is never redirected: the signature, key ID and
-    // timestamp would reach the target. Asking again gets the same redirect.
-    if status.is_redirection() {
-        return refuse(Error::RedirectRefused {
-            context: label.to_owned(),
-            status: status_code,
-            answer: None,
-        });
     }
     if !status.is_success() {
         return refuse(Error::realtime(format!(
@@ -559,6 +562,126 @@ mod redirect_tests {
             }
         });
         (addr, requests, signed)
+    }
+
+    /// [`serve`], keeping each connection open after the answer, so a body
+    /// shorter than its length is still arriving at the request's deadline.
+    async fn serve_and_hold(answer: String) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let answer = answer.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16 * 1024];
+                    let _ = stream.read(&mut buf).await;
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                });
+            }
+        });
+        addr
+    }
+
+    /// A redirect is refused for its status, before its body is read: one cut
+    /// short, longer than the request takes, or still arriving at the deadline
+    /// is never read, and the refusal keeps the answer's status and
+    /// Retry-After. On the token request and the sub-account list alike.
+    #[tokio::test]
+    async fn a_redirect_is_refused_before_its_body_is_read() {
+        let (secret_hex, _) = crate::auth::generate_ed25519_keypair();
+        let creds = Credentials::new("ak_redirect_test", &secret_hex).unwrap();
+        let head = |length: usize| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nRetry-After: 7\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            )
+        };
+        let cut_short = format!("{}partial", head(100));
+        let token_oversized = head(MAX_TOKEN_RESPONSE_BYTES + 1);
+        let list_oversized = head(super::super::resubscribe::MAX_SUBACCOUNT_LIST_BYTES + 1);
+        let timeout = Duration::from_secs(1);
+        let token = |origin: String| {
+            let creds = creds.clone();
+            async move {
+                fetch_connection_token(&creds, &format!("http://{origin}"), timeout, false)
+                    .await
+                    .map(drop)
+            }
+        };
+        let list = |origin: String| {
+            let creds = creds.clone();
+            async move {
+                super::super::fetch_subaccount_list(
+                    creds,
+                    format!("http://{origin}"),
+                    timeout,
+                    false,
+                )
+                .await
+                .map(drop)
+            }
+        };
+        let mut failures = Vec::new();
+        for (name, answer, held, context) in [
+            (
+                "token, body cut short",
+                cut_short.clone(),
+                false,
+                "realtime connection token",
+            ),
+            (
+                "token, body over the limit",
+                token_oversized,
+                false,
+                "realtime connection token",
+            ),
+            (
+                "token, body arriving at the deadline",
+                cut_short.clone(),
+                true,
+                "realtime connection token",
+            ),
+            (
+                "sub-account list, body cut short",
+                cut_short.clone(),
+                false,
+                super::super::resubscribe::SUBACCOUNTS_LIST_LABEL,
+            ),
+            (
+                "sub-account list, body over the limit",
+                list_oversized,
+                false,
+                super::super::resubscribe::SUBACCOUNTS_LIST_LABEL,
+            ),
+            (
+                "sub-account list, body arriving at the deadline",
+                cut_short.clone(),
+                true,
+                super::super::resubscribe::SUBACCOUNTS_LIST_LABEL,
+            ),
+        ] {
+            let origin = if held {
+                serve_and_hold(answer).await
+            } else {
+                let answer = answer.clone();
+                serve(move |_| answer.clone()).await.0
+            };
+            let result = if name.starts_with("token") {
+                token(origin).await
+            } else {
+                list(origin).await
+            };
+            match result {
+                Err(Error::RedirectRefused {
+                    context: got,
+                    status: 302,
+                    answer: Some(answer),
+                }) if got == context && answer.status == 302 && answer.retry_after == Some(7.0) => {
+                }
+                other => failures.push(format!("{name}: {other:?}")),
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
     /// A signed token GET answered with any redirect status goes no further:
