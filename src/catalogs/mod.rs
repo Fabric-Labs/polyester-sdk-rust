@@ -405,8 +405,14 @@ fn build_spot_snapshot(value: Value) -> Result<SpotSnapshot> {
         // Optional catalog minima/tick/step fields are not checked here.
         // Venue admission owns those checks; zero-valued optional minima must
         // not block hydration of otherwise valid spot rows. The step is kept
-        // as given, for the opt-in `floor_quantity_for_symbol` to check.
-        if let Some(step) = field(m, "step_size", "stepSize") {
+        // as given, for the opt-in `floor_quantity_for_symbol` to check. A
+        // null `step_size` is absent, so `stepSize` is read, as the Go and
+        // Python SDKs read it.
+        let step = m
+            .get("step_size")
+            .filter(|step| !step.is_null())
+            .or_else(|| m.get("stepSize"));
+        if let Some(step) = step {
             snap.id_to_step_size.insert(symbol_id, step.clone());
         }
         id_to_symbol.insert(symbol_id, symbol.to_owned());

@@ -16,7 +16,11 @@ use serde_json::Value;
 /// [`Decimal`] (or `&Decimal`) or a `&`[`Quantity`] as it is. The variants
 /// are not named after those types, so the compiler's messages keep naming
 /// the types themselves as `Quantity` and `Decimal`.
+///
+/// It is non-exhaustive, so a later input type is not a breaking change: a
+/// `match` on it needs a wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum QuantityInput<'a> {
     /// A non-negative decimal string, such as `"123.45678912"`: digits with
     /// an optional `.` and fraction, surrounded by optional ASCII whitespace.
@@ -105,7 +109,9 @@ impl Exact {
         if self.is_zero() {
             return "0".to_owned();
         }
-        let digits = format!("{:0>width$}", self.digits, width = self.exp + 1);
+        // Padded by hand: a format width above 65,535 panics.
+        let zeros = (self.exp + 1).saturating_sub(self.digits.len());
+        let digits = "0".repeat(zeros) + &self.digits;
         let (whole, fraction) = digits.split_at(digits.len() - self.exp);
         let whole = whole.trim_start_matches('0');
         let whole = if whole.is_empty() { "0" } else { whole };

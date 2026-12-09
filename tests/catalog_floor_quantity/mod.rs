@@ -541,8 +541,16 @@ fn a_missing_step_is_refused() {
         "symbol_id": 7,
         "base_quantity_scale": 8,
     })]);
+    let both_null = catalogs(&[json!({
+        "symbol": "DOGE-USDT",
+        "symbol_id": 7,
+        "base_quantity_scale": 8,
+        "step_size": null,
+        "stepSize": null,
+    })]);
     for catalogs in [
         absent,
+        both_null,
         catalogs(&[pair("DOGE-USDT", 7, 8, Value::Null)]),
         catalogs(&[pair("DOGE-USDT", 7, 8, json!(""))]),
     ] {
@@ -552,6 +560,34 @@ fn a_missing_step_is_refused() {
             "{message}"
         );
     }
+}
+
+#[test]
+fn a_null_step_size_falls_back_to_step_size_in_camel_case() {
+    // As the Go and Python SDKs read it: a null `step_size` is absent.
+    let fallback = catalogs(&[json!({
+        "symbol": "X-Y",
+        "symbol_id": 1,
+        "base_quantity_scale": 2,
+        "step_size": null,
+        "stepSize": "0.25",
+    })]);
+    let result = fallback.floor_quantity_for_symbol("X-Y", "7.99").unwrap();
+    assert_eq!(result.format(None).unwrap(), "7.75");
+
+    // A `step_size` that is set wins, even an empty one.
+    let empty_snake = catalogs(&[json!({
+        "symbol": "X-Y",
+        "symbol_id": 1,
+        "base_quantity_scale": 2,
+        "step_size": "",
+        "stepSize": "0.25",
+    })]);
+    let message = refusal(empty_snake.floor_quantity_for_symbol("X-Y", "7.99"));
+    assert!(
+        message.contains("catalog step_size for \"X-Y\" is missing"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -620,6 +656,45 @@ fn a_step_larger_than_any_quantity_floors_to_zero() {
     let catalogs = catalogs_with_step(8, json!(step));
     let message = refusal(catalogs.floor_quantity_for_symbol("X-Y", "92233720368.54775807"));
     assert!(message.contains("floors to zero"), "{message}");
+}
+
+/// A value with this many fraction digits is past the widest padding a
+/// format string takes (65,535), so a message must not pad with one.
+const LONG_FRACTION: usize = 70_000;
+
+#[test]
+fn a_qty_with_a_very_long_fraction_floors_to_zero_with_a_shortened_message() {
+    let catalogs = catalogs(&[doge()]);
+    let qty = format!("0.{}1", "0".repeat(LONG_FRACTION));
+    let message = refusal(catalogs.floor_quantity_for_symbol("DOGE-USDT", qty.as_str()));
+    let shown = format!("0.{}", "0".repeat(62));
+    assert!(
+        message.contains(&format!(
+            "qty {shown}... ({} characters) floors to zero on DOGE-USDT's step_size 0.000001",
+            LONG_FRACTION + 3
+        )),
+        "{}",
+        &message[..message.len().min(300)]
+    );
+    assert!(message.len() < 300, "the message stays short");
+}
+
+#[test]
+fn a_step_with_a_very_long_fraction_is_refused_with_a_shortened_message() {
+    let step = format!("0.{}1", "0".repeat(LONG_FRACTION));
+    let catalogs = catalogs(&[pair("DOGE-USDT", 7, 8, json!(step))]);
+    let message = refusal(catalogs.floor_quantity_for_symbol("DOGE-USDT", "1"));
+    let shown = format!("0.{}", "0".repeat(62));
+    assert!(
+        message.contains(&format!(
+            "catalog step_size {shown}... ({} characters) for \"DOGE-USDT\" is not a whole \
+             number of base_quantity_scale 8 units",
+            LONG_FRACTION + 3
+        )),
+        "{}",
+        &message[..message.len().min(300)]
+    );
+    assert!(message.len() < 300, "the message stays short");
 }
 
 #[test]
