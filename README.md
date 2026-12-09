@@ -185,6 +185,21 @@ cargo test --lib
 Pin the Connect runtime: this crate depends on `connectrpc` / `buffa` **0.8.x**.
 Review upstream notes before upgrading.
 
+### TLS certificates
+
+Every TLS connection the SDK makes, to the API over HTTPS and to every
+`wss://` stream, verifies the server against the operating system's trust
+store, through
+[`rustls-platform-verifier`](https://crates.io/crates/rustls-platform-verifier):
+the system's certificate store on Windows and macOS, and the CA certificates
+installed on Linux (`SSL_CERT_FILE` and `SSL_CERT_DIR` replace them when set).
+The crate carries no root certificates of its own. A minimal container image
+must have CA certificates installed, for example the `ca-certificates`
+package; without any, `Client::new` for an `https://` API, and every `wss://`
+or HTTPS connection, fails with `Error::Transport` naming the trust store. A
+corporate or private certificate authority the operating system trusts is
+trusted by the SDK too.
+
 ## Devnet pre-releases
 
 Stable releases track testnet. While `CHANGELOG.md` has entries under
