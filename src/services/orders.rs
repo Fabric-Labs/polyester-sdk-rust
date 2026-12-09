@@ -1,5 +1,5 @@
 use super::ServiceContext;
-use super::batch_item::{TrailingAnsweredOnTheItem, order_intent_as_given, stp_mode};
+use super::batch_item::{LegsAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
@@ -2509,8 +2509,8 @@ impl OrdersService {
     }
 
     /// The new attached risk of batch replace `item` when its only mistakes
-    /// are trailing stop values the API answers on the item
-    /// ([`TrailingAnsweredOnTheItem`]): the policy with those values as
+    /// are leg values the API answers on the item
+    /// ([`LegsAnsweredOnTheItem`]): the policy with those values as
     /// given, so the item is sent and the API rejects it alone. `None`
     /// otherwise, when the risk is checked as usual.
     fn replacement_risk_answered_on_the_item(
@@ -2522,7 +2522,7 @@ impl OrdersService {
         if item.clear_attached_risk {
             return None;
         }
-        let (legs, checked) = TrailingAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
+        let (legs, checked) = LegsAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
         let mut scratch = HeldRule::default();
         let place = (Stage::Schema, (0, 0, 0));
         let mut policy = self

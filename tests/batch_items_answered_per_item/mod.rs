@@ -901,12 +901,12 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
     }
 }
 
-/// A batch replace item whose trailing stop has no distance, or a slippage
-/// cap of 10000 basis points, is sent as given: the API, which knows the
-/// order's side, rejects that item alone, and its rejection comes back as
-/// the API sent it.
+/// A batch replace item with a mark-price leg, or a trailing stop without a
+/// distance or with a slippage cap of 10000 basis points, is sent as given:
+/// the API rejects that item alone, with its code and no violation, and the
+/// other items go ahead. Its rejection comes back as the API sent it.
 #[tokio::test]
-async fn a_batch_replace_sends_a_trailing_stop_the_api_answers_on_the_item() {
+async fn a_batch_replace_sends_a_leg_the_api_answers_on_the_item() {
     let mut no_distance = trailing(TrailingDistance::Bps(100));
     no_distance.distance = None;
     let mut full_cap = trailing(TrailingDistance::Bps(100));
@@ -918,6 +918,74 @@ async fn a_batch_replace_sends_a_trailing_stop_the_api_answers_on_the_item() {
         ErrorCode,
     );
     let cases: Vec<Case> = vec![
+        (
+            "a stop_loss on the mark price",
+            AttachedRisk {
+                stop_loss: Some(
+                    RiskLeg::market(px("90"))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+            |r| {
+                matches!(r.stop_leg.as_ref(), Some(risk_policy::StopLeg::StopLoss(sl))
+                    if sl.trigger_price_source == TriggerPriceSource::MarkPrice
+                        && sl.trigger_price_ticks == 90_000_000_000)
+            },
+            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+        ),
+        (
+            "a take_profit on the mark price",
+            AttachedRisk {
+                take_profit: Some(
+                    RiskLeg::market(px("110"))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+            |r| {
+                r.take_profit.as_option().is_some_and(|tp| {
+                    tp.trigger_price_source == TriggerPriceSource::MarkPrice
+                        && tp.trigger_price_ticks == 110_000_000_000
+                })
+            },
+            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+        ),
+        (
+            "a trailing_stop on the mark price",
+            AttachedRisk {
+                trailing_stop: Some(
+                    trailing(TrailingDistance::Bps(100))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+            |r| {
+                matches!(r.stop_leg.as_ref(), Some(risk_policy::StopLeg::TrailingStop(ts))
+                    if ts.trigger_price_source == TriggerPriceSource::MarkPrice
+                        && ts.trailing_distance
+                            == Some(trailing_stop_policy::TrailingDistance::TrailingDistanceBps(100)))
+            },
+            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+        ),
+        (
+            "a trailing_stop on the mark price without a distance",
+            AttachedRisk {
+                trailing_stop: Some({
+                    let mut stop = trailing(TrailingDistance::Bps(100))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice);
+                    stop.distance = None;
+                    stop
+                }),
+                ..Default::default()
+            },
+            |r| {
+                matches!(r.stop_leg.as_ref(), Some(risk_policy::StopLeg::TrailingStop(ts))
+                    if ts.trigger_price_source == TriggerPriceSource::MarkPrice
+                        && ts.trailing_distance.is_none())
+            },
+            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+        ),
         (
             "a trailing_stop without a distance",
             AttachedRisk {
@@ -1030,7 +1098,7 @@ async fn a_batch_replace_sends_a_trailing_stop_the_api_answers_on_the_item() {
 
 /// Every other mistake of a batch replace item's attached risk is still
 /// refused before sending: a trailing slippage cap of 0 or over 10000 basis
-/// points, and a mark-price trigger.
+/// points, and a mark-price leg beside one of them.
 #[tokio::test]
 async fn a_batch_replace_still_refuses_its_other_risk_mistakes() {
     let capped = |bps: i32| {
@@ -1044,36 +1112,12 @@ async fn a_batch_replace_still_refuses_its_other_risk_mistakes() {
     let cases: Vec<(&str, AttachedRisk)> = vec![
         ("a trailing slippage cap of 0 bps", capped(0)),
         ("a trailing slippage cap of 10001 bps", capped(10_001)),
-        (
-            "a stop_loss on the mark price",
-            AttachedRisk {
-                stop_loss: Some(
-                    RiskLeg::market(px("90"))
-                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
-                ),
-                ..Default::default()
-            },
-        ),
-        (
-            "a take_profit on the mark price",
-            AttachedRisk {
-                take_profit: Some(
-                    RiskLeg::market(px("110"))
-                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
-                ),
-                ..Default::default()
-            },
-        ),
-        (
-            "a trailing_stop on the mark price",
-            AttachedRisk {
-                trailing_stop: Some(
-                    trailing(TrailingDistance::Bps(100))
-                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
-                ),
-                ..Default::default()
-            },
-        ),
+        ("a mark-price trailing_stop with a cap of 0 bps", {
+            let mut risk = capped(0);
+            let stop = risk.trailing_stop.as_mut().unwrap();
+            stop.trigger_price_source = Some(TriggerPriceSourceKind::MarkPrice);
+            risk
+        }),
     ];
     for (name, risk) in cases {
         let api = Api::start(

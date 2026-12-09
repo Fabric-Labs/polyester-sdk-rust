@@ -692,10 +692,10 @@ the catalog does not list, a `symbol_id` of 0 beside a symbol or with a
 quantity at a scale, and a value of 0 the wire reads as none, which the API
 would take as unset rather than refuse: an attached risk with no leg, a
 trailing stop's activation price or maximum of 0, a market reference price of
-0 and a display quantity of 0. A batch replace item's trailing stop without a
-distance, or with a `max_slippage` of exactly 10000 bps, is sent too: the API,
-which knows the order's side, answers it on the item. Its other refusals are
-unchanged.
+0 and a display quantity of 0. A batch replace item with a mark-price leg, or
+a trailing stop without a distance or with a `max_slippage` of exactly 10000
+bps, is sent too: the API rejects that item alone, with its code and no
+violation, and the other items go ahead. Its other refusals are unchanged.
 
 Create sizing is explicit: set exactly one of base `quantity`,
 `max_quote_debit_scaled` (a typed hard all-in quote-debit budget of a BUY) or
@@ -939,7 +939,8 @@ the Orders API and the trading WebSocket answer for the same value, as an
 `Error::Api` with that code and no violation, on `create`, `preview`,
 `modify` and `batch_replace` alike (a `batch_create` item's is sent, and the
 API rejects that item alone; a `batch_replace` item's trailing stop without a
-distance or with a 10000 bps cap is sent too): a take-profit or stop-loss
+distance or with a 10000 bps cap is sent too, for the API to reject that item
+alone): a take-profit or stop-loss
 `trigger_price` that is missing or not positive,
 `ERROR_CODE_TRIGGER_PRICE_INVALID`; its limit child's price that is missing or
 not positive, `ERROR_CODE_BAD_PRICE`; a trailing stop's distance that is
@@ -969,7 +970,8 @@ rejects an index-price leg or fails an index-price trigger with
 source or `TriggerPriceSourceKind::MarkPrice` leg fails locally with
 `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` (`Error::Api`, no violation), as
 does a trigger source label other than `last`, `index` or `mark`; a batch
-create item's leg is sent, and the API rejects that item alone. Order and
+create or batch replace item's leg is sent, and the API rejects that item
+alone with that code. Order and
 trigger reads report the source, so a read leg can be sent back unchanged.
 
 Stop-loss and take-profit triggers with a market child accept a slippage cap,

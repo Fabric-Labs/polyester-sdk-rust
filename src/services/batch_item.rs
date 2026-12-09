@@ -4,9 +4,9 @@
 //! is rejected alone, with the API's code and, when it names a field, the
 //! violation, and the other items are admitted. Such an item is sent as
 //! given, its mistake included, so the API names the mistake. A batch
-//! replace item's trailing stop without a distance, or with a slippage cap
-//! of 10000 basis points, is likewise sent as given: the API, which knows
-//! the order's side, answers it on the item. An item the wire cannot carry
+//! replace item with a mark-price leg, or a trailing stop without a
+//! distance or with a slippage cap of 10000 basis points, is likewise sent
+//! as given: the API answers it on the item. An item the wire cannot carry
 //! as given, or would carry as something else, is still refused before
 //! sending.
 
@@ -367,53 +367,102 @@ fn positive_price_as_given(price: &Price, symbol: Option<&str>) -> Option<i64> {
     price_as_given(price, symbol).filter(|ticks| *ticks > 0)
 }
 
-/// The trailing stop values of a batch replace item the API answers on the
-/// item, once it knows the order's side: no distance, and a slippage cap of
-/// 10000 basis points, which request validation takes.
+/// The attached-leg values of a batch replace item the API answers on the
+/// item: a mark-price trigger on any leg, which spot markets lack, and,
+/// once the API knows the order's side, a trailing stop without a distance
+/// or with a slippage cap of 10000 basis points, which request validation
+/// takes.
 #[derive(Debug, Default)]
-pub(super) struct TrailingAnsweredOnTheItem {
+pub(super) struct LegsAnsweredOnTheItem {
+    take_profit_mark: bool,
+    stop_loss_mark: bool,
+    trailing_mark: bool,
     trailing_without_distance: bool,
     full_slippage_cap: bool,
 }
 
 /// A stand-in distance for a trailing stop sent without one, so the rest of
-/// the policy is checked as usual; [`TrailingAnsweredOnTheItem::restore`] removes it.
+/// the policy is checked as usual; [`LegsAnsweredOnTheItem::restore`]
+/// removes it.
 const STAND_IN_DISTANCE: TrailingDistance = TrailingDistance::Ticks(1);
 /// The largest slippage cap the SDK takes, standing in for 10000.
 const STAND_IN_SLIPPAGE_BPS: i32 = 9_999;
 const FULL_SLIPPAGE_BPS: i32 = 10_000;
 
-impl TrailingAnsweredOnTheItem {
-    /// The values of `risk`'s trailing stop the API answers on the item, and
-    /// `risk` with each replaced by an accepted stand-in, to check the rest
-    /// of it as usual; `None` when it has none.
+impl LegsAnsweredOnTheItem {
+    /// The values of `risk` the API answers on the item, and `risk` with
+    /// each replaced by an accepted stand-in (the last price for a mark
+    /// price), to check the rest of it as usual; `None` when it has none.
     pub(super) fn of(risk: &AttachedRisk) -> Option<(Self, AttachedRisk)> {
+        let mark =
+            |kind: Option<TriggerPriceSourceKind>| kind == Some(TriggerPriceSourceKind::MarkPrice);
         let mut legs = Self::default();
         let mut checked = risk.clone();
-        let stop = checked.trailing_stop.as_mut()?;
-        if stop.distance.is_none() {
-            legs.trailing_without_distance = true;
-            stop.distance = Some(STAND_IN_DISTANCE);
+        if let Some(leg) = checked
+            .take_profit
+            .as_mut()
+            .filter(|leg| mark(leg.trigger_price_source))
+        {
+            legs.take_profit_mark = true;
+            leg.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
         }
-        if stop.max_slippage == Some(MaxSlippage::Bps(FULL_SLIPPAGE_BPS)) {
-            legs.full_slippage_cap = true;
-            stop.max_slippage = Some(MaxSlippage::Bps(STAND_IN_SLIPPAGE_BPS));
+        if let Some(leg) = checked
+            .stop_loss
+            .as_mut()
+            .filter(|leg| mark(leg.trigger_price_source))
+        {
+            legs.stop_loss_mark = true;
+            leg.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
         }
-        (legs.trailing_without_distance || legs.full_slippage_cap).then_some((legs, checked))
+        if let Some(stop) = checked.trailing_stop.as_mut() {
+            if mark(stop.trigger_price_source) {
+                legs.trailing_mark = true;
+                stop.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
+            }
+            if stop.distance.is_none() {
+                legs.trailing_without_distance = true;
+                stop.distance = Some(STAND_IN_DISTANCE);
+            }
+            if stop.max_slippage == Some(MaxSlippage::Bps(FULL_SLIPPAGE_BPS)) {
+                legs.full_slippage_cap = true;
+                stop.max_slippage = Some(MaxSlippage::Bps(STAND_IN_SLIPPAGE_BPS));
+            }
+        }
+        let any = legs.take_profit_mark
+            || legs.stop_loss_mark
+            || legs.trailing_mark
+            || legs.trailing_without_distance
+            || legs.full_slippage_cap;
+        any.then_some((legs, checked))
     }
 
     /// Put the values the API answers on the item back on `policy`, the
     /// stand-ins' policy, as given.
     pub(super) fn restore(&self, policy: &mut RiskPolicy) {
-        if let Some(risk_policy::StopLeg::TrailingStop(stop)) = policy.stop_leg.as_mut() {
-            if self.trailing_without_distance {
-                stop.trailing_distance = None;
+        let mark = || TriggerPriceSource::MarkPrice.into();
+        if self.take_profit_mark
+            && let Some(tp) = policy.take_profit.as_option_mut()
+        {
+            tp.trigger_price_source = mark();
+        }
+        match policy.stop_leg.as_mut() {
+            Some(risk_policy::StopLeg::StopLoss(sl)) if self.stop_loss_mark => {
+                sl.trigger_price_source = mark();
             }
-            if self.full_slippage_cap {
-                stop.max_slippage = Some(trailing_stop_policy::MaxSlippage::MaxSlippageBps(
-                    FULL_SLIPPAGE_BPS,
-                ));
+            Some(risk_policy::StopLeg::TrailingStop(stop)) => {
+                if self.trailing_mark {
+                    stop.trigger_price_source = mark();
+                }
+                if self.trailing_without_distance {
+                    stop.trailing_distance = None;
+                }
+                if self.full_slippage_cap {
+                    stop.max_slippage = Some(trailing_stop_policy::MaxSlippage::MaxSlippageBps(
+                        FULL_SLIPPAGE_BPS,
+                    ));
+                }
             }
+            _ => {}
         }
     }
 }

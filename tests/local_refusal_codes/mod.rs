@@ -898,18 +898,8 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         }),
         want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
-    add(
-        "batch_replace attached mark",
-        Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
-            item.new_attached_risk = Some(tp_mark());
-            done(
-                o.batch_replace(vec![item], PAIR, SubAccountScope::Default, None)
-                    .await,
-            )
-        }),
-        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
-    );
+    // A batch replace item's mark-price leg is sent: the API rejects that
+    // item alone (see batch_items_answered_per_item).
 
     // Cancel family.
     for timeout_sec in [5, 121] {
