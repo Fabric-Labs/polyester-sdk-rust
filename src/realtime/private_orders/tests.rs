@@ -110,6 +110,11 @@ impl Transport for FakeTransport {
         })
     }
 
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        // The order stream never resumes a subscription by the list.
+        Box::pin(async { Err(Error::realtime("list sub-accounts: not served here")) })
+    }
+
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let servers = self.0.servers.clone();
         let writes = self.0.writes.clone();
@@ -2237,4 +2242,54 @@ async fn orders_and_fills_carry_the_catalog_base_scale() {
         unscaled.is_empty(),
         "without the pair's scale: {unscaled:?}"
     );
+}
+
+/// A subscribe token refused without ending the stream, such as a 503 at
+/// capacity, is fetched again after the longer of the subscription's backoff
+/// and the answer's `Retry-After`, and never more than a day, as a refused
+/// connect waits.
+#[tokio::test(start_paused = true)]
+async fn a_refused_subscribe_token_waits_for_its_retry_after_up_to_a_day() {
+    let harness = Harness::new();
+    let seed = seed_drawing(0, LOWEST_FIRST_BACKOFF);
+    let day = Duration::from_secs(24 * 60 * 60);
+    let cases = [
+        ("30 s", refused(Some(30.0)), Duration::from_secs(30)),
+        (
+            "under the backoff",
+            refused(Some(0.1)),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        ("no Retry-After", refused(None), LOWEST_FIRST_BACKOFF),
+        (
+            "no answer",
+            Error::realtime("token service unavailable"),
+            LOWEST_FIRST_BACKOFF,
+        ),
+        ("two days", refused(Some(172_800.0)), day),
+        ("absurd", refused(Some(1e300)), day),
+    ];
+    for (name, err, want) in cases {
+        let (mut actor, mut rx) = actor_with_seed(&harness, seed);
+        let subscription = actor.subs[&ACCOUNT].id;
+        actor.pending.insert(
+            "r1".into(),
+            PendingRequest {
+                kind: RequestKind::Subscribe,
+                account: ACCOUNT,
+                subscription,
+            },
+        );
+        let now = Instant::now();
+        actor.on_internal(Internal::SubscribeToken {
+            conn: 7,
+            request: "r1".into(),
+            result: Err(err),
+        });
+        assert_eq!(actor.subs[&ACCOUNT].retry_at, Some(now + want), "{name}");
+        assert!(
+            matches!(rx.try_recv(), Ok(PrivateOrdersEvent::Error(_))),
+            "{name}: the refusal is reported"
+        );
+    }
 }

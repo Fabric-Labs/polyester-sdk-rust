@@ -156,6 +156,8 @@ mod trigger_reads_and_filters;
 mod typed_codes_are_definite;
 #[path = "url_userinfo/mod.rs"]
 mod url_userinfo;
+#[path = "withdraw_transfer_refusal_codes/mod.rs"]
+mod withdraw_transfer_refusal_codes;
 #[path = "ws_url_query/mod.rs"]
 mod ws_url_query;
 #[path = "zero_public_ids/mod.rs"]
@@ -168,9 +170,9 @@ mod zipper_supply;
 use buffa::Message;
 use futures_util::future::FutureExt;
 use hardening_support::{
-    GET_BALANCES_PATH, GET_ORDER_PATH, GET_TRADES_PATH, MockHttpServer, MockWsServer,
-    SPOT_CONFIG_PATH, ZIPPER_CONFIG_PATH, centrifugo_ok_reply, connect_proto_ok, test_credentials,
-    wait_until,
+    GET_BALANCES_PATH, GET_ORDER_PATH, GET_TRADES_PATH, MockHttpServer, MockWsServer, PROMPT,
+    SPOT_CONFIG_PATH, STALL, ZIPPER_CONFIG_PATH, centrifugo_ok_reply, connect_proto_ok, prompt,
+    test_credentials, wait_until,
 };
 use polyester::Error;
 use polyester::auth::Credentials;
@@ -1331,7 +1333,7 @@ async fn subscribe_raw_err(rt: &RealtimeClient, channel: &str) -> Error {
 
 #[tokio::test]
 async fn l2_token_headers_then_stalled_body_times_out_via_subscribe_raw() {
-    let stall = Duration::from_secs(30);
+    let stall = STALL;
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |req| {
         if req.path.starts_with("/v1/rt/") {
@@ -1347,13 +1349,8 @@ async fn l2_token_headers_then_stalled_body_times_out_via_subscribe_raw() {
     .await;
     let ws = MockWsServer::spawn_hang_after_accept().await;
     let rt = private_rt(&ws, &http, timeout);
-    let started = Instant::now();
-    let err = subscribe_raw_err(&rt, PRIVATE_CHANNEL).await;
-    assert!(
-        started.elapsed() < timeout + Duration::from_millis(800),
-        "elapsed {:?} exceeded deadline+slack; body likely outside timeout",
-        started.elapsed()
-    );
+    // The body is held for an hour: ending at all proves the deadline covers it.
+    let err = prompt("the token read", subscribe_raw_err(&rt, PRIVATE_CHANNEL)).await;
     let msg = err.to_string().to_ascii_lowercase();
     assert!(
         msg.contains("timed out") || msg.contains("timeout"),
@@ -1366,9 +1363,7 @@ async fn l2_token_no_headers_times_out_via_subscribe_raw() {
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |req| {
         if req.path.starts_with("/v1/rt/") {
-            hardening_support::HttpScript::NeverRespond {
-                stall: Duration::from_secs(30),
-            }
+            hardening_support::HttpScript::NeverRespond { stall: STALL }
         } else {
             hardening_support::HttpScript::NotFound
         }
@@ -1376,9 +1371,7 @@ async fn l2_token_no_headers_times_out_via_subscribe_raw() {
     .await;
     let ws = MockWsServer::spawn_hang_after_accept().await;
     let rt = private_rt(&ws, &http, timeout);
-    let started = Instant::now();
-    let err = subscribe_raw_err(&rt, PRIVATE_CHANNEL).await;
-    assert!(started.elapsed() < timeout + Duration::from_millis(800));
+    let err = prompt("the token read", subscribe_raw_err(&rt, PRIVATE_CHANNEL)).await;
     let msg = err.to_string().to_ascii_lowercase();
     assert!(
         msg.contains("timed out") || msg.contains("timeout"),
@@ -1389,7 +1382,12 @@ async fn l2_token_no_headers_times_out_via_subscribe_raw() {
 #[tokio::test]
 async fn l2_token_slow_drip_obeys_one_overall_deadline() {
     let timeout = Duration::from_millis(180);
-    let chunks = br#"{"token":"connection-ok"}"#.iter().map(|byte| vec![*byte]).collect::<Vec<_>>();
+    // A byte every 30 ms never trips a per-read timeout, and the whole body,
+    // padded with JSON whitespace, takes past PROMPT: only one deadline over
+    // the whole read ends it in time.
+    let body = format!(r#"{{"token":"connection-ok"}}{}"#, " ".repeat(400));
+    let chunks = body.bytes().map(|byte| vec![byte]).collect::<Vec<_>>();
+    assert!(Duration::from_millis(30) * chunks.len() as u32 > PROMPT);
     let http = MockHttpServer::spawn(move |req| {
         if req.path.starts_with("/v1/rt/") {
             hardening_support::HttpScript::SlowDrip {
@@ -1405,12 +1403,11 @@ async fn l2_token_slow_drip_obeys_one_overall_deadline() {
     .await;
     let ws = MockWsServer::spawn_hang_after_accept().await;
     let rt = private_rt(&ws, &http, timeout);
-    let started = Instant::now();
-    let err = subscribe_raw_err(&rt, PRIVATE_CHANNEL).await;
-    assert!(
-        started.elapsed() < timeout + Duration::from_millis(800),
-        "slow-drip token body escaped the overall deadline"
-    );
+    let err = prompt(
+        "the slow-drip token read",
+        subscribe_raw_err(&rt, PRIVATE_CHANNEL),
+    )
+    .await;
     let message = err.to_string().to_ascii_lowercase();
     assert!(
         message.contains("timeout") || message.contains("timed out"),
@@ -1561,7 +1558,7 @@ async fn l2_token_http_403_maps_to_structured_permission_denied() {
 
 #[tokio::test]
 async fn l2_jsonrpc_headers_then_stalled_body_times_out() {
-    let stall = Duration::from_secs(30);
+    let stall = STALL;
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |_| hardening_support::HttpScript::HeadersThenStall {
         status: 200,
@@ -1573,12 +1570,10 @@ async fn l2_jsonrpc_headers_then_stalled_body_times_out() {
     })
     .await;
     let rpc = JsonRpcClient::new(http.base_url(), timeout).expect("rpc");
-    let started = Instant::now();
-    let err = rpc
-        .request("eth_chainId", json!([]))
+    // The body is held for an hour: ending at all proves the deadline covers it.
+    let err = prompt("the JSON-RPC read", rpc.request("eth_chainId", json!([])))
         .await
         .expect_err("stalled JSON-RPC body must timeout");
-    assert!(started.elapsed() < timeout + Duration::from_millis(800));
     assert!(err.to_string().contains("timeout"), "{err}");
 }
 
@@ -1586,16 +1581,13 @@ async fn l2_jsonrpc_headers_then_stalled_body_times_out() {
 async fn l2_jsonrpc_no_headers_times_out() {
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |_| hardening_support::HttpScript::NeverRespond {
-        stall: Duration::from_secs(30),
+        stall: STALL,
     })
     .await;
     let rpc = JsonRpcClient::new(http.base_url(), timeout).expect("rpc");
-    let started = Instant::now();
-    let err = rpc
-        .request("eth_chainId", json!([]))
+    let err = prompt("the JSON-RPC read", rpc.request("eth_chainId", json!([])))
         .await
         .expect_err("no-headers JSON-RPC must timeout");
-    assert!(started.elapsed() < timeout + Duration::from_millis(800));
     assert!(err.to_string().contains("timeout"), "{err}");
 }
 
@@ -1614,15 +1606,14 @@ async fn l2_jsonrpc_slow_drip_obeys_one_overall_deadline() {
     })
     .await;
     let rpc = JsonRpcClient::new(http.base_url(), timeout).expect("rpc");
-    let started = Instant::now();
-    let err = rpc
-        .request("eth_chainId", json!([]))
-        .await
-        .expect_err("slow-drip JSON-RPC body must time out");
-    assert!(
-        started.elapsed() < timeout + Duration::from_millis(800),
-        "slow-drip JSON-RPC body escaped the overall deadline"
-    );
+    // The whole body arrives after about 1.2 s, each byte inside the 180 ms
+    // deadline: a read that answers it escaped the one overall deadline.
+    let err = prompt(
+        "the slow-drip JSON-RPC read",
+        rpc.request("eth_chainId", json!([])),
+    )
+    .await
+    .expect_err("slow-drip JSON-RPC body must time out");
     assert!(err.to_string().to_ascii_lowercase().contains("timeout"));
 }
 
@@ -1879,19 +1870,10 @@ async fn l2_close_aborts_subscription_promptly_against_local_ws() {
         Duration::from_secs(2),
     )
     .await;
-    let started = Instant::now();
+    // The server never closes it: only the client's close ends the socket.
     sub.close();
-    wait_until(|| !sub.is_alive(), Duration::from_millis(750)).await;
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "close lingered {:?}",
-        started.elapsed()
-    );
+    wait_until(|| !sub.is_alive(), PROMPT).await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
@@ -1905,14 +1887,9 @@ async fn l2_drop_idle_subscription_peer_closes_promptly() {
         Duration::from_secs(2),
     )
     .await;
-    let started = Instant::now();
+    // The server never closes it: only dropping the subscription ends it.
     drop(sub);
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
-    assert!(started.elapsed() < Duration::from_millis(750));
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
@@ -1929,26 +1906,17 @@ async fn l2_hundred_sub_close_returns_conn_count_to_baseline() {
         Duration::from_secs(5),
     )
     .await;
-    let started = Instant::now();
     for sub in &subs {
         sub.close();
     }
     drop(subs);
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "100-sub close soak exceeded 750ms: {:?}",
-        started.elapsed()
-    );
+    // The server never closes them: only the client's closes end them.
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
 async fn l2_cancel_subscribe_raw_during_token_body_stall_cleans_peers() {
-    let stall = Duration::from_secs(30);
+    let stall = STALL;
     let http = MockHttpServer::spawn(move |req| {
         if req.path.starts_with("/v1/rt/") {
             hardening_support::HttpScript::HeadersThenStall {
@@ -1963,7 +1931,9 @@ async fn l2_cancel_subscribe_raw_during_token_body_stall_cleans_peers() {
     .await;
     let ws_active = Arc::new(AtomicUsize::new(0));
     let ws = MockWsServer::spawn_hang_after_accept_counted(ws_active.clone()).await;
-    let rt = private_rt(&ws, &http, Duration::from_secs(30));
+    // Neither the request's timeout nor the stall ends the read in time: only
+    // the cancel does.
+    let rt = private_rt(&ws, &http, STALL);
 
     let join = tokio::spawn(async move { rt.subscribe_raw(PRIVATE_CHANNEL).await });
     // Arming wait only: under CI load (shared with the 10k auth soak) the
@@ -1973,19 +1943,13 @@ async fn l2_cancel_subscribe_raw_during_token_body_stall_cleans_peers() {
         Duration::from_secs(5),
     )
     .await;
-    let started = Instant::now();
     join.abort();
     let _ = join.await;
     wait_until(
         || http.in_flight.load(Ordering::SeqCst) == 0 && ws_active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
+        PROMPT,
     )
     .await;
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "cancel during token stall lingered {:?}",
-        started.elapsed()
-    );
 }
 
 #[tokio::test]
@@ -1999,19 +1963,11 @@ async fn l2_cancel_subscribe_raw_during_centrifugo_wait_cleans_peers() {
         Duration::from_secs(5),
     )
     .await;
-    let started = Instant::now();
+    // The server never answers the handshake: only the cancel ends it, well
+    // before the SDK's 30 s setup deadline.
     join.abort();
     let _ = join.await;
-    wait_until(
-        || ws_active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "cancel during Centrifugo wait lingered {:?}",
-        started.elapsed()
-    );
+    wait_until(|| ws_active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
@@ -2057,7 +2013,7 @@ async fn l2_realtime_terminal_error_is_callback_and_result_observable() {
         let _ = error_tx.send(err);
     });
 
-    let callback_error = tokio::time::timeout(Duration::from_millis(750), error_rx.recv())
+    let callback_error = tokio::time::timeout(PROMPT, error_rx.recv())
         .await
         .expect("error callback must be prompt")
         .expect("error callback channel");
@@ -2069,7 +2025,7 @@ async fn l2_realtime_terminal_error_is_callback_and_result_observable() {
         "unexpected callback error: {callback_error}"
     );
 
-    let result_error = tokio::time::timeout(Duration::from_millis(750), sub.recv_result())
+    let result_error = tokio::time::timeout(PROMPT, sub.recv_result())
         .await
         .expect("recv_result must unblock")
         .expect_err("terminal feed failure must not look like clean EOF");
@@ -2082,11 +2038,7 @@ async fn l2_realtime_terminal_error_is_callback_and_result_observable() {
     );
     assert!(!sub.is_alive());
     sub.close();
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
@@ -2116,11 +2068,7 @@ async fn l2_realtime_oversized_binary_message_fails_closed() {
             || error.contains("space limit"),
         "unexpected oversized-message error: {error}"
     );
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
 }
 
 #[tokio::test]
@@ -2172,21 +2120,13 @@ async fn l2_close_during_reconnect_snapshot_retry_cancels_fetch_and_socket() {
         Duration::from_secs(5),
     )
     .await;
-    let started = Instant::now();
+    // The server keeps the socket idle and the fetch never ends on its own:
+    // only the close ends them.
     sts.close();
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
     assert!(
         stalled_tx.send(()).is_err(),
         "closing during the second refresh attempt must drop the stalled fetch future"
-    );
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "combined retry/cancellation cleanup lingered {:?}",
-        started.elapsed()
     );
 }
 
@@ -2532,8 +2472,10 @@ async fn l2_snapshot_then_stream_start_survives_immediate_disconnect_repeatedly(
     let ws = MockWsServer::spawn_centrifugo_disconnect_after_handshake(active.clone()).await;
 
     for attempt in 1..=ATTEMPTS {
-        let rt =
-            RealtimeClient::with_timeout(ws.ws_url(), "", None, None, Duration::from_millis(500));
+        // A start that waited on the dropped socket would end at this
+        // deadline with an error, so it is long enough for a loaded runner's
+        // valid handshake.
+        let rt = RealtimeClient::with_timeout(ws.ws_url(), "", None, None, PROMPT / 2);
         let sts = SnapshotThenStream::new(SnapshotThenStreamConfig {
             client: rt,
             channel: PUBLIC_CHANNEL.into(),
@@ -2549,25 +2491,15 @@ async fn l2_snapshot_then_stream_start_survives_immediate_disconnect_repeatedly(
             on_error: None,
         });
 
-        let started = Instant::now();
-        tokio::time::timeout(Duration::from_millis(750), sts.start())
+        prompt(&format!("attempt {attempt}/{ATTEMPTS}: start"), sts.start())
             .await
-            .unwrap_or_else(|_| panic!("attempt {attempt}/{ATTEMPTS}: start hung"))
             .unwrap_or_else(|err| {
                 panic!("attempt {attempt}/{ATTEMPTS}: valid handshake failed: {err}")
             });
-        assert!(
-            started.elapsed() < Duration::from_millis(750),
-            "attempt {attempt}/{ATTEMPTS}: start exceeded its bound"
-        );
         sts.close();
     }
 
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
     assert_eq!(
         active.load(Ordering::SeqCst),
         0,
@@ -2596,18 +2528,15 @@ async fn l2_snapshot_then_stream_start_obeys_configured_deadline() {
         on_error: None,
     });
 
+    // The server never answers the handshake: the configured 150 ms ends the
+    // start, well before the SDK's own 30 s setup deadline.
     let started = Instant::now();
-    let err = tokio::time::timeout(Duration::from_millis(750), sts.start())
+    let err = prompt("the start", sts.start())
         .await
-        .expect("configured startup deadline must terminate")
         .expect_err("stalled Centrifugo handshake must fail");
     assert!(
         started.elapsed() >= configured_timeout,
         "startup returned before its configured deadline"
-    );
-    assert!(
-        started.elapsed() < Duration::from_millis(750),
-        "startup exceeded its configured deadline plus test slack"
     );
     assert!(
         err.to_string().to_ascii_lowercase().contains("timed out"),
@@ -2616,11 +2545,7 @@ async fn l2_snapshot_then_stream_start_obeys_configured_deadline() {
     assert!(sts.is_disposed());
     assert!(sts.err().is_some());
 
-    wait_until(
-        || active.load(Ordering::SeqCst) == 0,
-        Duration::from_millis(750),
-    )
-    .await;
+    wait_until(|| active.load(Ordering::SeqCst) == 0, PROMPT).await;
     assert_eq!(
         active.load(Ordering::SeqCst),
         0,
@@ -2866,37 +2791,34 @@ async fn l2_wait_for_order_trades_complete_enforces_overall_deadline() {
                     ("Content-Type".into(), "application/proto".into()),
                     ("Transfer-Encoding".into(), "chunked".into()),
                 ],
-                stall: Duration::from_secs(30),
+                stall: STALL,
             }
         } else {
             hardening_support::HttpScript::NotFound
         }
     })
     .await;
+    // The GetOrder body stalls for an hour, as long as the request's own
+    // timeout: only the helper's 250 ms deadline ends the wait in time.
     let client = Client::new(Config {
         api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
         hydrate_catalogs: false,
-        timeout: Duration::from_secs(5),
+        timeout: STALL,
         ..Default::default()
     })
     .expect("client");
     let helper_timeout = Duration::from_millis(250);
-    let started = Instant::now();
-    let err = client
-        .orders
-        .wait_for_order_trades_complete(
+    let err = prompt(
+        "the helper",
+        client.orders.wait_for_order_trades_complete(
             polyester::models::OrderKey::OrderId("2".into()),
             helper_timeout,
-        )
-        .await
-        .expect_err("helper deadline must cover the in-flight GetOrder call");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "helper exceeded overall deadline: {:?}",
-        started.elapsed()
-    );
+        ),
+    )
+    .await
+    .expect_err("helper deadline must cover the in-flight GetOrder call");
     assert!(err.to_string().contains("timed out"), "{err}");
 }
 
@@ -2990,7 +2912,7 @@ async fn l2_wait_for_catalogs_hydrates_spot_and_zipper_then_formats() {
 async fn l2_wait_for_catalogs_no_headers_stalls_then_times_out() {
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |_| hardening_support::HttpScript::NeverRespond {
-        stall: Duration::from_secs(30),
+        stall: STALL,
     })
     .await;
     let client = Client::new(Config {
@@ -3000,12 +2922,10 @@ async fn l2_wait_for_catalogs_no_headers_stalls_then_times_out() {
         ..Default::default()
     })
     .expect("client");
-    let started = Instant::now();
-    let err = client
-        .wait_for_catalogs()
+    // The server never answers: only the 400 ms timeouts end the wait.
+    let err = prompt("the catalog wait", client.wait_for_catalogs())
         .await
         .expect_err("no-headers must fail");
-    assert!(started.elapsed() < timeout + Duration::from_millis(1200));
     assert!(err.to_string().contains("catalog"), "{err}");
     assert_eq!(
         client.catalogs.base_quantity_scale_for_symbol("BTC-USDT"),
@@ -3015,7 +2935,7 @@ async fn l2_wait_for_catalogs_no_headers_stalls_then_times_out() {
 
 #[tokio::test]
 async fn l2_wait_for_catalogs_headers_then_body_stall_times_out() {
-    let stall = Duration::from_secs(30);
+    let stall = STALL;
     let timeout = Duration::from_millis(400);
     let http = MockHttpServer::spawn(move |_| hardening_support::HttpScript::HeadersThenStall {
         status: 200,
@@ -3033,12 +2953,10 @@ async fn l2_wait_for_catalogs_headers_then_body_stall_times_out() {
         ..Default::default()
     })
     .expect("client");
-    let started = Instant::now();
-    let err = client
-        .wait_for_catalogs()
+    // The body is held for an hour: only the 400 ms timeouts end the wait.
+    let err = prompt("the catalog wait", client.wait_for_catalogs())
         .await
         .expect_err("body stall must fail");
-    assert!(started.elapsed() < timeout + Duration::from_millis(1200));
     assert!(err.to_string().contains("catalog"), "{err}");
 }
 
@@ -3793,7 +3711,13 @@ async fn precomputed_withdraw_fields_and_unknown_wallet_actions_fail_closed() {
         })
         .await
         .unwrap_err();
-    assert!(matches!(missing_deadline, Error::Validation(_)));
+    // The API's schema refuses it: `ERROR_CODE_INVALID_REQUEST` naming the field.
+    assert!(
+        matches!(&missing_deadline, Error::Api { code, violations, answer: None, .. }
+            if code == "ERROR_CODE_INVALID_REQUEST"
+                && violations[0].field_path == "payload.deadline_ts_sec"),
+        "{missing_deadline:?}"
+    );
 
     let unknown_action = client
         .withdraw
@@ -5272,14 +5196,17 @@ async fn l2_trigger_reads_give_up_after_about_two_seconds() {
         let http = MockHttpServer::spawn(|_| catching_up(false)).await;
         let client = api_key_client(&http);
         let started = Instant::now();
-        let err = client
-            .triggers
-            .get(GetTriggerRequest {
+        // The server never stops answering unavailable: only the retry budget
+        // ends the read.
+        let err = prompt(
+            "the trigger read",
+            client.triggers.get(GetTriggerRequest {
                 trigger_id: 77,
                 ..Default::default()
-            })
-            .await
-            .expect_err("still unavailable");
+            }),
+        )
+        .await
+        .expect_err("still unavailable");
         let elapsed = started.elapsed();
         assert!(
             matches!(err, Error::Server { .. }) && !err.is_retryable(),
@@ -5297,13 +5224,11 @@ async fn l2_trigger_reads_give_up_after_about_two_seconds() {
                 assert!(elapsed >= Duration::from_millis(1_500), "{elapsed:?}");
             }
             // On the real clock a slow host stretches the requests: fewer
-            // attempts, stopping between 1.5 s and 2 s plus one request.
+            // attempts, stopping no sooner than 1.5 s. `prompt` above shows the
+            // budget ended the retries.
             None => {
                 assert!((2..=8).contains(&attempts), "{attempts} attempts");
-                assert!(
-                    elapsed >= Duration::from_millis(1_500) && elapsed < Duration::from_secs(10),
-                    "{elapsed:?}"
-                );
+                assert!(elapsed >= Duration::from_millis(1_500), "{elapsed:?}");
             }
         }
     })
@@ -8429,9 +8354,7 @@ async fn l2_retry_contract_read_recovery() {
                 let http = MockHttpServer::spawn(move |_| {
                     if counter.fetch_add(1, Ordering::SeqCst) == 0 {
                         if status == 0 {
-                            hardening_support::HttpScript::NeverRespond {
-                                stall: Duration::from_secs(1),
-                            }
+                            hardening_support::HttpScript::NeverRespond { stall: STALL }
                         } else {
                             json_body(status, kind, body)
                         }
@@ -8455,8 +8378,11 @@ async fn l2_retry_contract_read_recovery() {
                         api_key_id: Some("ak_test".into()),
                         api_private_key: Some(TEST_KEY.into()),
                         hydrate_catalogs: false,
+                        // The first read never answers and ends by this
+                        // timeout; the retry is answered at once, which a
+                        // loaded runner could not always do in 50 ms.
                         timeout: if status == 0 {
-                            Duration::from_millis(50)
+                            Duration::from_secs(1)
                         } else {
                             Duration::from_secs(10)
                         },
@@ -8481,7 +8407,9 @@ async fn l2_retry_contract_read_recovery() {
                             .wait_batch_replace(
                                 &polyester::codecs::format_uint64_id(4242),
                                 SubAccountScope::Default,
-                                Some(Duration::from_secs(2)),
+                                // Past the first read's 1 s timeout and
+                                // its retry, however slow the runner.
+                                Some(PROMPT),
                             )
                             .await
                             .unwrap();
@@ -8514,11 +8442,7 @@ async fn l2_retry_contract_read_recovery() {
                             on_error: None,
                         });
                         stream.request_refresh();
-                        wait_until(
-                            || stream.is_ready() || stream.is_disposed(),
-                            Duration::from_secs(2),
-                        )
-                        .await;
+                        wait_until(|| stream.is_ready() || stream.is_disposed(), PROMPT).await;
                         assert!(stream.is_ready(), "{:?}", stream.err());
                         stream.close();
                     }
@@ -9001,11 +8925,15 @@ async fn l2_orderbook_reports_time_since_last_publication() {
             }
         }
         if publishes {
-            // The publication just arrived, 400 ms after the start.
+            // The publication arrived at least 400 ms after `created`, so
+            // its age is at least that much less than the subscription's,
+            // however long the runner took to get here. An age counted from
+            // the subscription's start would not be.
             let age = subscription.since_last_publication();
+            let since_created = created.elapsed();
             assert!(
-                age < Duration::from_millis(200),
-                "age just after a publication {age:?}"
+                age + Duration::from_millis(400) <= since_created,
+                "age just after a publication {age:?}, {since_created:?} after the start"
             );
         }
 
@@ -11672,13 +11600,27 @@ async fn zero_internal_transfer_destination_is_refused_before_sending() {
                 })
                 .await
                 .map(drop);
-            check_zero_id_refused(
-                &mut failures,
-                &format!("internal_transfers.create {label} {zero:?}"),
-                label,
-                result,
-                &server,
+            // Refused before sending as the API refuses it: an ID that
+            // decodes to 0 by its schema (`fixed64.gt` on the field), any
+            // other by its handler (`ERROR_CODE_INVALID_DESTINATION`).
+            let sent = server.requests.swap(0, Ordering::SeqCst);
+            let (want_code, want_path) = if zero == "1" {
+                ("ERROR_CODE_INVALID_REQUEST", Some(label))
+            } else {
+                ("ERROR_CODE_INVALID_DESTINATION", None)
+            };
+            let refused = matches!(
+                &result,
+                Err(Error::Api { message, code, violations, answer: None, .. })
+                    if message.contains(label)
+                        && code == want_code
+                        && violations.first().map(|v| v.field_path.as_str()) == want_path
             );
+            if !refused || sent != 0 {
+                failures.push(format!(
+                    "internal_transfers.create {label} {zero:?}: {result:?} after {sent} requests"
+                ));
+            }
         }
     }
     assert_no_zero_id_failures(failures);

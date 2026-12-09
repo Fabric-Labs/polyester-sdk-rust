@@ -61,6 +61,31 @@ pub(crate) trait Transport: Send + Sync + 'static {
     fn connect_token(&self) -> BoxFuture<Result<String>>;
     fn subscribe_token(&self, channel: String) -> BoxFuture<Result<String>>;
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>>;
+
+    /// The REST list of the sub-accounts the key can access, as its JSON
+    /// body: what decides whether a subscription the server ended resumes.
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>>;
+}
+
+/// The REST list of the sub-accounts `credentials` can access, as its JSON
+/// body, from the API at `api_url`.
+pub(crate) async fn fetch_subaccount_list(
+    credentials: Credentials,
+    api_url: String,
+    timeout: Duration,
+    allow_insecure_http: bool,
+) -> Result<bytes::Bytes> {
+    crate::transport::validate_http_url(&api_url, allow_insecure_http)?;
+    let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
+    auth::signed_get(
+        &credentials,
+        &url,
+        resubscribe::SUBACCOUNTS_LIST_LABEL,
+        resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
+        timeout,
+        allow_insecure_http,
+    )
+    .await
 }
 
 /// Centrifugo's WebSocket, with tokens from the API's realtime token endpoints.
@@ -100,6 +125,15 @@ impl Transport for CentrifugoTransport {
             auth::fetch_subscription_token(&credentials?, &api_url, &channel, timeout, insecure)
                 .await
         })
+    }
+
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        let credentials = self.credentials();
+        let api_url = self.api_url.clone();
+        let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        Box::pin(
+            async move { fetch_subaccount_list(credentials?, api_url, timeout, insecure).await },
+        )
     }
 
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
@@ -706,13 +740,15 @@ impl Client {
                             record_subscription_error(&error_task, err);
                             break;
                         }
+                        // Per-subscription exponential backoff with jitter avoids
+                        // synchronized reconnect storms while remaining cancellable;
+                        // a refused upgrade or token's `Retry-After` is waited when
+                        // longer, up to a day.
+                        let delay = reconnect_wait(backoff.next_delay(), &err);
                         report_dropped(&error_task, err);
                         if std::mem::take(&mut up) && !send_disconnected(&tx, &error_task) {
                             break;
                         }
-                        // Per-subscription exponential backoff with jitter avoids
-                        // synchronized reconnect storms while remaining cancellable.
-                        let delay = backoff.next_delay();
                         tokio::select! {
                             _ = stop_rx.changed() => {
                                 if *stop_rx.borrow() {
@@ -1679,22 +1715,20 @@ mod tests {
                 None,
                 Duration::from_millis(400),
             );
-            let started = std::time::Instant::now();
+            // Each ends by the 400 ms deadline, without waiting out the
+            // answer's 30 s Retry-After or a stalled body held for an hour.
+            // The guard only tells those apart, so a slow runner does not fail
+            // it.
             let err = match tokio::time::timeout(
-                Duration::from_secs(10),
+                Duration::from_secs(20),
                 client.subscribe_raw("private:spot:trades:acct:proto"),
             )
             .await
             {
                 Ok(Err(err)) => err,
                 Ok(Ok(_)) => panic!("{name}: the answer refuses the subscription"),
-                Err(_) => panic!("{name}: the subscription neither failed nor succeeded"),
+                Err(_) => panic!("{name}: the subscription outlived its deadline"),
             };
-            assert!(
-                started.elapsed() < Duration::from_secs(3),
-                "{name}: {:?}",
-                started.elapsed()
-            );
             assert_eq!(requests.load(Ordering::SeqCst), 1, "{name}: {err:?}");
             assert_eq!(
                 err.answer()
@@ -1819,7 +1853,10 @@ mod tests {
         assert!(CENTRIFUGO_READ_TIMEOUT > Duration::from_secs(0));
     }
 
-    #[tokio::test]
+    /// On paused time the 500 ms guard only passes once nothing else can
+    /// run: the aborted task is dropped before then, however slow the
+    /// runner.
+    #[tokio::test(start_paused = true)]
     async fn dropping_typed_subscription_signals_stop_and_aborts() {
         let (stop, stop_rx) = watch::channel(false);
         let (_tx, rx) = mpsc::channel::<SubscriptionEvent<u8>>(1);

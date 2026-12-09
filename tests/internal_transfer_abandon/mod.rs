@@ -179,7 +179,8 @@ async fn abandon_batch_answers_the_batch_submitted_under_the_key() {
 }
 
 /// An idempotency key that is empty or over 128 characters is refused
-/// before sending; one of 128 characters is sent.
+/// before sending, as the API's schema refuses it
+/// (`ERROR_CODE_INVALID_REQUEST`); one of 128 characters is sent.
 #[tokio::test]
 async fn abandon_batch_refuses_an_out_of_contract_key_before_sending() {
     let (client, seen) = server(vec![connect_proto_ok(&abandoned())]).await;
@@ -190,7 +191,7 @@ async fn abandon_batch_refuses_an_out_of_contract_key_before_sending() {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Validation(_)),
+            matches!(&err, Error::Api { code, answer: None, .. } if code == INVALID_REQUEST),
             "{} chars: {err:?}",
             key.len()
         );
@@ -468,7 +469,9 @@ async fn abandon_batch_matching_refusals() {
     no_asset.legs[0].asset_id = 0;
     let mut no_legs = batch_params("k");
     no_legs.legs.clear();
-    for params in [no_asset, no_legs, batch_params("")] {
+    // The legs only make the fingerprint: their refusals carry no code. The
+    // key's carries the API's.
+    for params in [no_asset, no_legs] {
         let err = client
             .internal_transfers
             .abandon_batch_matching(params)
@@ -476,12 +479,22 @@ async fn abandon_batch_matching_refusals() {
             .unwrap_err();
         assert!(matches!(err, Error::Validation { .. }), "{err:?}");
     }
+    let err = client
+        .internal_transfers
+        .abandon_batch_matching(batch_params(""))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, Error::Api { code, answer: None, .. } if code == INVALID_REQUEST),
+        "{err:?}"
+    );
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
 
 // --- reading a batch by its idempotency key ---------------------------------
 
 const GET: &str = "/transfer.v1.InternalTransferService/GetInternalTransferBatch";
+const INVALID_REQUEST: &str = "ERROR_CODE_INVALID_REQUEST";
 
 fn processing_read(request_hash: Vec<u8>) -> GetInternalTransferBatchResponse {
     GetInternalTransferBatchResponse {
@@ -631,18 +644,27 @@ async fn get_batch_by_key_checks_the_reply_and_the_input() {
     let (client, seen) = server(Vec::new()).await;
     let mut no_asset = batch_params("k").legs;
     no_asset[0].asset_id = 0;
-    for (key, legs) in [
-        ("", None),
-        ("k", Some(Vec::new())),
-        ("k", Some(no_asset)),
-        (&*"k".repeat(129), None),
+    // A key the API's schema refuses carries its code; legs, which only make
+    // the fingerprint, carry none.
+    for (key, legs, coded) in [
+        ("", None, true),
+        ("k", Some(Vec::new()), false),
+        ("k", Some(no_asset), false),
+        (&*"k".repeat(129), None, true),
     ] {
         let err = client
             .internal_transfers
             .get_batch_by_key(key, legs)
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation { .. }), "{err:?}");
+        if coded {
+            assert!(
+                matches!(&err, Error::Api { code, answer: None, .. } if code == INVALID_REQUEST),
+                "{err:?}"
+            );
+        } else {
+            assert!(matches!(err, Error::Validation { .. }), "{err:?}");
+        }
     }
     assert!(seen.lock().unwrap().is_empty());
 }

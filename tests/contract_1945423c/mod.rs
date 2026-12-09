@@ -1052,23 +1052,44 @@ async fn batch_transfer_refuses_out_of_contract_input_before_sending() {
     let mut fine = leg(1, "1");
     fine.quantity =
         AssetAmount::from_scaled(1, Some(19), QuantityDomain::LedgerE18, Some(1)).unwrap();
+    // The API's own mistakes carry its code, before sending; the others,
+    // which it never sees, are `Error::Validation`.
+    const INVALID_REQUEST: Option<&str> = Some("ERROR_CODE_INVALID_REQUEST");
     let cases = vec![
-        ("no legs", params(vec![], "k")),
-        ("501 legs", params(vec![leg(1, "1"); 501], "k")),
-        ("empty key", params(vec![leg(1, "1")], "")),
-        ("long key", params(vec![leg(1, "1")], &"k".repeat(129))),
-        ("no asset", params(vec![no_asset], "k")),
-        ("two destinations", params(vec![two_destinations], "k")),
-        ("no destination", params(vec![none], "k")),
-        ("19 decimals", params(vec![fine], "k")),
+        ("no legs", params(vec![], "k"), INVALID_REQUEST),
+        (
+            "501 legs",
+            params(vec![leg(1, "1"); 501], "k"),
+            INVALID_REQUEST,
+        ),
+        ("empty key", params(vec![leg(1, "1")], ""), INVALID_REQUEST),
+        (
+            "long key",
+            params(vec![leg(1, "1")], &"k".repeat(129)),
+            INVALID_REQUEST,
+        ),
+        ("no asset", params(vec![no_asset], "k"), INVALID_REQUEST),
+        (
+            "two destinations",
+            params(vec![two_destinations], "k"),
+            None,
+        ),
+        ("no destination", params(vec![none], "k"), INVALID_REQUEST),
+        ("19 decimals", params(vec![fine], "k"), None),
     ];
-    for (label, params) in cases {
+    for (label, params, code) in cases {
         let err = client
             .internal_transfers
             .batch_create(params)
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{label}: {err:?}");
+        match code {
+            None => assert!(matches!(err, Error::Validation(_)), "{label}: {err:?}"),
+            Some(code) => assert!(
+                matches!(&err, Error::Api { code: got, answer: None, .. } if got == code),
+                "{label}: {err:?}"
+            ),
+        }
     }
     let forty_digits = "1".repeat(40);
     for request_id in [
@@ -1088,7 +1109,7 @@ async fn batch_transfer_refuses_out_of_contract_input_before_sending() {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, Error::Validation(_)),
+            matches!(&err, Error::Api { code, answer: None, .. } if code == "ERROR_CODE_INVALID_REQUEST"),
             "{request_id:?}: {err:?}"
         );
     }
