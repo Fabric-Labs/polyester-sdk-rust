@@ -3683,7 +3683,9 @@ while let Some(event) = balances.recv_result().await? {
 
 Managed order books, market overviews and other snapshot-then-stream
 consumers keep their state across a recovered resume, and load a fresh
-snapshot after a gap.
+snapshot after a gap. When one subscribes again and the upgrade or connect
+token is refused with `Retry-After`, it waits that delay when it is longer than
+the backoff, up to a day.
 
 ### Order stream
 
@@ -3875,7 +3877,10 @@ arrived on this client, when the list no longer has it, when the list or the
 token is refused (`cause` holds the refusal), or after 6 attempts that did not
 stay up for a minute. Requests are paced across the client, so many subscriptions
 ending together share one list read per second and at most five attempts per
-second. An API key bound to a sub-account sees that sub-account in the list; a
+second. A list read or a resubscribe refused with `Retry-After` (HTTP 503 at
+capacity) is tried again after that delay when it is longer than the attempt's
+backoff, up to a day; the first attempt after the server ends the subscription
+has no such delay to read, and waits its backoff alone. An API key bound to a sub-account sees that sub-account in the list; a
 root key cannot subscribe to a sub-account's channels.
 
 Setting up a subscription has one deadline, 30 seconds or twice the configured

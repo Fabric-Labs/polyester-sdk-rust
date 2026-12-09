@@ -18,8 +18,8 @@ use tokio::sync::watch;
 use tokio::time::{Duration, Instant};
 
 pub(super) const SUBACCOUNTS_CHANNEL_PREFIX: &str = "private:auth:subaccounts:";
-const SUBACCOUNTS_LIST_LABEL: &str = "list sub-accounts";
-const MAX_SUBACCOUNT_LIST_BYTES: usize = 4 * 1024 * 1024;
+pub(super) const SUBACCOUNTS_LIST_LABEL: &str = "list sub-accounts";
+pub(super) const MAX_SUBACCOUNT_LIST_BYTES: usize = 4 * 1024 * 1024;
 /// A server unsubscribe code at or above this asks the client to subscribe
 /// again; a lower one ends the subscription.
 const UNSUBSCRIBE_TEMPORARY_FROM: u32 = 2500;
@@ -249,7 +249,15 @@ impl SubaccountAccess {
                 ));
             }
             attempt.attempts += 1;
-            let delay = attempt.next_delay();
+            // A list read or resubscribe refused with `Retry-After` is waited
+            // the longer of the backoff and that delay, up to a day. The first
+            // wait after the server's unsubscribe has no error to read one
+            // from: it is the backoff.
+            let backoff = attempt.next_delay();
+            let delay = attempt
+                .last
+                .as_ref()
+                .map_or(backoff, |err| super::reconnect_wait(backoff, err));
             if !sleep_or_stop(delay, stop).await {
                 return None;
             }
@@ -382,24 +390,7 @@ struct ListedSubaccount {
 
 /// The sub-accounts this key can access with a role.
 async fn fetch_listed(client: &Client) -> Result<HashSet<u64>> {
-    let creds = client
-        .credentials
-        .as_ref()
-        .ok_or_else(|| Error::auth("private channel requires credentials"))?;
-    crate::transport::validate_http_url(&client.api_url, client.allow_insecure_http)?;
-    let url = format!(
-        "{}/v1/auth/subaccounts",
-        client.api_url.trim_end_matches('/')
-    );
-    let body = auth::signed_get(
-        creds,
-        &url,
-        SUBACCOUNTS_LIST_LABEL,
-        MAX_SUBACCOUNT_LIST_BYTES,
-        client.timeout,
-        client.allow_insecure_http,
-    )
-    .await?;
+    let body = client.transport().list_subaccounts().await?;
     let invalid = || Error::realtime(format!("{SUBACCOUNTS_LIST_LABEL}: invalid response"));
     let payload: ListResponse = serde_json::from_slice(&body).map_err(|_| invalid())?;
     let mut listed = HashSet::with_capacity(payload.subaccounts.len());

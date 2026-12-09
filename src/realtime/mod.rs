@@ -61,6 +61,18 @@ pub(crate) trait Transport: Send + Sync + 'static {
     fn connect_token(&self) -> BoxFuture<Result<String>>;
     fn subscribe_token(&self, channel: String) -> BoxFuture<Result<String>>;
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>>;
+
+    /// The REST list of the sub-accounts the key can access, as its JSON
+    /// body: what decides whether a subscription the server ended resumes.
+    /// Only Centrifugo subscriptions resume, so another transport refuses.
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        Box::pin(async {
+            Err(Error::realtime(format!(
+                "{}: not available on this connection",
+                resubscribe::SUBACCOUNTS_LIST_LABEL
+            )))
+        })
+    }
 }
 
 /// Centrifugo's WebSocket, with tokens from the API's realtime token endpoints.
@@ -99,6 +111,26 @@ impl Transport for CentrifugoTransport {
         Box::pin(async move {
             auth::fetch_subscription_token(&credentials?, &api_url, &channel, timeout, insecure)
                 .await
+        })
+    }
+
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        let credentials = self.credentials();
+        let api_url = self.api_url.clone();
+        let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        Box::pin(async move {
+            let credentials = credentials?;
+            crate::transport::validate_http_url(&api_url, insecure)?;
+            let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
+            auth::signed_get(
+                &credentials,
+                &url,
+                resubscribe::SUBACCOUNTS_LIST_LABEL,
+                resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
+                timeout,
+                insecure,
+            )
+            .await
         })
     }
 

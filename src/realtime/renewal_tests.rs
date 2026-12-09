@@ -37,6 +37,18 @@ type TokenHook = Arc<dyn Fn(&str) -> (Duration, u16) + Send + Sync>;
 type CommandHook = Arc<dyn Fn(&str) -> (Duration, RenewalAction) + Send + Sync>;
 /// Sees each dial by its number, from 1; an error refuses that dial.
 type OpenHook = Arc<dyn Fn(usize) -> Option<Error> + Send + Sync>;
+/// Answers each read of the sub-account list by its number, from 1: the
+/// listed IDs, or the error the read fails with.
+type ListHook = Arc<dyn Fn(usize) -> Result<Vec<u64>> + Send + Sync>;
+
+/// What the server does next on an open connection.
+enum ServerPush {
+    Close,
+    /// Sends these bytes as one WebSocket message.
+    Frame(Vec<u8>),
+    /// Ends the connection's subscription with this unsubscribe code.
+    Unsubscribe(u32),
+}
 
 #[derive(Clone, Default)]
 pub(super) struct RenewalServerConfig {
@@ -81,12 +93,15 @@ struct ServerState {
     minted: Mutex<HashMap<String, bool>>,
     token_hook: Mutex<Option<TokenHook>>,
     command_hook: Mutex<Option<CommandHook>>,
-    /// Open connections, by accept order; sending closes one.
-    conns: Mutex<HashMap<usize, mpsc::UnboundedSender<()>>>,
+    /// Open connections, by accept order.
+    conns: Mutex<HashMap<usize, mpsc::UnboundedSender<ServerPush>>>,
     dials: AtomicUsize,
     open_hook: Mutex<Option<OpenHook>>,
     /// When each dial was made, refused ones included, in dial order.
     dialed_at: Mutex<Vec<Instant>>,
+    list_hook: Mutex<Option<ListHook>>,
+    /// When each read of the sub-account list was made, in order.
+    listed_at: Mutex<Vec<Instant>>,
 }
 
 /// A Centrifugo-shaped socket with its token API. It issues connection and
@@ -113,6 +128,8 @@ impl RenewalServer {
             dials: AtomicUsize::new(0),
             open_hook: Mutex::default(),
             dialed_at: Mutex::default(),
+            list_hook: Mutex::default(),
+            listed_at: Mutex::default(),
         });
         Self { state }
     }
@@ -145,11 +162,43 @@ impl RenewalServer {
         lock_unpoisoned(&self.state.dialed_at).clone()
     }
 
+    /// Answers the sub-account list reads; without a hook each read fails.
+    pub fn set_list_hook(&self, hook: impl Fn(usize) -> Result<Vec<u64>> + Send + Sync + 'static) {
+        *lock_unpoisoned(&self.state.list_hook) = Some(Arc::new(hook));
+    }
+
+    /// When each read of the sub-account list was made, in order.
+    pub fn listed_at(&self) -> Vec<Instant> {
+        lock_unpoisoned(&self.state.listed_at).clone()
+    }
+
     /// Closes every open connection from the server side; returns how many.
     pub fn drop_all(&self) -> usize {
         let conns = std::mem::take(&mut *lock_unpoisoned(&self.state.conns));
         for close in conns.values() {
-            let _ = close.send(());
+            let _ = close.send(ServerPush::Close);
+        }
+        conns.len()
+    }
+
+    /// Sends `count` publications of `data` in one WebSocket message on every
+    /// open connection: the client reads them in one go. Returns how many
+    /// connections.
+    pub fn publish_together(&self, data: &[u8], count: usize) -> usize {
+        let frame = publication_frame(data).repeat(count);
+        self.push_all(|| ServerPush::Frame(frame.clone()))
+    }
+
+    /// Ends the subscription on every open connection with an unsubscribe of
+    /// `code`. Returns how many connections.
+    pub fn unsubscribe_all(&self, code: u32) -> usize {
+        self.push_all(|| ServerPush::Unsubscribe(code))
+    }
+
+    fn push_all(&self, push: impl Fn() -> ServerPush) -> usize {
+        let conns = lock_unpoisoned(&self.state.conns);
+        for conn in conns.values() {
+            let _ = conn.send(push());
         }
         conns.len()
     }
@@ -181,6 +230,29 @@ impl Transport for InProcess {
 
     fn subscribe_token(&self, _channel: String) -> BoxFuture<Result<String>> {
         Box::pin(mint(self.0.clone(), "sub"))
+    }
+
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        let state = self.0.clone();
+        Box::pin(async move {
+            let n = {
+                let mut listed_at = lock_unpoisoned(&state.listed_at);
+                listed_at.push(Instant::now());
+                listed_at.len()
+            };
+            let hook = lock_unpoisoned(&state.list_hook).clone();
+            let ids = match hook {
+                Some(hook) => hook(n)?,
+                None => return Err(Error::realtime("list sub-accounts: no list")),
+            };
+            let subaccounts: Vec<_> = ids
+                .iter()
+                .map(|id| serde_json::json!({"id": format!("acc_{}", format_id(*id)), "role": "VIEWER"}))
+                .collect();
+            Ok(serde_json::json!({ "subaccounts": subaccounts })
+                .to_string()
+                .into())
+        })
     }
 
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
@@ -512,7 +584,18 @@ async fn serve_socket(state: Arc<ServerState>, stream: DuplexStream, n: usize) {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {}
             },
-            _ = close_rx.recv() => break,
+            push = close_rx.recv() => {
+                let frame = match push {
+                    Some(ServerPush::Frame(frame)) => frame,
+                    Some(ServerPush::Unsubscribe(code)) => {
+                        unsubscribe_push(&channel, code, "server unsubscribe")
+                    }
+                    Some(ServerPush::Close) | None => break,
+                };
+                if sink.send(Message::Binary(frame.into())).await.is_err() {
+                    break;
+                }
+            }
             _ = until(sub_expires) => {
                 state.counters.sub_expiries.fetch_add(1, Ordering::SeqCst);
                 sub_expires = None;
@@ -879,7 +962,7 @@ async fn transfer_renewal_continues_after_disconnect() {
 }
 
 /// A refused WebSocket upgrade, as a server at capacity answers it.
-fn refused_upgrade(retry_after: f64) -> Error {
+pub(super) fn refused_upgrade(retry_after: f64) -> Error {
     Error::Realtime {
         message: "ws connect: HTTP error: 503 Service Unavailable".into(),
         answer: Some(Box::new(crate::errors::AnswerMeta {
@@ -950,6 +1033,128 @@ async fn a_refused_redial_waits_at_most_a_day() {
         waited >= day && waited < day + Duration::from_secs(1),
         "{waited:?}"
     );
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Waits until `done`, polling once a second, as a wait can last a day; the
+/// server keeps the times of the dials and reads that a test measures.
+pub(super) async fn wait_long(what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < 3 * DAY, "{what} not within three days");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// A sub-account list read refused as an API at capacity answers it.
+fn refused_list(retry_after: f64) -> Error {
+    Error::Realtime {
+        message: "list sub-accounts: HTTP 503".into(),
+        answer: Some(Box::new(crate::errors::AnswerMeta {
+            status: 503,
+            retry_after: Some(retry_after),
+        })),
+    }
+}
+
+/// Which step of resuming a subscription the server ended is refused, once,
+/// with `Retry-After`.
+#[derive(Clone, Copy, Debug)]
+enum RefusedStep {
+    /// The first read of the sub-account list.
+    ListRead,
+    /// The first dial that resubscribes, after a read that lists the account.
+    Redial,
+}
+
+/// The server ends a sub-account subscription with code 2000, so the client
+/// reads the sub-account list to decide whether to resume. `step` is refused
+/// once with `Retry-After: retry_after`. Returns how long after the
+/// unsubscribe the first list read came, and the time from the refused step
+/// to the next one.
+async fn resume_after_refused(step: RefusedStep, retry_after: f64) -> (Duration, Duration) {
+    let srv = RenewalServer::spawn(RenewalServerConfig {
+        unit: Duration::from_secs(1),
+        ..Default::default()
+    })
+    .await;
+    srv.set_list_hook(move |read| match step {
+        RefusedStep::ListRead if read == 1 => Err(refused_list(retry_after)),
+        _ => Ok(vec![RENEWAL_ACCOUNT]),
+    });
+    srv.set_open_hook(move |dial| {
+        matches!(step, RefusedStep::Redial)
+            .then_some(dial == 2)
+            .filter(|refused| *refused)
+            .map(|_| refused_upgrade(retry_after))
+    });
+    let client = srv.client();
+    // A sub-account's channel, named by its `acc_` ID, is the kind that resumes.
+    let channel = format!(
+        "private:ledger:transfers:acc_{}:proto",
+        format_id(RENEWAL_ACCOUNT)
+    );
+    let mut sub = client
+        .subscribe_proto_batch(&channel, ledger_transfer_batch_from_bytes)
+        .await
+        .expect("subscribe transfers");
+    let c = srv.counters();
+    assert_eq!(srv.unsubscribe_all(2000), 1);
+    let unsubscribed = Instant::now();
+    wait_long("resubscribe", || Counters::get(&c.subscribes) >= 2).await;
+    assert_eq!(resumes(&mut sub), 1, "{step:?}");
+    assert!(sub.err().is_none(), "{step:?}: {:?}", sub.err());
+    let (listed_at, dialed_at) = (srv.listed_at(), srv.dialed_at());
+    let first_read = listed_at[0] - unsubscribed;
+    let gap = match step {
+        RefusedStep::ListRead => {
+            assert_eq!((listed_at.len(), dialed_at.len()), (2, 2), "{step:?}");
+            listed_at[1] - listed_at[0]
+        }
+        RefusedStep::Redial => {
+            assert_eq!((listed_at.len(), dialed_at.len()), (2, 3), "{step:?}");
+            dialed_at[2] - dialed_at[1]
+        }
+    };
+    (first_read, gap)
+}
+
+/// After a server unsubscribe, the first wait has no error to read a
+/// `Retry-After` from: it is the backoff, under a second. A list read refused
+/// with `Retry-After: 30` is read again 30 s later: the longer of the backoff
+/// and the `Retry-After`, as on every other reconnect.
+#[tokio::test(start_paused = true)]
+async fn a_resume_waits_the_retry_after_of_a_refused_list_read() {
+    let (first_read, gap) = resume_after_refused(RefusedStep::ListRead, 30.0).await;
+    assert!(first_read < Duration::from_secs(1), "{first_read:?}");
+    assert!(
+        gap >= Duration::from_secs(30) && gap < Duration::from_secs(32),
+        "{gap:?}"
+    );
+}
+
+/// A resubscribe refused with `Retry-After: 30` is dialed again 30 s later.
+#[tokio::test(start_paused = true)]
+async fn a_resume_waits_the_retry_after_of_a_refused_resubscribe() {
+    let (first_read, gap) = resume_after_refused(RefusedStep::Redial, 30.0).await;
+    assert!(first_read < Duration::from_secs(1), "{first_read:?}");
+    assert!(
+        gap >= Duration::from_secs(30) && gap < Duration::from_secs(32),
+        "{gap:?}"
+    );
+}
+
+/// A refused step's `Retry-After` longer than a day is waited for a day.
+#[tokio::test(start_paused = true)]
+async fn a_resume_waits_at_most_a_day() {
+    for step in [RefusedStep::ListRead, RefusedStep::Redial] {
+        let (_, gap) = resume_after_refused(step, 2.0 * 86_400.0).await;
+        assert!(
+            gap >= DAY && gap < DAY + Duration::from_secs(2),
+            "{step:?}: {gap:?}"
+        );
+    }
 }
 
 /// SplitMix64: a small seeded generator, so a failing run replays.
