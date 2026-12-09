@@ -197,8 +197,9 @@ The crate carries no root certificates of its own. A minimal container image
 must have CA certificates installed, for example the `ca-certificates`
 package; without any, `Client::new` for an `https://` API, and every `wss://`
 or HTTPS connection, fails with `Error::Transport` naming the trust store. A
-corporate or private certificate authority the operating system trusts is
-trusted by the SDK too.
+plain `http://` or `ws://` connection, such as one to a local endpoint, reads
+no trust store and works without any. A corporate or private certificate
+authority the operating system trusts is trusted by the SDK too.
 
 ## Devnet pre-releases
 

@@ -5,42 +5,26 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderValue};
 use hyper::{Method, Request};
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::OnceCell;
 
-type HyperClient = Client<
-    hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
-    Full<Bytes>,
->;
+type HyperClient = crate::tls::HttpClient<Full<Bytes>>;
 
 /// Maximum accepted JSON-RPC HTTP response body.
 pub const MAX_JSONRPC_RESPONSE_BYTES: usize = 1024 * 1024;
 
 static HTTPS: OnceCell<HyperClient> = OnceCell::const_new();
-static HTTP_OR_HTTPS: OnceCell<HyperClient> = OnceCell::const_new();
+static HTTP: OnceCell<HyperClient> = OnceCell::const_new();
 
-async fn http_client(allow_http: bool) -> Result<&'static HyperClient> {
-    let cell = if allow_http { &HTTP_OR_HTTPS } else { &HTTPS };
-    cell.get_or_try_init(|| async move {
-        let tls = (*crate::tls::client_config()?).clone();
-        let builder = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls);
-        let https = if allow_http {
-            builder.https_or_http().enable_http1().build()
-        } else {
-            builder.https_only().enable_http1().build()
-        };
-        Ok::<_, Error>(
-            Client::builder(TokioExecutor::new())
-                .pool_idle_timeout(Duration::from_secs(30))
-                .build(https),
-        )
-    })
-    .await
+/// The client for an `http://` URL when `http`, else for an `https://` one:
+/// only the HTTPS client reads the trust store.
+async fn http_client(http: bool) -> Result<&'static HyperClient> {
+    let cell = if http { &HTTP } else { &HTTPS };
+    cell.get_or_try_init(|| async move { HyperClient::new(!http, Duration::from_secs(30)) })
+        .await
 }
 
 /// JSON-RPC HTTP client (async; matches the SDK's tokio/hyper stack).

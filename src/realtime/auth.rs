@@ -6,15 +6,10 @@ use crate::user_agent::{cloudflare_1010_message, is_cloudflare_browser_ban, user
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::header::{CONTENT_LENGTH, HeaderName, HeaderValue, USER_AGENT};
 use hyper::{Method, Request};
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 use std::time::Duration;
 
-type HyperClient = Client<
-    hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
-    Empty<bytes::Bytes>,
->;
+type HyperClient = crate::tls::HttpClient<Empty<bytes::Bytes>>;
 
 /// Default when callers do not pass an SDK config timeout.
 pub const DEFAULT_TOKEN_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -319,16 +314,8 @@ fn content_length_exceeds_limit(headers: &http::HeaderMap, max_bytes: usize) -> 
 
 fn build_http_client(url: &str, allow_insecure: bool) -> Result<HyperClient> {
     let parsed = crate::transport::validate_http_url(url, allow_insecure)?;
-    let tls = (*crate::tls::client_config()?).clone();
-    let builder = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls);
-    let https = if parsed.scheme() == "http" {
-        builder.https_or_http().enable_http1().build()
-    } else {
-        builder.https_only().enable_http1().build()
-    };
-    Ok(Client::builder(TokioExecutor::new())
-        .pool_idle_timeout(Duration::from_secs(30))
-        .build(https))
+    // Only an `https://` token URL reads the trust store.
+    HyperClient::new(parsed.scheme() == "https", Duration::from_secs(30))
 }
 
 #[cfg(test)]

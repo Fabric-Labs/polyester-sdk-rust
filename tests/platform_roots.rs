@@ -7,8 +7,10 @@
 //! the chain JSON-RPC client, the realtime token request (which a private
 //! order stream makes first) and the market, trade and realtime WebSockets.
 //! The private order WebSocket takes the same connector as the realtime one
-//! (see the crate's `tls` tests). With an empty store,
-//! a TLS connection is refused, with a message that names the remedy.
+//! (see the crate's `tls` tests). With an empty store, a TLS connection is
+//! refused, with a message that names the remedy, while every plain
+//! `http://` and `ws://` connection, which needs no trust store, still
+//! connects.
 //!
 //! This file is its own test binary: the trust store is read once per
 //! process, and the test sets `SSL_CERT_FILE` before any connection.
@@ -110,8 +112,46 @@ async fn tls_server(pki: &Pki) -> (u16, mpsc::UnboundedReceiver<Seen>) {
     (port, rx)
 }
 
-/// Starts `connect` and returns the first connection the server saw; the
-/// call itself is abandoned, whatever it would have returned.
+/// A plain TCP server that reports the first line of each HTTP request it
+/// reads, and answers it 503 and closes.
+async fn plain_server() -> (u16, mpsc::UnboundedReceiver<Seen>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (seen, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tcp.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => request.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let line = String::from_utf8_lossy(&request)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                let _ = seen.send(Ok(line));
+                let _ = tcp
+                    .write_all(b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+                let _ = tcp.shutdown().await;
+            });
+        }
+    });
+    (port, rx)
+}
+
+/// Starts `connect` and returns the first connection the server saw, or a
+/// failure when none comes within 20 s; the call itself is abandoned,
+/// whatever it would have returned.
 async fn first_connection<F>(seen: &mut mpsc::UnboundedReceiver<Seen>, connect: F) -> Seen
 where
     F: std::future::Future + Send + 'static,
@@ -119,10 +159,10 @@ where
     let call = tokio::spawn(async move {
         let _ = connect.await;
     });
-    let first = tokio::time::timeout(Duration::from_secs(20), seen.recv())
-        .await
-        .expect("the client connects within 20 s")
-        .expect("the server reports the connection");
+    let first = match tokio::time::timeout(Duration::from_secs(20), seen.recv()).await {
+        Ok(first) => first.expect("the server reports the connection"),
+        Err(_) => Err("no connection within 20 s".to_owned()),
+    };
     call.abort();
     first
 }
@@ -167,6 +207,104 @@ async fn every_tls_connection_trusts_the_operating_system_store() {
         err.to_string().contains("trust store"),
         "the refusal names the trust store: {err}"
     );
+    // A plain connection needs no trust store: each still sends its request.
+    let (plain_port, mut plain_seen) = plain_server().await;
+    let plain_api = format!("http://127.0.0.1:{plain_port}");
+    let plain_ws = format!("ws://127.0.0.1:{plain_port}");
+    let plain_client = Client::new(Config {
+        api_url: Some(plain_api.clone()),
+        hydrate_catalogs: false,
+        allow_insecure_http: true,
+        ..Default::default()
+    })
+    .expect("a Client for an http:// API needs no trust store");
+    let plain_cases: Vec<(&str, &str, Seen)> = vec![
+        (
+            "Connect client over http://",
+            "POST /",
+            first_connection(
+                &mut plain_seen,
+                async move { plain_client.get_time().await },
+            )
+            .await,
+        ),
+        (
+            "chain JSON-RPC client over http://",
+            "POST /rpc",
+            first_connection(&mut plain_seen, {
+                let url = format!("{plain_api}/rpc");
+                async move {
+                    let rpc =
+                        polyester::chain::JsonRpcClient::new_insecure(url, Duration::from_secs(5))?;
+                    rpc.request("eth_chainId", serde_json::json!([])).await
+                }
+            })
+            .await,
+        ),
+        (
+            "market WebSocket over ws://",
+            "GET /ws/market.sbe",
+            first_connection(&mut plain_seen, {
+                let mut config = marketstream::Config::new(
+                    format!("{plain_ws}/ws/market.sbe"),
+                    Arc::new(polyester::catalogs::Manager::new()),
+                );
+                config.allow_insecure_http = true;
+                async move { marketstream::connect(config).await.map(drop) }
+            })
+            .await,
+        ),
+        (
+            "trade WebSocket over ws://",
+            "GET /ws/trade.sbe",
+            first_connection(&mut plain_seen, {
+                let mut config = tradews::Config::new(
+                    format!("{plain_ws}/ws/trade.sbe"),
+                    credentials(),
+                    Arc::new(polyester::catalogs::Manager::new()),
+                );
+                config.allow_insecure_http = true;
+                async move { tradews::connect(config).await.map(drop) }
+            })
+            .await,
+        ),
+        (
+            "realtime WebSocket over ws://",
+            "GET /connection/websocket",
+            first_connection(&mut plain_seen, {
+                let realtime = realtime::Client::new(
+                    format!("{plain_ws}/connection/websocket"),
+                    "",
+                    None,
+                    None,
+                )
+                .allow_insecure_http(true);
+                async move { realtime.subscribe_raw("public:test").await.map(drop) }
+            })
+            .await,
+        ),
+        (
+            "realtime token request over http:// (private orders)",
+            "GET /v1/rt/token",
+            first_connection(&mut plain_seen, {
+                let realtime = realtime::Client::new(
+                    format!("{plain_ws}/connection/websocket"),
+                    plain_api.clone(),
+                    Some(credentials()),
+                    None,
+                )
+                .allow_insecure_http(true);
+                async move {
+                    let mut orders = realtime
+                        .subscribe_private_orders(&polyester::codecs::scalars::format_id(7))
+                        .await?;
+                    orders.recv().await;
+                    Ok::<_, polyester::Error>(())
+                }
+            })
+            .await,
+        ),
+    ];
 
     // SAFETY: as above.
     unsafe { std::env::set_var("SSL_CERT_FILE", &ca_store) };
@@ -258,7 +396,7 @@ async fn every_tls_connection_trusts_the_operating_system_store() {
     ];
     let _ = std::fs::remove_dir_all(&dir);
     let mut failed = Vec::new();
-    for (name, want, seen) in cases {
+    for (name, want, seen) in plain_cases.into_iter().chain(cases) {
         match seen {
             Ok(line) if line.starts_with(want) => {}
             other => failed.push(format!(
