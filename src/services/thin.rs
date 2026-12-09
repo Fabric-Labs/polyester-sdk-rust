@@ -3050,6 +3050,15 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("requires exactly one"));
+        // The request's schema refuses no destination at its oneof.
+        assert_eq!(err.auth_error_code(), Some("ERROR_CODE_INVALID_REQUEST"));
+        assert_eq!(
+            err.violations()
+                .iter()
+                .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+                .collect::<Vec<_>>(),
+            [("destination", "required")]
+        );
 
         let multiple = CreateInternalTransferParams {
             destination_account_id: Some("2".into()),
@@ -3076,15 +3085,47 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("non-empty idempotency_key"));
 
+        // An address of only spaces, the only destination, passes the
+        // schema; the API's handler trims it to none and refuses it, naming
+        // no field.
         let whitespace_destination = CreateInternalTransferParams {
             destination_smart_account_address: Some("   ".into()),
-            ..params
+            ..params.clone()
         };
         let err = client
             .internal_transfers
             .create(whitespace_destination)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("requires exactly one"));
+        assert!(
+            matches!(
+                &err,
+                crate::Error::Api { code, message, violations, answer: None, .. }
+                    if code == "ERROR_CODE_INVALID_DESTINATION"
+                        && message
+                            == "destination_smart_account_address is not a valid smart account address"
+                        && violations.is_empty()
+            ),
+            "{err:?}"
+        );
+
+        // An empty one, the only destination, is its field's schema mistake.
+        let empty_destination = CreateInternalTransferParams {
+            destination_smart_account_address: Some(String::new()),
+            ..params
+        };
+        let err = client
+            .internal_transfers
+            .create(empty_destination)
+            .await
+            .unwrap_err();
+        assert_eq!(err.auth_error_code(), Some("ERROR_CODE_INVALID_REQUEST"));
+        assert_eq!(
+            err.violations()
+                .iter()
+                .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+                .collect::<Vec<_>>(),
+            [("destination_smart_account_address", "string.min_len")]
+        );
     }
 }
