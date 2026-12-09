@@ -5,8 +5,8 @@
 //! at least one request, so a case that never reached the server fails.
 
 use super::hardening_support::{
-    HttpScript, MockHttpServer, assert_returned_at_once, backoff_waited, connect_proto_ok,
-    on_backoff_clock,
+    HttpScript, MockHttpServer, STALL, assert_returned_at_once, backoff_waited, connect_proto_ok,
+    on_backoff_clock, prompt,
 };
 use base64::Engine as _;
 use buffa::Message as _;
@@ -1924,13 +1924,17 @@ async fn round5_variant_status_is_the_answers_own() {
 }
 
 /// One public call (a read or a create) against a server answering its
-/// procedure with `script`, with this client timeout. Returns the error, the
-/// requests the procedure got and the time the call took.
+/// procedure with `script`, with this client timeout, which must return at
+/// once: on its own backoff clock it waits for no backoff, as
+/// [`assert_returned_at_once`] checks, and it ends within
+/// [`super::hardening_support::PROMPT`], so a wait for a [`STALL`] fails
+/// the test there. Returns the error and the requests the procedure got.
 async fn scripted_call(
+    case: &str,
     op: &str,
     timeout: std::time::Duration,
     script: impl Fn() -> HttpScript + Send + Sync + 'static,
-) -> (Option<Error>, usize, std::time::Duration) {
+) -> (Option<Error>, usize) {
     let path = if op == "read" { READ_PATH } else { WRITE_PATH };
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();
@@ -1957,14 +1961,14 @@ async fn scripted_call(
             json!({"pairs": [{"symbol": "BTC-USDT", "symbol_id": 1, "base_quantity_scale": 8}]}),
         )
         .expect("catalog");
-    let started = std::time::Instant::now();
-    let error = if op == "read" {
-        client
-            .triggers
-            .get_by_id(&format_id(9), SubAccountScope::Default)
-            .await
-            .err()
-    } else {
+    let call = async {
+        if op == "read" {
+            return client
+                .triggers
+                .get_by_id(&format_id(9), SubAccountScope::Default)
+                .await
+                .err();
+        }
         let mut params =
             CreateOrderParams::new("BTC-USDT", CreateSide::Buy, CreateOrderType::Limit);
         params.quantity = Some(
@@ -1981,7 +1985,14 @@ async fn scripted_call(
         params.time_in_force = Some(CreateTimeInForce::Gtc);
         client.orders.create(params).await.err()
     };
-    (error, calls.load(Ordering::SeqCst), started.elapsed())
+    let error = on_backoff_clock(async {
+        let (before, started) = (backoff_waited(), std::time::Instant::now());
+        let error = prompt(case, call).await;
+        assert_returned_at_once(before, started, case);
+        error
+    })
+    .await;
+    (error, calls.load(Ordering::SeqCst))
 }
 
 fn round6_headers(content_length: usize) -> Vec<(String, String)> {
@@ -1997,7 +2008,8 @@ fn round6_headers(content_length: usize) -> Vec<(String, String)> {
 /// one byte and a close), is larger than the SDK reads, or is still arriving
 /// at the client's deadline leaves an error that carries 503 and 30: one
 /// request, and a read returns at once since the delay is past its budget. A
-/// refused connection is no answer and carries none.
+/// refused connection is no answer and carries none. The body still arriving
+/// stalls for [`STALL`]: only the client's 400 ms deadline ends that call.
 #[tokio::test(flavor = "multi_thread")]
 async fn round6_unreadable_bodies_keep_their_answer() {
     let too_large = polyester::transport::MAX_CONNECT_RESPONSE_BYTES + 1;
@@ -2017,17 +2029,18 @@ async fn round6_unreadable_bodies_keep_their_answer() {
                 _ => HttpScript::HeadersThenStall {
                     status: 503,
                     headers: round6_headers(100),
-                    stall: std::time::Duration::from_secs(10),
+                    stall: STALL,
                 },
             };
-            let (err, calls, elapsed) =
-                scripted_call(op, std::time::Duration::from_millis(400), script).await;
+            let (err, calls) = scripted_call(
+                &format!("{op}/{case}"),
+                op,
+                std::time::Duration::from_millis(400),
+                script,
+            )
+            .await;
             let err = err.unwrap_or_else(|| panic!("{op}/{case}: expected an error"));
             assert_eq!(calls, 1, "{op}/{case}: {err:?}");
-            assert!(
-                elapsed < std::time::Duration::from_secs(3),
-                "{op}/{case}: {elapsed:?}"
-            );
             assert_eq!(
                 err.answer()
                     .map(|answer| (answer.status, answer.retry_after)),
@@ -2056,7 +2069,8 @@ async fn round6_unreadable_bodies_keep_their_answer() {
 
 /// A redirect is never followed. A 307 with Retry-After 30, to a valid or a
 /// malformed `Location`, leaves an error that carries 307 and 30, after one
-/// request; the redirect's target gets nothing.
+/// request and at once, though the delay is 30 s; the redirect's target gets
+/// nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn round6_refused_redirects_keep_their_answer() {
     let target = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -2085,14 +2099,15 @@ async fn round6_refused_redirects_keep_their_answer() {
                 ],
                 body: Vec::new(),
             };
-            let (err, calls, elapsed) =
-                scripted_call(op, std::time::Duration::from_secs(5), script).await;
+            let (err, calls) = scripted_call(
+                &format!("{op} {case}"),
+                op,
+                std::time::Duration::from_secs(5),
+                script,
+            )
+            .await;
             let err = err.unwrap_or_else(|| panic!("{op} {case}: expected an error"));
             assert_eq!(calls, 1, "{op} {case}: {err:?}");
-            assert!(
-                elapsed < std::time::Duration::from_secs(3),
-                "{op} {case}: {elapsed:?}"
-            );
             assert_eq!(
                 err.answer()
                     .map(|answer| (answer.status, answer.retry_after)),
