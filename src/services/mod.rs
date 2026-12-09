@@ -4,6 +4,7 @@ mod alerts;
 mod api_keys;
 mod auth;
 mod balances;
+pub(crate) mod batch_item;
 mod changelog;
 pub(crate) mod correlation_id;
 mod daily_claims;
