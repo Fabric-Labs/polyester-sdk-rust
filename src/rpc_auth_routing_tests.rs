@@ -2,14 +2,19 @@
 //!
 //! `testdata/rpc_auth.tsv` lists every RPC of the public contract as `public`
 //! (marked `polyester.api.public`: sent unsigned, callable without an API
-//! key) or `signed`. This test reads the generated Connect clients under
+//! key), `signed` (an API key is accepted), `admin` (a session or an admin
+//! API key), `broker` (a broker API key) or `session` (a session only), from
+//! the contract's `polyester.api.authentication_methods`;
+//! `scripts/gen_rpc_auth.py` writes it from the contract's descriptor set.
+//! Every class but `public` needs credentials. This test reads the generated
+//! Connect clients under
 //! `src/gen/connect` and the handwritten wrappers under `src`: a wrapper
 //! signs a call by sending it through a generated `*_with_options` method
 //! with the options [`crate::services::unary::await_auth`] and its siblings
 //! sign, and sends a public call through the plain generated method inside
 //! `await_public` or `await_public_connect`. It fails when the inventory and
 //! the generated clients disagree on the set of RPCs, when a `public` RPC is
-//! signed (a client without a key could not send it), or when a `signed` RPC
+//! signed (a client without a key could not send it), or when any other RPC
 //! is sent unsigned.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +24,16 @@ use std::path::{Path, PathBuf};
 enum Access {
     Public,
     Signed,
+    Admin,
+    Broker,
+    Session,
+}
+
+impl Access {
+    /// Whether a call needs credentials: every class but `public`.
+    fn credentialed(self) -> bool {
+        self != Access::Public
+    }
 }
 
 fn inventory() -> BTreeMap<String, Access> {
@@ -31,6 +46,9 @@ fn inventory() -> BTreeMap<String, Access> {
         let access = match access {
             "public" => Access::Public,
             "signed" => Access::Signed,
+            "admin" => Access::Admin,
+            "broker" => Access::Broker,
+            "session" => Access::Session,
             other => panic!("{procedure}: unknown access {other:?}"),
         };
         assert!(
@@ -138,11 +156,14 @@ fn wrappers_sign_exactly_the_signed_rpcs() {
     let methods = generated_methods();
     let access_of = |name: &str| -> Option<(String, Access)> {
         let procedures = methods.get(name)?;
-        let kinds: BTreeSet<_> = procedures.iter().map(|p| access[p] as u8).collect();
+        let kinds: BTreeSet<_> = procedures
+            .iter()
+            .map(|p| access[p].credentialed())
+            .collect();
         assert_eq!(
             kinds.len(),
             1,
-            "generated method {name} sends {procedures:?} with different access; \
+            "generated method {name} sends {procedures:?} both public and credentialed; \
              tell them apart here"
         );
         let first = procedures.iter().next().unwrap().clone();
@@ -191,7 +212,7 @@ fn wrappers_sign_exactly_the_signed_rpcs() {
                     ));
                 }
                 for (procedure, kind) in sent {
-                    if kind == Access::Signed {
+                    if kind.credentialed() {
                         failures.push(format!(
                             "{file}: {procedure} needs a signature in the contract but is sent unsigned"
                         ));
@@ -224,5 +245,37 @@ fn public_lifecycle_flow_reads_are_public() {
         "/chain.lifecycle.v1.LifecycleReadService/GetAccountFlow",
     ] {
         assert_eq!(access[procedure], Access::Signed, "{procedure}");
+    }
+}
+
+/// The contract's `authentication_methods` decide the class: an RPC that
+/// refuses every API key is not `signed`, though the SDK still signs it.
+#[test]
+fn access_follows_the_contracts_authentication_methods() {
+    let access = inventory();
+    for (procedure, want) in [
+        // Session only.
+        ("/auth.v1.SubaccountService/CreateSubaccount", Access::Session),
+        ("/auth.v1.SubaccountService/CreateSubaccountChallenge", Access::Session),
+        ("/auth.v1.ConnectedAppService/ListConnectedApps", Access::Session),
+        ("/transfer.v1.InternalTransferService/GetInternalTransfer", Access::Session),
+        ("/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw", Access::Session),
+        // A session or an admin API key.
+        ("/auth.v1.ApiKeyService/CreateApiKey", Access::Admin),
+        ("/auth.v1.PolicyService/SetApiKeyPolicy", Access::Admin),
+        // A broker API key, alone or beside a session.
+        ("/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap", Access::Broker),
+        ("/swap.quickswap.v1.QuickSwapBrokerService/GetBroker", Access::Broker),
+        // No methods named: a session or an API key.
+        ("/orders.v1.OrdersService/CreateOrder", Access::Signed),
+    ] {
+        assert_eq!(access[procedure], want, "{procedure}");
+    }
+    let mut counts = BTreeMap::new();
+    for kind in access.values() {
+        *counts.entry(format!("{kind:?}")).or_insert(0usize) += 1;
+    }
+    for kind in ["Admin", "Broker", "Session"] {
+        assert!(counts.contains_key(kind), "no {kind} RPC in {counts:?}");
     }
 }
