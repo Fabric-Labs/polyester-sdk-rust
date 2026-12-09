@@ -295,13 +295,18 @@ const SMART_ACCOUNT_ADDRESS_MAX_LEN: usize = 128;
 /// then by its handler when it is only spaces, naming no field.
 fn abandon_key_refusal(idempotency_key: &str) -> crate::errors::Result<()> {
     const OP: &str = "abandon_internal_transfer_batch";
-    if let Some((message, rule)) = length_refusal(
+    if let Some((message, rule, detail)) = length_refusal(
         OP,
         "idempotency_key",
         idempotency_key,
         super::limits::IDEMPOTENCY_KEY_MAX_LEN,
     ) {
-        return Err(transfer_schema_refusal(message, "idempotency_key", rule));
+        return Err(transfer_schema_refusal(
+            message,
+            "idempotency_key",
+            rule,
+            detail,
+        ));
     }
     if idempotency_key.trim().is_empty() {
         return Err(crate::errors::Error::code_refusal(
@@ -403,17 +408,27 @@ mod transfer_place {
 
 /// A mistake the internal transfer API's request schema refuses:
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
+/// The violation carries `detail`, the API's text for the rule.
 fn transfer_schema_refusal(
     message: impl Into<String>,
     path: impl Into<String>,
     rule_id: &str,
+    detail: impl Into<String>,
 ) -> crate::errors::Error {
-    crate::errors::Error::field_refusal(
+    super::violation_text::refusal(
         crate::errors::transfer_codes::INVALID_REQUEST,
         path,
         rule_id,
         message,
+        detail,
     )
+}
+
+/// The API's text for an internal transfer batch read naming neither of its
+/// keys: the request's `message.oneof` rule over `request_id` and
+/// `idempotency_key`.
+fn batch_key_oneof() -> String {
+    super::violation_text::message_oneof(&["request_id", "idempotency_key"])
 }
 
 /// `err`, a refusal of the batch leg `leg` that does not name it, with its
@@ -452,20 +467,18 @@ fn length_refusal(
     field: &str,
     value: &str,
     max: usize,
-) -> Option<(String, &'static str)> {
+) -> Option<(String, &'static str, String)> {
     let err = super::limits::check_len(operation, field, value, max).err()?;
     let message = match err {
         crate::errors::Error::Validation(message) => message,
         other => other.to_string(),
     };
-    Some((
-        message,
-        if value.is_empty() {
-            "string.min_len"
-        } else {
-            "string.max_len"
-        },
-    ))
+    Some(if value.is_empty() {
+        ("string.min_len", super::violation_text::min_len(1))
+    } else {
+        ("string.max_len", super::violation_text::max_len(max))
+    })
+    .map(|(rule, detail)| (message, rule, detail))
 }
 
 /// Read `leg`, the transfer (`at` is `None`) or the batch leg `at`, for the
@@ -541,7 +554,12 @@ fn read_transfer_leg(
                 };
                 held.hold_at(
                     transfer_place::field(at, number),
-                    transfer_schema_refusal(message, path(field), "fixed64.gt"),
+                    transfer_schema_refusal(
+                        message,
+                        path(field),
+                        "fixed64.gt",
+                        super::violation_text::greater_than(0),
+                    ),
                 );
             }
             Error::Validation(message) => held.hold_at(
@@ -559,7 +577,12 @@ fn read_transfer_leg(
         0 => {
             held.hold_at(
                 transfer_place::field(at, 0),
-                transfer_schema_refusal(one_destination, path("destination"), "required"),
+                transfer_schema_refusal(
+                    one_destination,
+                    path("destination"),
+                    "required",
+                    super::violation_text::ONEOF_REQUIRED,
+                ),
             );
             None
         }
@@ -575,10 +598,16 @@ fn read_transfer_leg(
                 .map(TransferDestination::Subaccount),
             (_, _, Some(address)) => {
                 let schema = |rule: &str, message: String| {
+                    let detail = if rule == "string.min_len" {
+                        super::violation_text::min_len(1)
+                    } else {
+                        super::violation_text::max_len(SMART_ACCOUNT_ADDRESS_MAX_LEN)
+                    };
                     transfer_schema_refusal(
                         leg_message(&message),
                         path("destination_smart_account_address"),
                         rule,
+                        detail,
                     )
                 };
                 let len = address.chars().count();
@@ -637,7 +666,12 @@ fn read_transfer_leg(
         };
         held.hold_at(
             transfer_place::field(at, 5),
-            transfer_schema_refusal(message, path("asset_id"), "uint32.gt"),
+            transfer_schema_refusal(
+                message,
+                path("asset_id"),
+                "uint32.gt",
+                super::violation_text::greater_than(0),
+            ),
         );
     }
     let mut not_positive = false;
@@ -721,9 +755,14 @@ impl InternalTransfersService {
         if key.is_empty() {
             held.hold_at(
                 transfer_place::field(None, 7),
-                transfer_schema_refusal(KEY, "idempotency_key", "string.min_len"),
+                transfer_schema_refusal(
+                    KEY,
+                    "idempotency_key",
+                    "string.min_len",
+                    super::violation_text::min_len(1),
+                ),
             );
-        } else if let Some((message, rule)) = length_refusal(
+        } else if let Some((message, rule, detail)) = length_refusal(
             "create_internal_transfer",
             "idempotency_key",
             key,
@@ -731,7 +770,7 @@ impl InternalTransfersService {
         ) {
             held.hold_at(
                 transfer_place::field(None, 7),
-                transfer_schema_refusal(message, "idempotency_key", rule),
+                transfer_schema_refusal(message, "idempotency_key", rule, detail),
             );
         } else if key.trim().is_empty() {
             held.hold_at(
@@ -895,7 +934,7 @@ impl InternalTransfersService {
         use crate::errors::Error;
         use crate::proto::transfer::v1::GetInternalTransferBatchRequest;
         const OP: &str = "get_internal_transfer_batch";
-        if let Some((message, rule)) = length_refusal(
+        if let Some((message, rule, detail)) = length_refusal(
             OP,
             "request_id",
             request_id,
@@ -903,9 +942,9 @@ impl InternalTransfersService {
         ) {
             // An empty request ID names neither of the request's keys.
             return Err(if request_id.is_empty() {
-                transfer_schema_refusal(message, "", "message.oneof")
+                transfer_schema_refusal(message, "", "message.oneof", batch_key_oneof())
             } else {
-                transfer_schema_refusal(message, "request_id", rule)
+                transfer_schema_refusal(message, "request_id", rule, detail)
             });
         }
         let bytes = request_id.as_bytes();
@@ -916,6 +955,7 @@ impl InternalTransfersService {
                 ),
                 "request_id",
                 "string.pattern",
+                super::violation_text::pattern(super::violation_text::BATCH_REQUEST_ID_PATTERN),
             ));
         }
         let req = GetInternalTransferBatchRequest {
@@ -1044,7 +1084,7 @@ impl InternalTransfersService {
         use crate::errors::{Error, transfer_codes};
         use crate::proto::transfer::v1::GetInternalTransferBatchRequest;
         const OP: &str = "get_internal_transfer_batch";
-        if let Some((message, rule)) = length_refusal(
+        if let Some((message, rule, detail)) = length_refusal(
             OP,
             "idempotency_key",
             idempotency_key,
@@ -1052,9 +1092,9 @@ impl InternalTransfersService {
         ) {
             // An empty key names neither of the request's keys.
             return Err(if idempotency_key.is_empty() {
-                transfer_schema_refusal(message, "", "message.oneof")
+                transfer_schema_refusal(message, "", "message.oneof", batch_key_oneof())
             } else {
-                transfer_schema_refusal(message, "idempotency_key", rule)
+                transfer_schema_refusal(message, "idempotency_key", rule, detail)
             });
         }
         if idempotency_key.trim().is_empty() {
@@ -1168,7 +1208,7 @@ impl InternalTransfersService {
         let mut held = HeldRule::default();
         let legs = self.read_batch_legs(&params.legs, &mut held);
         let key = &params.idempotency_key;
-        if let Some((message, rule)) = length_refusal(
+        if let Some((message, rule, detail)) = length_refusal(
             BATCH_CREATE_OP,
             "idempotency_key",
             key,
@@ -1176,7 +1216,7 @@ impl InternalTransfersService {
         ) {
             held.hold_at(
                 transfer_place::BATCH_KEY,
-                transfer_schema_refusal(message, "idempotency_key", rule),
+                transfer_schema_refusal(message, "idempotency_key", rule, detail),
             );
         } else if key.trim().is_empty() {
             held.hold_at(
@@ -1236,7 +1276,12 @@ impl InternalTransfersService {
         if legs.len() < BATCH_TRANSFER_LEGS_MIN {
             held.hold_at(
                 transfer_place::LEGS,
-                transfer_schema_refusal(count, "legs", "repeated.min_items"),
+                transfer_schema_refusal(
+                    count,
+                    "legs",
+                    "repeated.min_items",
+                    super::violation_text::min_items(BATCH_TRANSFER_LEGS_MIN),
+                ),
             );
         } else if legs.len() > BATCH_TRANSFER_LEGS_MAX {
             // The schema sets no maximum: the handler counts the legs.

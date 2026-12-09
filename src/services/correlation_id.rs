@@ -3,6 +3,7 @@
 //! Matches the documented ASCII charset and length limits so invalid ids never
 //! reach the wire as if they were accepted.
 
+use super::violation_text;
 use crate::errors::{Error, Result};
 
 pub(crate) const CLIENT_ORDER_ID_MAX_LEN: usize = 36;
@@ -233,21 +234,30 @@ fn check_write_request_id(value: &str, rule: RequestIdRule) -> Result<()> {
     let Some(message) = correlation_id_problem(value, "request_id", REQUEST_ID_MAX_LEN) else {
         return Ok(());
     };
-    let rule_id = match rule {
-        RequestIdRule::Format => "format",
-        RequestIdRule::Contract => string_rule(value, REQUEST_ID_MAX_LEN),
+    let (rule_id, detail) = match rule {
+        // Batch create's handler check, in the SDK's words.
+        RequestIdRule::Format => ("format", message.clone()),
+        RequestIdRule::Contract => {
+            string_violation(value, REQUEST_ID_MAX_LEN, violation_text::ID_PATTERN)
+        }
     };
-    Err(Error::rule_refusal("request_id", rule_id, message))
+    Err(violation_text::rule_refusal(
+        "request_id",
+        rule_id,
+        message,
+        detail,
+    ))
 }
 
 /// The contract's string rule an identifier that breaks its rule fails
-/// first, as request validation checks it: `string.min_len`, then
-/// `string.max_len`, both counted in characters, then `string.pattern`.
-fn string_rule(value: &str, max_len: usize) -> &'static str {
+/// first, as request validation checks it, and request validation's message
+/// for it: `string.min_len`, then `string.max_len`, both counted in
+/// characters, then `string.pattern`, here `pattern`.
+fn string_violation(value: &str, max_len: usize, pattern: &str) -> (&'static str, String) {
     match value.chars().count() {
-        0 => "string.min_len",
-        n if n > max_len => "string.max_len",
-        _ => "string.pattern",
+        0 => ("string.min_len", violation_text::min_len(1)),
+        n if n > max_len => ("string.max_len", violation_text::max_len(max_len)),
+        _ => ("string.pattern", violation_text::pattern(pattern)),
     }
 }
 
@@ -256,13 +266,14 @@ fn string_rule(value: &str, max_len: usize) -> &'static str {
 /// outside the rule names no order: it is refused as [`Error::Api`] with
 /// [`INVALID_CLIENT_ORDER_ID`], the contract's code for it, and the violation
 /// the server gives on that path, `field_path` under the contract's string
-/// rule ([`string_rule`]). A blank one takes `blank`'s field path and rule
-/// instead when the request has no length rule on the field. The messages
-/// are [`require_client_style_id`]'s.
+/// rule ([`string_violation`], the field's `pattern`). A blank one takes
+/// `blank`'s field path and rule instead, the request's rule that a key is
+/// set. The refusal's messages are [`require_client_style_id`]'s.
 pub(crate) fn order_key_client_order_id(
     value: &str,
     field_path: &str,
     blank: Option<(&str, &str)>,
+    pattern: &str,
 ) -> Result<String> {
     let trimmed = value.trim();
     let message = if trimmed.is_empty() {
@@ -273,21 +284,22 @@ pub(crate) fn order_key_client_order_id(
             None => return Ok(trimmed.to_owned()),
         }
     };
-    let (path, rule_id) = match blank {
-        Some(violation) if trimmed.is_empty() => violation,
-        _ => (field_path, string_rule(trimmed, CLIENT_ORDER_ID_MAX_LEN)),
+    let (path, rule_id, detail) = match blank {
+        Some((path, rule_id)) if trimmed.is_empty() => {
+            (path, rule_id, violation_text::KEY_REQUIRED.to_owned())
+        }
+        _ => {
+            let (rule_id, detail) = string_violation(trimmed, CLIENT_ORDER_ID_MAX_LEN, pattern);
+            (field_path, rule_id, detail)
+        }
     };
-    Err(Error::Api {
-        code: INVALID_CLIENT_ORDER_ID.to_owned(),
-        metadata: Vec::new(),
-        violations: vec![crate::models::OrderFieldViolation {
-            field_path: path.to_owned(),
-            rule_id: rule_id.to_owned(),
-            message: message.clone(),
-        }],
+    Err(violation_text::refusal(
+        INVALID_CLIENT_ORDER_ID,
+        path,
+        rule_id,
         message,
-        answer: None,
-    })
+        detail,
+    ))
 }
 
 /// [`exact_request_id`] for an order or trigger write: a request ID that

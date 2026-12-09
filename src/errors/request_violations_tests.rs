@@ -8,12 +8,16 @@ use buffa::EnumValue;
 
 /// `buf.validate.Violations` as the Go protobuf runtime encodes it, an
 /// encoder independent of this crate:
-/// - `legs[1].asset_id`, `uint32.gt`, "value must be greater than 0";
+/// - `legs[1].asset_id`, `uint32.gt`, "must be greater than 0";
 /// - `labels["a\"b"].flags[true].by_int[-3].by_uint[18446744073709551615]`
-///   (a `for_key` violation), `string.min_len`, "value length must be at
-///   least 1 characters";
-/// - no field, `message.oneof`, "exactly one field is required in oneof".
-const GO_VIOLATIONS: &str = "0a63120975696e7433322e67741a1c76616c7565206d7573742062652067726561746572207468616e20302a1e0a0c080112046c656773180b30010a0e0805120861737365745f6964180d32180a0c080d120675696e743332180b0a08080412026774180d0a8b01120e737472696e672e6d696e5f6c656e1a2a76616c7565206c656e677468206d757374206265206174206c656173742031206368617261637465727320012a4b0a1312066c6162656c73180b2009280952036122620a091205666c61677338010a13120662795f696e7440fdffffffffffffffff010a14120762795f75696e7448ffffffffffffffffff010a37120d6d6573736167652e6f6e656f661a2665786163746c79206f6e65206669656c6420697320726571756972656420696e206f6e656f66";
+///   (a `for_key` violation), `string.min_len`, "must be at least 1
+///   characters";
+/// - no field, `message.oneof`, "one of request_id, idempotency_key must be
+///   set".
+///
+/// The messages are protovalidate v1.3.0's native wording, as the API
+/// answers them.
+const GO_VIOLATIONS: &str = "0a5d120975696e7433322e67741a166d7573742062652067726561746572207468616e20302a1e0a0c080112046c656773180b30010a0e0805120861737365745f6964180d32180a0c080d120675696e743332180b0a08080412026774180d0a7e120e737472696e672e6d696e5f6c656e1a1d6d757374206265206174206c656173742031206368617261637465727320012a4b0a1312066c6162656c73180b2009280952036122620a091205666c61677338010a13120662795f696e7440fdffffffffffffffff010a14120762795f75696e7448ffffffffffffffffff010a3f120d6d6573736167652e6f6e656f661a2e6f6e65206f6620726571756573745f69642c206964656d706f74656e63795f6b6579206d75737420626520736574";
 
 fn hex_bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -38,20 +42,16 @@ fn go_violations() -> Vec<OrderFieldViolation> {
         message: message.into(),
     };
     vec![
-        violation(
-            "legs[1].asset_id",
-            "uint32.gt",
-            "value must be greater than 0",
-        ),
+        violation("legs[1].asset_id", "uint32.gt", "must be greater than 0"),
         violation(
             r#"labels["a\"b"].flags[true].by_int[-3].by_uint[18446744073709551615]"#,
             "string.min_len",
-            "value length must be at least 1 characters",
+            "must be at least 1 characters",
         ),
         violation(
             "",
             "message.oneof",
-            "exactly one field is required in oneof",
+            "one of request_id, idempotency_key must be set",
         ),
     ]
 }
