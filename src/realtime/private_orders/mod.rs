@@ -705,8 +705,8 @@ impl Actor {
                         self.terminate_all(err);
                     }
                     Err(OpenFailure::Token(err) | OpenFailure::Socket(err)) => {
-                        // A refusal's Retry-After, such as a 503 upgrade at capacity,
-                        // outlasts a shorter backoff.
+                        // A refusal's Retry-After, such as a 503 upgrade at
+                        // capacity, outlasts a shorter backoff.
                         let delay = super::reconnect_wait(self.next_backoff(), &err);
                         self.report_all(&err);
                         self.schedule_reconnect(delay);

@@ -59,7 +59,9 @@ pub enum PrivateOrdersEvent {
 ///
 /// A later stale report replaces the earlier reason and order IDs, also
 /// across a reconnect. A report with `stale` false means the whole view is
-/// current again, which a reconnect alone never implies.
+/// current again, which a reconnect alone never implies. A quiet resume, a
+/// Ready with no Unavailable before it, reports the view current, and an
+/// Unavailable the server sends after that Ready makes it stale again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrdersStale {
     pub stale: bool,
