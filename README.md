@@ -2715,7 +2715,8 @@ then a batch replace's items naming the same order twice, then its request
 ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
 catalog does not list; on a create it answers first, and on a cancel-all
-after the markets are resolved. A preview's order can differ from a
+after the markets are resolved. A trigger create checks its shape first: a
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. A preview's order can differ from a
 create's, because the API checks a preview against its own request
 validation first. A mistake that cannot be put on the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
