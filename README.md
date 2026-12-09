@@ -2819,7 +2819,18 @@ TWAP's duration and slice interval, and a POV's fee asset and STP mode. A previe
 create's, because the API checks a preview against its own request
 validation first. A mistake that cannot be put on the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
-does.
+does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
+trailing stop's or OCO leg's trigger price source label, which the schema
+checks as defined enums, are among the schema's mistakes: each answers after
+an earlier field's mistake and before a later field's and the sub-account. On
+a market the catalog does not list, every mistake of the schema that needs no
+pair answers at its field as on a listed one, before the market's refusal: a
+quantity of 0, the client trigger or list ID, a stop's trigger price and
+child, a trailing stop's distance, activation price and cap, a TWAP's,
+ladder's or POV's strategy, and an OCO leg's trigger price and child. A
+TWAP's, ladder's or POV's trigger price source, which no field carries, is
+refused where its strategy is checked, after the market's refusal. A `mark` source, which the schema allows, is refused after
+the sub-account.
 
 A request validation refusal over ConnectRPC (`buf.validate.Violations`)
 that also carries a service's error detail with a code reads with that code,
