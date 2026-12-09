@@ -347,7 +347,7 @@ impl OrdersService {
                 .ctx
                 .catalogs
                 .symbol_id_for_symbol(&symbol)
-                .ok_or_else(|| crate::catalogs::unknown_order_symbol(&symbol))?;
+                .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(&symbol))?;
             symbol_ids.push(resolved);
         }
         // Only None means no trigger filter: a supplied ID is parsed.
@@ -1439,7 +1439,9 @@ impl OrdersService {
         if let Some(behavior) = params.behavior.as_deref() {
             req.behavior = Self::modify_behavior(behavior)?.into();
         }
-        if let Some(ncid) = optional_client_order_id(params.new_client_order_id.as_deref())? {
+        if let Some(ncid) =
+            optional_client_order_id(params.new_client_order_id.as_deref(), "new_client_order_id")?
+        {
             req.new_client_order_id = ncid;
         }
         Ok(req)
@@ -1715,7 +1717,7 @@ impl OrdersService {
             .ctx
             .catalogs
             .symbol_id_for_symbol(symbol)
-            .ok_or_else(|| crate::catalogs::unknown_order_symbol(symbol))?;
+            .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(symbol))?;
         let scale = Self::resolve_batch_replace_scale(&self.ctx.catalogs, symbol)?;
         let mut proto_items = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
@@ -1746,7 +1748,10 @@ impl OrdersService {
             )? {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
-            if let Some(ncid) = optional_client_order_id(item.new_client_order_id.as_deref())? {
+            if let Some(ncid) = optional_client_order_id(
+                item.new_client_order_id.as_deref(),
+                "new_client_order_id",
+            )? {
                 proto.new_client_order_id = ncid;
             }
             proto_items.push(proto);

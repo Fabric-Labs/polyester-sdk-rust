@@ -68,14 +68,15 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
     Ok(value.to_owned())
 }
 
-/// Trim and validate an order call's optional client order ID, such as a
-/// modify's `new_client_order_id`. Blank/whitespace becomes `None`; a bad
-/// one is refused with [`INVALID_CLIENT_ORDER_ID`] and no violation.
-pub(crate) fn optional_client_order_id(value: Option<&str>) -> Result<Option<String>> {
+/// Trim and validate an order call's optional client order ID `field`, such
+/// as a modify's `new_client_order_id`. Blank/whitespace becomes `None`; a
+/// bad one is refused with [`INVALID_CLIENT_ORDER_ID`], a message naming
+/// `field`, and no violation.
+pub(crate) fn optional_client_order_id(value: Option<&str>, field: &str) -> Result<Option<String>> {
     let Some(id) = trimmed_if_any(value) else {
         return Ok(None);
     };
-    check_order_client_order_id(id, "client_order_id", None)?;
+    check_order_client_order_id(id, field, None)?;
     Ok(Some(id.to_owned()))
 }
 
@@ -214,20 +215,30 @@ pub(crate) fn optional_request_id(value: Option<&str>) -> Result<Option<String>>
 mod tests {
     use super::*;
 
+    /// A modify's `new_client_order_id`, as orders call it.
+    fn optional_client_order_id_field(value: Option<&str>) -> Result<Option<String>> {
+        optional_client_order_id(value, "new_client_order_id")
+    }
+
     #[test]
     fn optional_client_order_id_accepts_boundary_and_charset() {
-        assert_eq!(optional_client_order_id(None).unwrap(), None);
-        assert_eq!(optional_client_order_id(Some("")).unwrap(), None);
-        assert_eq!(optional_client_order_id(Some("   ")).unwrap(), None);
         assert_eq!(
-            optional_client_order_id(Some(" A.B_c:1/2-3 "))
+            optional_client_order_id(None, "client_order_id").unwrap(),
+            None
+        );
+        assert_eq!(optional_client_order_id_field(Some("")).unwrap(), None);
+        assert_eq!(optional_client_order_id_field(Some("   ")).unwrap(), None);
+        assert_eq!(
+            optional_client_order_id_field(Some(" A.B_c:1/2-3 "))
                 .unwrap()
                 .as_deref(),
             Some("A.B_c:1/2-3")
         );
         let max = "a".repeat(CLIENT_ORDER_ID_MAX_LEN);
         assert_eq!(
-            optional_client_order_id(Some(&max)).unwrap().as_deref(),
+            optional_client_order_id_field(Some(&max))
+                .unwrap()
+                .as_deref(),
             Some(max.as_str())
         );
     }
@@ -235,12 +246,21 @@ mod tests {
     #[test]
     fn optional_client_order_id_rejects_length_and_charset() {
         let too_long = "a".repeat(CLIENT_ORDER_ID_MAX_LEN + 1);
-        let err = optional_client_order_id(Some(&too_long)).unwrap_err();
-        assert!(err.to_string().contains("1 to 36"));
-        let err = optional_client_order_id(Some("bad id")).unwrap_err();
-        assert!(err.to_string().contains("invalid characters"));
-        let err = optional_client_order_id(Some("id!")).unwrap_err();
-        assert!(err.to_string().contains("invalid characters"));
+        // The message names the field it refuses.
+        let err = optional_client_order_id_field(Some(&too_long)).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "new_client_order_id must be 1 to 36 characters"
+        );
+        assert_eq!(err.auth_error_code(), Some(INVALID_CLIENT_ORDER_ID));
+        for bad in ["bad id", "id!"] {
+            let err = optional_client_order_id_field(Some(bad)).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
+            );
+            assert_eq!(err.auth_error_code(), Some(INVALID_CLIENT_ORDER_ID));
+        }
     }
 
     #[test]

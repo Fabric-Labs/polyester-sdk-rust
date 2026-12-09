@@ -39,12 +39,19 @@ fn order_refusal(code: &str, message: String) -> Error {
     }
 }
 
-/// An order or trigger call's market name that the loaded catalog does not
-/// list, refused before sending as [`Error::Api`] with
-/// `ERROR_CODE_UNKNOWN_SYMBOL` and no violation. Before the catalogs load,
-/// every name reads so.
-pub(crate) fn unknown_order_symbol(symbol: &str) -> Error {
-    order_refusal(UNKNOWN_SYMBOL, unknown_symbol_message(symbol))
+/// An order or trigger call's market name that the spot catalog does not
+/// list, refused before sending. Once the loaded catalog lists pairs
+/// (`pairs_listed`), the lookup tells the market is not listed: an
+/// [`Error::Api`] with `ERROR_CODE_UNKNOWN_SYMBOL` and no violation. Before
+/// that, the name may be a market the client has not loaded: an uncoded
+/// [`Error::Validation`] with the same message.
+fn unknown_symbol_refusal(symbol: &str, pairs_listed: bool) -> Error {
+    let message = unknown_symbol_message(symbol);
+    if pairs_listed {
+        order_refusal(UNKNOWN_SYMBOL, message)
+    } else {
+        Error::validation(message)
+    }
 }
 
 fn parse_u32_id(value: Option<&Value>, field: &str) -> Result<u32> {
@@ -635,12 +642,20 @@ impl Manager {
     }
 
     /// [`Self::require_symbol_id`] for an order or trigger call: a name the
-    /// catalog does not list is refused with [`unknown_order_symbol`].
+    /// catalog does not list is refused with [`Self::unknown_order_symbol`].
     pub(crate) fn require_order_symbol_id(&self, symbol: &str) -> Result<u32> {
-        self.symbol_id_or(symbol, unknown_order_symbol)
+        self.symbol_id_or(symbol, |symbol| self.unknown_order_symbol(symbol))
     }
 
-    fn symbol_id_or(&self, symbol: &str, unknown: fn(&str) -> Error) -> Result<u32> {
+    /// An order or trigger call's refusal of a market name the catalog does
+    /// not list: coded `ERROR_CODE_UNKNOWN_SYMBOL` only once the loaded spot
+    /// catalog lists pairs, uncoded before (see [`unknown_symbol_refusal`]).
+    pub(crate) fn unknown_order_symbol(&self, symbol: &str) -> Error {
+        let pairs_listed = !read_unpoisoned(&self.inner).symbol_to_id.is_empty();
+        unknown_symbol_refusal(symbol, pairs_listed)
+    }
+
+    fn symbol_id_or(&self, symbol: &str, unknown: impl Fn(&str) -> Error) -> Result<u32> {
         let Some(symbol) = Self::normalize_raw_symbol_filter(Some(symbol)) else {
             return Err(Error::validation("symbol must be non-empty"));
         };
@@ -652,14 +667,17 @@ impl Manager {
     /// trimmed once and the ID and scales come from the same catalog read, so
     /// a quantity is always checked against the market that is sent. Fails
     /// closed: a name the catalog does not list is refused with
-    /// [`unknown_order_symbol`].
+    /// [`Self::unknown_order_symbol`].
     pub(crate) fn require_market(&self, symbol: &str) -> Result<Market> {
         let Some(symbol) = Self::normalize_raw_symbol_filter(Some(symbol)) else {
             return Err(Error::validation("symbol must be non-empty"));
         };
         let inner = read_unpoisoned(&self.inner);
         let Some(symbol_id) = inner.symbol_to_id.get(&symbol).copied() else {
-            return Err(unknown_order_symbol(&symbol));
+            return Err(unknown_symbol_refusal(
+                &symbol,
+                !inner.symbol_to_id.is_empty(),
+            ));
         };
         let Some(base_quantity_scale) = inner.id_to_base_scale.get(&symbol_id).copied() else {
             return Err(Error::validation(format!(
@@ -715,7 +733,8 @@ impl Manager {
     }
 
     /// [`Self::optional_symbol_id`] for an order or trigger call: a name the
-    /// catalog does not list is refused with [`unknown_order_symbol`].
+    /// catalog does not list is refused with
+    /// [`Self::unknown_order_symbol`].
     pub(crate) fn optional_order_symbol_id(
         &self,
         symbol: Option<&str>,
@@ -808,7 +827,8 @@ impl Manager {
     }
 
     /// [`Self::required_symbol_id`] for an order or trigger call: a name the
-    /// catalog does not list is refused with [`unknown_order_symbol`].
+    /// catalog does not list is refused with
+    /// [`Self::unknown_order_symbol`].
     pub(crate) fn required_order_symbol_id(
         &self,
         symbol: Option<&str>,
@@ -855,8 +875,8 @@ impl Manager {
     /// Empty means all symbols. Duplicates are ignored. At most 100 positive IDs
     /// are accepted: more are refused as [`Error::Api`] with
     /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, and a name the catalog does not
-    /// list with `ERROR_CODE_UNKNOWN_SYMBOL`, the contract's codes for the
-    /// same mistakes. `symbol`, `symbols`, and `symbol_ids` are mutually
+    /// list with `ERROR_CODE_UNKNOWN_SYMBOL` once the loaded catalog lists
+    /// pairs (uncoded before), the contract's codes for the same mistakes. `symbol`, `symbols`, and `symbol_ids` are mutually
     /// exclusive once any of them selects at least one pair.
     pub fn resolve_cancel_all_symbol_ids(
         &self,

@@ -63,8 +63,15 @@ fn want_at(
     }
 }
 
-/// A client whose server records every request and answers none.
+/// A client whose server records every request and answers none, with a
+/// spot catalog that lists BTC-USDT.
 async fn client() -> (Client, Arc<Mutex<Vec<String>>>, MockHttpServer) {
+    client_with(true).await
+}
+
+/// [`client`], with the spot catalog loaded only when `listed`: otherwise
+/// the client never loads one.
+async fn client_with(listed: bool) -> (Client, Arc<Mutex<Vec<String>>>, MockHttpServer) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let seen_server = seen.clone();
     let http = MockHttpServer::spawn(move |req| {
@@ -80,17 +87,19 @@ async fn client() -> (Client, Arc<Mutex<Vec<String>>>, MockHttpServer) {
         ..Default::default()
     })
     .expect("client");
-    client
-        .catalogs
-        .hydrate_spot_config_json(json!({
-            "pairs": [{
-                "symbol": PAIR,
-                "symbol_id": 1,
-                "base_quantity_scale": 8,
-                "quote_quantity_scale": 6
-            }]
-        }))
-        .expect("catalog");
+    if listed {
+        client
+            .catalogs
+            .hydrate_spot_config_json(json!({
+                "pairs": [{
+                    "symbol": PAIR,
+                    "symbol_id": 1,
+                    "base_quantity_scale": 8,
+                    "quote_quantity_scale": 6
+                }]
+            }))
+            .expect("catalog");
+    }
     (client, seen, http)
 }
 
@@ -651,13 +660,6 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         ),
     );
 
-    let mut p = limit(Buy, None);
-    p.symbol = UNLISTED.into();
-    add(
-        "unlisted symbol",
-        p,
-        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
-    );
     cases
 }
 
@@ -754,7 +756,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_client_order_id = Some("x".repeat(37));
             done(o.modify(p).await)
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_LENGTH),
+        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_LENGTH}")),
     );
     add(
         "batch_replace key",
@@ -777,7 +779,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_CHARSET),
+        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_CHARSET}")),
     );
     add(
         "cancel by client order ID",
@@ -941,156 +943,6 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             "INVALID_ARGUMENT",
             "subaccount_id must be a non-zero ID, not 0",
         ),
-    );
-
-    // An unlisted market name, on every order and trigger path that takes one.
-    let unknown = || want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG);
-    add(
-        "modify unlisted",
-        Box::pin(async move {
-            done(
-                o.modify(ModifyOrderParams {
-                    symbol: UNLISTED.into(),
-                    ..modify(OrderKey::OrderId("9".into()))
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "batch_replace unlisted",
-        Box::pin(async move {
-            let item = replace_item(OrderKey::OrderId("9".into()));
-            done(
-                o.batch_replace(vec![item], UNLISTED, SubAccountScope::Default, None)
-                    .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "cancel unlisted",
-        Box::pin(async move {
-            done(
-                o.cancel_with(CancelOrderParams {
-                    key: OrderKey::OrderId("9".into()),
-                    symbol: Some(UNLISTED.into()),
-                    symbol_id: None,
-                    subaccount_id: SubAccountScope::Default,
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "cancel_all unlisted",
-        Box::pin(async move {
-            done(
-                o.cancel_all_with(CancelAllOpts {
-                    symbol: Some(UNLISTED.into()),
-                    ..Default::default()
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "cancel_all_after unlisted",
-        Box::pin(async move {
-            done(
-                o.cancel_all_after_with(CancelAllAfterOpts {
-                    timeout_sec: 30,
-                    symbol: Some(UNLISTED.into()),
-                    ..Default::default()
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "orders.list_history unlisted",
-        Box::pin(async move {
-            done(
-                o.list_history_with(ListOrderHistoryOpts {
-                    symbol: Some(UNLISTED.into()),
-                    ..Default::default()
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "trades.list unlisted",
-        Box::pin(async move {
-            done(
-                client
-                    .trades
-                    .list_with(ListUserTradesOpts {
-                        symbol: Some(UNLISTED.into()),
-                        ..Default::default()
-                    })
-                    .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "triggers.create unlisted",
-        Box::pin(async move {
-            let mut p = trigger(StopLoss, Sell, Market);
-            p.symbol = UNLISTED.into();
-            done(t.create(p).await)
-        }),
-        unknown(),
-    );
-    add(
-        "triggers.create_oco unlisted",
-        Box::pin(async move {
-            let mut p = oco();
-            p.symbol = UNLISTED.into();
-            done(t.create_oco(p).await)
-        }),
-        unknown(),
-    );
-    add(
-        "triggers.modify unlisted",
-        Box::pin(async move {
-            let mut p = modify_trigger();
-            p.symbol = Some(UNLISTED.into());
-            done(t.modify(p).await)
-        }),
-        unknown(),
-    );
-    add(
-        "triggers.cancel_all unlisted",
-        Box::pin(async move {
-            done(
-                t.cancel_all(CancelAllTriggersOpts {
-                    symbol: Some(UNLISTED.into()),
-                    ..Default::default()
-                })
-                .await,
-            )
-        }),
-        unknown(),
-    );
-    add(
-        "triggers.list unlisted",
-        Box::pin(async move {
-            done(
-                t.list_with(ListTriggersOpts {
-                    symbol: Some(UNLISTED.into()),
-                    ..Default::default()
-                })
-                .await,
-            )
-        }),
-        unknown(),
     );
 
     // Triggers.
@@ -1354,6 +1206,175 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     cases
 }
 
+/// A call naming the market [`UNLISTED`] on every order and trigger path
+/// that takes a market name.
+fn unlisted_calls<'a>(client: &'a Client) -> Vec<(&'static str, Call<'a>)> {
+    use CreateOrderType::Market;
+    use CreateSide::{Buy, Sell};
+    use CreateTriggerType::StopLoss;
+    let o = &client.orders;
+    let t = &client.triggers;
+    let mut calls: Vec<(&'static str, Call<'a>)> = Vec::new();
+    let mut add = |name: &'static str, call: Call<'a>| calls.push((name, call));
+    let mut order = limit(Buy, None);
+    order.symbol = UNLISTED.into();
+    let create = order.clone();
+    add(
+        "orders.create unlisted",
+        Box::pin(async move { done(o.create(create).await) }),
+    );
+    let previewed = preview(&order);
+    add(
+        "orders.preview unlisted",
+        Box::pin(async move { done(o.preview(previewed).await) }),
+    );
+    add(
+        "orders.batch_create unlisted",
+        Box::pin(async move {
+            done(
+                o.batch_create(vec![order], SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+    );
+    add(
+        "modify unlisted",
+        Box::pin(async move {
+            done(
+                o.modify(ModifyOrderParams {
+                    symbol: UNLISTED.into(),
+                    ..modify(OrderKey::OrderId("9".into()))
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "batch_replace unlisted",
+        Box::pin(async move {
+            let item = replace_item(OrderKey::OrderId("9".into()));
+            done(
+                o.batch_replace(vec![item], UNLISTED, SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+    );
+    add(
+        "cancel unlisted",
+        Box::pin(async move {
+            done(
+                o.cancel_with(CancelOrderParams {
+                    key: OrderKey::OrderId("9".into()),
+                    symbol: Some(UNLISTED.into()),
+                    symbol_id: None,
+                    subaccount_id: SubAccountScope::Default,
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "cancel_all unlisted",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    symbol: Some(UNLISTED.into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "cancel_all_after unlisted",
+        Box::pin(async move {
+            done(
+                o.cancel_all_after_with(CancelAllAfterOpts {
+                    timeout_sec: 30,
+                    symbol: Some(UNLISTED.into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "orders.list_history unlisted",
+        Box::pin(async move {
+            done(
+                o.list_history_with(ListOrderHistoryOpts {
+                    symbol: Some(UNLISTED.into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "trades.list unlisted",
+        Box::pin(async move {
+            done(
+                client
+                    .trades
+                    .list_with(ListUserTradesOpts {
+                        symbol: Some(UNLISTED.into()),
+                        ..Default::default()
+                    })
+                    .await,
+            )
+        }),
+    );
+    add(
+        "triggers.create unlisted",
+        Box::pin(async move {
+            let mut p = trigger(StopLoss, Sell, Market);
+            p.symbol = UNLISTED.into();
+            done(t.create(p).await)
+        }),
+    );
+    add(
+        "triggers.create_oco unlisted",
+        Box::pin(async move {
+            let mut p = oco();
+            p.symbol = UNLISTED.into();
+            done(t.create_oco(p).await)
+        }),
+    );
+    add(
+        "triggers.modify unlisted",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.symbol = Some(UNLISTED.into());
+            done(t.modify(p).await)
+        }),
+    );
+    add(
+        "triggers.cancel_all unlisted",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    symbol: Some(UNLISTED.into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+    );
+    add(
+        "triggers.list unlisted",
+        Box::pin(async move {
+            done(
+                t.list_with(ListTriggersOpts {
+                    symbol: Some(UNLISTED.into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+    );
+    calls
+}
+
 /// How `result` differs from the refusal `want` describes, if it does.
 fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
     let err = match result {
@@ -1456,4 +1477,90 @@ async fn a_label_no_code_names_stays_uncoded_and_names_its_field() {
         "{err:?}"
     );
     assert!(seen.lock().unwrap().is_empty());
+}
+
+/// A market name the catalogs do not list is refused before sending on every
+/// order and trigger path. It carries `ERROR_CODE_UNKNOWN_SYMBOL` only once
+/// a loaded spot catalog lists pairs, so the lookup could tell; with no
+/// catalog loaded the name may be a market the client has not loaded, and
+/// the refusal stays an uncoded [`Error::Validation`] with the same message.
+#[tokio::test]
+async fn an_unlisted_symbol_is_coded_only_once_the_catalog_lists_pairs() {
+    let mut failures = Vec::new();
+    for listed in [true, false] {
+        let (client, seen, _http) = client_with(listed).await;
+        for (name, call) in unlisted_calls(&client) {
+            let result = call.await;
+            let why = if listed {
+                mismatch(result, &want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG))
+            } else {
+                match result {
+                    Err(Error::Validation(message)) if message == UNKNOWN_SYMBOL_MSG => None,
+                    other => Some(format!("want the uncoded refusal, got {other:?}")),
+                }
+            };
+            if let Some(why) = why {
+                failures.push(format!("listed={listed} {name}: {why}"));
+            }
+        }
+        let sent = seen.lock().unwrap().clone();
+        if !sent.is_empty() {
+            failures.push(format!("listed={listed}: sent {sent:?}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} case(s) differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// A market order takes no price, whatever its value: one given a price is
+/// refused as set, before the price is read, with an uncoded
+/// [`Error::Validation`]. It never reads as a limit price refusal
+/// (`ERROR_CODE_BAD_PRICE` on `order.limit_*`), even for a zero price or one
+/// bound to another market.
+#[tokio::test]
+async fn a_market_order_with_a_price_is_refused_before_its_price_is_read() {
+    const REFUSAL: &str = "price is not valid for market orders; use market_client_ref_price for a reservation reference";
+    let (client, seen, _http) = client().await;
+    let mut failures = Vec::new();
+    for (form, price) in [
+        ("a price", px("100")),
+        ("zero", px("0")),
+        (
+            "another market's price",
+            Price::from_decimal_str("100", Some("ETH-USDT".into())).unwrap(),
+        ),
+    ] {
+        for side in [CreateSide::Buy, CreateSide::Sell] {
+            let mut p = market(side);
+            p.price = Some(price.clone());
+            for (path, result) in [
+                ("create", done(client.orders.create(p.clone()).await)),
+                ("preview", done(client.orders.preview(preview(&p)).await)),
+                (
+                    "batch_create",
+                    done(
+                        client
+                            .orders
+                            .batch_create(vec![p.clone()], SubAccountScope::Default, None)
+                            .await,
+                    ),
+                ),
+            ] {
+                match result {
+                    Err(Error::Validation(message)) if message == REFUSAL => {}
+                    other => failures.push(format!("{path} {side:?} {form}: {other:?}")),
+                }
+            }
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
+        failures.join("\n")
+    );
 }

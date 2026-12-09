@@ -463,7 +463,9 @@ waits for the spot config itself, so it can be called right after the client is
 created. When that load failed, such a method returns `Error::CatalogHydration`,
 which holds the failure; a symbol the hydrated catalogs don't know returns the
 `Error::Validation` "unknown symbol", or on an order or trigger call an
-`Error::Api` with `ERROR_CODE_UNKNOWN_SYMBOL` and the same message.
+`Error::Api` with `ERROR_CODE_UNKNOWN_SYMBOL` and the same message. With no
+spot catalog loaded, an order or trigger call keeps the uncoded
+`Error::Validation`: the name may be a market the client has not loaded.
 `zipper.subscribe_zipped_asset_supply`
 waits for the funding config the same way, and spot calls never wait for, or
 fail with, the funding config.
@@ -645,8 +647,8 @@ attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. On an `orders` call another one fails locally as `Error::Api` with code
 `ERROR_CODE_INVALID_CLIENT_ORDER_ID`: a new order's with the violation
-`order.client_order_id` (rule `format`), a key's or a new client order ID's
-with none. The API reserves the prefix `trg:` (lowercase, as written) for the orders
+`order.client_order_id` (rule `format`), a key's or a `new_client_order_id`
+with none, its message naming the field. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
 WebSocket, with a client order ID that starts with it fails locally as
 `Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
