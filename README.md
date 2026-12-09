@@ -2824,8 +2824,8 @@ item, `items[i].` followed by the field. A batch create, batch cancel or batch
 replace item's refusal that names no field names the item before its message
 instead, with its code unchanged: `items[1]: order_id must be a non-zero ID,
 not 0`. A batch replace's market is the whole batch's, so its refusal names
-no item. Nor do a batch create's `client_order_id` an earlier item uses and a
-batch replace's `new_client_order_id` that breaks its rule.
+no item. Nor does a batch replace's `new_client_order_id` that breaks its
+rule.
 
 A request with several mistakes is refused for the one the server answers
 first, with that mistake's own code. The server runs request validation

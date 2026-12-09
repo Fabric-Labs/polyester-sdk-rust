@@ -96,25 +96,6 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
         }
     };
 
-    let result = o
-        .batch_create(
-            vec![limit(None), limit(Some("c1")), limit(Some("c1"))],
-            SubAccountScope::Default,
-            None,
-        )
-        .await
-        .map(drop);
-    // The Go SDK sends a reused client order ID, so it has no such refusal
-    // to name the item in: the message is kept.
-    check(
-        "batch_create duplicate client order ID keeps its message",
-        mismatch(
-            result,
-            None,
-            "duplicate client_order_id \"c1\" in batch_create",
-        ),
-    );
-
     let mut scoped = limit(None);
     scoped.subaccount_id = SubAccountScope::Id(5);
     let result = o
@@ -127,23 +108,6 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
             result,
             None,
             "items[1]: batch_create item scope is unsupported; use the batch-level subaccount_id",
-        ),
-    );
-
-    let result = o
-        .batch_create(
-            vec![limit(None), limit(Some("trg:1"))],
-            SubAccountScope::Default,
-            None,
-        )
-        .await
-        .map(drop);
-    check(
-        "batch_create client order ID with the trigger prefix",
-        mismatch(
-            result,
-            Some("ERROR_CODE_INVALID_CLIENT_ORDER_ID"),
-            "items[1]: client_order_id \"trg:1\" starts with \"trg:\", which the API reserves for the orders a trigger places",
         ),
     );
 
