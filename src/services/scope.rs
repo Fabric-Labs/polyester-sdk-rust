@@ -53,6 +53,32 @@ pub(super) fn resolve_write_subaccount(
     }
 }
 
+/// The sub-account a withdraw or internal transfer sends for `sub_account`,
+/// 0 for the main account, or the refusal its API makes in its handler: one
+/// that decodes to 0, given or configured, is refused as
+/// [`resolve_subaccount`] refuses it, with no code; a configured default
+/// that is no public ID is refused with `malformed_code`, naming no field.
+pub(super) fn resolve_handler_subaccount(
+    ctx: &ServiceContext,
+    sub_account: SubAccountScope,
+    malformed_code: &str,
+) -> Result<u64> {
+    match (sub_account, ctx.default_sub_account_id.as_deref()) {
+        (SubAccountScope::Default, Some(raw)) => {
+            let mut zero = false;
+            id_to_u64_or(raw, "subaccount_id", |message| {
+                zero = true;
+                Error::validation(message)
+            })
+            .map_err(|err| match err {
+                Error::Validation(message) if !zero => Error::code_refusal(malformed_code, message),
+                err => err,
+            })
+        }
+        _ => Ok(resolve_subaccount(ctx, sub_account)?.unwrap_or(0)),
+    }
+}
+
 /// The sub-account ID a call sends for `sub_account`: `None` for the main
 /// account. [`SubAccountScope::Default`] takes the configured default sub-account,
 /// or the main account when none is configured; [`SubAccountScope::Main`] is
