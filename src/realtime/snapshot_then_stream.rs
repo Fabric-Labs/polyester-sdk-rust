@@ -883,22 +883,12 @@ where
         self: &Arc<Self>,
         sub: &mut TypedSubscription<TPublication>,
     ) -> (Result<()>, bool, Option<Result<()>>) {
-        let this = SnapshotThenStream {
-            inner: self.clone(),
-            counts_handle: false,
-        };
         // Every refresh in flight predates the gap, whoever began it, start()
         // or request_refresh() included: its snapshot is discarded.
         // Publications read from here on are buffered for this refresh.
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.begin_buffering();
-        let refresh = async {
-            let refresh = this.refresh_snapshot_applied().await.map(|_| ());
-            if refresh.is_err() && !self.disposed.load(Ordering::SeqCst) {
-                return this.refresh_snapshot_applied().await.map(|_| ());
-            }
-            refresh
-        };
+        let refresh = self.refresh_after_gap();
         tokio::pin!(refresh);
         let mut again = false;
         let mut ended = None;
@@ -936,6 +926,19 @@ where
             }
         };
         (refreshed, again, ended)
+    }
+
+    /// A gap's snapshot refresh, tried once more when its fetch fails.
+    async fn refresh_after_gap(self: &Arc<Self>) -> Result<()> {
+        let this = SnapshotThenStream {
+            inner: self.clone(),
+            counts_handle: false,
+        };
+        let refresh = this.refresh_snapshot_applied().await.map(|_| ());
+        if refresh.is_err() && !self.disposed.load(Ordering::SeqCst) {
+            return this.refresh_snapshot_applied().await.map(|_| ());
+        }
+        refresh
     }
 
     fn notify_reconnect(&self) {
@@ -1011,6 +1014,9 @@ where
         *lock_unpoisoned(&self.last_error) = None;
     }
 }
+
+#[cfg(test)]
+mod retry_after_tests;
 
 #[cfg(test)]
 mod tests {
