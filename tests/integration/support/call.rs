@@ -32,6 +32,11 @@ pub fn is_not_found(err: &Error) -> bool {
 }
 
 pub fn jwt_session_only(err: &Error) -> bool {
+    // A session-only method, refused by the SDK before sending or by the API.
+    if err.is_session_required() {
+        return true;
+    }
+    // Older or untyped answers: read the message.
     let msg = err.to_string().to_ascii_lowercase();
     let sessionish = msg.contains("authorization header")
         || msg.contains("bearer")
@@ -215,6 +220,18 @@ mod tests {
         };
         assert!(is_permission_denied(&api));
         assert!(!jwt_session_only(&api));
+    }
+
+    /// A session-only method is skipped by its type, whatever its message
+    /// says: rewording the SDK's refusal keeps it a skip.
+    #[test]
+    fn session_required_is_session_only_whatever_its_message() {
+        let err = Error::SessionRequired {
+            answer: None,
+            message: "refused before sending".into(),
+            problem: None,
+        };
+        assert!(jwt_session_only(&err));
     }
 
     #[test]

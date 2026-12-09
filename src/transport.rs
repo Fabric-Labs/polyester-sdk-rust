@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(crate) mod session_only;
+
 pub const DEFAULT_API_URL: &str = "https://api.devnet.polyester.com";
 pub const DEFAULT_WS_URL: &str = "wss://api.devnet.polyester.com";
 /// Maximum decompressed ConnectRPC response message accepted by the SDK.
@@ -1191,6 +1193,50 @@ fn classify_failed_response_inner(
     Some(err)
 }
 
+/// The error of a 408 ConnectRPC error body, a JSON object, that connectrpc's
+/// decoder would read by its status, as `deadline_exceeded`: one that names no
+/// code it can parse, or whose fields it can't read. It is the error
+/// connectrpc makes of it, its message and details included, with
+/// connect-go's code for a 408, `unknown`. `None` for a body connectrpc reads
+/// a code from.
+fn unknown_408(body: &[u8]) -> Option<ConnectError> {
+    #[derive(Deserialize)]
+    struct Wire {
+        #[serde(default)]
+        code: Option<String>,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        details: Vec<ErrorDetail>,
+    }
+    let mut err = match serde_json::from_slice::<Wire>(body) {
+        Ok(wire)
+            if wire
+                .code
+                .as_deref()
+                .is_some_and(|code| code.parse::<ErrorCode>().is_ok()) =>
+        {
+            return None;
+        }
+        Ok(wire) => {
+            let mut err = ConnectError::new(ErrorCode::Unknown, wire.message.unwrap_or_default());
+            err.details = wire.details;
+            err
+        }
+        Err(_) => ConnectError::new(
+            ErrorCode::Unknown,
+            format!("HTTP error 408: {}", String::from_utf8_lossy(body)),
+        ),
+    };
+    // Read by its status: kept as it is (see classify_failed_response).
+    err.details.push(ErrorDetail {
+        type_url: BY_STATUS_TYPE.into(),
+        value: None,
+        debug: None,
+    });
+    Some(err)
+}
+
 /// An answer with no recognised code, by its status. A gateway or an edge can
 /// send any of these, so none proves that a mutation was refused.
 fn no_recognised_code_error(status: StatusCode, message: String) -> ConnectError {
@@ -1206,6 +1252,8 @@ fn no_recognised_code_error(status: StatusCode, message: String) -> ConnectError
 /// with its exact content type (see [`BodyType::ConnectJson`]): any other
 /// JSON object reads by its status alone, as a body connectrpc can't decode
 /// does. A `null` detail makes a malformed answer whose outcome is unknown.
+/// And they read a 408 that names no code by connect-go's status table, as
+/// `unknown`, where connectrpc's reads it as `deadline_exceeded`.
 fn connect_reads(status: StatusCode, body_type: BodyType, body: &[u8]) -> Option<ConnectError> {
     let object = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -1230,7 +1278,6 @@ fn connect_reads(status: StatusCode, body_type: BodyType, body: &[u8]) -> Option
                     400 => ErrorCode::Internal,
                     401 => ErrorCode::Unauthenticated,
                     403 => ErrorCode::PermissionDenied,
-                    408 => ErrorCode::DeadlineExceeded,
                     429 | 502 | 503 => ErrorCode::Unavailable,
                     _ => ErrorCode::Unknown,
                 };
@@ -1243,19 +1290,23 @@ fn connect_reads(status: StatusCode, body_type: BodyType, body: &[u8]) -> Option
             debug: None,
         }));
     }
-    object
+    if object
         .get("details")
         .and_then(serde_json::Value::as_array)
         .is_some_and(|details| details.iter().any(serde_json::Value::is_null))
-        .then(|| {
-            rest_reading(
-                status,
-                "an error answer with a null detail".to_owned(),
-                "contract",
-                String::new(),
-                None,
-            )
-        })
+    {
+        return Some(rest_reading(
+            status,
+            "an error answer with a null detail".to_owned(),
+            "contract",
+            String::new(),
+            None,
+        ));
+    }
+    if status == StatusCode::REQUEST_TIMEOUT {
+        return unknown_408(body);
+    }
+    None
 }
 
 /// A REST problem read by the transport, carried to the error mapping:
@@ -1533,6 +1584,7 @@ impl Factory {
         procedure: &str,
         request: &M,
     ) -> Result<CallOptions> {
+        session_only::refuse_session_only(procedure)?;
         let creds = self.require_credentials()?;
         let body = match self.config.wire_format {
             WireFormat::Binary => request.encode_to_bytes(),
@@ -1565,6 +1617,9 @@ impl Factory {
         procedure: &str,
         request: &M,
     ) -> Result<CallOptions> {
+        // A session-only method can't be sent with an API key, or without
+        // one: it needs a session, whatever the client's credentials.
+        session_only::refuse_session_only(procedure)?;
         let deadline = tokio::time::Instant::now().checked_add(self.config.timeout);
         let creds = self.require_credentials()?;
         let body = match self.config.wire_format {
