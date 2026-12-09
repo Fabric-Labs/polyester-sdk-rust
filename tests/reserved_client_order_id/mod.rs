@@ -1,8 +1,9 @@
 //! The API reserves the client order ID prefix `trg:` for the orders a
 //! trigger places. A new order is refused before sending when its client
-//! order ID starts with it, on create, preview and batch create alike, with
-//! the code the API answers, `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. The check
-//! is case-sensitive and on the literal prefix only.
+//! order ID starts with it, on create and preview, with the code the API
+//! answers, `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. The check is
+//! case-sensitive and on the literal prefix only. A batch create item with
+//! one is sent: the API rejects that item alone, with the same code.
 //!
 //! A modify or batch replace that sets a `trg:` name as the new client
 //! order ID is sent: an order a trigger placed may keep its own name, and
@@ -117,16 +118,6 @@ async fn a_new_order_named_with_the_trigger_prefix_is_refused_before_sending() {
         assert_reserved(&err, &format!("create {id:?}"));
         let err = client.orders.preview(preview(id)).await.unwrap_err();
         assert_reserved(&err, &format!("preview {id:?}"));
-        let err = client
-            .orders
-            .batch_create(
-                vec![limit_order("fine-1"), limit_order(id)],
-                SubAccountScope::Default,
-                None,
-            )
-            .await
-            .unwrap_err();
-        assert_reserved(&err, &format!("batch create {id:?}"));
     }
     assert!(seen.lock().unwrap().is_empty(), "a refused order was sent");
     assert_eq!(
@@ -134,6 +125,37 @@ async fn a_new_order_named_with_the_trigger_prefix_is_refused_before_sending() {
         0,
         "a refused order was sent"
     );
+}
+
+/// A batch create item named with the prefix is sent, trimmed as any client
+/// order ID that keeps the format: the API rejects that item alone, with
+/// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, and admits the others.
+#[tokio::test]
+async fn a_batch_create_item_named_with_the_trigger_prefix_is_sent() {
+    for (id, want) in [
+        ("trg:1", "trg:1"),
+        (CHILD, CHILD),
+        (" trg:40:1 ", CHILD),
+        ("trg:", "trg:"),
+    ] {
+        let (client, _http, seen) = recording().await;
+        client
+            .orders
+            .batch_create(
+                vec![limit_order("fine-1"), limit_order(id)],
+                SubAccountScope::Default,
+                None,
+            )
+            .await
+            .expect_err("the server answers none");
+        let req: BatchCreateOrdersRequest = sent(&seen, BATCH_CREATE);
+        let ids: Vec<_> = req
+            .items
+            .iter()
+            .map(|i| i.client_order_id.as_str())
+            .collect();
+        assert_eq!(ids, ["fine-1", want], "{id:?}");
+    }
 }
 
 /// Only the literal, lowercase prefix is reserved.
