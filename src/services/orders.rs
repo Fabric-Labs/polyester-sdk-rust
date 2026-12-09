@@ -8,6 +8,7 @@ use super::held_rule::{HeldRule, Place, Rank, Stage};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
+use super::violation_text;
 use crate::catalogs::Manager as CatalogManager;
 use crate::catalogs::Market;
 use crate::codecs::decode::{
@@ -80,6 +81,7 @@ fn validate_gtd_expire_at(when: SystemTime, now: SystemTime) -> Result<Timestamp
             "order.limit_gtd.expire_at".to_owned(),
             "range",
             "expire_at must be between 1 second and 30 days after validation",
+            violation_text::EXPIRY_RANGE,
         )
     };
     let delta = when.duration_since(now).map_err(|_| refused())?;
@@ -99,11 +101,18 @@ const MAX_SELLING_SLIPPAGE_BPS: i32 = MAX_BPS - 1;
 /// `order.market_ioc.max_slippage_bps` (rule `range`).
 fn validate_market_slippage_bps(value: i32, max: i32) -> Result<()> {
     if !(1..=max).contains(&value) {
+        let message = format!("market_max_slippage_bps must be between 1 and {max}");
         return Err(order_field_refusal(
             leg_codes::MAX_SLIPPAGE_INVALID,
             "order.market_ioc.max_slippage_bps".to_owned(),
             "range",
-            &format!("market_max_slippage_bps must be between 1 and {max}"),
+            &message,
+            // A sell's cap within the API's 1 to 10000 is the SDK's own.
+            if (1..=MAX_BPS).contains(&value) {
+                &message
+            } else {
+                violation_text::SLIPPAGE_BPS_RANGE
+            },
         ));
     }
     Ok(())
@@ -129,21 +138,18 @@ fn validate_time_range(
     Ok(())
 }
 
-/// A refusal the SDK raises before sending, with the code, field path and
-/// rule ID the server answers for the same mistake, so both read the same
-/// ([`Error::Api`] with one violation).
-fn order_field_refusal(code: &str, field_path: String, rule_id: &str, message: &str) -> Error {
-    Error::Api {
-        message: message.to_owned(),
-        code: code.to_owned(),
-        metadata: Vec::new(),
-        violations: vec![crate::models::OrderFieldViolation {
-            field_path,
-            rule_id: rule_id.to_owned(),
-            message: message.to_owned(),
-        }],
-        answer: None,
-    }
+/// A refusal the SDK raises before sending, with the code and the violation
+/// (field path, rule ID and `detail`, the server's message for it) the
+/// server answers for the same mistake, so both violations read the same
+/// ([`Error::Api`] with one violation and the SDK's `message`).
+fn order_field_refusal(
+    code: &str,
+    field_path: String,
+    rule_id: &str,
+    message: &str,
+    detail: &str,
+) -> Error {
+    violation_text::refusal(code, field_path, rule_id, message, detail)
 }
 
 /// An order refused before sending, as [`Error::Api`] with the contract's
@@ -207,12 +213,13 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
             OrderKey::ClientOrderId(cid) => format!("c:{}", cid.trim()),
         };
         if !seen.insert(target) {
-            return Some(Error::rule_refusal(
+            return Some(violation_text::rule_refusal(
                 "",
                 "batch_replace_orders.unique_targets",
                 format!(
                     "batch_replace items must each name another order: item {index} names one an earlier item names"
                 ),
+                violation_text::UNIQUE_TARGETS,
             ));
         }
     }
@@ -761,7 +768,12 @@ impl OrdersService {
                 Ok(cancel_order_request::Key::OrderId(order_key_order_id(oid)?))
             }
             OrderKey::ClientOrderId(cid) => Ok(cancel_order_request::Key::ClientOrderId(
-                order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?,
+                order_key_client_order_id(
+                    cid,
+                    "client_order_id",
+                    CANCEL_KEY_REQUIRED,
+                    violation_text::ID_PATTERN,
+                )?,
             )),
         }
     }
@@ -782,7 +794,12 @@ impl OrdersService {
             OrderKey::ClientOrderId(cid) => Ok(modify_order_request::Key::ClientOrderId(
                 held.note(
                     KEY_RANK,
-                    order_key_client_order_id(cid, "client_order_id", None),
+                    order_key_client_order_id(
+                        cid,
+                        "client_order_id",
+                        None,
+                        violation_text::ID_PATTERN,
+                    ),
                 )?
                 .unwrap_or_default(),
             )),
@@ -809,6 +826,7 @@ impl OrdersService {
                         cid,
                         &format!("items[{index}].client_order_id"),
                         None,
+                        violation_text::ID_PATTERN,
                     ),
                 )?
                 .unwrap_or_default(),
@@ -847,10 +865,16 @@ impl OrdersService {
         if len == 0 {
             held.hold(
                 BATCH_EMPTY_RANK,
-                Error::rule_refusal(
+                violation_text::rule_refusal(
                     "items",
                     empty_rule,
                     format!("{operation} requires at least one item"),
+                    // Batch create's handler names the empty batch itself.
+                    if empty_rule == "min_items" {
+                        violation_text::BATCH_ITEMS_REQUIRED.to_owned()
+                    } else {
+                        violation_text::min_items(1)
+                    },
                 ),
             );
         }
@@ -927,13 +951,15 @@ impl OrdersService {
         held: &mut HeldRule,
     ) -> Result<Market> {
         if symbol_id == Some(0) {
-            let refusal = Error::rule_refusal(
+            let (rule_id, detail) = match rules {
+                RuleIds::Handler => ("required", violation_text::SYMBOL_ID_REQUIRED.to_owned()),
+                RuleIds::Contract => ("uint32.gt", violation_text::greater_than(0)),
+            };
+            let refusal = violation_text::rule_refusal(
                 "order.symbol_id",
-                match rules {
-                    RuleIds::Handler => "required",
-                    RuleIds::Contract => "uint32.gt",
-                },
+                rule_id,
                 "symbol_id must be non-zero when supplied",
+                detail,
             );
             held.hold_at(rules.rank(IntentRule::SymbolId), refusal.clone());
             if symbol.trim().is_empty() {
@@ -1000,6 +1026,7 @@ impl OrdersService {
                         pair,
                         "order.base_qty_scaled",
                         "qty must be positive",
+                        violation_text::BASE_QTY_POSITIVE,
                     ),
                 )?
                 .map(order_intent::Sizing::BaseQtyScaled),
@@ -1019,7 +1046,13 @@ impl OrdersService {
                                 rules,
                                 "order.max_quote_debit_scaled",
                                 if buy { "ioc_only" } else { "buy_only" },
+                                if buy {
+                                    violation_text::MAX_QUOTE_DEBIT_IOC_ONLY
+                                } else {
+                                    violation_text::MAX_QUOTE_DEBIT_BUY_ONLY
+                                },
                                 "order_intent.max_quote_debit_eligibility",
+                                violation_text::MAX_QUOTE_DEBIT_ELIGIBILITY,
                                 "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
                             ),
                         );
@@ -1033,6 +1066,7 @@ impl OrdersService {
                         pair,
                         "order.max_quote_debit_scaled",
                         "quote amount must be positive",
+                        violation_text::MAX_QUOTE_DEBIT_POSITIVE,
                     ),
                 )?
                 .map(order_intent::Sizing::MaxQuoteDebitScaled)
@@ -1053,7 +1087,13 @@ impl OrdersService {
                                 rules,
                                 "order.quote_proceeds_scaled",
                                 if sell { "ioc_only" } else { "sell_only" },
+                                if sell {
+                                    violation_text::QUOTE_PROCEEDS_IOC_ONLY
+                                } else {
+                                    violation_text::QUOTE_PROCEEDS_SELL_ONLY
+                                },
                                 "order_intent.quote_proceeds_eligibility",
+                                violation_text::QUOTE_PROCEEDS_ELIGIBILITY,
                                 "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
                             ),
                         );
@@ -1067,6 +1107,7 @@ impl OrdersService {
                         pair,
                         "order.quote_proceeds_scaled",
                         "quote_proceeds_scaled must be positive",
+                        violation_text::QUOTE_PROCEEDS_POSITIVE,
                     ),
                 )?
                 .map(order_intent::Sizing::QuoteProceedsScaled)
@@ -1076,10 +1117,14 @@ impl OrdersService {
                 // handler names with the same field and rule.
                 held.hold_at(
                         rank(IntentRule::SizingMissing),
-                        Error::rule_refusal(
+                        violation_text::rule_refusal(
                             "order.sizing",
                             "required",
                             "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
+                            match rules {
+                                RuleIds::Handler => violation_text::SIZING_REQUIRED,
+                                RuleIds::Contract => violation_text::ONEOF_REQUIRED,
+                            },
                         ),
                     );
                 None
@@ -1119,6 +1164,7 @@ impl OrdersService {
                 "order.peg".to_owned(),
                 "combination",
                 message,
+                violation_text::PEG_COMBINATION,
             )
         };
         intent.fee_asset = match params.fee_asset.unwrap_or(FeeAsset::Quote) {
@@ -1245,6 +1291,7 @@ impl OrdersService {
                                 "order.market_ioc.max_slippage_ticks".to_owned(),
                                 "positive",
                                 "market_max_slippage must be positive",
+                                violation_text::SLIPPAGE_TICKS_POSITIVE,
                             ),
                         );
                         None
@@ -1279,6 +1326,7 @@ impl OrdersService {
                         format!("order.{execution}.price_ticks"),
                         "positive",
                         message,
+                        violation_text::LIMIT_PRICE_POSITIVE,
                     )
                 };
                 let price_ticks = match params.price.as_ref() {
@@ -1366,6 +1414,7 @@ impl OrdersService {
                                     "order.limit_gtd.expire_at".to_owned(),
                                     "timestamp",
                                     "tif=gtd requires expire_at",
+                                    violation_text::EXPIRY_TIMESTAMP,
                                 ),
                             ),
                             Some(expire_at) => {
@@ -1603,11 +1652,17 @@ impl OrdersService {
         // exit pays; the trailing stop of a buy order sells and declares none.
         // Refusals carry the server's codes, rule IDs and field path.
         let refuse = |code: &str, rule_id: &str, message: &str| {
+            let detail = match rule_id {
+                "sell_unset" => violation_text::ATTACHED_LIMIT_UNSET,
+                "buy_required" => violation_text::ATTACHED_LIMIT_REQUIRED,
+                _ => violation_text::LIMIT_AT_LEAST_ACTIVATION,
+            };
             order_field_refusal(
                 code,
                 format!("{risk_field}.trailing_stop.limit_price_ticks"),
                 rule_id,
                 message,
+                detail,
             )
         };
         let mut limit_ticks = stop
@@ -1771,13 +1826,17 @@ impl OrdersService {
             held.hold_at(
                 oco,
                 match rules {
-                    RuleIds::Handler => {
-                        Error::rule_refusal(format!("{risk_field}.oco"), "oco_legs", message)
-                    }
-                    RuleIds::Contract => Error::rule_refusal(
+                    RuleIds::Handler => violation_text::rule_refusal(
+                        format!("{risk_field}.oco"),
+                        "oco_legs",
+                        message,
+                        violation_text::OCO_LEGS,
+                    ),
+                    RuleIds::Contract => violation_text::rule_refusal(
                         risk_field,
                         "risk_policy.oco_requires_tp_and_one_stop",
                         message,
+                        violation_text::OCO_REQUIRES_TP_AND_ONE_STOP,
                     ),
                 },
             );
@@ -1905,10 +1964,11 @@ impl OrdersService {
         {
             held.hold(
                 (0, 0, 0),
-                Error::rule_refusal(
+                violation_text::rule_refusal(
                     "",
                     "modify_order.patch_required",
                     "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                    violation_text::MODIFY_PATCH_REQUIRED,
                 ),
             );
         }
@@ -2304,6 +2364,7 @@ impl OrdersService {
                         cid,
                         &format!("{item_path}.client_order_id"),
                         Some((&item_path, "batch_cancel_item.key_required")),
+                        violation_text::OPTIONAL_ID_PATTERN,
                     );
                     proto.client_order_id = held.note(rank, id)?.unwrap_or_default();
                 }
@@ -2433,10 +2494,11 @@ impl OrdersService {
             {
                 held.hold(
                     rank(0),
-                    Error::rule_refusal(
+                    violation_text::rule_refusal(
                         format!("items[{index}]"),
                         "batch_replace_item.patch_required",
                         "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                        violation_text::ITEM_PATCH_REQUIRED,
                     ),
                 );
             }
@@ -2762,6 +2824,10 @@ impl OrdersService {
                     Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
                     Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
                 ),
+                &violation_text::timeout_range(
+                    Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
+                    Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
+                ),
             ));
         }
         // A blank symbol would arm the switch for every market (and, with
@@ -2848,7 +2914,12 @@ impl OrdersService {
     /// otherwise.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
         if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
-            *cid = order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?;
+            *cid = order_key_client_order_id(
+                cid,
+                "client_order_id",
+                CANCEL_KEY_REQUIRED,
+                violation_text::ID_PATTERN,
+            )?;
         }
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         self.cancel_scoped(req).await
@@ -3354,17 +3425,22 @@ fn risk_trigger_price_source(
 /// `positive`).
 /// A quote size on an order it does not fit: `ERROR_CODE_VALIDATION_ERROR`
 /// with the violation the server gives under `rules`, create's handler's
-/// `handler_rule` on `field_path`, or the contract's `cel_rule` on `order`.
+/// `handler_rule` on `field_path` with `handler_detail`, or the contract's
+/// `cel_rule` on `order` with `cel_detail`.
 fn sizing_eligibility_refusal(
     rules: RuleIds,
     field_path: &str,
     handler_rule: &str,
+    handler_detail: &str,
     cel_rule: &str,
+    cel_detail: &str,
     message: &str,
 ) -> Error {
     match rules {
-        RuleIds::Handler => Error::rule_refusal(field_path, handler_rule, message),
-        RuleIds::Contract => Error::rule_refusal("order", cel_rule, message),
+        RuleIds::Handler => {
+            violation_text::rule_refusal(field_path, handler_rule, message, handler_detail)
+        }
+        RuleIds::Contract => violation_text::rule_refusal("order", cel_rule, message, cel_detail),
     }
 }
 
@@ -3394,6 +3470,7 @@ fn coded_size(
     pair: &Market,
     field_path: &str,
     message: &str,
+    detail: &str,
 ) -> Result<i64> {
     let symbol = Some(pair.symbol.as_str());
     let resolve = || match domain {
@@ -3415,6 +3492,7 @@ fn coded_size(
         field_path.to_owned(),
         "positive",
         message,
+        detail,
     ))
 }
 
@@ -3514,10 +3592,11 @@ fn coded_positive_price(
 fn resolve_new_price_ticks(price: &Price, symbol: &str, field_path: &str) -> Result<i64> {
     let ticks = resolve_price_ticks(price, Some(symbol))?;
     if ticks <= 0 {
-        return Err(Error::rule_refusal(
+        return Err(violation_text::rule_refusal(
             field_path,
             "int64.gt",
             "new_price must be positive; leave it None to keep the order's price",
+            violation_text::greater_than(0),
         ));
     }
     Ok(ticks)
@@ -3543,10 +3622,11 @@ fn resolve_new_qty_scaled(
             Some(symbol),
             Some(symbol_id),
         )?;
-        return Err(Error::rule_refusal(
+        return Err(violation_text::rule_refusal(
             field_path,
             "int64.gt",
             "new_qty must be positive; leave it None to keep the order's quantity",
+            violation_text::greater_than(0),
         ));
     }
     resolve_qty_scaled(qty, scale, Some(symbol), Some(symbol_id))

@@ -47,6 +47,9 @@ struct Want {
     message: String,
     /// The field path and rule ID of the one violation, or none.
     violation: Option<(String, &'static str)>,
+    /// The violation's message, the API's text for the rule ([`with_detail`]),
+    /// when it is not `message`.
+    detail: Option<String>,
 }
 
 fn want(code: &'static str, message: impl Into<String>) -> Want {
@@ -54,6 +57,29 @@ fn want(code: &'static str, message: impl Into<String>) -> Want {
         code: format!("ERROR_CODE_{code}").leak(),
         message: message.into(),
         violation: None,
+        detail: None,
+    }
+}
+
+// The API's request validation (protovalidate v1.3.0's native rules) words a
+// violation of the contract's standard rules so.
+const GREATER_THAN_ZERO: &str = "must be greater than 0";
+const AT_LEAST_ONE_CHARACTER: &str = "must be at least 1 characters";
+const CID_TOO_LONG: &str = "must be at most 36 characters";
+const REQUEST_ID_TOO_LONG: &str = "must be at most 64 characters";
+const ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]+$`";
+/// A batch cancel item's client order ID, which may be empty.
+const OPTIONAL_ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]*$`";
+const AT_LEAST_ONE_ITEM: &str = "must contain at least 1 item(s)";
+const UNIQUE_ITEMS: &str = "repeated value must contain unique items";
+const ONEOF_REQUIRED: &str = "exactly one field is required in oneof";
+
+/// `want` whose violation reads `detail`, the API's own text for its rule,
+/// while the refusal keeps the SDK's sentence.
+fn with_detail(want: Want, detail: &str) -> Want {
+    Want {
+        detail: Some(detail.to_owned()),
+        ..want
     }
 }
 
@@ -80,6 +106,7 @@ fn in_item(want: &Want, index: usize) -> Want {
             let field = path.strip_prefix("order.").unwrap_or(path);
             (format!("items[{index}].{field}"), *rule)
         }),
+        detail: want.detail.clone(),
     }
 }
 
@@ -300,11 +327,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "client_order_id charset",
         p,
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "order.client_order_id",
-            "format",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "order.client_order_id",
+                "format",
+            ),
+            "client order ID has an invalid format",
         ),
     );
     let mut p = limit(Buy, None);
@@ -312,11 +342,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "client_order_id length",
         p,
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_LENGTH,
-            "order.client_order_id",
-            "format",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_LENGTH,
+                "order.client_order_id",
+                "format",
+            ),
+            "client order ID has an invalid format",
         ),
     );
 
@@ -325,11 +358,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "qty 0",
         p,
-        want_at(
-            "BAD_QTY",
-            "qty must be positive",
-            "order.base_qty_scaled",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_QTY",
+                "qty must be positive",
+                "order.base_qty_scaled",
+                "positive",
+            ),
+            "base quantity must be positive",
         ),
     );
     let mut p = market(Buy);
@@ -338,11 +374,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "max_quote_debit 0",
         p,
-        want_at(
-            "BAD_QTY",
-            "quote amount must be positive",
-            "order.max_quote_debit_scaled",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_QTY",
+                "quote amount must be positive",
+                "order.max_quote_debit_scaled",
+                "positive",
+            ),
+            "max quote debit must be positive",
         ),
     );
     let mut p = market(Sell);
@@ -351,11 +390,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "quote_proceeds 0",
         p,
-        want_at(
-            "BAD_QTY",
-            "quote_proceeds_scaled must be positive",
-            "order.quote_proceeds_scaled",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_QTY",
+                "quote_proceeds_scaled must be positive",
+                "order.quote_proceeds_scaled",
+                "positive",
+            ),
+            "quote proceeds must be positive",
         ),
     );
 
@@ -415,11 +457,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "gtd without expire_at",
         p,
-        want_at(
-            "INVALID_TIME_IN_FORCE",
-            "tif=gtd requires expire_at",
-            "order.limit_gtd.expire_at",
-            "timestamp",
+        with_detail(
+            want_at(
+                "INVALID_TIME_IN_FORCE",
+                "tif=gtd requires expire_at",
+                "order.limit_gtd.expire_at",
+                "timestamp",
+            ),
+            "expiry must be a representable protobuf timestamp",
         ),
     );
     for (name, when) in [
@@ -434,11 +479,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             name,
             p,
-            want_at(
-                "INVALID_TIME_IN_FORCE",
-                "expire_at must be between 1 second and 30 days after validation",
-                "order.limit_gtd.expire_at",
-                "range",
+            with_detail(
+                want_at(
+                    "INVALID_TIME_IN_FORCE",
+                    "expire_at must be between 1 second and 30 days after validation",
+                    "order.limit_gtd.expire_at",
+                    "range",
+                ),
+                "expiry must be between 1 second and 30 days after admission time",
             ),
         );
     }
@@ -472,11 +520,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg on market",
         p,
-        want_at(
-            "INVALID_PEG",
-            "peg is valid only for limit orders",
-            "order.peg",
-            "combination",
+        with_detail(
+            want_at(
+                "INVALID_PEG",
+                "peg is valid only for limit orders",
+                "order.peg",
+                "combination",
+            ),
+            "peg requires a book reference and base-quantity limit execution without attached risk",
         ),
     );
     let mut p = limit(Buy, Some(Ioc));
@@ -487,11 +538,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg with quote sizing",
         p,
-        want_at(
-            "INVALID_PEG",
-            "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
-            "order.peg",
-            "combination",
+        with_detail(
+            want_at(
+                "INVALID_PEG",
+                "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
+                "order.peg",
+                "combination",
+            ),
+            "peg requires a book reference and base-quantity limit execution without attached risk",
         ),
     );
     let mut p = limit(Buy, None);
@@ -503,15 +557,20 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
     add(
         "peg with attached_risk",
         p,
-        want_at(
-            "INVALID_PEG",
-            "peg cannot be combined with attached_risk",
-            "order.peg",
-            "combination",
+        with_detail(
+            want_at(
+                "INVALID_PEG",
+                "peg cannot be combined with attached_risk",
+                "order.peg",
+                "combination",
+            ),
+            "peg requires a book reference and base-quantity limit execution without attached risk",
         ),
     );
 
-    for (name, side, slippage, message, path, rule) in [
+    const BPS_RANGE: &str = "max slippage basis points must be between 1 and 10000";
+    // (case, side, cap, message, field, rule, the API's violation message).
+    for (name, side, slippage, message, path, rule, detail) in [
         (
             "market slippage ticks 0",
             Buy,
@@ -519,6 +578,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage must be positive",
             "order.market_ioc.max_slippage_ticks",
             "positive",
+            "max slippage ticks must be positive",
         ),
         (
             "market slippage bps 0",
@@ -527,6 +587,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 10000",
             "order.market_ioc.max_slippage_bps",
             "range",
+            BPS_RANGE,
         ),
         (
             "market buy slippage bps 10001",
@@ -535,7 +596,10 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 10000",
             "order.market_ioc.max_slippage_bps",
             "range",
+            BPS_RANGE,
         ),
+        // Within the API's 1 to 10000: the SDK's own cap for a sell, which
+        // keeps its sentence.
         (
             "market sell slippage bps 10000",
             Sell,
@@ -543,6 +607,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "market_max_slippage_bps must be between 1 and 9999",
             "order.market_ioc.max_slippage_bps",
             "range",
+            "market_max_slippage_bps must be between 1 and 9999",
         ),
     ] {
         let mut p = market(side);
@@ -550,7 +615,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             name,
             p,
-            want_at("MAX_SLIPPAGE_INVALID", message, path, rule),
+            with_detail(want_at("MAX_SLIPPAGE_INVALID", message, path, rule), detail),
         );
     }
 
@@ -566,11 +631,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             &format!("limit without price {tif:?}"),
             p,
-            want_at(
-                "BAD_PRICE",
-                "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
-                format!("order.{execution}.price_ticks"),
-                "positive",
+            with_detail(
+                want_at(
+                    "BAD_PRICE",
+                    "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
+                    format!("order.{execution}.price_ticks"),
+                    "positive",
+                ),
+                "limit price must be positive",
             ),
         );
         let mut p = limit(Buy, tif);
@@ -578,11 +646,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
         add(
             &format!("limit price 0 {tif:?}"),
             p,
-            want_at(
-                "BAD_PRICE",
-                "price must be positive for a limit order",
-                format!("order.{execution}.price_ticks"),
-                "positive",
+            with_detail(
+                want_at(
+                    "BAD_PRICE",
+                    "price must be positive for a limit order",
+                    format!("order.{execution}.price_ticks"),
+                    "positive",
+                ),
+                "limit price must be positive",
             ),
         );
     }
@@ -661,11 +732,14 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             trailing_stop: Some(trailing),
             ..Default::default()
         }),
-        want_at(
-            "TRAILING_CHILD_NOT_MARKET",
-            "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
-            "order.attached_risk.trailing_stop.limit_price_ticks",
-            "sell_unset",
+        with_detail(
+            want_at(
+                "TRAILING_CHILD_NOT_MARKET",
+                "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
+                "order.attached_risk.trailing_stop.limit_price_ticks",
+                "sell_unset",
+            ),
+            "limit_price_ticks must be unset when the parent order buys",
         ),
     );
 
@@ -756,11 +830,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "client_order_id",
-            "string.pattern",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "client_order_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
         ),
     );
     add(
@@ -781,11 +858,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "items[0].client_order_id",
-            "string.pattern",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "items[0].client_order_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
         ),
     );
     add(
@@ -808,11 +888,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "client_order_id",
-            "string.pattern",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "client_order_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
         ),
     );
     add(
@@ -827,11 +910,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "items[0].client_order_id",
-            "string.pattern",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "items[0].client_order_id",
+                "string.pattern",
+            ),
+            OPTIONAL_ID_PATTERN,
         ),
     );
     order_key_cases(o, &mut add);
@@ -884,13 +970,16 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
                 )
             }),
-            want_at(
-                "CANCEL_ALL_AFTER_TIMEOUT_INVALID",
-                format!(
-                    "cancel_all_after timeout_sec must be 0 or between 10 and 120; received {timeout_sec}"
+            with_detail(
+                want_at(
+                    "CANCEL_ALL_AFTER_TIMEOUT_INVALID",
+                    format!(
+                        "cancel_all_after timeout_sec must be 0 or between 10 and 120; received {timeout_sec}"
+                    ),
+                    "timeout_sec",
+                    "cancel_all_after.timeout_range",
                 ),
-                "timeout_sec",
-                "cancel_all_after.timeout_range",
+                "timeout_sec must be 0 or between 10 and 120",
             ),
         );
     }
@@ -932,11 +1021,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_SCOPE_TOO_LARGE",
-            "orders.cancel_all accepts at most 100 symbol_ids",
-            "symbol_ids",
-            "repeated.max_items",
+        with_detail(
+            want_at(
+                "CANCEL_SCOPE_TOO_LARGE",
+                "orders.cancel_all accepts at most 100 symbol_ids",
+                "symbol_ids",
+                "repeated.max_items",
+            ),
+            "must contain no more than 100 item(s)",
         ),
     );
     add(
@@ -950,11 +1042,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_SCOPE_TOO_LARGE",
-            "triggers.cancel_all accepts at most 100 symbol_ids",
-            "symbol_ids",
-            "repeated.max_items",
+        with_detail(
+            want_at(
+                "CANCEL_SCOPE_TOO_LARGE",
+                "triggers.cancel_all accepts at most 100 symbol_ids",
+                "symbol_ids",
+                "repeated.max_items",
+            ),
+            "must contain no more than 100 item(s)",
         ),
     );
     add(
@@ -985,11 +1080,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "selling trailing_stop with a limit_price",
         p,
-        want_at(
-            "TRAILING_CHILD_NOT_MARKET",
-            "limit_price is only valid for a buy trailing_stop (its maximum price)",
-            TRAILING_LIMIT,
-            "sell_unset",
+        with_detail(
+            want_at(
+                "TRAILING_CHILD_NOT_MARKET",
+                "limit_price is only valid for a buy trailing_stop (its maximum price)",
+                TRAILING_LIMIT,
+                "sell_unset",
+            ),
+            "limit_price_ticks must be unset for a SELL trailing stop",
         ),
     ));
     triggers.push(create(
@@ -1005,11 +1103,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop without a limit_price",
         p,
-        want_at(
-            "TRIGGER_BUY_REQUIRES_LIMIT",
-            "a buy trailing_stop requires limit_price: the maximum price its child pays",
-            TRAILING_LIMIT,
-            "buy_required",
+        with_detail(
+            want_at(
+                "TRIGGER_BUY_REQUIRES_LIMIT",
+                "a buy trailing_stop requires limit_price: the maximum price its child pays",
+                TRAILING_LIMIT,
+                "buy_required",
+            ),
+            "limit_price_ticks is required for a BUY trailing stop",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -1017,11 +1118,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop with a limit_price of 0",
         p,
-        want_at(
-            "TRIGGER_BUY_REQUIRES_LIMIT",
-            "a buy trailing_stop limit_price (its maximum price) must be positive",
-            TRAILING_LIMIT,
-            "buy_required",
+        with_detail(
+            want_at(
+                "TRIGGER_BUY_REQUIRES_LIMIT",
+                "a buy trailing_stop limit_price (its maximum price) must be positive",
+                TRAILING_LIMIT,
+                "buy_required",
+            ),
+            "limit_price_ticks is required for a BUY trailing stop",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -1430,7 +1534,10 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
     let wanted: Vec<_> = want
         .violation
         .iter()
-        .map(|(path, rule)| (path.clone(), (*rule).to_owned(), want.message.clone()))
+        .map(|(path, rule)| {
+            let message = want.detail.as_ref().unwrap_or(&want.message);
+            (path.clone(), (*rule).to_owned(), message.clone())
+        })
         .collect();
     if code != want.code
         || *message != want.message
@@ -1817,22 +1924,29 @@ fn order_key_cases<'a>(
     ];
     for (cid, message, rule_id) in cid_cases {
         let blank = cid.trim().is_empty();
+        let detail = id_detail(rule_id, CID_TOO_LONG, ID_PATTERN);
         // A cancel's blank key names no order: the request's own
         // `cancel_order.key_required` rule, which runs first.
         let cancel_want = |message: &'static str, rule_id: &'static str| {
             if blank {
-                want_at(
-                    "INVALID_CLIENT_ORDER_ID",
-                    message,
-                    "",
-                    "cancel_order.key_required",
+                with_detail(
+                    want_at(
+                        "INVALID_CLIENT_ORDER_ID",
+                        message,
+                        "",
+                        "cancel_order.key_required",
+                    ),
+                    "exactly one of order_id or client_order_id must be set",
                 )
             } else {
-                want_at(
-                    "INVALID_CLIENT_ORDER_ID",
-                    message,
-                    "client_order_id",
-                    rule_id,
+                with_detail(
+                    want_at(
+                        "INVALID_CLIENT_ORDER_ID",
+                        message,
+                        "client_order_id",
+                        rule_id,
+                    ),
+                    detail,
                 )
             }
         };
@@ -1840,11 +1954,14 @@ fn order_key_cases<'a>(
         add(
             &format!("modify client_order_id {a:?}"),
             Box::pin(async move { done(o.modify(modify(OrderKey::ClientOrderId(a))).await) }),
-            want_at(
-                "INVALID_CLIENT_ORDER_ID",
-                message,
-                "client_order_id",
-                rule_id,
+            with_detail(
+                want_at(
+                    "INVALID_CLIENT_ORDER_ID",
+                    message,
+                    "client_order_id",
+                    rule_id,
+                ),
+                detail,
             ),
         );
         add(
@@ -1859,11 +1976,14 @@ fn order_key_cases<'a>(
                         .await,
                 )
             }),
-            want_at(
-                "INVALID_CLIENT_ORDER_ID",
-                message,
-                "items[1].client_order_id",
-                rule_id,
+            with_detail(
+                want_at(
+                    "INVALID_CLIENT_ORDER_ID",
+                    message,
+                    "items[1].client_order_id",
+                    rule_id,
+                ),
+                detail,
             ),
         );
         add(
@@ -1889,10 +2009,19 @@ fn order_key_cases<'a>(
             }),
             cancel_want(message, rule_id),
         );
-        let (path, rule_id) = if blank {
-            ("items[1]", "batch_cancel_item.key_required")
+        // The item's ID may be empty: its pattern allows it.
+        let (path, rule_id, detail) = if blank {
+            (
+                "items[1]",
+                "batch_cancel_item.key_required",
+                "exactly one of order_id or client_order_id must be set",
+            )
         } else {
-            ("items[1].client_order_id", rule_id)
+            (
+                "items[1].client_order_id",
+                rule_id,
+                id_detail(rule_id, CID_TOO_LONG, OPTIONAL_ID_PATTERN),
+            )
         };
         add(
             &format!("batch_cancel client_order_id {e:?}"),
@@ -1909,8 +2038,20 @@ fn order_key_cases<'a>(
                 ];
                 done(o.batch_cancel(items, SubAccountScope::Default, None).await)
             }),
-            want_at("INVALID_CLIENT_ORDER_ID", message, path, rule_id),
+            with_detail(
+                want_at("INVALID_CLIENT_ORDER_ID", message, path, rule_id),
+                detail,
+            ),
         );
+    }
+}
+
+/// The API's text for an identifier's string rule `rule_id`.
+fn id_detail(rule_id: &str, too_long: &'static str, pattern: &'static str) -> &'static str {
+    match rule_id {
+        "string.min_len" => AT_LEAST_ONE_CHARACTER,
+        "string.max_len" => too_long,
+        _ => pattern,
     }
 }
 
@@ -1961,8 +2102,14 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0",
         p,
-        rule(message, "order.symbol_id", "required"),
-        rule(message, "order.symbol_id", "uint32.gt"),
+        with_detail(
+            rule(message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(message, "order.symbol_id", "uint32.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
 
     let message = "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
@@ -1971,8 +2118,11 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "no size",
         p,
-        rule(message, "order.sizing", "required"),
-        rule(message, "order.sizing", "required"),
+        with_detail(
+            rule(message, "order.sizing", "required"),
+            "order sizing is required",
+        ),
+        with_detail(rule(message, "order.sizing", "required"), ONEOF_REQUIRED),
     );
 
     let message = "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders";
@@ -1984,7 +2134,10 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "max_quote_debit on a sell",
         p,
-        rule(message, "order.max_quote_debit_scaled", "buy_only"),
+        with_detail(
+            rule(message, "order.max_quote_debit_scaled", "buy_only"),
+            "max quote debit sizing is only valid for BUY orders",
+        ),
         rule(message, "order", "order_intent.max_quote_debit_eligibility"),
     );
     for (name, tif) in [
@@ -1997,7 +2150,10 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         add(
             name,
             p,
-            rule(message, "order.max_quote_debit_scaled", "ioc_only"),
+            with_detail(
+                rule(message, "order.max_quote_debit_scaled", "ioc_only"),
+                "max quote debit sizing is only valid for market IOC or limit IOC orders",
+            ),
             rule(message, "order", "order_intent.max_quote_debit_eligibility"),
         );
     }
@@ -2012,7 +2168,10 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "quote_proceeds on a buy",
         p,
-        rule(message, "order.quote_proceeds_scaled", "sell_only"),
+        with_detail(
+            rule(message, "order.quote_proceeds_scaled", "sell_only"),
+            "quote proceeds sizing is only valid for SELL orders",
+        ),
         rule(message, "order", "order_intent.quote_proceeds_eligibility"),
     );
     let mut p = limit(Sell, None);
@@ -2021,7 +2180,10 @@ fn schema_create_cases() -> Vec<SchemaCase> {
     add(
         "quote_proceeds on a GTC sell",
         p,
-        rule(message, "order.quote_proceeds_scaled", "ioc_only"),
+        with_detail(
+            rule(message, "order.quote_proceeds_scaled", "ioc_only"),
+            "quote proceeds sizing is only valid for market IOC or limit IOC orders",
+        ),
         rule(message, "order", "order_intent.quote_proceeds_eligibility"),
     );
 
@@ -2048,8 +2210,14 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         add(
             name,
             p,
-            rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-            rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
+            with_detail(
+                rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
+                "OCO requires take profit and exactly one stop leg",
+            ),
+            with_detail(
+                rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
+                "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
+            ),
         );
     }
     cases
@@ -2087,10 +2255,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_price = None;
             done(o.modify(p).await)
         }),
-        rule(
-            "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "",
-            "modify_order.patch_required",
+        with_detail(
+            rule(
+                "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "",
+                "modify_order.patch_required",
+            ),
+            "at least one of new_price_ticks, new_qty_scaled, or new_attached_risk must be set",
         ),
     );
     add(
@@ -2100,10 +2271,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_price = Some(px("0"));
             done(o.modify(p).await)
         }),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -2113,10 +2287,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_qty = zero_new_qty();
             done(o.modify(p).await)
         }),
-        rule(
-            "new_qty must be positive; leave it None to keep the order's quantity",
-            "new_qty_scaled",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_qty must be positive; leave it None to keep the order's quantity",
+                "new_qty_scaled",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -2126,7 +2303,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_attached_risk = Some(bad_oco());
             done(o.modify(p).await)
         }),
-        rule(OCO_SHAPE, "new_attached_risk", OCO_RULE),
+        with_detail(
+            rule(OCO_SHAPE, "new_attached_risk", OCO_RULE),
+            "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
+        ),
     );
     for (name, id, message, rule_id) in [
         (
@@ -2157,7 +2337,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 p.request_id = Some(id);
                 done(o.modify(p).await)
             }),
-            rule(message, "request_id", rule_id),
+            with_detail(
+                rule(message, "request_id", rule_id),
+                id_detail(rule_id, REQUEST_ID_TOO_LONG, ID_PATTERN),
+            ),
         );
     }
 
@@ -2176,10 +2359,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace item without a patch",
         replace(item),
-        rule(
-            "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "items[1]",
-            "batch_replace_item.patch_required",
+        with_detail(
+            rule(
+                "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "items[1]",
+                "batch_replace_item.patch_required",
+            ),
+            "at least one patch field must be set",
         ),
     );
     let mut item = replace_item(OrderKey::OrderId("8".into()));
@@ -2187,10 +2373,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace item new_price 0",
         replace(item),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "items[1].new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "items[1].new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     let mut item = replace_item(OrderKey::OrderId("8".into()));
@@ -2198,10 +2387,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace item new_qty 0",
         replace(item),
-        rule(
-            "new_qty must be positive; leave it None to keep the order's quantity",
-            "items[1].new_qty_scaled",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_qty must be positive; leave it None to keep the order's quantity",
+                "items[1].new_qty_scaled",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     let mut item = replace_item(OrderKey::OrderId("8".into()));
@@ -2209,7 +2401,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace item oco shape",
         replace(item),
-        rule(OCO_SHAPE, "items[1].new_attached_risk", OCO_RULE),
+        with_detail(
+            rule(OCO_SHAPE, "items[1].new_attached_risk", OCO_RULE),
+            "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
+        ),
     );
     add(
         "batch_replace request_id",
@@ -2220,26 +2415,35 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
 
     // Empty batches.
     add(
         "batch_create no items",
         Box::pin(async move { done(o.batch_create(vec![], SubAccountScope::Default, None).await) }),
-        rule(
-            "batch_create requires at least one item",
-            "items",
-            "min_items",
+        with_detail(
+            rule(
+                "batch_create requires at least one item",
+                "items",
+                "min_items",
+            ),
+            "at least one item is required",
         ),
     );
     add(
         "batch_cancel no items",
         Box::pin(async move { done(o.batch_cancel(vec![], SubAccountScope::Default, None).await) }),
-        rule(
-            "batch_cancel requires at least one item",
-            "items",
-            "repeated.min_items",
+        with_detail(
+            rule(
+                "batch_cancel requires at least one item",
+                "items",
+                "repeated.min_items",
+            ),
+            AT_LEAST_ONE_ITEM,
         ),
     );
     add(
@@ -2250,19 +2454,25 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        rule(
-            "batch_replace requires at least one item",
-            "items",
-            "repeated.min_items",
+        with_detail(
+            rule(
+                "batch_replace requires at least one item",
+                "items",
+                "repeated.min_items",
+            ),
+            AT_LEAST_ONE_ITEM,
         ),
     );
     add(
         "triggers.batch_cancel no ids",
         Box::pin(async move { done(t.batch_cancel(vec![], SubAccountScope::Default, None).await) }),
-        rule(
-            "batch_cancel requires at least one trigger_id",
-            "trigger_ids",
-            "repeated.min_items",
+        with_detail(
+            rule(
+                "batch_cancel requires at least one trigger_id",
+                "trigger_ids",
+                "repeated.min_items",
+            ),
+            AT_LEAST_ONE_ITEM,
         ),
     );
 
@@ -2288,7 +2498,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                         .await,
                 )
             }),
-            rule(message, "request_id", "format"),
+            with_detail(
+                rule(message, "request_id", "format"),
+                "request_id must match the allowed format",
+            ),
         );
     }
 
@@ -2304,7 +2517,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        rule(REQUEST_ID_LENGTH, "request_id", "string.max_len"),
+        with_detail(
+            rule(REQUEST_ID_LENGTH, "request_id", "string.max_len"),
+            REQUEST_ID_TOO_LONG,
+        ),
     );
 
     // Cancel-all, whose request ID is sent exactly as given.
@@ -2339,7 +2555,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
                 )
             }),
-            rule(message, "request_id", rule_id),
+            with_detail(
+                rule(message, "request_id", rule_id),
+                id_detail(rule_id, REQUEST_ID_TOO_LONG, ID_PATTERN),
+            ),
         );
     }
     // The wire carries each market once: a zero's index is among the
@@ -2366,10 +2585,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
                 )
             }),
-            rule(
-                "orders.cancel_all symbol_ids must be positive",
-                path,
-                "uint32.gt",
+            with_detail(
+                rule(
+                    "orders.cancel_all symbol_ids must be positive",
+                    path,
+                    "uint32.gt",
+                ),
+                GREATER_THAN_ZERO,
             ),
         );
     }
@@ -2385,13 +2607,20 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
 
     // Triggers.
-    let zero_trigger = rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt");
-    let same = |w: &Want| {
-        rule(
+    let zero_trigger = with_detail(
+        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        GREATER_THAN_ZERO,
+    );
+    let same = |w: &Want| Want {
+        detail: w.detail.clone(),
+        ..rule(
             w.message.clone(),
             w.violation.clone().unwrap().0,
             w.violation.as_ref().unwrap().1,
@@ -2439,10 +2668,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "triggers.cancel_oco_by_id 0",
         Box::pin(async move { done(t.cancel_oco_by_id("1", SubAccountScope::Default).await) }),
-        rule(
-            "order_list_id must be a non-zero ID, not 0",
-            "order_list_id",
-            "fixed64.gt",
+        with_detail(
+            rule(
+                "order_list_id must be a non-zero ID, not 0",
+                "order_list_id",
+                "fixed64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -2453,7 +2685,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_ids[1]", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_ids[1]", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.batch_cancel duplicate id",
@@ -2463,10 +2698,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        rule(
-            "duplicate trigger_id \"2\" in batch_cancel",
-            "trigger_ids",
-            "repeated.unique",
+        with_detail(
+            rule(
+                "duplicate trigger_id \"2\" in batch_cancel",
+                "trigger_ids",
+                "repeated.unique",
+            ),
+            UNIQUE_ITEMS,
         ),
     );
     add(
@@ -2481,7 +2719,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.cancel_all request_id empty",
@@ -2494,7 +2735,10 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        rule(REQUEST_ID_LENGTH, "request_id", "string.min_len"),
+        with_detail(
+            rule(REQUEST_ID_LENGTH, "request_id", "string.min_len"),
+            AT_LEAST_ONE_CHARACTER,
+        ),
     );
     add(
         "triggers.cancel_all symbol_ids [0]",
@@ -2507,10 +2751,13 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                 .await,
             )
         }),
-        rule(
-            "triggers.cancel_all symbol_ids must be positive",
-            "symbol_ids[0]",
-            "uint32.gt",
+        with_detail(
+            rule(
+                "triggers.cancel_all symbol_ids must be positive",
+                "symbol_ids[0]",
+                "uint32.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     cases
@@ -2695,11 +2942,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "zero max_quote_debit on a sell",
         p,
-        want_at(
-            "BAD_QTY",
-            "quote amount must be positive",
-            "order.max_quote_debit_scaled",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_QTY",
+                "quote amount must be positive",
+                "order.max_quote_debit_scaled",
+                "positive",
+            ),
+            "max quote debit must be positive",
         ),
         rule(
             debit_message,
@@ -2712,7 +2962,12 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     p.quantity = None;
     p.market_max_slippage = Some(MaxSlippage::Ticks(0));
     let w = || rule(sizing_message, "order.sizing", "required");
-    add("no size and a zero slippage", p, w(), w());
+    add(
+        "no size and a zero slippage",
+        p,
+        with_detail(w(), "order sizing is required"),
+        with_detail(w(), ONEOF_REQUIRED),
+    );
 
     let mut p = limit(Buy, None);
     p.symbol_id = Some(0);
@@ -2720,8 +2975,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a bad client_order_id",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
-        rule(symbol_message, "order.symbol_id", "uint32.gt"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "uint32.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
 
     let mut p = limit(Buy, None);
@@ -2730,8 +2991,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a zero qty",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
-        rule(symbol_message, "order.symbol_id", "uint32.gt"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "uint32.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
 
     // The limit price after the GTD expiry and the time in force a quote
@@ -2742,17 +3009,23 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "no price and no GTD expiry",
         p,
-        want_at(
-            "INVALID_TIME_IN_FORCE",
-            "tif=gtd requires expire_at",
-            "order.limit_gtd.expire_at",
-            "timestamp",
+        with_detail(
+            want_at(
+                "INVALID_TIME_IN_FORCE",
+                "tif=gtd requires expire_at",
+                "order.limit_gtd.expire_at",
+                "timestamp",
+            ),
+            "expiry must be a representable protobuf timestamp",
         ),
-        want_at(
-            "BAD_PRICE",
-            "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
-            "order.limit_gtd.price_ticks",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_PRICE",
+                "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
+                "order.limit_gtd.price_ticks",
+                "positive",
+            ),
+            "limit price must be positive",
         ),
     );
     let mut p = limit(Buy, None);
@@ -2763,7 +3036,10 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "no price and max_quote_debit on a GTC order",
         p,
-        rule(debit_message, "order.max_quote_debit_scaled", "ioc_only"),
+        with_detail(
+            rule(debit_message, "order.max_quote_debit_scaled", "ioc_only"),
+            "max quote debit sizing is only valid for market IOC or limit IOC orders",
+        ),
         rule(
             debit_message,
             "order",
@@ -2780,8 +3056,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "oco shape and a mark source",
         p,
-        rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-        rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
+        with_detail(
+            rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
+            "OCO requires take profit and exactly one stop leg",
+        ),
+        with_detail(
+            rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
+            "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
+        ),
     );
 
     let mut p = market(Sell);
@@ -2792,7 +3074,10 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and max_quote_debit on a sell",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
         rule(
             debit_message,
             "order",
@@ -2806,8 +3091,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and no size",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
-        rule(sizing_message, "order.sizing", "required"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(sizing_message, "order.sizing", "required"),
+            ONEOF_REQUIRED,
+        ),
     );
 
     // A mistake that cannot go on the wire ranks where its field does: the
@@ -2818,18 +3109,27 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a market GTC",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
-        rule(symbol_message, "order.symbol_id", "uint32.gt"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "uint32.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     let mut p = market(Buy);
     p.quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
     p.post_only = Some(true);
     let w = || {
-        want_at(
-            "BAD_QTY",
-            "qty must be positive",
-            "order.base_qty_scaled",
-            "positive",
+        with_detail(
+            want_at(
+                "BAD_QTY",
+                "qty must be positive",
+                "order.base_qty_scaled",
+                "positive",
+            ),
+            "base quantity must be positive",
         )
     };
     add("zero qty and a market post_only", p, w(), w());
@@ -2839,8 +3139,14 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
     add(
         "symbol_id 0 and a market display",
         p,
-        rule(symbol_message, "order.symbol_id", "required"),
-        rule(symbol_message, "order.symbol_id", "uint32.gt"),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "required"),
+            "symbol ID is required",
+        ),
+        with_detail(
+            rule(symbol_message, "order.symbol_id", "uint32.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     cases
 }
@@ -2875,10 +3181,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.new_price = None;
             done(o.modify(p).await)
         }),
-        rule(
-            "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "",
-            "modify_order.patch_required",
+        with_detail(
+            rule(
+                "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "",
+                "modify_order.patch_required",
+            ),
+            "at least one of new_price_ticks, new_qty_scaled, or new_attached_risk must be set",
         ),
     );
     add(
@@ -2889,10 +3198,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.new_client_order_id = Some("bad id!".into());
             done(o.modify(p).await)
         }),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -2902,11 +3214,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.request_id = bad_id();
             done(o.modify(p).await)
         }),
-        want_at(
-            "INVALID_CLIENT_ORDER_ID",
-            CID_CHARSET,
-            "client_order_id",
-            "string.pattern",
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                CID_CHARSET,
+                "client_order_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
         ),
     );
     add(
@@ -2950,10 +3265,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.behavior = Some("amend".into());
             done(o.modify(p).await)
         }),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -2968,11 +3286,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_ALL_AFTER_TIMEOUT_INVALID",
-            "cancel_all_after timeout_sec must be 0 or between 10 and 120; received 5",
-            "timeout_sec",
-            "cancel_all_after.timeout_range",
+        with_detail(
+            want_at(
+                "CANCEL_ALL_AFTER_TIMEOUT_INVALID",
+                "cancel_all_after timeout_sec must be 0 or between 10 and 120; received 5",
+                "timeout_sec",
+                "cancel_all_after.timeout_range",
+            ),
+            "timeout_sec must be 0 or between 10 and 120",
         ),
     );
     add(
@@ -3017,11 +3338,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_SCOPE_TOO_LARGE",
-            "orders.cancel_all accepts at most 100 symbol_ids",
-            "symbol_ids",
-            "repeated.max_items",
+        with_detail(
+            want_at(
+                "CANCEL_SCOPE_TOO_LARGE",
+                "orders.cancel_all accepts at most 100 symbol_ids",
+                "symbol_ids",
+                "repeated.max_items",
+            ),
+            "must contain no more than 100 item(s)",
         ),
     );
     add(
@@ -3035,11 +3359,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_SCOPE_TOO_LARGE",
-            "orders.cancel_all accepts at most 100 symbol_ids",
-            "symbol_ids",
-            "repeated.max_items",
+        with_detail(
+            want_at(
+                "CANCEL_SCOPE_TOO_LARGE",
+                "orders.cancel_all accepts at most 100 symbol_ids",
+                "symbol_ids",
+                "repeated.max_items",
+            ),
+            "must contain no more than 100 item(s)",
         ),
     );
     add(
@@ -3082,11 +3409,14 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        want_at(
-            "CANCEL_SCOPE_TOO_LARGE",
-            "triggers.cancel_all accepts at most 100 symbol_ids",
-            "symbol_ids",
-            "repeated.max_items",
+        with_detail(
+            want_at(
+                "CANCEL_SCOPE_TOO_LARGE",
+                "triggers.cancel_all accepts at most 100 symbol_ids",
+                "symbol_ids",
+                "repeated.max_items",
+            ),
+            "must contain no more than 100 item(s)",
         ),
     );
     add(
@@ -3132,10 +3462,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "symbol_id must be non-zero when supplied",
-            "items[0].symbol_id",
-            "required",
+        with_detail(
+            rule(
+                "symbol_id must be non-zero when supplied",
+                "items[0].symbol_id",
+                "required",
+            ),
+            "symbol ID is required",
         ),
     );
     add(
@@ -3148,7 +3481,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "format"),
+            "request_id must match the allowed format",
+        ),
     );
     add(
         "batch_create request_id and an item's bad client_order_id",
@@ -3160,7 +3496,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "format"),
+            "request_id must match the allowed format",
+        ),
     );
     add(
         "batch_replace item without a patch and a later item's order_id 0",
@@ -3173,10 +3512,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "items[0]",
-            "batch_replace_item.patch_required",
+        with_detail(
+            rule(
+                "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "items[0]",
+                "batch_replace_item.patch_required",
+            ),
+            "at least one patch field must be set",
         ),
     );
     add(
@@ -3189,10 +3531,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "items[0]",
-            "batch_replace_item.patch_required",
+        with_detail(
+            rule(
+                "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "items[0]",
+                "batch_replace_item.patch_required",
+            ),
+            "at least one patch field must be set",
         ),
     );
     add(
@@ -3209,7 +3554,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_replace a malformed order ID key and request_id",
@@ -3220,7 +3568,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_replace item new_price 0 and a later item's new_client_order_id",
@@ -3234,10 +3585,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "items[0].new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "items[0].new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -3248,7 +3602,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_cancel request_id and an item's order_id 0",
@@ -3259,7 +3616,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_cancel request_id and an item's bad key",
@@ -3273,7 +3633,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_cancel an item's order_id 0 before a later item's bad key",
@@ -3301,10 +3664,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "symbol_id must be non-zero when supplied",
-            "items[0].symbol_id",
-            "required",
+        with_detail(
+            rule(
+                "symbol_id must be non-zero when supplied",
+                "items[0].symbol_id",
+                "required",
+            ),
+            "symbol ID is required",
         ),
     );
     add(
@@ -3319,10 +3685,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "batch_replace items must each name another order: item 1 names one an earlier item names",
-            "",
-            "batch_replace_orders.unique_targets",
+        with_detail(
+            rule(
+                "batch_replace items must each name another order: item 1 names one an earlier item names",
+                "",
+                "batch_replace_orders.unique_targets",
+            ),
+            "each item target must be unique within a batch",
         ),
     );
     add(
@@ -3337,10 +3706,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "batch_replace items must each name another order: item 1 names one an earlier item names",
-            "",
-            "batch_replace_orders.unique_targets",
+        with_detail(
+            rule(
+                "batch_replace items must each name another order: item 1 names one an earlier item names",
+                "",
+                "batch_replace_orders.unique_targets",
+            ),
+            "each item target must be unique within a batch",
         ),
     );
     add(
@@ -3354,10 +3726,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "batch_replace items must each name another order: item 1 names one an earlier item names",
-            "",
-            "batch_replace_orders.unique_targets",
+        with_detail(
+            rule(
+                "batch_replace items must each name another order: item 1 names one an earlier item names",
+                "",
+                "batch_replace_orders.unique_targets",
+            ),
+            "each item target must be unique within a batch",
         ),
     );
     add(
@@ -3368,25 +3743,34 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "batch_replace requires at least one item",
-            "items",
-            "repeated.min_items",
+        with_detail(
+            rule(
+                "batch_replace requires at least one item",
+                "items",
+                "repeated.min_items",
+            ),
+            AT_LEAST_ONE_ITEM,
         ),
     );
     add(
         "triggers.cancel_all six trigger types",
         Box::pin(async move { done(t.cancel_all(six_trigger_types(None)).await) }),
-        rule(
-            "triggers.cancel_all accepts at most 5 trigger_types; received 6",
-            "trigger_types",
-            "repeated.max_items",
+        with_detail(
+            rule(
+                "triggers.cancel_all accepts at most 5 trigger_types; received 6",
+                "trigger_types",
+                "repeated.max_items",
+            ),
+            "must contain no more than 5 item(s)",
         ),
     );
     add(
         "triggers.cancel_all request_id and six trigger types",
         Box::pin(async move { done(t.cancel_all(six_trigger_types(bad_id())).await) }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.batch_cancel duplicate and sub-account 0",
@@ -3396,10 +3780,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "duplicate trigger_id \"2\" in batch_cancel",
-            "trigger_ids",
-            "repeated.unique",
+        with_detail(
+            rule(
+                "duplicate trigger_id \"2\" in batch_cancel",
+                "trigger_ids",
+                "repeated.unique",
+            ),
+            UNIQUE_ITEMS,
         ),
     );
     add(
@@ -3425,10 +3812,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.new_price = Some(px("0"));
             done(o.modify(p).await)
         }),
-        rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "new_price_ticks",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -3443,7 +3833,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "cancel_all_after sub-account 0 and request_id",
@@ -3458,7 +3851,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_cancel sub-account 0 and request_id",
@@ -3468,7 +3864,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.cancel_all sub-account 0 and request_id",
@@ -3482,7 +3881,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.modify sub-account 0 and trigger_id 0",
@@ -3492,7 +3894,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.subaccount_id = SubAccountScope::Id(0);
             done(t.modify(p).await)
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.modify trigger_id 0 and an unlisted symbol",
@@ -3502,7 +3907,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.symbol = Some(UNLISTED.into());
             done(t.modify(p).await)
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.modify trigger_id 0 and a zero trigger_price",
@@ -3512,7 +3920,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trigger_price = Some(px("0"));
             done(t.modify(p).await)
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.modify trigger_id 0 and nothing to change",
@@ -3522,7 +3933,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trailing_distance_bps = None;
             done(t.modify(p).await)
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     add(
         "triggers.resume_with trigger_id 0 and an unlisted symbol",
@@ -3537,7 +3951,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+        with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        ),
     );
     // A trigger's shape is checked before its schema, its sub-account and
     // its market: a TWAP's window, a POV's side, fee asset and STP mode.
@@ -3621,7 +4038,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "format"),
+            "request_id must match the allowed format",
+        ),
     );
     add(
         "batch_create no items and request_id",
@@ -3631,7 +4051,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "format"),
+            "request_id must match the allowed format",
+        ),
     );
     add(
         "batch_cancel no items and request_id",
@@ -3641,7 +4064,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_replace no items and request_id",
@@ -3651,7 +4077,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_replace request_id and an item without a patch",
@@ -3663,7 +4092,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "batch_replace item new_qty 0 before a later item without a patch",
@@ -3677,10 +4109,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(
-            "new_qty must be positive; leave it None to keep the order's quantity",
-            "items[0].new_qty_scaled",
-            "int64.gt",
+        with_detail(
+            rule(
+                "new_qty must be positive; leave it None to keep the order's quantity",
+                "items[0].new_qty_scaled",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -3691,7 +4126,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                     .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.batch_cancel request_id and a duplicate",
@@ -3705,7 +4143,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "triggers.batch_cancel a zero before a later duplicate",
@@ -3719,10 +4160,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(
-            "duplicate trigger_id \"2\" in batch_cancel",
-            "trigger_ids",
-            "repeated.unique",
+        with_detail(
+            rule(
+                "duplicate trigger_id \"2\" in batch_cancel",
+                "trigger_ids",
+                "repeated.unique",
+            ),
+            UNIQUE_ITEMS,
         ),
     );
     add(
@@ -3733,10 +4177,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.request_id = bad_id();
             done(o.modify(p).await)
         }),
-        rule(
-            "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            "",
-            "modify_order.patch_required",
+        with_detail(
+            rule(
+                "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                "",
+                "modify_order.patch_required",
+            ),
+            "at least one of new_price_ticks, new_qty_scaled, or new_attached_risk must be set",
         ),
     );
     add(
@@ -3747,7 +4194,10 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.request_id = bad_id();
             done(o.modify(p).await)
         }),
-        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+        with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+            ID_PATTERN,
+        ),
     );
     add(
         "cancel_all zero symbol_id and request_id",
@@ -3761,10 +4211,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(
-            "orders.cancel_all symbol_ids must be positive",
-            "symbol_ids[0]",
-            "uint32.gt",
+        with_detail(
+            rule(
+                "orders.cancel_all symbol_ids must be positive",
+                "symbol_ids[0]",
+                "uint32.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     add(
@@ -3779,10 +4232,13 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
                 .await,
             )
         }),
-        rule(
-            "triggers.cancel_all symbol_ids must be positive",
-            "symbol_ids[0]",
-            "uint32.gt",
+        with_detail(
+            rule(
+                "triggers.cancel_all symbol_ids must be positive",
+                "symbol_ids[0]",
+                "uint32.gt",
+            ),
+            GREATER_THAN_ZERO,
         ),
     );
     cases
@@ -3881,11 +4337,14 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "preview with a zero qty",
         preview_of(p),
-        Some(want_at(
-            "BAD_QTY",
-            "qty must be positive",
-            "order.base_qty_scaled",
-            "positive",
+        Some(with_detail(
+            want_at(
+                "BAD_QTY",
+                "qty must be positive",
+                "order.base_qty_scaled",
+                "positive",
+            ),
+            "base quantity must be positive",
         )),
     );
     let mut p = market(Sell);
@@ -3905,10 +4364,13 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "modify with a zero new_price",
         modify_with(|p| p.new_price = Some(px("0"))),
-        Some(rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "new_price_ticks",
-            "int64.gt",
+        Some(with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         )),
     );
     let batch_create = |item: CreateOrderParams, request_id: Option<String>| -> Call<'_> {
@@ -3931,7 +4393,10 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "batch_create with a bad request_id",
         batch_create(limit(Buy, None), Some("bad id".into())),
-        Some(rule(REQUEST_ID_CHARSET, "request_id", "format")),
+        Some(with_detail(
+            rule(REQUEST_ID_CHARSET, "request_id", "format"),
+            "request_id must match the allowed format",
+        )),
     );
     add(
         "batch_replace on an unlisted market",
@@ -3948,10 +4413,13 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
             item.new_price = Some(px("0"));
             done(o.batch_replace(vec![item], PAIR, zero, None).await)
         }),
-        Some(rule(
-            "new_price must be positive; leave it None to keep the order's price",
-            "items[0].new_price_ticks",
-            "int64.gt",
+        Some(with_detail(
+            rule(
+                "new_price must be positive; leave it None to keep the order's price",
+                "items[0].new_price_ticks",
+                "int64.gt",
+            ),
+            GREATER_THAN_ZERO,
         )),
     );
 
@@ -4027,7 +4495,10 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "trigger modify of trigger 0",
         modify_trigger_with(|p| p.trigger_id = "1".into()),
-        Some(rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt")),
+        Some(with_detail(
+            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
+            GREATER_THAN_ZERO,
+        )),
     );
 
     let mut failures = Vec::new();
