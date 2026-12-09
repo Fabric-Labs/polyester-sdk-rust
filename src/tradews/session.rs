@@ -2003,13 +2003,17 @@ mod write_tests {
         rx
     }
 
-    #[tokio::test]
+    /// On paused time, the stalled write ends exactly when the earlier
+    /// command's answer deadline passes, not by the new frame's own deadline
+    /// 80 ms later, however slow the runner.
+    #[tokio::test(start_paused = true)]
     async fn a_stalled_write_ends_by_the_oldest_answer_deadline() {
         let mut conn = Conn::new(1);
         conn.ready = true;
         let earlier = command(&mut conn);
+        let oldest = conn.in_flight.values().map(|f| f.sent).min().unwrap();
+        let deadline = tokio::time::Instant::from_std(oldest + Duration::from_millis(100));
         let (_stop_tx, mut stop) = watch::channel(false);
-        let started = Instant::now();
         let ended = tokio::time::timeout(
             Duration::from_secs(2),
             write(
@@ -2025,10 +2029,12 @@ mod write_tests {
         .await
         .expect("the write gives up by the oldest command's answer deadline");
         assert!(matches!(ended, Err(Exit::Lost(_))));
+        // The timer wheel counts whole milliseconds.
+        let ended_at = tokio::time::Instant::now();
         assert!(
-            started.elapsed() < Duration::from_millis(500),
-            "{:?}",
-            started.elapsed()
+            ended_at >= deadline && ended_at - deadline < Duration::from_millis(2),
+            "ended {:?} after the oldest answer deadline",
+            ended_at.saturating_duration_since(deadline)
         );
         // The connection's end reports what may have been written as unknown.
         assert_eq!(conn.fail_in_flight("the write stalled"), [7]);
