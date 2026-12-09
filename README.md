@@ -3337,6 +3337,34 @@ good-till-cancelled limit orders.
   `TradeError::OutcomeUnknown` and later ones `NotSent::Closed`. Dropping every
   sender ends nothing. The unsplit `TradeSession` keeps every method.
 
+- **Pinned to one connection.** The session reconnects on its own, and a
+  `TradeSender` binds each command to the connection ready when the command
+  is made: a command meant for the connection the caller saw can go out on
+  its replacement before the caller reads `Event::Disconnected`.
+  `TradeSender::on(connection)` (also on `TradeSession`) returns a
+  `PinnedTradeSender`, with every command method, whose commands are written
+  on that connection or refused with `NotSent::Stale`: nothing of a refused
+  command reaches the server, and none waits for a later connection.
+  `connection` is the number `ready()` returns and `Event::Connected`,
+  `Event::Ready` and `Event::Disconnected` carry: 1 for the session's first
+  connection, one more for each reconnect, never reused. Use it for a resync
+  that must happen on one connection only, such as a cancel-all and a
+  cancel-all-after arm at start-up or on `Event::Ready`.
+
+  ```rust,no_run
+  # async fn _resync(sender: polyester::tradews::TradeSender) -> polyester::Result<()> {
+  use std::time::Duration;
+  use polyester::tradews::{CancelAllOrders, Deadline};
+
+  let pinned = sender.on(sender.ready().await?);
+  let within = || Deadline::within(Duration::from_secs(1));
+  // Each fails with `NotSent::Stale` if the connection is gone by then.
+  pinned.cancel_all_orders(&CancelAllOrders::new(vec![7]), within()?).await?;
+  pinned.cancel_all_after(Duration::from_secs(30), within()?).await?;
+  # Ok(())
+  # }
+  ```
+
 - **Kill sequence.** A reconnect that opts into cancel-on-disconnect renews
   the account's cancel-on-disconnect when the server accepts its upgrade, so
   during a shutdown it can postpone the cancel. Call

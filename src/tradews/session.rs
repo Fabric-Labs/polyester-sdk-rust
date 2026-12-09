@@ -7,8 +7,9 @@
 //! 1 with nothing in flight and the timer gate closed.
 //!
 //! **Nothing stale crosses a reconnect.** A command is bound to the connection
-//! that was ready when it was made and is never written on another; one whose
-//! deadline passed while it waited is not written either.
+//! that was ready when it was made, or the one its [`PinnedTradeSender`] names,
+//! and is never written on another; one whose deadline passed while it waited
+//! is not written either.
 //!
 //! **Orders only inside an armed timer.** With [`Config::timer_gate`] set, a
 //! create, modify, batch create or batch replace is written only if its
@@ -218,11 +219,14 @@ pub fn url(base: &str) -> Result<String> {
     Ok(u.to_string())
 }
 
-/// The state callers read: the current connection and whether its
-/// subscription is confirmed.
+/// The state callers read: the current connection, whether it is still
+/// open and whether its subscription is confirmed.
 #[derive(Debug, Clone, Copy, Default)]
 struct Link {
     connection: u64,
+    /// Set when connection `connection` starts and cleared when it ends:
+    /// between connections, `connection` names the one that ended.
+    open: bool,
     ready: bool,
     closed: bool,
 }
@@ -307,6 +311,35 @@ pub struct TradeSession {
 #[derive(Clone)]
 pub struct TradeSender {
     shared: Arc<Shared>,
+    /// The connection every command is bound to, inside a
+    /// [`PinnedTradeSender`]; `None` binds each command to the connection
+    /// ready when it is made.
+    pin: Option<u64>,
+}
+
+/// A [`TradeSender`] pinned to one connection ([`TradeSender::on`]): every
+/// command is bound to that connection and written on it or on no other.
+///
+/// A command is refused with [`NotSent::Stale`], and nothing of it reaches
+/// the server, when its connection is not the session's current one: it has
+/// ended, a later one has replaced it, or it has not opened. This holds
+/// whenever the reconnect happens: before the command is made, or while it
+/// waits to be written. A command is never kept for a later connection.
+/// While the connection is open and its subscription not yet confirmed, a
+/// command is refused with [`NotSent::NotReady`], as an unpinned one is. Every
+/// other answer, refusal and unknown outcome is the [`TradeSender`]'s.
+///
+/// Use it where a command is only right on the connection the caller has
+/// seen, such as a cancel-all or a cancel-all-after arm that resynchronises
+/// one connection's state: after a reconnect, a [`TradeSender`] would send it
+/// on the new connection, before the caller has read
+/// [`Event::Disconnected`]. The session-wide calls, such as
+/// [`TradeSender::close`] or [`TradeSender::disable_cancel_on_disconnect`],
+/// stay on the [`TradeSender`].
+#[derive(Clone)]
+pub struct PinnedTradeSender {
+    sender: TradeSender,
+    connection: u64,
 }
 
 /// The event half of a [`TradeSession`] ([`TradeSession::split`]): the
@@ -384,6 +417,7 @@ pub async fn connect(mut config: Config) -> Result<TradeSession> {
     Ok(TradeSession {
         sender: TradeSender {
             shared: shared.clone(),
+            pin: None,
         },
         events: TradeEvents { rx, shared, task },
     })
@@ -416,6 +450,11 @@ impl TradeSession {
     /// [`TradeSender::err`].
     pub fn err(&self) -> Option<Error> {
         self.sender.err()
+    }
+
+    /// [`TradeSender::on`].
+    pub fn on(&self, connection: u64) -> PinnedTradeSender {
+        self.sender.on(connection)
     }
 
     /// Whether the background task still runs.
@@ -547,6 +586,12 @@ impl TradeSender {
     /// Waits until a connection's subscription is confirmed and returns the
     /// connection's number; commands are sent on it from then on. Fails once
     /// the session has stopped.
+    ///
+    /// The number is the one [`Event::Connected`], [`Event::Ready`] and
+    /// [`Event::Disconnected`] carry for that connection: the session's
+    /// first connection is 1, each reconnect's is one more, and none is
+    /// reused. Pass it to [`Self::on`] for commands that must go on that
+    /// connection or nowhere.
     pub async fn ready(&self) -> Result<u64> {
         let mut link = self.shared.link.subscribe();
         let state = *link
@@ -574,6 +619,68 @@ impl TradeSender {
     /// Closes the socket and stops the session; queued events stay readable.
     pub fn close(&self) {
         self.shared.shutdown();
+    }
+
+    /// A sender whose every command is bound to `connection`, the number
+    /// [`Self::ready`] returns and [`Event::Connected`], [`Event::Ready`] and
+    /// [`Event::Disconnected`] carry. A command it makes is written on that
+    /// connection or refused with [`NotSent::Stale`]: when the connection has
+    /// ended, a reconnect has replaced it, or it never opened, nothing is
+    /// sent, and nothing waits for the next connection. While the connection
+    /// is open and its subscription not yet confirmed, a command is refused
+    /// with [`NotSent::NotReady`].
+    ///
+    /// A [`TradeSender`] binds each command to the connection that is ready
+    /// when the command is made, so a connection number read from
+    /// [`Self::ready`] or an event can be out of date by then: the session
+    /// reconnects on its own, and a command meant for the connection the
+    /// caller saw goes out on its replacement before the caller reads
+    /// [`Event::Disconnected`]. The pinned sender closes that gap; the
+    /// [`TradeSender`] itself is unchanged.
+    ///
+    /// Resynchronise one connection, cancelling every open order and arming
+    /// the dead-man switch on it, and on no later one:
+    ///
+    /// ```rust,no_run
+    /// # async fn _resync(sender: polyester::tradews::TradeSender) -> polyester::Result<()> {
+    /// use std::time::Duration;
+    ///
+    /// use polyester::Error;
+    /// use polyester::tradews::{CancelAllOrders, Deadline, NotSent, TradeError};
+    ///
+    /// let connection = sender.ready().await?;
+    /// let pinned = sender.on(connection);
+    /// let within = || Deadline::within(Duration::from_secs(1));
+    /// let resynced = async {
+    ///     pinned
+    ///         .cancel_all_orders(&CancelAllOrders::new(vec![7]), within()?)
+    ///         .await?;
+    ///     pinned
+    ///         .cancel_all_after(Duration::from_secs(30), within()?)
+    ///         .await
+    /// };
+    /// match resynced.await {
+    ///     Ok(timer) => println!("connection {connection} armed until {:?}", timer.expires_at),
+    ///     Err(Error::TradeSession(TradeError::NotSent {
+    ///         reason: NotSent::Stale,
+    ///         ..
+    ///     })) => {
+    ///         // Connection `connection` ended: the refused command reached no
+    ///         // server. Resynchronise the next one on its `Event::Ready`.
+    ///     }
+    ///     Err(e) => return Err(e),
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn on(&self, connection: u64) -> PinnedTradeSender {
+        PinnedTradeSender {
+            sender: TradeSender {
+                shared: Arc::clone(&self.shared),
+                pin: Some(connection),
+            },
+            connection,
+        }
     }
 
     /// Stops opting into cancel-on-disconnect on every later upgrade of this
@@ -627,6 +734,13 @@ impl TradeSender {
         if link.closed {
             return Err(not_sent(command, NotSent::Closed));
         }
+        // A pinned command is made for its own connection only: never
+        // queued while another is current, or once its own has ended.
+        if let Some(pin) = self.pin
+            && (pin != link.connection || !link.open)
+        {
+            return Err(not_sent(command, NotSent::Stale));
+        }
         if !link.ready {
             return Err(not_sent(command, NotSent::NotReady));
         }
@@ -634,7 +748,9 @@ impl TradeSender {
         self.shared
             .commands
             .try_send(Cmd {
-                connection: link.connection,
+                // The writer refuses it as stale on any other connection,
+                // should this one end before it is written.
+                connection: self.pin.unwrap_or(link.connection),
                 command,
                 correlation_id,
                 deadline,
@@ -848,6 +964,94 @@ impl TradeSender {
             Answer::BatchCancel(ack) => Ok(ack),
             other => Err(unexpected(Command::BatchCancelOrders, &other)),
         }
+    }
+}
+
+impl PinnedTradeSender {
+    /// The connection every command is bound to.
+    pub fn connection(&self) -> u64 {
+        self.connection
+    }
+
+    /// [`TradeSender::create_order`], on [`Self::connection`] only.
+    pub async fn create_order(
+        &self,
+        order: &PostOnlyOrder,
+        deadline: Deadline,
+    ) -> Result<OrderAck> {
+        self.sender.create_order(order, deadline).await
+    }
+
+    /// [`TradeSender::cancel_order`], on [`Self::connection`] only.
+    pub async fn cancel_order(
+        &self,
+        symbol_id: u32,
+        order: &OrderRef,
+        deadline: Deadline,
+    ) -> Result<OrderAck> {
+        self.sender.cancel_order(symbol_id, order, deadline).await
+    }
+
+    /// [`TradeSender::modify_order`], on [`Self::connection`] only.
+    pub async fn modify_order(&self, modify: &ModifyOrder, deadline: Deadline) -> Result<OrderAck> {
+        self.sender.modify_order(modify, deadline).await
+    }
+
+    /// [`TradeSender::cancel_all_orders`], on [`Self::connection`] only.
+    pub async fn cancel_all_orders(
+        &self,
+        cancel: &CancelAllOrders,
+        deadline: Deadline,
+    ) -> Result<CancelAllAck> {
+        self.sender.cancel_all_orders(cancel, deadline).await
+    }
+
+    /// [`TradeSender::cancel_all_after`], on [`Self::connection`] only.
+    pub async fn cancel_all_after(
+        &self,
+        timeout: Duration,
+        deadline: Deadline,
+    ) -> Result<TimerAck> {
+        self.sender.cancel_all_after(timeout, deadline).await
+    }
+
+    /// [`TradeSender::cancel_all_after_with`], on [`Self::connection`] only.
+    pub async fn cancel_all_after_with(
+        &self,
+        timeout: Duration,
+        options: CancelAllAfterOptions,
+        deadline: Deadline,
+    ) -> Result<TimerAck> {
+        self.sender
+            .cancel_all_after_with(timeout, options, deadline)
+            .await
+    }
+
+    /// [`TradeSender::batch_create_orders`], on [`Self::connection`] only.
+    pub async fn batch_create_orders(
+        &self,
+        batch: &BatchCreateOrders,
+        deadline: Deadline,
+    ) -> Result<BatchCreateAck> {
+        self.sender.batch_create_orders(batch, deadline).await
+    }
+
+    /// [`TradeSender::batch_replace_orders`], on [`Self::connection`] only.
+    pub async fn batch_replace_orders(
+        &self,
+        batch: &BatchReplaceOrders,
+        deadline: Deadline,
+    ) -> Result<BatchReplaceAck> {
+        self.sender.batch_replace_orders(batch, deadline).await
+    }
+
+    /// [`TradeSender::batch_cancel_orders`], on [`Self::connection`] only.
+    pub async fn batch_cancel_orders(
+        &self,
+        batch: &BatchCancelOrders,
+        deadline: Deadline,
+    ) -> Result<BatchCancelAck> {
+        self.sender.batch_cancel_orders(batch, deadline).await
     }
 }
 
@@ -1399,6 +1603,7 @@ async fn serve(
     let mut conn = Conn::new(number);
     shared.link.send_replace(Link {
         connection: number,
+        open: true,
         ready: false,
         closed: false,
     });
@@ -1406,7 +1611,10 @@ async fn serve(
         Some(exit) => exit,
         None => connection(shared, &mut ws, &mut conn, cmds, events).await,
     };
-    shared.link.send_modify(|l| l.ready = false);
+    shared.link.send_modify(|l| {
+        l.open = false;
+        l.ready = false;
+    });
     let reason = match &exit {
         Exit::Stop => "the session was closed".to_owned(),
         Exit::Fatal(e) | Exit::Lost(e) => format!("the connection ended: {e}"),
