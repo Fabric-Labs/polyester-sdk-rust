@@ -350,7 +350,7 @@ async fn pov_filters_send_the_pov_type() {
 #[tokio::test]
 async fn a_refused_pov_create_sends_nothing() {
     type Edit = fn(&mut CreateTriggerParams);
-    let coded: [(Edit, &str); 5] = [
+    let coded: [(Edit, &str); 6] = [
         (
             |p| p.limit_price = None,
             "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED",
@@ -371,10 +371,13 @@ async fn a_refused_pov_create_sends_nothing() {
             |p| p.pov_duration_ms = None,
             "ERROR_CODE_POV_DURATION_INVALID",
         ),
+        (
+            |p| p.time_in_force = Some(CreateTimeInForce::Gtc),
+            "ERROR_CODE_INVALID_TIME_IN_FORCE",
+        ),
     ];
-    let shaped: [Edit; 3] = [
+    let shaped: [Edit; 2] = [
         |p| p.order_type = CreateOrderType::Market,
-        |p| p.time_in_force = Some(CreateTimeInForce::Gtc),
         |p| p.max_slippage_bps = Some(10),
     ];
     for wire in WIRES {

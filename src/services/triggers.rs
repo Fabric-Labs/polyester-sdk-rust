@@ -96,20 +96,31 @@ fn require_client_trigger_id(key: &str) -> Result<String> {
 /// mistake, so a pre-checked request and a server refusal read alike.
 mod refusal_codes {
     pub const BAD_PRICE: &str = "ERROR_CODE_BAD_PRICE";
-    pub const BAD_QTY: &str = "ERROR_CODE_BAD_QTY";
+    pub const BATCH_TOO_LARGE: &str = "ERROR_CODE_BATCH_TOO_LARGE";
     pub const CLIENT_TRIGGER_ID_INVALID: &str = "ERROR_CODE_CLIENT_TRIGGER_ID_INVALID";
     pub const FEE_ASSET_NOT_ALLOWED: &str = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED";
+    pub const INVALID_ARGUMENT: &str = "ERROR_CODE_INVALID_ARGUMENT";
+    pub const INVALID_ORDER_FLAGS: &str = "ERROR_CODE_INVALID_ORDER_FLAGS";
+    pub const INVALID_STP_MODE: &str = "ERROR_CODE_INVALID_STP_MODE";
+    pub const INVALID_TIME_IN_FORCE: &str = "ERROR_CODE_INVALID_TIME_IN_FORCE";
     pub const LADDER_LEVELS_INVALID: &str = "ERROR_CODE_LADDER_LEVELS_INVALID";
+    pub const LIMIT_CHILD_SLIPPAGE_SET: &str = "ERROR_CODE_LIMIT_CHILD_SLIPPAGE_SET";
     pub const MAX_SLIPPAGE_INVALID: &str = "ERROR_CODE_MAX_SLIPPAGE_INVALID";
     pub const POV_DURATION_INVALID: &str = "ERROR_CODE_POV_DURATION_INVALID";
     pub const POV_LIMIT_PRICE_REQUIRED: &str = "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED";
     pub const POV_RATE_INVALID: &str = "ERROR_CODE_POV_RATE_INVALID";
+    pub const SLIPPAGE_BOUNDS_CONFLICT: &str = "ERROR_CODE_SLIPPAGE_BOUNDS_CONFLICT";
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
+    pub const STP_MODE_NOT_ALLOWED: &str = "ERROR_CODE_STP_MODE_NOT_ALLOWED";
+    pub const TRAILING_CHILD_NOT_MARKET: &str = "ERROR_CODE_TRAILING_CHILD_NOT_MARKET";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
     pub const TRIGGER_ACTIVATION_PRICE_INVALID: &str =
         "ERROR_CODE_TRIGGER_ACTIVATION_PRICE_INVALID";
+    pub const TRIGGER_BUY_REQUIRES_LIMIT: &str = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT";
     pub const TRIGGER_PRICE_INVALID: &str = "ERROR_CODE_TRIGGER_PRICE_INVALID";
+    pub const TRIGGER_PRICE_SOURCE_UNSUPPORTED: &str =
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED";
     pub const TRIGGER_PATCH_EMPTY: &str = "ERROR_CODE_TRIGGER_PATCH_EMPTY";
     pub const TRIGGER_QTY_INVALID: &str = "ERROR_CODE_TRIGGER_QTY_INVALID";
     pub const TWAP_DURATION_INVALID: &str = "ERROR_CODE_TWAP_DURATION_INVALID";
@@ -118,7 +129,8 @@ mod refusal_codes {
 use refusal_codes as codes;
 
 /// A trigger or OCO field refused before sending, as [`Error::Api`] with the
-/// server's code for the same mistake and no violation.
+/// contract's code for the same mistake and no violation. It is never
+/// retryable and never an unknown outcome.
 fn field_refusal(code: &str, message: impl Into<String>) -> Error {
     Error::Api {
         message: message.into(),
@@ -185,23 +197,29 @@ fn coded_price_ticks(
     Ok(ticks)
 }
 
-/// A trigger or OCO quantity: one that is not positive is refused with `code`.
+/// A trigger or OCO quantity. One that does not fit the market (another
+/// domain, scale, symbol or symbol ID) keeps its uncoded refusal, checked
+/// first; one that fits and is not positive is refused with `code`.
 fn coded_qty_scaled(
     qty: &crate::Quantity,
     market: &crate::catalogs::Market,
     code: &str,
 ) -> Result<i64> {
-    match resolve_qty_scaled(
-        qty,
+    let (scale, symbol, symbol_id) = (
         market.base_quantity_scale,
-        Some(&market.symbol),
+        Some(market.symbol.as_str()),
         Some(market.symbol_id),
-    ) {
-        Err(Error::Validation(message)) if qty.as_scaled() <= 0 => {
-            Err(field_refusal(code, message))
-        }
-        other => other,
+    );
+    if qty.as_scaled() <= 0 {
+        qty.compatible_with(
+            crate::QuantityDomain::OrderBase,
+            Some(scale),
+            symbol,
+            symbol_id,
+        )?;
+        return Err(field_refusal(code, "qty must be positive"));
     }
+    resolve_qty_scaled(qty, scale, symbol, symbol_id)
 }
 
 // The flat public helper must not silently discard fields when it selects a
@@ -291,7 +309,8 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         ));
     }
     if p.post_only && matches!(p.trigger_type, TrailingStop | Twap | Pov) {
-        return Err(Error::validation(
+        return Err(field_refusal(
+            codes::INVALID_ORDER_FLAGS,
             "post_only applies only to limit GTC stops or ladder",
         ));
     }
@@ -307,14 +326,19 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         || (p.trigger_type == Twap && p.order_type == CreateOrderType::Limit))
         && (p.max_slippage_ticks.is_some() || p.max_slippage_bps.is_some())
     {
-        return Err(Error::validation(
-            "max_slippage_ticks and max_slippage_bps apply only to market children or trailing_stop",
-        ));
+        let message = "max_slippage_ticks and max_slippage_bps apply only to market children or trailing_stop";
+        // A TWAP's limit slices take no slippage bound; a ladder or POV has
+        // no field for one at all.
+        if p.trigger_type == Twap {
+            return Err(field_refusal(codes::LIMIT_CHILD_SLIPPAGE_SET, message));
+        }
+        return Err(Error::validation(message));
     }
     // No trigger child has a GTD execution: refuse it for every strategy
     // rather than send a child with a lifetime the caller did not choose.
     if p.time_in_force == Some(CreateTimeInForce::Gtd) {
-        return Err(Error::validation(
+        return Err(field_refusal(
+            codes::INVALID_TIME_IN_FORCE,
             "time_in_force=Gtd is not valid for trigger child orders",
         ));
     }
@@ -327,7 +351,8 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             p.time_in_force,
             Some(CreateTimeInForce::Gtc | CreateTimeInForce::Fok)
         ) {
-            return Err(Error::validation(
+            return Err(field_refusal(
+                codes::INVALID_TIME_IN_FORCE,
                 "time_in_force must be Ioc for pov slices",
             ));
         }
@@ -338,19 +363,22 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             p.time_in_force,
             Some(CreateTimeInForce::Ioc | CreateTimeInForce::Fok)
         ) {
-            return Err(Error::validation(
+            return Err(field_refusal(
+                codes::INVALID_TIME_IN_FORCE,
                 "time_in_force must be Gtc for ladder or twap limit slices",
             ));
         }
     } else if p.trigger_type == TrailingStop || p.order_type == CreateOrderType::Market {
         match p.time_in_force {
             Some(CreateTimeInForce::Fok) => {
-                return Err(Error::validation(
+                return Err(field_refusal(
+                    codes::INVALID_TIME_IN_FORCE,
                     "time_in_force=Fok applies only to stop_loss or take_profit limit children",
                 ));
             }
             Some(CreateTimeInForce::Gtc) => {
-                return Err(Error::validation(
+                return Err(field_refusal(
+                    codes::INVALID_TIME_IN_FORCE,
                     "time_in_force=Gtc applies only to limit children; a market or trailing_stop child executes IOC",
                 ));
             }
@@ -361,7 +389,9 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
         && p.side == CreateSide::Sell
         && p.order_type == CreateOrderType::Limit
     {
-        return Err(Error::validation(
+        // "A trailing stop that sells must have a MARKET child order."
+        return Err(field_refusal(
+            codes::TRAILING_CHILD_NOT_MARKET,
             "order_type=limit applies only to buy trailing_stop children",
         ));
     }
@@ -472,7 +502,7 @@ impl TriggersService {
         req.symbol_id = self
             .ctx
             .catalogs
-            .optional_symbol_id(opts.symbol.as_deref(), opts.symbol_id)?;
+            .optional_order_symbol_id(opts.symbol.as_deref(), opts.symbol_id)?;
         if let Some(token) = opts.page_token {
             req.page_token = token;
         }
@@ -692,21 +722,31 @@ impl TriggersService {
                     (CreateSide::Buy, Some(max_price)) => {
                         max_price.compatible_with(Some(&params.symbol))?;
                         let ticks = max_price.as_ticks();
+                        // The wire reads 0 as no maximum price, which a buy
+                        // requires.
                         if ticks <= 0 {
                             return Err(field_refusal(
-                                codes::BAD_PRICE,
+                                if ticks == 0 {
+                                    codes::TRIGGER_BUY_REQUIRES_LIMIT
+                                } else {
+                                    codes::BAD_PRICE
+                                },
                                 "a buy trailing_stop limit_price (its maximum price) must be positive",
                             ));
                         }
                         trailing.limit_price_ticks = ticks;
                     }
                     (CreateSide::Buy, None) => {
-                        return Err(Error::validation(
+                        return Err(field_refusal(
+                            codes::TRIGGER_BUY_REQUIRES_LIMIT,
                             "a buy trailing_stop requires limit_price: the maximum price its child pays",
                         ));
                     }
+                    // "A trailing stop that sells must have a MARKET child
+                    // order."
                     (CreateSide::Sell, Some(_)) => {
-                        return Err(Error::validation(
+                        return Err(field_refusal(
+                            codes::TRAILING_CHILD_NOT_MARKET,
                             "limit_price is only valid for a buy trailing_stop (its maximum price)",
                         ));
                     }
@@ -728,7 +768,8 @@ impl TriggersService {
                     ));
                 }
                 if params.max_slippage_ticks.is_some() && params.max_slippage_bps.is_some() {
-                    return Err(Error::validation(
+                    return Err(field_refusal(
+                        codes::SLIPPAGE_BOUNDS_CONFLICT,
                         "trailing_stop allows at most one of max_slippage_ticks or max_slippage_bps",
                     ));
                 }
@@ -777,7 +818,8 @@ impl TriggersService {
                     && trailing.activation_price_ticks > 0
                     && trailing.limit_price_ticks < trailing.activation_price_ticks
                 {
-                    return Err(Error::validation(
+                    return Err(field_refusal(
+                        codes::BAD_PRICE,
                         "a buy trailing_stop limit_price (its maximum price) must be at least its activation_price",
                     ));
                 }
@@ -791,13 +833,17 @@ impl TriggersService {
                     trailing.max_slippage =
                         Some(trailing_stop_trigger::MaxSlippage::MaxSlippageTicks(ticks));
                 } else if let Some(bps) = params.max_slippage_bps {
-                    validate_bps_at_most(
-                        "max_slippage_bps",
-                        bps,
-                        false,
-                        MAX_SELLING_SLIPPAGE_BPS,
-                        codes::SLIPPAGE_BPS_INVALID,
-                    )?;
+                    // A cap of 0 or less is no valid bound; above 9999 it is
+                    // one MAX_SLIPPAGE_INVALID names for a trailing stop.
+                    let message = format!(
+                        "max_slippage_bps must be between 1 and {MAX_SELLING_SLIPPAGE_BPS}"
+                    );
+                    if bps <= 0 {
+                        return Err(field_refusal(codes::SLIPPAGE_BPS_INVALID, message));
+                    }
+                    if bps > MAX_SELLING_SLIPPAGE_BPS {
+                        return Err(field_refusal(codes::MAX_SLIPPAGE_INVALID, message));
+                    }
                     trailing.max_slippage =
                         Some(trailing_stop_trigger::MaxSlippage::MaxSlippageBps(bps));
                 }
@@ -850,7 +896,8 @@ impl TriggersService {
                         let mut ioc = TwapMarketIoc::default();
                         match (params.max_slippage_ticks, params.max_slippage_bps) {
                             (Some(_), Some(_)) => {
-                                return Err(Error::validation(
+                                return Err(field_refusal(
+                                    codes::SLIPPAGE_BOUNDS_CONFLICT,
                                     "twap market_ioc allows at most one of max_slippage_ticks or max_slippage_bps",
                                 ));
                             }
@@ -908,7 +955,7 @@ impl TriggersService {
                     let dist = dist.trim().to_ascii_lowercase();
                     if !dist.is_empty() && dist != "linear" {
                         return Err(Error::validation(
-                            "ladder only supports linear distribution",
+                            "ladder_distribution must be linear: a ladder only supports linear distribution",
                         ));
                     }
                 }
@@ -1034,13 +1081,15 @@ impl TriggersService {
         let execution = match params.order_type {
             CreateOrderType::Market => {
                 if params.post_only {
-                    return Err(Error::validation(
+                    return Err(field_refusal(
+                        codes::INVALID_ORDER_FLAGS,
                         "post_only is only valid for limit GTC executions",
                     ));
                 }
                 let max_slippage = match (params.max_slippage_ticks, params.max_slippage_bps) {
                     (Some(_), Some(_)) => {
-                        return Err(Error::validation(
+                        return Err(field_refusal(
+                            codes::SLIPPAGE_BOUNDS_CONFLICT,
                             "a market child allows at most one of max_slippage_ticks or max_slippage_bps",
                         ));
                     }
@@ -1090,7 +1139,8 @@ impl TriggersService {
                 match params.time_in_force {
                     Some(CreateTimeInForce::Ioc) => {
                         if params.post_only {
-                            return Err(Error::validation(
+                            return Err(field_refusal(
+                                codes::INVALID_ORDER_FLAGS,
                                 "post_only is only valid for limit GTC executions",
                             ));
                         }
@@ -1103,7 +1153,8 @@ impl TriggersService {
                     }
                     Some(CreateTimeInForce::Fok) => {
                         if params.post_only {
-                            return Err(Error::validation(
+                            return Err(field_refusal(
+                                codes::INVALID_ORDER_FLAGS,
                                 "post_only is only valid for limit GTC executions",
                             ));
                         }
@@ -1136,7 +1187,7 @@ impl TriggersService {
         // Resolve the market once: the ID sent, the quantity scale and the
         // legs' price checks use the catalog's market, not the caller's text.
         let market = self.ctx.catalogs.require_market(&params.symbol)?;
-        let qty = coded_qty_scaled(&params.qty, &market, codes::BAD_QTY)?;
+        let qty = coded_qty_scaled(&params.qty, &market, codes::TRIGGER_QTY_INVALID)?;
         let take_profit =
             self.encode_oco_leg(&params.take_profit, "take_profit", &market.symbol)?;
         let stop_loss = self.encode_oco_leg(&params.stop_loss, "stop_loss", &market.symbol)?;
@@ -1157,7 +1208,8 @@ impl TriggersService {
             let mode = Self::stp_mode(mode)?;
             // The contract does not support DECREMENT on an OCO.
             if mode == SelfTradePreventionMode::Decrement {
-                return Err(Error::validation(
+                return Err(field_refusal(
+                    codes::STP_MODE_NOT_ALLOWED,
                     "self_trade_prevention_mode of an OCO must be expire_taker, expire_maker or expire_both; decrement is not supported on an OCO",
                 ));
             }
@@ -1221,14 +1273,18 @@ impl TriggersService {
             Some("last") => TriggerPriceSource::LastPrice,
             Some("index") => TriggerPriceSource::IndexPrice,
             Some("mark") => {
-                return Err(Error::validation(format!(
-                    "{field} trigger_price_source mark is not supported on an OCO: spot markets have no mark price; use last or index"
-                )));
+                return Err(field_refusal(
+                    codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+                    format!(
+                        "{field} trigger_price_source mark is not supported on an OCO: spot markets have no mark price; use last or index"
+                    ),
+                ));
             }
             Some(_) => {
-                return Err(Error::validation(format!(
-                    "{field} trigger_price_source must be last or index"
-                )));
+                return Err(field_refusal(
+                    codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+                    format!("{field} trigger_price_source must be last or index"),
+                ));
             }
         };
         let mut out = OcoLeg {
@@ -1255,10 +1311,13 @@ impl TriggersService {
             ));
         }
         if trigger_ids.len() > MAX_BATCH_CANCEL_TRIGGERS {
-            return Err(Error::validation(format!(
-                "batch_cancel accepts at most {MAX_BATCH_CANCEL_TRIGGERS} trigger_ids; received {}",
-                trigger_ids.len()
-            )));
+            return Err(field_refusal(
+                codes::BATCH_TOO_LARGE,
+                format!(
+                    "batch_cancel accepts at most {MAX_BATCH_CANCEL_TRIGGERS} trigger_ids; received {}",
+                    trigger_ids.len()
+                ),
+            ));
         }
         let mut ids = Vec::with_capacity(trigger_ids.len());
         for raw in trigger_ids {
@@ -1275,8 +1334,17 @@ impl TriggersService {
             }
             ids.push(id);
         }
+        // "An explicit zero is rejected with ERROR_CODE_INVALID_ARGUMENT."
+        let subaccount_id = scope::resolve_subaccount(&self.ctx, subaccount_id).map_err(|err| {
+            match (subaccount_id, err) {
+                (SubAccountScope::Id(0), Error::Validation(message)) => {
+                    field_refusal(codes::INVALID_ARGUMENT, message)
+                }
+                (_, err) => err,
+            }
+        })?;
         Ok(BatchCancelTriggersRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            subaccount_id,
             request_id: super::orders::OrdersService::coalesce_request_id(
                 request_id,
                 "batch-cancel-triggers",
@@ -1346,7 +1414,7 @@ impl TriggersService {
             symbol_id: self
                 .ctx
                 .catalogs
-                .optional_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
+                .optional_order_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
             ..Default::default()
         };
         // Zero targets the trigger's own market, which is not known here; a
@@ -1388,7 +1456,8 @@ impl TriggersService {
             ));
         }
         if params.max_slippage_ticks.is_some() && params.max_slippage_bps.is_some() {
-            return Err(Error::validation(
+            return Err(field_refusal(
+                codes::SLIPPAGE_BOUNDS_CONFLICT,
                 "modify allows at most one max slippage representation",
             ));
         }
@@ -1446,10 +1515,12 @@ impl TriggersService {
             "" => Ok(TriggerPriceSource::TriggerPriceSourceUnspecified),
             "last" => Ok(TriggerPriceSource::LastPrice),
             "index" => Ok(TriggerPriceSource::IndexPrice),
-            "mark" => Err(Error::validation(
+            "mark" => Err(field_refusal(
+                codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
                 "trigger_price_source mark is not supported: spot markets have no mark price",
             )),
-            _ => Err(Error::validation(
+            _ => Err(field_refusal(
+                codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
                 "trigger_price_source must be last or index",
             )),
         }
@@ -1463,7 +1534,8 @@ impl TriggersService {
             "expire_maker" => Ok(SelfTradePreventionMode::ExpireMaker),
             "expire_both" => Ok(SelfTradePreventionMode::ExpireBoth),
             "decrement" => Ok(SelfTradePreventionMode::Decrement),
-            _ => Err(Error::validation(
+            _ => Err(field_refusal(
+                codes::INVALID_STP_MODE,
                 "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement",
             )),
         }
@@ -1819,7 +1891,7 @@ impl TriggersService {
             symbol_id: self
                 .ctx
                 .catalogs
-                .optional_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
+                .optional_order_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
             ..Default::default()
         })
         .await
@@ -2047,8 +2119,9 @@ mod tests {
         }
         params.self_trade_prevention_mode = Some("decrease".into());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
+        assert!(is_coded(&err, "ERROR_CODE_INVALID_STP_MODE"), "{err:?}");
         assert!(
-            matches!(&err, Error::Validation(message) if message.contains("expire_both, or decrement")),
+            err.to_string().contains("expire_both, or decrement"),
             "{err:?}"
         );
     }
@@ -2369,11 +2442,19 @@ mod tests {
         let mut params = trailing_create(None);
         params.side = CreateSide::Buy;
         let err = client.triggers.encode_create_params(&params).unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+        assert!(
+            is_coded(&err, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"),
+            "{err:?}"
+        );
         assert!(err.to_string().contains("requires limit_price"), "{err}");
 
+        // The wire reads a maximum of 0 as none.
         params.limit_price = Some(crate::Price::from_ticks(0, None).unwrap());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
+        assert!(
+            is_coded(&err, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"),
+            "{err:?}"
+        );
         assert!(err.to_string().contains("must be positive"), "{err}");
     }
 
@@ -2384,7 +2465,11 @@ mod tests {
         params.limit_price =
             Some(crate::Price::from_decimal_str("85000.25", Some("BTC-USDT".into())).unwrap());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+        // "A trailing stop that sells must have a MARKET child order."
+        assert!(
+            is_coded(&err, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET"),
+            "{err:?}"
+        );
         assert!(
             err.to_string()
                 .contains("only valid for a buy trailing_stop"),
@@ -2457,7 +2542,10 @@ mod tests {
             .triggers
             .encode_create_params(&unknown_source)
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+        assert!(
+            is_coded(&err, "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED"),
+            "{err:?}"
+        );
 
         let mut trailing = base.clone();
         trailing.trigger_type = CreateTriggerType::TrailingStop;
@@ -3162,6 +3250,15 @@ mod tests {
         }
     }
 
+    /// `err` is a refusal raised before sending with the contract's `code`,
+    /// no violation and no answer: never retryable, never an unknown outcome.
+    fn is_coded(err: &Error, code: &str) -> bool {
+        matches!(err, Error::Api { code: got, violations, answer: None, .. }
+            if got == code && violations.is_empty())
+            && !err.is_retryable()
+            && !err.mutation_outcome_unknown()
+    }
+
     /// The TWAP limits are the contract's: the generated field docs state the
     /// same bounds, so a contract change that regenerates them breaks this.
     #[test]
@@ -3362,36 +3459,45 @@ mod tests {
         let client = client();
         let btc = || crate::Price::from_decimal_str("64000", Some("BTC-USDT".into())).unwrap();
         type Edit = fn(&mut CreateTriggerParams);
-        let cases: [(&str, Edit); 9] = [
-            ("order_type=market", |p| {
+        // The contract's code where it names the mistake; an option a POV
+        // has no field for stays a validation error.
+        const TIF: Option<&str> = Some("ERROR_CODE_INVALID_TIME_IN_FORCE");
+        let cases: [(&str, Option<&str>, Edit); 9] = [
+            ("order_type=market", None, |p| {
                 p.order_type = CreateOrderType::Market
             }),
-            ("time_in_force", |p| {
+            ("time_in_force", TIF, |p| {
                 p.time_in_force = Some(CreateTimeInForce::Gtc)
             }),
-            ("time_in_force", |p| {
+            ("time_in_force", TIF, |p| {
                 p.time_in_force = Some(CreateTimeInForce::Fok)
             }),
-            ("time_in_force", |p| {
+            ("time_in_force", TIF, |p| {
                 p.time_in_force = Some(CreateTimeInForce::Gtd)
             }),
-            ("post_only", |p| p.post_only = true),
-            ("max_slippage_ticks", |p| p.max_slippage_ticks = Some(5)),
-            ("max_slippage_bps", |p| p.max_slippage_bps = Some(5)),
-            ("trigger_price_source", |p| {
+            ("post_only", Some("ERROR_CODE_INVALID_ORDER_FLAGS"), |p| {
+                p.post_only = true
+            }),
+            ("max_slippage_ticks", None, |p| {
+                p.max_slippage_ticks = Some(5)
+            }),
+            ("max_slippage_bps", None, |p| p.max_slippage_bps = Some(5)),
+            ("trigger_price_source", None, |p| {
                 p.trigger_price_source = Some("last".into())
             }),
-            ("twap_duration_ms", |p| p.twap_duration_ms = Some(60_000)),
+            ("twap_duration_ms", None, |p| {
+                p.twap_duration_ms = Some(60_000)
+            }),
         ];
-        for (mention, edit) in cases {
+        for (mention, code, edit) in cases {
             let mut params = pov_create();
             edit(&mut params);
-            match client.triggers.encode_create_params(&params) {
-                Err(Error::Validation(message)) => {
-                    assert!(message.contains(mention), "{mention}: {message}")
-                }
-                other => panic!("{mention}: expected a validation error, got {other:?}"),
+            let err = client.triggers.encode_create_params(&params).unwrap_err();
+            match code {
+                Some(code) => assert!(is_coded(&err, code), "{mention}: {err:?}"),
+                None => assert!(matches!(err, Error::Validation(_)), "{mention}: {err:?}"),
             }
+            assert!(err.to_string().contains(mention), "{mention}: {err}");
         }
         let mut params = pov_create();
         params.trigger_price = Some(btc());
@@ -3532,9 +3638,8 @@ mod tests {
         }
     }
 
-    /// A trigger field refused before sending carries the code the Triggers
-    /// API answers for the same mistake, without a violation, so a pre-checked
-    /// request and a server refusal read alike. Shape refusals stay
+    /// A trigger field refused before sending carries the contract's code for
+    /// the same mistake, without a violation. Shape refusals no code names stay
     /// validation errors.
     #[test]
     fn trigger_field_refusals_carry_the_server_codes() {
@@ -3652,7 +3757,7 @@ mod tests {
         cases.push((
             "trailing bps cap 10001",
             trailing_create(Some(10_001)),
-            "ERROR_CODE_SLIPPAGE_BPS_INVALID",
+            "ERROR_CODE_MAX_SLIPPAGE_INVALID",
         ));
         let mut p = trailing_create(None);
         p.max_slippage_ticks = Some(-1);
@@ -3664,7 +3769,12 @@ mod tests {
         let mut p = trailing_create(None);
         p.side = CreateSide::Buy;
         p.limit_price = Some(zero_price());
-        cases.push(("zero buy trailing maximum", p, "ERROR_CODE_BAD_PRICE"));
+        // The wire reads a maximum of 0 as none, which a buy requires.
+        cases.push((
+            "zero buy trailing maximum",
+            p,
+            "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+        ));
         let mut p = twap_create(CreateOrderType::Market);
         p.max_slippage_bps = Some(10_000);
         cases.push((
@@ -3699,23 +3809,37 @@ mod tests {
             expect_refusal(&client, &params, code, "", label);
         }
 
-        // Shape refusals keep Error::Validation.
-        let mut p = trailing_create(None);
-        p.trailing_distance_ticks = Some(5);
-        let mut both = p;
-        both.trailing_distance_bps = Some(5);
+        // A buy's missing maximum, and a sell's maximum, carry the
+        // contract's codes for them.
         let mut buy_without_maximum = trailing_create(None);
         buy_without_maximum.side = CreateSide::Buy;
+        expect_refusal(
+            &client,
+            &buy_without_maximum,
+            "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+            "requires limit_price",
+            "buy trailing without maximum",
+        );
         let mut sell_with_maximum = trailing_create(None);
         sell_with_maximum.limit_price = Some(btc("50000"));
-        for (label, params) in [
-            ("both trailing distances", both),
-            ("buy trailing without maximum", buy_without_maximum),
-            ("sell trailing with maximum", sell_with_maximum),
-        ] {
-            let err = client.triggers.encode_create_params(&params).unwrap_err();
-            assert!(matches!(err, Error::Validation(_)), "{label}: {err:?}");
-        }
+        expect_refusal(
+            &client,
+            &sell_with_maximum,
+            "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+            "only valid for a buy trailing_stop",
+            "sell trailing with maximum",
+        );
+
+        // Both members of a oneof the wire cannot carry: a shape refusal no
+        // code names keeps Error::Validation.
+        let mut both = trailing_create(None);
+        both.trailing_distance_ticks = Some(5);
+        both.trailing_distance_bps = Some(5);
+        let err = client.triggers.encode_create_params(&both).unwrap_err();
+        assert!(
+            matches!(err, Error::Validation(_)),
+            "both trailing distances: {err:?}"
+        );
 
         // A buy may select the base fee asset; the pair's
         // allow_buy_fee_from_base is the server's to check.
@@ -3871,10 +3995,11 @@ mod tests {
             let mut p = trailing_create(None);
             p.side = CreateSide::Buy;
             p.limit_price = Some(zero.clone());
+            // The wire reads a maximum of 0 as none, which a buy requires.
             cases.push((
                 "buy trailing maximum",
                 p,
-                "ERROR_CODE_BAD_PRICE",
+                "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
                 "limit_price",
             ));
             let mut p = ladder_create();
@@ -4037,12 +4162,12 @@ mod tests {
                 time_in_force: Some(CreateTimeInForce::Gtd),
                 ..params
             };
-            match client.triggers.encode_create_params(&gtd) {
-                Err(Error::Validation(message)) => {
-                    assert!(message.contains("Gtd"), "{label}: {message}")
-                }
-                other => panic!("{label} with Gtd: expected a validation error, got {other:?}"),
-            }
+            let err = client.triggers.encode_create_params(&gtd).unwrap_err();
+            assert!(
+                is_coded(&err, "ERROR_CODE_INVALID_TIME_IN_FORCE"),
+                "{label} with Gtd: {err:?}"
+            );
+            assert!(err.to_string().contains("Gtd"), "{label}: {err}");
         }
 
         // The selections each strategy supports still encode.
@@ -4138,7 +4263,9 @@ mod tests {
 
     /// The contract does not support a mark price source on an OCO leg or
     /// decrement self-trade prevention on an OCO: both are refused before
-    /// sending with `Error::Validation`, as a single trigger create refuses
+    /// sending with the contract's code
+    /// (`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED`,
+    /// `ERROR_CODE_STP_MODE_NOT_ALLOWED`), as a single trigger create refuses
     /// `mark`. `last`, `index` and the expire modes are sent.
     #[test]
     fn oco_create_refuses_mark_and_decrement_before_sending() {
@@ -4154,7 +4281,8 @@ mod tests {
                     .encode_create_oco_params(&params)
                     .unwrap_err();
                 assert!(
-                    matches!(&err, Error::Validation(m) if m.contains("mark is not supported")),
+                    is_coded(&err, "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED")
+                        && err.to_string().contains("mark is not supported"),
                     "{label}: {err:?}"
                 );
             }
@@ -4167,7 +4295,10 @@ mod tests {
                 .encode_create_oco_params(&params)
                 .unwrap_err();
             assert!(
-                matches!(&err, Error::Validation(m) if m.contains("decrement is not supported on an OCO")),
+                is_coded(&err, "ERROR_CODE_STP_MODE_NOT_ALLOWED")
+                    && err
+                        .to_string()
+                        .contains("decrement is not supported on an OCO"),
                 "{label}: {err:?}"
             );
         }
@@ -4465,7 +4596,7 @@ mod tests {
             Some(7),
         )
         .unwrap();
-        coded(p, "ERROR_CODE_BAD_QTY", "qty must be positive");
+        coded(p, "ERROR_CODE_TRIGGER_QTY_INVALID", "qty must be positive");
         let mut p = sell_oco();
         p.stop_loss.limit_price = Some(btc_price("48990"));
         refused(p, "stop_loss market leg must not set limit_price");
@@ -4479,10 +4610,18 @@ mod tests {
 
         let mut p = sell_oco();
         p.take_profit.trigger_price_source = Some("oracle".into());
-        refused(p, "take_profit trigger_price_source must be last or index");
+        coded(
+            p,
+            "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+            "take_profit trigger_price_source must be last or index",
+        );
         let mut p = sell_oco();
         p.self_trade_prevention_mode = Some("decrease".into());
-        refused(p, "self_trade_prevention_mode");
+        coded(
+            p,
+            "ERROR_CODE_INVALID_STP_MODE",
+            "self_trade_prevention_mode",
+        );
 
         let mut p = sell_oco();
         p.take_profit.trigger_price =
@@ -4551,7 +4690,23 @@ mod tests {
         };
         refused(Vec::new(), None, "at least one trigger_id");
         let fifty_one: Vec<String> = (1..=51).map(|n| format_id(n * 1000)).collect();
-        refused(fifty_one, None, "at most 50 trigger_ids; received 51");
+        let err = client
+            .triggers
+            .encode_batch_cancel(&fifty_one, SubAccountScope::Default, None)
+            .unwrap_err();
+        assert!(is_coded(&err, "ERROR_CODE_BATCH_TOO_LARGE"), "{err:?}");
+        assert!(
+            err.to_string()
+                .contains("at most 50 trigger_ids; received 51"),
+            "{err}"
+        );
+        // "An explicit zero is rejected with ERROR_CODE_INVALID_ARGUMENT."
+        let err = client
+            .triggers
+            .encode_batch_cancel(&[format_id(42)], SubAccountScope::Id(0), None)
+            .unwrap_err();
+        assert!(is_coded(&err, "ERROR_CODE_INVALID_ARGUMENT"), "{err:?}");
+        assert!(err.to_string().contains("non-zero ID, not 0"), "{err}");
         // The same trigger twice.
         refused(
             vec![format_id(40), format_id(40)],
@@ -4679,18 +4834,25 @@ mod tests {
             },
             "symbol_ids must be positive",
         );
-        refused(
+        let coded = |opts: CancelAllTriggersOpts, code: &str, want: &str| {
+            let err = client.triggers.encode_cancel_all(opts).unwrap_err();
+            assert!(is_coded(&err, code), "{want}: {err:?}");
+            assert!(err.to_string().contains(want), "{want}: {err}");
+        };
+        coded(
             CancelAllTriggersOpts {
                 symbol_ids: (1..=101).collect(),
                 ..Default::default()
             },
+            "ERROR_CODE_CANCEL_SCOPE_TOO_LARGE",
             "at most 100 symbol_ids",
         );
-        refused(
+        coded(
             CancelAllTriggersOpts {
                 symbol: Some("DOGE-USDT".into()),
                 ..Default::default()
             },
+            "ERROR_CODE_UNKNOWN_SYMBOL",
             "DOGE-USDT",
         );
         // A supplied request ID is never trimmed or replaced: a blank or

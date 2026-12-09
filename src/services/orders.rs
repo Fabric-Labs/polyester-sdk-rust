@@ -67,14 +67,22 @@ fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
     })
 }
 
+/// A GTD expiry outside 1 second to 30 days from now is refused with
+/// `ERROR_CODE_INVALID_TIME_IN_FORCE` ("The time in force, or its expiry
+/// time, is not accepted") and the violation
+/// `order.limit_gtd.expire_at` (rule `range`).
 fn validate_gtd_expire_at(when: SystemTime, now: SystemTime) -> Result<Timestamp> {
-    let delta = when.duration_since(now).map_err(|_| {
-        Error::validation("expire_at must be between 1 second and 30 days after validation")
-    })?;
-    if delta < GTD_MIN_OFFSET || delta > GTD_MAX_OFFSET {
-        return Err(Error::validation(
+    let refused = || {
+        order_field_refusal(
+            leg_codes::INVALID_TIME_IN_FORCE,
+            "order.limit_gtd.expire_at".to_owned(),
+            "range",
             "expire_at must be between 1 second and 30 days after validation",
-        ));
+        )
+    };
+    let delta = when.duration_since(now).map_err(|_| refused())?;
+    if delta < GTD_MIN_OFFSET || delta > GTD_MAX_OFFSET {
+        return Err(refused());
     }
     timestamp_from_system_time(when)
 }
@@ -84,11 +92,17 @@ const MAX_BPS: i32 = 10_000;
 /// stop: a 100% cap would leave a sell no positive price to sell at.
 const MAX_SELLING_SLIPPAGE_BPS: i32 = MAX_BPS - 1;
 
-fn validate_bps_at_most(field: &str, value: i32, max: i32) -> Result<()> {
+/// A market order's slippage cap in basis points: outside 1 to `max` is
+/// refused with `ERROR_CODE_MAX_SLIPPAGE_INVALID` and the violation
+/// `order.market_ioc.max_slippage_bps` (rule `range`).
+fn validate_market_slippage_bps(value: i32, max: i32) -> Result<()> {
     if !(1..=max).contains(&value) {
-        return Err(Error::validation(format!(
-            "{field} must be between 1 and {max}"
-        )));
+        return Err(order_field_refusal(
+            leg_codes::MAX_SLIPPAGE_INVALID,
+            "order.market_ioc.max_slippage_bps".to_owned(),
+            "range",
+            &format!("market_max_slippage_bps must be between 1 and {max}"),
+        ));
     }
     Ok(())
 }
@@ -130,9 +144,9 @@ fn order_field_refusal(code: &str, field_path: String, rule_id: &str, message: &
     }
 }
 
-/// An attached leg's value refused before sending, as [`Error::Api`] with the
-/// code the server answers for the same mistake and no violation: the same
-/// codes a standalone trigger's refusal carries.
+/// An order refused before sending, as [`Error::Api`] with the contract's
+/// code for the same mistake and no violation: an attached leg's value
+/// carries the code a standalone trigger's refusal carries.
 fn order_code_refusal(code: &str, message: impl Into<String>) -> Error {
     Error::Api {
         message: message.into(),
@@ -143,14 +157,31 @@ fn order_code_refusal(code: &str, message: impl Into<String>) -> Error {
     }
 }
 
-/// Codes of the attached-leg refusals ([`order_code_refusal`]).
+/// Codes of the order refusals raised before sending
+/// ([`order_code_refusal`], [`order_field_refusal`]): the contract's code
+/// for each mistake. None is retryable or an unknown outcome.
 mod leg_codes {
     pub const BAD_PRICE: &str = "ERROR_CODE_BAD_PRICE";
+    pub const BAD_QTY: &str = "ERROR_CODE_BAD_QTY";
+    pub const BATCH_TOO_LARGE: &str = "ERROR_CODE_BATCH_TOO_LARGE";
+    pub const CANCEL_ALL_AFTER_TIMEOUT_INVALID: &str =
+        "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID";
+    pub const ICEBERG_NOT_ALLOWED: &str = "ERROR_CODE_ICEBERG_NOT_ALLOWED";
+    pub const INVALID_MODIFY_BEHAVIOR: &str = "ERROR_CODE_INVALID_MODIFY_BEHAVIOR";
+    pub const INVALID_ORDER_FLAGS: &str = "ERROR_CODE_INVALID_ORDER_FLAGS";
+    pub const INVALID_PEG: &str = "ERROR_CODE_INVALID_PEG";
+    pub const INVALID_SIDE: &str = "ERROR_CODE_INVALID_SIDE";
+    pub const INVALID_TIME_IN_FORCE: &str = "ERROR_CODE_INVALID_TIME_IN_FORCE";
     pub const MAX_SLIPPAGE_INVALID: &str = "ERROR_CODE_MAX_SLIPPAGE_INVALID";
+    pub const POST_ONLY_LIMIT_ONLY: &str = "ERROR_CODE_POST_ONLY_LIMIT_ONLY";
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
+    pub const TRAILING_CHILD_NOT_MARKET: &str = "ERROR_CODE_TRAILING_CHILD_NOT_MARKET";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
+    pub const TRIGGER_BUY_REQUIRES_LIMIT: &str = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT";
     pub const TRIGGER_PRICE_INVALID: &str = "ERROR_CODE_TRIGGER_PRICE_INVALID";
+    pub const TRIGGER_PRICE_SOURCE_UNSUPPORTED: &str =
+        "ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED";
 }
 
 /// When a batch's status window ends, as a local instant: `window` after
@@ -316,11 +347,7 @@ impl OrdersService {
                 .ctx
                 .catalogs
                 .symbol_id_for_symbol(&symbol)
-                .ok_or_else(|| {
-                    Error::validation(format!(
-                        "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
-                    ))
-                })?;
+                .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(&symbol))?;
             symbol_ids.push(resolved);
         }
         // Only None means no trigger filter: a supplied ID is parsed.
@@ -588,9 +615,10 @@ impl OrdersService {
             )));
         }
         if len > max_items {
-            return Err(Error::validation(format!(
-                "{operation} accepts at most {max_items} items; received {len}"
-            )));
+            return Err(order_code_refusal(
+                leg_codes::BATCH_TOO_LARGE,
+                format!("{operation} accepts at most {max_items} items; received {len}"),
+            ));
         }
         Ok(())
     }
@@ -656,14 +684,14 @@ impl OrdersService {
                 &params.max_quote_debit_scaled,
                 &params.quote_proceeds_scaled,
             ) {
-                (Some(quantity), None, None) => {
-                    order_intent::Sizing::BaseQtyScaled(resolve_qty_scaled(
-                        quantity,
-                        pair.base_quantity_scale,
-                        Some(symbol),
-                        Some(pair.symbol_id),
-                    )?)
-                }
+                (Some(quantity), None, None) => order_intent::Sizing::BaseQtyScaled(coded_size(
+                    quantity,
+                    crate::QuantityDomain::OrderBase,
+                    pair.base_quantity_scale,
+                    pair,
+                    "order.base_qty_scaled",
+                    "qty must be positive",
+                )?),
                 (None, Some(max_quote_debit), None) => {
                     // The contract's `order_intent.max_quote_debit_eligibility`
                     // rule: a BUY market IOC or BUY limit IOC only.
@@ -672,11 +700,13 @@ impl OrdersService {
                             "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
                         ));
                     }
-                    order_intent::Sizing::MaxQuoteDebitScaled(resolve_quote_qty_scaled(
+                    order_intent::Sizing::MaxQuoteDebitScaled(coded_size(
                         max_quote_debit,
+                        crate::QuantityDomain::OrderQuote,
                         Self::require_quote_quantity_scale(pair)?,
-                        Some(symbol),
-                        Some(pair.symbol_id),
+                        pair,
+                        "order.max_quote_debit_scaled",
+                        "quote amount must be positive",
                     )?)
                 }
                 (None, None, Some(quote_proceeds)) => {
@@ -687,14 +717,13 @@ impl OrdersService {
                             "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
                         ));
                     }
-                    if quote_proceeds.as_scaled() <= 0 {
-                        return Err(Error::validation("quote_proceeds_scaled must be positive"));
-                    }
-                    order_intent::Sizing::QuoteProceedsScaled(resolve_quote_qty_scaled(
+                    order_intent::Sizing::QuoteProceedsScaled(coded_size(
                         quote_proceeds,
+                        crate::QuantityDomain::OrderQuote,
                         Self::require_quote_quantity_scale(pair)?,
-                        Some(symbol),
-                        Some(pair.symbol_id),
+                        pair,
+                        "order.quote_proceeds_scaled",
+                        "quote_proceeds_scaled must be positive",
                     )?)
                 }
                 _ => {
@@ -719,7 +748,20 @@ impl OrdersService {
             }
         };
         let display_refused = || {
-            Error::validation("display_quantity is valid only for limit GTC or limit GTD orders")
+            order_code_refusal(
+                leg_codes::ICEBERG_NOT_ALLOWED,
+                "display_quantity is valid only for limit GTC or limit GTD orders",
+            )
+        };
+        let tif_refused =
+            |message: &str| order_code_refusal(leg_codes::INVALID_TIME_IN_FORCE, message);
+        let peg_refused = |message: &str| {
+            order_field_refusal(
+                leg_codes::INVALID_PEG,
+                "order.peg".to_owned(),
+                "combination",
+                message,
+            )
         };
         intent.fee_asset = match params.fee_asset.unwrap_or(FeeAsset::Quote) {
             FeeAsset::Quote => ProtoFeeAsset::Quote.into(),
@@ -753,21 +795,22 @@ impl OrdersService {
                 match params.time_in_force {
                     None | Some(CreateTimeInForce::Ioc | CreateTimeInForce::Gtd) => {}
                     Some(CreateTimeInForce::Gtc) => {
-                        return Err(Error::validation("tif=gtc is only valid for limit orders"));
+                        return Err(tif_refused("tif=gtc is only valid for limit orders"));
                     }
                     Some(CreateTimeInForce::Fok) => {
-                        return Err(Error::validation("tif=fok is only valid for limit orders"));
+                        return Err(tif_refused("tif=fok is only valid for limit orders"));
                     }
                 }
                 if matches!(params.time_in_force, Some(CreateTimeInForce::Gtd))
                     || params.expire_at.is_some()
                 {
-                    return Err(Error::validation(
+                    return Err(tif_refused(
                         "tif=gtd / expire_at is only valid for limit orders",
                     ));
                 }
                 if post_only {
-                    return Err(Error::validation(
+                    return Err(order_code_refusal(
+                        leg_codes::POST_ONLY_LIMIT_ONLY,
                         "post_only is not supported for market orders",
                     ));
                 }
@@ -780,7 +823,7 @@ impl OrdersService {
                     return Err(display_refused());
                 }
                 if params.peg.is_some() {
-                    return Err(Error::validation("peg is valid only for limit orders"));
+                    return Err(peg_refused("peg is valid only for limit orders"));
                 }
                 let mut market = MarketIoc::default();
                 if let Some(ref_price) = params.market_client_ref_price.as_ref() {
@@ -807,11 +850,16 @@ impl OrdersService {
                             CreateSide::Buy => MAX_BPS,
                             CreateSide::Sell => MAX_SELLING_SLIPPAGE_BPS,
                         };
-                        validate_bps_at_most("market_max_slippage_bps", value, max)?;
+                        validate_market_slippage_bps(value, max)?;
                         Some(market_ioc::MaxSlippage::MaxSlippageBps(value))
                     }
                     Some(_) => {
-                        return Err(Error::validation("market_max_slippage must be positive"));
+                        return Err(order_field_refusal(
+                            leg_codes::MAX_SLIPPAGE_INVALID,
+                            "order.market_ioc.max_slippage_ticks".to_owned(),
+                            "positive",
+                            "market_max_slippage must be positive",
+                        ));
                     }
                     None => None,
                 };
@@ -828,27 +876,42 @@ impl OrdersService {
                         "market_client_ref_price is only valid for market orders",
                     ));
                 }
+                // The contract's limit prices are positive: 0 is no price.
+                // Either is refused with `ERROR_CODE_BAD_PRICE` and the
+                // violation of the execution sent's `price_ticks`.
+                let price_refused = |message: &str| {
+                    let execution = match params.time_in_force {
+                        Some(CreateTimeInForce::Ioc) => "limit_ioc",
+                        Some(CreateTimeInForce::Fok) => "limit_fok",
+                        Some(CreateTimeInForce::Gtd) => "limit_gtd",
+                        Some(CreateTimeInForce::Gtc) | None => "limit_gtc",
+                    };
+                    order_field_refusal(
+                        leg_codes::BAD_PRICE,
+                        format!("order.{execution}.price_ticks"),
+                        "positive",
+                        message,
+                    )
+                };
                 let price = params.price.as_ref().ok_or_else(|| {
-                    Error::validation(
+                    price_refused(
                         "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
                     )
                 })?;
-                // The contract's limit prices are positive: 0 is no price.
                 let price_ticks = resolve_price_ticks(price, Some(symbol))?;
                 if price_ticks <= 0 {
-                    return Err(Error::validation(
-                        "price must be positive for a limit order",
-                    ));
+                    return Err(price_refused("price must be positive for a limit order"));
                 }
                 match params.time_in_force {
                     Some(CreateTimeInForce::Ioc) => {
                         if post_only {
-                            return Err(Error::validation(
+                            return Err(order_code_refusal(
+                                leg_codes::INVALID_ORDER_FLAGS,
                                 "post_only is not supported for ioc limit orders",
                             ));
                         }
                         if params.expire_at.is_some() {
-                            return Err(Error::validation(
+                            return Err(tif_refused(
                                 "expire_at is only valid for limit GTD orders",
                             ));
                         }
@@ -862,12 +925,13 @@ impl OrdersService {
                     }
                     Some(CreateTimeInForce::Fok) => {
                         if post_only {
-                            return Err(Error::validation(
+                            return Err(order_code_refusal(
+                                leg_codes::INVALID_ORDER_FLAGS,
                                 "post_only is not supported for fok limit orders",
                             ));
                         }
                         if params.expire_at.is_some() {
-                            return Err(Error::validation(
+                            return Err(tif_refused(
                                 "expire_at is only valid for limit GTD orders",
                             ));
                         }
@@ -880,9 +944,14 @@ impl OrdersService {
                         }))
                     }
                     Some(CreateTimeInForce::Gtd) => {
-                        let expire_at = params
-                            .expire_at
-                            .ok_or_else(|| Error::validation("tif=gtd requires expire_at"))?;
+                        let expire_at = params.expire_at.ok_or_else(|| {
+                            order_field_refusal(
+                                leg_codes::INVALID_TIME_IN_FORCE,
+                                "order.limit_gtd.expire_at".to_owned(),
+                                "required",
+                                "tif=gtd requires expire_at",
+                            )
+                        })?;
                         let mut limit = LimitGtd {
                             price_ticks,
                             post_only,
@@ -896,7 +965,7 @@ impl OrdersService {
                     // gtc or unspecified
                     _ => {
                         if params.expire_at.is_some() {
-                            return Err(Error::validation(
+                            return Err(tif_refused(
                                 "expire_at is only valid for limit GTD orders",
                             ));
                         }
@@ -914,14 +983,12 @@ impl OrdersService {
             // The contract never combines a peg with quote sizing or attached
             // risk; a market order was refused above.
             if params.max_quote_debit_scaled.is_some() || params.quote_proceeds_scaled.is_some() {
-                return Err(Error::validation(
+                return Err(peg_refused(
                     "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
                 ));
             }
             if params.attached_risk.is_some() {
-                return Err(Error::validation(
-                    "peg cannot be combined with attached_risk",
-                ));
+                return Err(peg_refused("peg cannot be combined with attached_risk"));
             }
             *intent.peg.get_or_insert_default() = StaticPeg {
                 reference: match peg.reference {
@@ -994,7 +1061,8 @@ impl OrdersService {
                 }))
             }
             (CreateOrderType::Limit, None) => {
-                return Err(Error::validation(
+                return Err(order_code_refusal(
+                    leg_codes::BAD_PRICE,
                     "attached_risk LIMIT child requires limit_price",
                 ));
             }
@@ -1009,7 +1077,10 @@ impl OrdersService {
         let mut policy = TakeProfitPolicy {
             trigger_price_ticks: coded_positive_price(
                 leg.trigger_price.as_ref().ok_or_else(|| {
-                    Error::validation("attached take_profit requires trigger_price")
+                    order_code_refusal(
+                        leg_codes::TRIGGER_PRICE_INVALID,
+                        "attached take_profit requires trigger_price",
+                    )
                 })?,
                 symbol,
                 "attached_risk take_profit trigger_price",
@@ -1027,7 +1098,10 @@ impl OrdersService {
         let mut policy = StopLossPolicy {
             trigger_price_ticks: coded_positive_price(
                 leg.trigger_price.as_ref().ok_or_else(|| {
-                    Error::validation("attached stop_loss requires trigger_price")
+                    order_code_refusal(
+                        leg_codes::TRIGGER_PRICE_INVALID,
+                        "attached stop_loss requires trigger_price",
+                    )
                 })?,
                 symbol,
                 "attached_risk stop_loss trigger_price",
@@ -1090,16 +1164,17 @@ impl OrdersService {
             .map(|limit| self.resolve_constraint_price(limit, symbol))
             .transpose()?;
         match (parent_side, limit_ticks) {
+            // "A trailing stop that sells must have a MARKET child order."
             (Some(CreateSide::Buy), Some(_)) => {
                 return Err(refuse(
-                    "ERROR_CODE_BAD_PRICE",
+                    leg_codes::TRAILING_CHILD_NOT_MARKET,
                     "sell_unset",
                     "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
                 ));
             }
             (Some(CreateSide::Sell), None | Some(0)) => {
                 return Err(refuse(
-                    "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+                    leg_codes::TRIGGER_BUY_REQUIRES_LIMIT,
                     "buy_required",
                     "an attached trailing_stop of a sell order requires limit_price: the maximum price its buy-back pays",
                 ));
@@ -1114,7 +1189,7 @@ impl OrdersService {
             }
             if ticks < proto.activation_price_ticks {
                 return Err(refuse(
-                    "ERROR_CODE_BAD_PRICE",
+                    leg_codes::BAD_PRICE,
                     "buy_at_least_activation",
                     "attached trailing_stop limit_price must be at least its activation_price",
                 ));
@@ -1263,7 +1338,8 @@ impl OrdersService {
             "amend_or_replace" => Ok(ModifyBehavior::AmendOrReplace),
             "amend_only" => Ok(ModifyBehavior::AmendOnly),
             "replace_only" => Ok(ModifyBehavior::ReplaceOnly),
-            _ => Err(Error::validation(
+            _ => Err(order_code_refusal(
+                leg_codes::INVALID_MODIFY_BEHAVIOR,
                 "behavior must be amend_or_replace, amend_only, or replace_only",
             )),
         }
@@ -1333,7 +1409,9 @@ impl OrdersService {
         if let Some(behavior) = params.behavior.as_deref() {
             req.behavior = Self::modify_behavior(behavior)?.into();
         }
-        if let Some(ncid) = optional_client_order_id(params.new_client_order_id.as_deref())? {
+        if let Some(ncid) =
+            optional_client_order_id(params.new_client_order_id.as_deref(), "new_client_order_id")?
+        {
             req.new_client_order_id = ncid;
         }
         Ok(req)
@@ -1609,11 +1687,7 @@ impl OrdersService {
             .ctx
             .catalogs
             .symbol_id_for_symbol(symbol)
-            .ok_or_else(|| {
-                Error::validation(format!(
-                    "unknown symbol {symbol}; call hydrate_catalogs / get_spot_config first"
-                ))
-            })?;
+            .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(symbol))?;
         let scale = Self::resolve_batch_replace_scale(&self.ctx.catalogs, symbol)?;
         let mut proto_items = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
@@ -1644,7 +1718,10 @@ impl OrdersService {
             )? {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
-            if let Some(ncid) = optional_client_order_id(item.new_client_order_id.as_deref())? {
+            if let Some(ncid) = optional_client_order_id(
+                item.new_client_order_id.as_deref(),
+                "new_client_order_id",
+            )? {
                 proto.new_client_order_id = ncid;
             }
             proto_items.push(proto);
@@ -1877,7 +1954,8 @@ impl OrdersService {
     /// [`Self::cancel_all_after_with`].
     ///
     /// `timeout_sec` is 10 to 120, or 0 to disarm the switch; any other value
-    /// is a validation error before sending.
+    /// is refused before sending with
+    /// `ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID` ([`Error::Api`]).
     ///
     /// `None` arms the switch for every market; a blank `symbol` (empty or
     /// whitespace-only) is a validation error before sending, never read as
@@ -1909,7 +1987,8 @@ impl OrdersService {
     /// the account's triggers in the switch's scope.
     ///
     /// `timeout_sec` is 10 to 120, or 0 to disarm the switch; any other value
-    /// is a validation error before sending.
+    /// is refused before sending with
+    /// `ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID` ([`Error::Api`]).
     pub async fn cancel_all_after_with(
         &self,
         opts: CancelAllAfterOpts,
@@ -1919,11 +1998,14 @@ impl OrdersService {
             && !(Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC..=Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC)
                 .contains(&timeout_sec)
         {
-            return Err(Error::validation(format!(
-                "cancel_all_after timeout_sec must be 0 or between {} and {}; received {timeout_sec}",
-                Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
-                Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
-            )));
+            return Err(order_code_refusal(
+                leg_codes::CANCEL_ALL_AFTER_TIMEOUT_INVALID,
+                format!(
+                    "cancel_all_after timeout_sec must be 0 or between {} and {}; received {timeout_sec}",
+                    Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
+                    Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
+                ),
+            ));
         }
         // A blank symbol would arm the switch for every market (and, with
         // include_triggers, stop every trigger on every market when it
@@ -1943,7 +2025,7 @@ impl OrdersService {
             symbol_id: self
                 .ctx
                 .catalogs
-                .optional_symbol_id(opts.symbol.as_deref(), None)?,
+                .optional_order_symbol_id(opts.symbol.as_deref(), None)?,
             include_triggers: opts.include_triggers,
             request_id,
             ..Default::default()
@@ -2021,7 +2103,7 @@ impl OrdersService {
         let symbol_id = self
             .ctx
             .catalogs
-            .optional_symbol_id(params.symbol.as_deref(), params.symbol_id)?;
+            .optional_order_symbol_id(params.symbol.as_deref(), params.symbol_id)?;
         let req = CancelOrderRequest {
             symbol_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
@@ -2199,7 +2281,10 @@ impl OrdersService {
         match side.to_ascii_lowercase().as_str() {
             "buy" => Ok(Side::Buy),
             "sell" => Ok(Side::Sell),
-            _ => Err(Error::validation("side must be buy or sell")),
+            _ => Err(order_code_refusal(
+                leg_codes::INVALID_SIDE,
+                "side must be buy or sell",
+            )),
         }
     }
 
@@ -2333,7 +2418,7 @@ impl TradesService {
             self.ctx.wait_for_catalogs().await?;
         }
         let symbol_id = if opts.after_match_id.is_some() {
-            self.ctx.catalogs.required_symbol_id(
+            self.ctx.catalogs.required_order_symbol_id(
                 opts.symbol.as_deref(),
                 opts.symbol_id,
                 "after_match_id",
@@ -2341,7 +2426,7 @@ impl TradesService {
         } else {
             self.ctx
                 .catalogs
-                .optional_symbol_id(opts.symbol.as_deref(), opts.symbol_id)?
+                .optional_order_symbol_id(opts.symbol.as_deref(), opts.symbol_id)?
         };
         let execution_scope = match (opts.order_id, opts.lineage_id) {
             (Some(order_id), None) => Some(get_user_trades_request::ExecutionScope::OrderId(
@@ -2440,7 +2525,9 @@ fn scale_orders(ctx: &ServiceContext, mut list: OrdersList) -> OrdersList {
 }
 
 /// `None` sends nothing: the server then watches the last trade price.
-/// Mark price is rejected: spot markets have none.
+/// Mark price is refused, since spot markets have none, with
+/// `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` and no violation: it is a
+/// defined source, not one the leg's field rule refuses.
 fn risk_trigger_price_source(
     kind: Option<TriggerPriceSourceKind>,
 ) -> Result<buffa::EnumValue<TriggerPriceSource>> {
@@ -2449,12 +2536,50 @@ fn risk_trigger_price_source(
         Some(TriggerPriceSourceKind::LastPrice) => TriggerPriceSource::LastPrice,
         Some(TriggerPriceSourceKind::IndexPrice) => TriggerPriceSource::IndexPrice,
         Some(TriggerPriceSourceKind::MarkPrice) => {
-            return Err(Error::validation(
+            return Err(order_code_refusal(
+                leg_codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
                 "attached trigger_price_source MarkPrice is not supported: spot markets have no mark price",
             ));
         }
     }
     .into())
+}
+
+/// A new order's base or quote size in `domain`, resolved for `pair` at
+/// `scale`. A value that does not fit the pair (another domain, scale,
+/// symbol or symbol ID, or a quote amount without a scale) keeps its uncoded
+/// refusal, checked first. A size that fits and is not positive is refused
+/// with `ERROR_CODE_BAD_QTY`, `message` and the violation `field_path` (rule
+/// `positive`).
+fn coded_size(
+    qty: &Quantity,
+    domain: crate::QuantityDomain,
+    scale: u32,
+    pair: &Market,
+    field_path: &str,
+    message: &str,
+) -> Result<i64> {
+    let symbol = Some(pair.symbol.as_str());
+    let resolve = || match domain {
+        crate::QuantityDomain::OrderQuote => {
+            resolve_quote_qty_scaled(qty, scale, symbol, Some(pair.symbol_id))
+        }
+        _ => resolve_qty_scaled(qty, scale, symbol, Some(pair.symbol_id)),
+    };
+    if qty.as_scaled() > 0 {
+        return resolve();
+    }
+    // A quote amount must carry its scale: the resolver refuses one without.
+    if domain == crate::QuantityDomain::OrderQuote && qty.scale().is_none() {
+        return resolve();
+    }
+    qty.compatible_with(domain, Some(scale), symbol, Some(pair.symbol_id))?;
+    Err(order_field_refusal(
+        leg_codes::BAD_QTY,
+        field_path.to_owned(),
+        "positive",
+        message,
+    ))
 }
 
 /// The loop of [`OrdersService::wait_for_order_trades_complete`]: `poll`
@@ -2996,10 +3121,12 @@ mod tests {
                     .orders
                     .encode_create_params(&params)
                     .expect_err(&format!("{label} {form}"));
-                // An attached leg's price carries the code the Orders API
-                // answers for it; the order's own prices stay validation
-                // errors.
+                // Each price carries the contract's code for it: the order's
+                // own price with the violation of its `price_ticks`, an
+                // attached leg's with none. An explicit zero
+                // activation price is this SDK's own refusal.
                 let code = match label {
+                    "limit price" => Some("ERROR_CODE_BAD_PRICE"),
                     "take_profit trigger" | "stop_loss trigger" => {
                         Some("ERROR_CODE_TRIGGER_PRICE_INVALID")
                     }
@@ -3011,7 +3138,13 @@ mod tests {
                 match code {
                     Some(code) => assert!(
                         matches!(&err, Error::Api { code: got, violations, .. }
-                            if got == code && violations.is_empty()),
+                            if got == code
+                                && (label != "limit price" && violations.is_empty()
+                                    || label == "limit price"
+                                        && violations.len() == 1
+                                        && violations[0].rule_id == "positive"
+                                        && violations[0].field_path.starts_with("order.limit_")
+                                        && violations[0].field_path.ends_with(".price_ticks"))),
                         "{label} {form}: {err:?}"
                     ),
                     None => assert!(
@@ -3459,10 +3592,11 @@ mod tests {
                 .contains("limit_price is only valid when the parent order sells"),
             "{err}"
         );
+        // "A trailing stop that sells must have a MARKET child order."
         assert_eq!(
             refusal(&err),
             (
-                "ERROR_CODE_BAD_PRICE",
+                "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
                 ATTACHED_TRAILING_LIMIT,
                 "sell_unset"
             )
@@ -3595,8 +3729,12 @@ mod tests {
                     .encode_create_params(&market)
                     .expect_err("out-of-range cap");
                 assert!(
-                    matches!(err, Error::Validation(_)),
-                    "{side:?} market max_slippage_bps={bps} must be rejected: {err}"
+                    matches!(&err, Error::Api { code, violations, .. }
+                        if code == "ERROR_CODE_MAX_SLIPPAGE_INVALID"
+                            && violations.len() == 1
+                            && violations[0].field_path == "order.market_ioc.max_slippage_bps"
+                            && violations[0].rule_id == "range"),
+                    "{side:?} market max_slippage_bps={bps} must be rejected: {err:?}"
                 );
             }
         }
@@ -4314,6 +4452,44 @@ mod tests {
         );
     }
 
+    /// A zero size that also names another market's scale is refused for the
+    /// mismatch, uncoded, as before: only the size's own refusal is coded.
+    #[test]
+    fn a_zero_size_with_a_scale_mismatch_keeps_the_mismatch_refusal() {
+        let client = client();
+        let mut params = create_params(
+            Quantity::from_scaled(
+                0,
+                Some(6),
+                crate::QuantityDomain::OrderBase,
+                Some("BTC-USDT".into()),
+                Some(7),
+            )
+            .unwrap(),
+            btc_price(50_000_000_000),
+        );
+        assert_refused(&client, &params, "quantity scale mismatch");
+        params.quantity = Some(btc_qty(0));
+        assert_coded(
+            &client,
+            &params,
+            "ERROR_CODE_BAD_QTY",
+            "qty must be positive",
+        );
+    }
+
+    /// The refusal of `params` carries the contract's `code` for the
+    /// mistake, a definite refusal, and a message containing `want`.
+    fn assert_coded(client: &crate::Client, params: &CreateOrderParams, code: &str, want: &str) {
+        let err = client.orders.encode_create_params(params).unwrap_err();
+        assert!(
+            matches!(&err, Error::Api { code: got, message, answer: None, .. }
+                if got == code && message.contains(want)),
+            "want {code} {want:?}, got {err:?}"
+        );
+        assert!(!err.is_retryable() && !err.mutation_outcome_unknown());
+    }
+
     fn market_with_ref_price(ref_price: Option<Price>) -> CreateOrderParams {
         let mut params =
             CreateOrderParams::new("BTC-USDT", CreateSide::Buy, CreateOrderType::Market);
@@ -4492,15 +4668,21 @@ mod tests {
             let mut p = params.clone();
             p.time_in_force = Some(tif);
             p.display_quantity = Some(btc_qty(10_000_000));
-            assert_refused(&client, &p, "display_quantity is valid only for limit GTC");
+            assert_coded(
+                &client,
+                &p,
+                "ERROR_CODE_ICEBERG_NOT_ALLOWED",
+                "display_quantity is valid only for limit GTC",
+            );
         }
         let mut market = params.clone();
         market.order_type = CreateOrderType::Market;
         market.price = None;
         market.display_quantity = Some(btc_qty(10_000_000));
-        assert_refused(
+        assert_coded(
             &client,
             &market,
+            "ERROR_CODE_ICEBERG_NOT_ALLOWED",
             "display_quantity is valid only for limit GTC",
         );
 
@@ -4573,13 +4755,23 @@ mod tests {
         // A pegged limit order still needs its cap or floor.
         let mut no_price = params.clone();
         no_price.price = None;
-        assert_refused(&client, &no_price, "price is required for limit orders");
+        assert_coded(
+            &client,
+            &no_price,
+            "ERROR_CODE_BAD_PRICE",
+            "price is required for limit orders",
+        );
 
         let mut market = params.clone();
         market.order_type = CreateOrderType::Market;
         market.price = None;
         market.post_only = None;
-        assert_refused(&client, &market, "peg is valid only for limit orders");
+        assert_coded(
+            &client,
+            &market,
+            "ERROR_CODE_INVALID_PEG",
+            "peg is valid only for limit orders",
+        );
 
         let mut quote = params.clone();
         quote.post_only = None;
@@ -4588,18 +4780,33 @@ mod tests {
         quote.max_quote_debit_scaled = Some(
             Quantity::from_quote_scaled(5_000_000, 6, Some("BTC-USDT".into()), Some(7)).unwrap(),
         );
-        assert_refused(&client, &quote, "peg needs base quantity sizing");
+        assert_coded(
+            &client,
+            &quote,
+            "ERROR_CODE_INVALID_PEG",
+            "peg needs base quantity sizing",
+        );
         quote.max_quote_debit_scaled = None;
         quote.side = CreateSide::Sell;
         quote.quote_proceeds_scaled = quote_amount(5_000_000);
-        assert_refused(&client, &quote, "peg needs base quantity sizing");
+        assert_coded(
+            &client,
+            &quote,
+            "ERROR_CODE_INVALID_PEG",
+            "peg needs base quantity sizing",
+        );
 
         let mut risky = params.clone();
         risky.attached_risk = Some(AttachedRisk {
             take_profit: Some(RiskLeg::market(btc_price(120_000_000_000))),
             ..Default::default()
         });
-        assert_refused(&client, &risky, "peg cannot be combined with attached_risk");
+        assert_coded(
+            &client,
+            &risky,
+            "ERROR_CODE_INVALID_PEG",
+            "peg cannot be combined with attached_risk",
+        );
 
         // Batch items share the builder.
         let mut preview =
@@ -4696,7 +4903,12 @@ mod tests {
 
         let mut zero = params.clone();
         zero.quote_proceeds_scaled = quote_amount(0);
-        assert_refused(&client, &zero, "quote_proceeds_scaled must be positive");
+        assert_coded(
+            &client,
+            &zero,
+            "ERROR_CODE_BAD_QTY",
+            "quote_proceeds_scaled must be positive",
+        );
 
         // The quote scale, not the base scale.
         let mut base_scale = params.clone();
@@ -4883,7 +5095,13 @@ mod tests {
             .cancel_by_client_order_id("bad id!", None, SubAccountScope::Default)
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)));
+        let coded = |err: &Error| {
+            matches!(err, Error::Api { code, violations, answer: None, .. }
+                if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID" && violations.is_empty())
+                && !err.is_retryable()
+                && !err.mutation_outcome_unknown()
+        };
+        assert!(coded(&err), "{err:?}");
         assert!(err.to_string().contains("invalid characters"));
 
         let err = client
@@ -4894,7 +5112,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)));
+        assert!(coded(&err), "{err:?}");
         assert!(err.to_string().contains("invalid characters"));
     }
 
@@ -4941,8 +5159,13 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(matches!(&err, Error::Validation(_)));
+        assert!(
+            matches!(&err, Error::Api { code, violations, answer: None, .. }
+                if code == "ERROR_CODE_UNKNOWN_SYMBOL" && violations.is_empty()),
+            "{err:?}"
+        );
         assert!(err.to_string().contains("unknown symbol"));
+        assert!(!err.is_retryable() && !err.mutation_outcome_unknown());
     }
 
     #[test]

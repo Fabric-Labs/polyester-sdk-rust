@@ -462,7 +462,11 @@ Every method that names a market by symbol, or needs a pair's catalog scales,
 waits for the spot config itself, so it can be called right after the client is
 created. When that load failed, such a method returns `Error::CatalogHydration`,
 which holds the failure; a symbol the hydrated catalogs don't know returns the
-`Error::Validation` "unknown symbol". `zipper.subscribe_zipped_asset_supply`
+`Error::Validation` "unknown symbol", or on an order or trigger call an
+`Error::Api` with `ERROR_CODE_UNKNOWN_SYMBOL` and the same message. With no
+spot catalog loaded, an order or trigger call keeps the uncoded
+`Error::Validation`: the name may be a market the client has not loaded.
+`zipper.subscribe_zipped_asset_supply`
 waits for the funding config the same way, and spot calls never wait for, or
 fail with, the funding config.
 
@@ -641,7 +645,10 @@ is rejected (`CONFLICT_DUPLICATE_CLIENT_ORDER_ID`) even when the payload
 matches. Only create again with that id if reconciliation shows the first
 attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
-`-`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
+`-`. On an `orders` call another one fails locally as `Error::Api` with code
+`ERROR_CODE_INVALID_CLIENT_ORDER_ID`: a new order's with the violation
+`order.client_order_id` (rule `format`), a key's or a `new_client_order_id`
+with none, its message naming the field. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
 WebSocket, with a client order ID that starts with it fails locally as
 `Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
@@ -749,8 +756,9 @@ A limit GTC or GTD order can be an iceberg order: `display_quantity` (base
 quantity, as `quantity`) is the most of it the order book shows at once; once
 that part is fully executed, the next part is shown at the same price, behind
 the orders already resting there. A display on a market, limit IOC or limit FOK
-order, or one that is not positive, is refused with `Error::Validation` before
-sending. The API checks the rest: below `quantity`, a multiple of the
+order is refused with `ERROR_CODE_ICEBERG_NOT_ALLOWED` (`Error::Api`), and one
+that is not positive with `Error::Validation`, before sending. The API checks
+the rest: below `quantity`, a multiple of the
 quantity step, at least the pair's minimum quantity and at least `quantity` /
 100 rounded up (`ICEBERG_DISPLAY_INVALID`, `ICEBERG_DISPLAY_TOO_SMALL`), and
 no attached risk (`ICEBERG_NOT_ALLOWED`). Order reads carry
@@ -765,7 +773,8 @@ increments below it, 0.02 below for a price increment of 0.01. `price` stays req
 lowest acceptable price (`PEG_LIMIT_VIOLATION` beyond it); an empty reference
 side is refused `PEG_REFERENCE_UNAVAILABLE`, other unsupported terms
 `INVALID_PEG`. A peg on a market order, with quote sizing or with
-`attached_risk` is refused with `Error::Validation` before sending. The price
+`attached_risk` is refused before sending with `ERROR_CODE_INVALID_PEG`
+(`Error::Api`, violation `order.peg`, rule `combination`). The price
 never follows the book afterwards; read the order for the price it took.
 
 A buy sized by a quote amount (`max_quote_debit_scaled`, market or limit IOC)
@@ -788,7 +797,8 @@ order of any mode can be reduced or canceled this way. Trigger creates take
 `decrement` too (`CreateTriggerParams.self_trade_prevention_mode`); an OCO
 does not (`CreateOcoParams.self_trade_prevention_mode` takes `expire_taker`,
 `expire_maker` or `expire_both`, and `triggers.create_oco` refuses
-`decrement`, which the contract does not support on an OCO, before sending). An attached exit never trades with the
+`decrement`, which the contract does not support on an OCO, before sending
+with `ERROR_CODE_STP_MODE_NOT_ALLOWED`). An attached exit never trades with the
 order it protects: when it fires while that order still rests, the order's
 unfilled rest is canceled first (fills before stand) and the order ends
 `canceled` with `cancel_reason` `attached_exit_fired`.
@@ -808,8 +818,8 @@ carry the trough (BUY) or peak (SELL) price.
 An attached trailing stop on a SELL order buys back, so it requires
 `TrailingStop.limit_price`: the most its exit pays per unit, at least its
 `activation_price` when that is set. An attached trailing stop on a BUY order
-sells and takes no `limit_price`. Order creates check both locally with
-`Error::Validation`; a modify, which does not carry the order's side, checks
+sells and takes no `limit_price`. Order creates check both locally (see
+below); a modify, which does not carry the order's side, checks
 the limit's price rules and leaves the side rule to the server. When the
 trailing stop of a SELL order fires, its child is a limit IOC order at
 `limit_price` (lower when `max_slippage` caps it below): it fills what it can
@@ -873,7 +883,8 @@ The SDK checks the trailing stop's maximum before sending and refuses a
 mistake with the code, field path and rule ID the server answers, as an
 `Error::Api` with one entry in `Error::violations()`
 (`order.attached_risk.trailing_stop.limit_price_ticks`): set on a BUY parent,
-`ERROR_CODE_BAD_PRICE` / `sell_unset`; missing on a SELL parent,
+`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` / `sell_unset` (a trailing stop that
+sells must have a market child); missing on a SELL parent,
 `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`; below the activation
 price, `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so the
@@ -884,8 +895,9 @@ The other attached-leg values the SDK refuses before sending carry the code
 the Orders API and the trading WebSocket answer for the same value, as an
 `Error::Api` with that code and no violation, on `create`, `preview`,
 `batch_create`, `modify` and `batch_replace` alike: a take-profit or stop-loss
-`trigger_price` that is not positive, `ERROR_CODE_TRIGGER_PRICE_INVALID`; its
-limit child's price, `ERROR_CODE_BAD_PRICE`; a trailing stop's distance that is
+`trigger_price` that is missing or not positive,
+`ERROR_CODE_TRIGGER_PRICE_INVALID`; its limit child's price that is missing or
+not positive, `ERROR_CODE_BAD_PRICE`; a trailing stop's distance that is
 missing, not positive or outside 1–10000 bps,
 `ERROR_CODE_TRAILING_DISTANCE_INVALID`; its `max_slippage` in ticks that is not
 positive, `ERROR_CODE_SLIPPAGE_TICKS_INVALID`; in bps, below 1
@@ -910,8 +922,9 @@ last trade price. Set `CreateTriggerParams.trigger_price_source` to `index`
 rejects an index-price leg or fails an index-price trigger with
 `index_price_unavailable`. Mark price is not supported on spot: a `mark`
 source or `TriggerPriceSourceKind::MarkPrice` leg fails locally with
-`Error::Validation`. Order and trigger reads report the source, so a read leg
-can be sent back unchanged.
+`ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` (`Error::Api`, no violation), as
+does a trigger source label other than `last`, `index` or `mark`. Order and
+trigger reads report the source, so a read leg can be sent back unchanged.
 
 Stop-loss and take-profit triggers with a market child accept a slippage cap,
 `max_slippage_ticks` or `max_slippage_bps` (at most one; a SELL child takes
@@ -925,19 +938,23 @@ the variant it was set in (`MaxSlippage::Ticks` or `MaxSlippage::Bps`), and
 `None` when none is set: the pair's default then applies. A trailing stop's
 cap also stays in its `TriggerDetails::Trailing` details. No
 trigger child has a GTD execution, so `CreateTimeInForce::Gtd` fails locally
-with `Error::Validation` for every trigger type. A market child (stop-loss,
-take-profit or TWAP) and a trailing stop always execute IOC: leave
-`time_in_force` `None` or set `Ioc`; `Gtc` and `Fok` fail locally with
-`Error::Validation` instead of being sent as IOC.
+with `ERROR_CODE_INVALID_TIME_IN_FORCE` (`Error::Api`) for every trigger type.
+A market child (stop-loss, take-profit or TWAP) and a trailing stop always
+execute IOC: leave `time_in_force` `None` or set `Ioc`; `Gtc` and `Fok` fail
+locally with `ERROR_CODE_INVALID_TIME_IN_FORCE` instead of being sent as IOC.
 
 Market orders are IOC and enforce a slippage-derived execution boundary: the
 contract's only market execution is `market_ioc`. Leave a market order's
 `time_in_force` `None` or set `Ioc`; `Gtc`, `Fok` and `Gtd` fail locally with
-`Error::Validation` ("tif=fok is only valid for limit orders") before
-`create`, `preview` or `batch_create` sends anything. See
+`ERROR_CODE_INVALID_TIME_IN_FORCE` (`Error::Api`, "tif=fok is only valid for
+limit orders") before `create`, `preview` or `batch_create` sends anything. See
 [Market Order Price Protection](https://polyester.com/docs/developer-docs/shared-concepts/market-order-price-protection)
 before overriding `market_max_slippage`. `MaxSlippage::Bps` is 1–10000 for a
 buy and 1–9999 for a sell: a 100% cap would leave a sell no positive price.
+A cap outside that, or `MaxSlippage::Ticks` that is not positive, fails
+locally with `ERROR_CODE_MAX_SLIPPAGE_INVALID` (`Error::Api`, violation
+`order.market_ioc.max_slippage_bps` rule `range`, or
+`order.market_ioc.max_slippage_ticks` rule `positive`).
 An attached trailing stop's `max_slippage` takes at most 9999 bps on either
 side.
 
@@ -1703,9 +1720,11 @@ its required `limit_price`, until it is filled, canceled or its duration
 ends. Set `pov_participation_rate_bps` (100 to 5000, 1% to 50%) and
 `pov_duration_ms` (60000 to 86400000, 1 minute to 24 hours). Its slices are
 IOC limit orders at the limit price, so it takes `CreateOrderType::Limit`
-and no `time_in_force` other than `Ioc`; a market order type, `Gtc` or `Fok`,
-`post_only`, a slippage cap, `trigger_price` and `trigger_price_source` fail
-locally with `Error::Validation`. A missing or non-positive limit price, a
+and no `time_in_force` other than `Ioc`; `Gtc` or `Fok` fails locally with
+`ERROR_CODE_INVALID_TIME_IN_FORCE` and `post_only` with
+`ERROR_CODE_INVALID_ORDER_FLAGS` (`Error::Api`), and a market order type, a
+slippage cap, `trigger_price` and `trigger_price_source` with
+`Error::Validation`. A missing or non-positive limit price, a
 rate or a duration outside its range is refused before sending as
 `Error::Api` with the server's code, checked in that order:
 `ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`, `ERROR_CODE_POV_RATE_INVALID` or

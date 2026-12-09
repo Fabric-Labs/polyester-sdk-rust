@@ -1381,8 +1381,9 @@ pub struct CreateOrderParams {
     /// Base quantity at the pair's base quantity scale, as `quantity`.
     ///
     /// Only a limit GTC or GTD order takes one: on a market, limit IOC or
-    /// limit FOK order, and when it is not positive, it is refused with
-    /// [`crate::Error::Validation`] before sending. `None` places a plain
+    /// limit FOK order it is refused before sending with
+    /// `ERROR_CODE_ICEBERG_NOT_ALLOWED` ([`crate::Error::Api`]), and when it
+    /// is not positive with [`crate::Error::Validation`]. `None` places a plain
     /// order. The API checks the rest: below `quantity`, a multiple of the
     /// pair's quantity step and at least its minimum quantity
     /// (`ICEBERG_DISPLAY_INVALID`, `ICEBERG_DISPLAY_TOO_SMALL`), at least
@@ -1408,8 +1409,10 @@ pub struct CreateOrderParams {
     /// this, `quantity` and `max_quote_debit_scaled`.
     ///
     /// Only a SELL market order or SELL limit IOC order takes one; any other
-    /// order, and a target that is not positive, is refused with
-    /// [`crate::Error::Validation`] before sending. The API refuses one with
+    /// order is refused with [`crate::Error::Validation`] before sending, and
+    /// a target that is not positive with `ERROR_CODE_BAD_QTY`
+    /// ([`crate::Error::Api`], violation `order.quote_proceeds_scaled`, rule
+    /// `positive`). The API refuses one with
     /// attached risk (`VALIDATION_ERROR`, rule `no_attached_risk`) and a
     /// target too small for one step (`QUOTE_SIZE_TOO_SMALL`). The order
     /// holds the base its target sells at its limit price, or a market
@@ -1425,7 +1428,8 @@ pub struct CreateOrderParams {
     ///
     /// A peg on a market order, together with `max_quote_debit_scaled` or
     /// `quote_proceeds_scaled`, or together with `attached_risk` is refused
-    /// with [`crate::Error::Validation`] before sending. An empty reference
+    /// before sending with `ERROR_CODE_INVALID_PEG` ([`crate::Error::Api`],
+    /// violation `order.peg`, rule `combination`). An empty reference
     /// side is refused `PEG_REFERENCE_UNAVAILABLE`, other unsupported terms
     /// `INVALID_PEG`. Read the order for the price it took.
     pub peg: Option<OrderPeg>,
@@ -1537,8 +1541,9 @@ pub struct PreviewOrderParams {
     /// Base quantity at the pair's base quantity scale, as `quantity`.
     ///
     /// Only a limit GTC or GTD order takes one: on a market, limit IOC or
-    /// limit FOK order, and when it is not positive, it is refused with
-    /// [`crate::Error::Validation`] before sending. `None` places a plain
+    /// limit FOK order it is refused before sending with
+    /// `ERROR_CODE_ICEBERG_NOT_ALLOWED` ([`crate::Error::Api`]), and when it
+    /// is not positive with [`crate::Error::Validation`]. `None` places a plain
     /// order. The API checks the rest: below `quantity`, a multiple of the
     /// pair's quantity step and at least its minimum quantity
     /// (`ICEBERG_DISPLAY_INVALID`, `ICEBERG_DISPLAY_TOO_SMALL`), at least
@@ -1564,8 +1569,10 @@ pub struct PreviewOrderParams {
     /// this, `quantity` and `max_quote_debit_scaled`.
     ///
     /// Only a SELL market order or SELL limit IOC order takes one; any other
-    /// order, and a target that is not positive, is refused with
-    /// [`crate::Error::Validation`] before sending. The API refuses one with
+    /// order is refused with [`crate::Error::Validation`] before sending, and
+    /// a target that is not positive with `ERROR_CODE_BAD_QTY`
+    /// ([`crate::Error::Api`], violation `order.quote_proceeds_scaled`, rule
+    /// `positive`). The API refuses one with
     /// attached risk (`VALIDATION_ERROR`, rule `no_attached_risk`) and a
     /// target too small for one step (`QUOTE_SIZE_TOO_SMALL`). The order
     /// holds the base its target sells at its limit price, or a market
@@ -1581,7 +1588,8 @@ pub struct PreviewOrderParams {
     ///
     /// A peg on a market order, together with `max_quote_debit_scaled` or
     /// `quote_proceeds_scaled`, or together with `attached_risk` is refused
-    /// with [`crate::Error::Validation`] before sending. An empty reference
+    /// before sending with `ERROR_CODE_INVALID_PEG` ([`crate::Error::Api`],
+    /// violation `order.peg`, rule `combination`). An empty reference
     /// side is refused `PEG_REFERENCE_UNAVAILABLE`, other unsupported terms
     /// `INVALID_PEG`. Read the order for the price it took.
     pub peg: Option<OrderPeg>,

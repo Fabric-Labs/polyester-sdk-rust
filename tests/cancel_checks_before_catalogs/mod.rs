@@ -1,7 +1,9 @@
 //! An order cancel given a symbol checks the inputs that need no catalog (the
 //! side, the sub-account and, for the dead-man switch, the request ID) before
 //! it waits for the catalogs: a failed or pending catalog load must never hide
-//! their refusal behind a catalog error or a wait.
+//! their refusal behind a catalog error or a wait. A side that names no side
+//! is refused with the contract's `ERROR_CODE_INVALID_SIDE`; the others are
+//! validation errors.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{CancelAllAfterOpts, CancelAllOpts, SubAccountScope};
@@ -133,8 +135,12 @@ async fn check(catalogs: &'static str) {
     for (label, call) in calls() {
         let (http, cancels) = server(catalogs).await;
         let c = client(&http);
+        let side = label.contains(" side ");
         match tokio::time::timeout(Duration::from_secs(2), call(c)).await {
-            Ok(Some(Error::Validation(_))) => {}
+            Ok(Some(Error::Validation(_))) if !side => {}
+            Ok(Some(Error::Api {
+                code, answer: None, ..
+            })) if side && code == "ERROR_CODE_INVALID_SIDE" => {}
             Ok(other) => failures.push(format!("{label}: got {other:?}")),
             Err(_) => failures.push(format!("{label}: the call waited")),
         }
@@ -144,7 +150,7 @@ async fn check(catalogs: &'static str) {
     }
     assert!(
         failures.is_empty(),
-        "{catalogs} catalogs, want Error::Validation before the wait:\n{}",
+        "{catalogs} catalogs, want a refusal before the wait:\n{}",
         failures.join("\n")
     );
 }

@@ -55,9 +55,16 @@ async fn outcome(client: &Client, sent: &Sent, raw: bool, id: &str) -> Result<St
             .await
     };
     let sent = sent.lock().unwrap().clone();
+    // A local refusal: a validation error, or the contract's code for an
+    // invalid client order ID, with no answer behind it.
+    let local = |err: &Error| {
+        matches!(err, Error::Validation(_))
+            || matches!(err, Error::Api { code, answer: None, .. }
+                if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID")
+    };
     match (result, sent.as_slice()) {
-        (Err(Error::Validation(message)), []) => Err(message),
-        (Err(Error::Validation(message)), _) => panic!("{id:?}: refused ({message}) but sent"),
+        (Err(err), []) if local(&err) => Err(format!("{err:?}")),
+        (Err(err), _) if local(&err) => panic!("{id:?}: refused ({err}) but sent"),
         (_, [Some(cancel_order_request::Key::ClientOrderId(cid))]) => Ok(cid.clone()),
         (result, sent) => panic!("{id:?}: {result:?}, sent {sent:?}"),
     }
