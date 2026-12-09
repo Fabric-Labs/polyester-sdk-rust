@@ -2122,9 +2122,11 @@ impl OrdersService {
     /// scale, a symbol the catalog does not list, a symbol ID of 0 beside a
     /// symbol or with a quantity at a scale, and a value of 0 the wire reads
     /// as none, which the API would take as unset: an attached risk with no
-    /// leg, a trailing stop's activation or maximum price of 0, a market
-    /// reference price of 0 and a display quantity of 0. So do the batch's
-    /// own mistakes: its request ID, no items or more than 20.
+    /// leg, a trailing stop's activation price of 0, its maximum price of 0
+    /// on a selling parent, a market reference price of 0 and a display
+    /// quantity of 0. A buying parent's trailing stop takes no maximum, so
+    /// its maximum of 0 is sent as none. So do the batch's own mistakes: its
+    /// request ID, no items or more than 20.
     pub async fn batch_create(
         &self,
         items: Vec<CreateOrderParams>,

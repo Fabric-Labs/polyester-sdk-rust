@@ -707,8 +707,11 @@ item's execution has no slot for, a value of another pair or scale, a symbol
 the catalog does not list, a `symbol_id` of 0 beside a symbol or with a
 quantity at a scale, and a value of 0 the wire reads as none, which the API
 would take as unset rather than refuse: an attached risk with no leg, a
-trailing stop's activation price or maximum of 0, a market reference price of
-0 and a display quantity of 0. A batch replace item with a mark-price leg, or
+trailing stop's activation price of 0, its maximum of 0 on a selling parent
+(`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`, as a single create
+answers it), a market reference price of 0 and a display quantity of 0. A
+buying parent's trailing stop takes no maximum, so its maximum of 0 is sent as
+none and the order is placed with a trailing stop without one. A batch replace item with a mark-price leg, or
 a trailing stop without a distance or with a `max_slippage` of exactly 10000
 bps, is sent too: the API rejects that item alone, with its code and no
 violation, and the other items go ahead. Its other refusals are unchanged.
@@ -948,7 +951,8 @@ price, `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so the
 server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
 violation. A batch create item's is sent as given, and the API answers it on
-the item; a maximum of 0 is still refused before sending.
+the item. A maximum of 0 reads as none: a batch create item's is refused before
+sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code
 the Orders API and the trading WebSocket answer for the same value, as an
