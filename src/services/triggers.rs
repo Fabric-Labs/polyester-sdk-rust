@@ -1,6 +1,6 @@
 use super::ServiceContext;
 use super::correlation_id::require_client_list_id;
-use super::held_rule::{HeldRule, Stage};
+use super::held_rule::{HeldRule, Rank, Stage};
 use super::limits::{TRIGGER_LIST_LIMIT_MAX, check_limit};
 use super::scope;
 use super::unary;
@@ -168,6 +168,63 @@ fn field_rule_refusal(
 /// The most trigger types a cancel-all of triggers names: the contract's
 /// `repeated.max_items` on `CancelAllTriggersRequest.trigger_types`.
 const MAX_CANCEL_ALL_TRIGGER_TYPES: usize = 5;
+
+/// Where request validation checks the `self_trade_prevention_mode` of a
+/// trigger's or an OCO's intent: its field 4, after the quantity and before
+/// the client ID.
+const STP_RANK: Rank = (0, 4, 0);
+
+/// Where request validation checks a trigger create's `trigger_price_source`:
+/// field 4 of a stop-loss's or take-profit's strategy (fields 10 and 11 of
+/// the intent), field 8 of a trailing stop's (field 12). A TWAP, ladder or
+/// POV has none; its label ranks at its strategy.
+fn trigger_source_rank(trigger_type: CreateTriggerType) -> Rank {
+    match trigger_type {
+        CreateTriggerType::StopLoss => (0, 10, 4),
+        CreateTriggerType::TakeProfit => (0, 11, 4),
+        CreateTriggerType::TrailingStop => (0, 12, 8),
+        CreateTriggerType::Twap => (0, 13, 0),
+        CreateTriggerType::Ladder => (0, 14, 0),
+        CreateTriggerType::Pov => (0, 15, 0),
+    }
+}
+
+/// Where request validation checks an OCO leg's `trigger_price_source`: its
+/// field 3, in the take-profit (field 6) or the stop-loss (field 7).
+fn oco_source_rank(field: &str) -> Rank {
+    (0, if field == "take_profit" { 6 } else { 7 }, 3)
+}
+
+/// An OCO leg's trigger price source, with the labels trigger reads use;
+/// none or empty sends nothing (last trade price). A label the contract's
+/// enum does not define is refused; `mark`, which it defines, is read and
+/// refused by [`TriggersService`]'s leg check after the sub-account.
+fn oco_leg_source(leg: &OcoLegParams, field: &str) -> Result<TriggerPriceSource> {
+    match leg
+        .trigger_price_source
+        .as_deref()
+        .map(|label| label.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("") => Ok(TriggerPriceSource::TriggerPriceSourceUnspecified),
+        Some("last") => Ok(TriggerPriceSource::LastPrice),
+        Some("index") => Ok(TriggerPriceSource::IndexPrice),
+        Some("mark") => Ok(TriggerPriceSource::MarkPrice),
+        Some(_) => Err(field_refusal(
+            codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+            format!("{field} trigger_price_source must be last or index"),
+        )),
+    }
+}
+
+/// The refusal of a standalone trigger watching the mark price, a source
+/// the schema allows and the SDK refuses: spot markets have none.
+fn mark_source_refusal() -> Error {
+    field_refusal(
+        codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
+        "trigger_price_source mark is not supported: spot markets have no mark price",
+    )
+}
 
 /// A TWAP's duration and slice interval, refused as the server's shape
 /// check refuses them, the duration first: a missing or short duration with
@@ -743,6 +800,26 @@ impl TriggersService {
             }
             _ => {}
         }
+        // A label the schema checks as a defined enum needs no market: it is
+        // read now and its refusal held at its field's place, before the
+        // sub-account and the pair lookup; with the market known, it is
+        // refused at that place among the schema's checks below.
+        let stp = params
+            .self_trade_prevention_mode
+            .as_deref()
+            .map(Self::stp_mode)
+            .transpose();
+        if let Err(err) = &stp {
+            held.hold(STP_RANK, err.clone());
+        }
+        let source = params
+            .trigger_price_source
+            .as_deref()
+            .map(Self::trigger_price_source)
+            .transpose();
+        if let Err(err) = &source {
+            held.hold(trigger_source_rank(params.trigger_type), err.clone());
+        }
         let subaccount_id = scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, held)?;
         // Resolve the market once: the ID sent, the quantity scale and every
         // symbol check below use the catalog's market, not the caller's text.
@@ -766,6 +843,23 @@ impl TriggersService {
             qty_scaled: qty,
             ..Default::default()
         };
+        if let Some(asset) = params.fee_asset {
+            intent.fee_asset = match Self::fee_asset(asset, params.side) {
+                Ok(asset) => asset.into(),
+                // A POV's fee asset is checked with its shape, before the
+                // schema; any other trigger's by the handler.
+                Err(err) if params.trigger_type != CreateTriggerType::Pov => {
+                    hold_handler(held, err);
+                    ProtoFeeAsset::Base.into()
+                }
+                Err(err) => return Err(err),
+            };
+        }
+        // Field 4, `self_trade_prevention_mode`, then field 5, the client
+        // trigger ID.
+        if let Some(mode) = stp? {
+            intent.self_trade_prevention_mode = mode.into();
+        }
         // The contract's rule is 1 to 36 bytes of UTF-8, with no character
         // set: the ID is sent exactly as given.
         if params.client_trigger_id.is_empty() {
@@ -783,34 +877,24 @@ impl TriggersService {
             ));
         }
         intent.client_trigger_id = params.client_trigger_id.clone();
-        if let Some(asset) = params.fee_asset {
-            intent.fee_asset = match Self::fee_asset(asset, params.side) {
-                Ok(asset) => asset.into(),
-                // A POV's fee asset is checked with its shape, before the
-                // schema; any other trigger's by the handler.
-                Err(err) if params.trigger_type != CreateTriggerType::Pov => {
-                    hold_handler(held, err);
-                    ProtoFeeAsset::Base.into()
+        // A TWAP, ladder or POV watches no price: any source it is given is
+        // refused at its strategy.
+        if matches!(
+            params.trigger_type,
+            CreateTriggerType::Twap | CreateTriggerType::Ladder | CreateTriggerType::Pov
+        ) {
+            match &source {
+                Err(err) => return Err(err.clone()),
+                Ok(Some(TriggerPriceSource::MarkPrice)) => return Err(mark_source_refusal()),
+                Ok(Some(source))
+                    if *source != TriggerPriceSource::TriggerPriceSourceUnspecified =>
+                {
+                    return Err(Error::validation(
+                        "trigger_price_source applies only to stop_loss, take_profit and trailing_stop triggers",
+                    ));
                 }
-                Err(err) => return Err(err),
-            };
-        }
-        if let Some(mode) = params.self_trade_prevention_mode.as_deref() {
-            intent.self_trade_prevention_mode = Self::stp_mode(mode)?.into();
-        }
-        let trigger_price_source = match params.trigger_price_source.as_deref() {
-            Some(label) => Self::trigger_price_source(label)?,
-            None => TriggerPriceSource::TriggerPriceSourceUnspecified,
-        };
-        if trigger_price_source != TriggerPriceSource::TriggerPriceSourceUnspecified
-            && matches!(
-                params.trigger_type,
-                CreateTriggerType::Twap | CreateTriggerType::Ladder | CreateTriggerType::Pov
-            )
-        {
-            return Err(Error::validation(
-                "trigger_price_source applies only to stop_loss, take_profit and trailing_stop triggers",
-            ));
+                Ok(_) => {}
+            }
         }
 
         let side = match params.side {
@@ -841,11 +925,13 @@ impl TriggersService {
                 let mut cond = ConditionalTrigger {
                     trigger_price_ticks,
                     side: side.into(),
-                    trigger_price_source: trigger_price_source.into(),
                     ..Default::default()
                 };
                 *cond.child.get_or_insert_default() =
                     self.encode_conditional_child(params, held)?;
+                // Field 4, after the trigger price and the child.
+                cond.trigger_price_source =
+                    Self::strategy_trigger_price_source(source, held)?.into();
                 if matches!(params.trigger_type, CreateTriggerType::StopLoss) {
                     trigger_intent::Strategy::StopLoss(Box::new(cond))
                 } else {
@@ -858,7 +944,6 @@ impl TriggersService {
                 // one has none and fires a market IOC child.
                 let mut trailing = TrailingStopTrigger {
                     side: side.into(),
-                    trigger_price_source: trigger_price_source.into(),
                     ..Default::default()
                 };
                 // A refused maximum names its field, under the server's rule
@@ -1020,6 +1105,9 @@ impl TriggersService {
                     trailing.max_slippage =
                         Some(trailing_stop_trigger::MaxSlippage::MaxSlippageBps(bps));
                 }
+                // Field 8, the trailing stop's last.
+                trailing.trigger_price_source =
+                    Self::strategy_trigger_price_source(source, held)?.into();
                 trigger_intent::Strategy::TrailingStop(Box::new(trailing))
             }
             CreateTriggerType::Twap => {
@@ -1341,6 +1429,28 @@ impl TriggersService {
         params: &CreateOcoParams,
         held: &mut HeldRule,
     ) -> Result<CreateOcoRequest> {
+        // A label the schema checks as a defined enum needs no market: it is
+        // read now and its refusal held at its field's place, before the
+        // sub-account and the pair lookup; with the market known, it is
+        // refused at that place among the schema's checks below.
+        let stp = params
+            .self_trade_prevention_mode
+            .as_deref()
+            .map(Self::stp_mode)
+            .transpose();
+        if let Err(err) = &stp {
+            held.hold(STP_RANK, err.clone());
+        }
+        let take_profit_source = oco_leg_source(&params.take_profit, "take_profit");
+        let stop_loss_source = oco_leg_source(&params.stop_loss, "stop_loss");
+        for (field, source) in [
+            ("take_profit", &take_profit_source),
+            ("stop_loss", &stop_loss_source),
+        ] {
+            if let Err(err) = source {
+                held.hold(oco_source_rank(field), err.clone());
+            }
+        }
         let subaccount_id = scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, held)?;
         // Resolve the market once: the ID sent, the quantity scale and the
         // legs' price checks use the catalog's market, not the caller's text.
@@ -1348,11 +1458,10 @@ impl TriggersService {
             Ok(market) => market,
             Err(err) => return Err(held.after_lookup(err)),
         };
+        // Request validation's order: the quantity (field 3), the STP mode
+        // (4), the client list ID (5), then the take-profit (6) and the
+        // stop-loss (7).
         let qty = coded_qty_scaled(&params.qty, &market, codes::TRIGGER_QTY_INVALID)?;
-        let take_profit =
-            self.encode_oco_leg(&params.take_profit, "take_profit", &market.symbol, held)?;
-        let stop_loss =
-            self.encode_oco_leg(&params.stop_loss, "stop_loss", &market.symbol, held)?;
         // Which way round the legs must be for the side is the server's to
         // refuse.
         let side = match params.side {
@@ -1363,11 +1472,9 @@ impl TriggersService {
             symbol_id: market.symbol_id,
             side: side.into(),
             qty_scaled: qty,
-            client_list_id: require_client_list_id(&params.client_list_id, "client_list_id")?,
             ..Default::default()
         };
-        if let Some(mode) = params.self_trade_prevention_mode.as_deref() {
-            let mode = Self::stp_mode(mode)?;
+        if let Some(mode) = stp? {
             // The contract does not support DECREMENT on an OCO.
             // The handler's check.
             if mode == SelfTradePreventionMode::Decrement {
@@ -1381,6 +1488,21 @@ impl TriggersService {
             }
             oco.self_trade_prevention_mode = mode.into();
         }
+        oco.client_list_id = require_client_list_id(&params.client_list_id, "client_list_id")?;
+        let take_profit = self.encode_oco_leg(
+            &params.take_profit,
+            "take_profit",
+            take_profit_source,
+            &market.symbol,
+            held,
+        )?;
+        let stop_loss = self.encode_oco_leg(
+            &params.stop_loss,
+            "stop_loss",
+            stop_loss_source,
+            &market.symbol,
+            held,
+        )?;
         *oco.take_profit.get_or_insert_default() = take_profit;
         *oco.stop_loss.get_or_insert_default() = stop_loss;
         let mut req = CreateOcoRequest {
@@ -1391,12 +1513,14 @@ impl TriggersService {
         Ok(req)
     }
 
-    /// Map one flat [`OcoLegParams`] onto the leg's trigger price, source and
-    /// child [`RiskExecution`]: a market IOC or a limit GTC order.
+    /// Map one flat [`OcoLegParams`] onto the leg's trigger price, child
+    /// [`RiskExecution`] (a market IOC or a limit GTC order) and `source`,
+    /// its trigger price source as [`oco_leg_source`] reads it.
     fn encode_oco_leg(
         &self,
         leg: &OcoLegParams,
         field: &str,
+        source: Result<TriggerPriceSource>,
         symbol: &str,
         held: &mut HeldRule,
     ) -> Result<OcoLeg> {
@@ -1433,37 +1557,21 @@ impl TriggersService {
                 ));
             }
         };
-        // The labels trigger reads use. The contract does not support
-        // MARK_PRICE on an OCO leg. Empty sends nothing (last trade price).
-        let trigger_price_source = match leg
-            .trigger_price_source
-            .as_deref()
-            .map(|label| label.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            None | Some("") => TriggerPriceSource::TriggerPriceSourceUnspecified,
-            Some("last") => TriggerPriceSource::LastPrice,
-            Some("index") => TriggerPriceSource::IndexPrice,
-            // A defined source the schema allows: the handler refuses it.
-            Some("mark") => {
-                hold_handler(
-                    held,
-                    field_refusal(
-                        codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-                        format!(
-                            "{field} trigger_price_source mark is not supported on an OCO: spot markets have no mark price; use last or index"
-                        ),
-                    ),
-                );
-                TriggerPriceSource::MarkPrice
-            }
-            Some(_) => {
-                return Err(field_refusal(
+        // Field 3, after the trigger price and the child. The contract does
+        // not support MARK_PRICE on an OCO leg, a defined source the schema
+        // allows: the handler refuses it.
+        let trigger_price_source = source?;
+        if trigger_price_source == TriggerPriceSource::MarkPrice {
+            hold_handler(
+                held,
+                field_refusal(
                     codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-                    format!("{field} trigger_price_source must be last or index"),
-                ));
-            }
-        };
+                    format!(
+                        "{field} trigger_price_source mark is not supported on an OCO: spot markets have no mark price; use last or index"
+                    ),
+                ),
+            );
+        }
         let mut out = OcoLeg {
             trigger_price_ticks,
             trigger_price_source: trigger_price_source.into(),
@@ -1783,20 +1891,35 @@ impl TriggersService {
     }
 
     /// Same labels as trigger reads; empty sends nothing (last trade price).
+    /// A label the contract's enum does not define is refused; `mark`, which
+    /// it defines, is read here and refused where the handler would refuse
+    /// it ([`Self::strategy_trigger_price_source`]).
     fn trigger_price_source(label: &str) -> Result<TriggerPriceSource> {
         match label.trim().to_ascii_lowercase().as_str() {
             "" => Ok(TriggerPriceSource::TriggerPriceSourceUnspecified),
             "last" => Ok(TriggerPriceSource::LastPrice),
             "index" => Ok(TriggerPriceSource::IndexPrice),
-            "mark" => Err(field_refusal(
-                codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-                "trigger_price_source mark is not supported: spot markets have no mark price",
-            )),
+            "mark" => Ok(TriggerPriceSource::MarkPrice),
             _ => Err(field_refusal(
                 codes::TRIGGER_PRICE_SOURCE_UNSUPPORTED,
                 "trigger_price_source must be last or index",
             )),
         }
+    }
+
+    /// A stop's, take-profit's or trailing stop's trigger price source, read
+    /// by [`Self::trigger_price_source`]: its label's refusal answers here,
+    /// at the field; `mark`, which the schema allows, is held as the
+    /// handler's refusal ([`mark_source_refusal`]).
+    fn strategy_trigger_price_source(
+        source: Result<Option<TriggerPriceSource>>,
+        held: &mut HeldRule,
+    ) -> Result<TriggerPriceSource> {
+        let source = source?.unwrap_or(TriggerPriceSource::TriggerPriceSourceUnspecified);
+        if source == TriggerPriceSource::MarkPrice {
+            hold_handler(held, mark_source_refusal());
+        }
+        Ok(source)
     }
 
     /// A trigger create's self-trade prevention mode label, as order reads

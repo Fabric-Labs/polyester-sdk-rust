@@ -4052,3 +4052,290 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
         failures.join("\n")
     );
 }
+
+/// A trigger's label the contract's schema checks as a defined enum (its STP
+/// mode, a trigger price source) is refused at its field's place in request
+/// validation: after an earlier field's mistake, before a later field's, and
+/// before the sub-account and the pair lookup, which come after the schema.
+/// A `mark` source, which the schema allows, is refused after the
+/// sub-account. Nothing is sent.
+#[tokio::test]
+async fn a_trigger_label_is_refused_at_its_field_before_the_sub_account_and_the_market() {
+    use CreateOrderType::Market;
+    use CreateSide::{Buy, Sell};
+    use CreateTriggerType::{StopLoss, TrailingStop};
+    const STP: &str =
+        "self_trade_prevention_mode must be expire_taker, expire_maker, expire_both, or decrement";
+    const SOURCE: &str = "trigger_price_source must be last or index";
+    const TP_SOURCE: &str = "take_profit trigger_price_source must be last or index";
+    let (client, seen, _http) = client().await;
+    let t = &client.triggers;
+    let zero = SubAccountScope::Id(0);
+    let mut calls: Vec<(&str, Call<'_>, Option<Want>)> = Vec::new();
+    let mut add = |name, call, want| calls.push((name, call, want));
+    let stp_want = || Some(want("INVALID_STP_MODE", STP));
+    let source_want = || Some(want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", SOURCE));
+    let tp_source_want = || Some(want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", TP_SOURCE));
+
+    // Trigger create: `self_trade_prevention_mode` is field 4 of the intent,
+    // after `qty_scaled` (2) and before `client_trigger_id` (5); a stop's
+    // `trigger_price_source` is field 4 of its strategy, after its trigger
+    // price (1); a trailing stop's is field 8, after its distance (1, 2).
+    let create = |edit: &dyn Fn(&mut CreateTriggerParams)| -> Call<'_> {
+        let mut p = trigger(StopLoss, Sell, Market);
+        edit(&mut p);
+        Box::pin(async move { done(t.create(p).await) })
+    };
+    let bad_stp = |p: &mut CreateTriggerParams| p.self_trade_prevention_mode = Some("none".into());
+    let bad_source = |p: &mut CreateTriggerParams| p.trigger_price_source = Some("book".into());
+    add(
+        "triggers.create STP label on an unlisted market",
+        create(&|p| {
+            bad_stp(p);
+            p.symbol = UNLISTED.into();
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create STP label with sub-account 0",
+        create(&|p| {
+            bad_stp(p);
+            p.subaccount_id = zero;
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create STP label and an earlier zero qty",
+        create(&|p| {
+            bad_stp(p);
+            p.qty = zero_qty(QuantityDomain::OrderBase, 8);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    add(
+        "triggers.create STP label and a later empty client_trigger_id",
+        create(&|p| {
+            bad_stp(p);
+            p.client_trigger_id = String::new();
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create STP label and a later bad trigger price source",
+        create(&|p| {
+            bad_stp(p);
+            bad_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create source label on an unlisted market",
+        create(&|p| {
+            bad_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        source_want(),
+    );
+    add(
+        "triggers.create source label with sub-account 0",
+        create(&|p| {
+            bad_source(p);
+            p.subaccount_id = zero;
+        }),
+        source_want(),
+    );
+    add(
+        "triggers.create source label and an earlier zero trigger price",
+        create(&|p| {
+            bad_source(p);
+            p.trigger_price = Some(px("0"));
+        }),
+        Some(want(
+            "TRIGGER_PRICE_INVALID",
+            "trigger_price must be positive",
+        )),
+    );
+    add(
+        "triggers.create source label and an earlier empty client_trigger_id",
+        create(&|p| {
+            bad_source(p);
+            p.client_trigger_id = String::new();
+        }),
+        Some(want(
+            "CLIENT_TRIGGER_ID_INVALID",
+            "client_trigger_id is required and must remain stable across retries",
+        )),
+    );
+    let trailing = |edit: &dyn Fn(&mut CreateTriggerParams)| -> Call<'_> {
+        let mut p = trigger(TrailingStop, Sell, Market);
+        edit(&mut p);
+        Box::pin(async move { done(t.create(p).await) })
+    };
+    add(
+        "triggers.create trailing source label and an earlier zero distance",
+        trailing(&|p| {
+            bad_source(p);
+            p.trailing_distance_bps = None;
+            p.trailing_distance_ticks = Some(0);
+        }),
+        Some(want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+        )),
+    );
+    add(
+        "triggers.create trailing source label on an unlisted market",
+        trailing(&|p| {
+            bad_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        source_want(),
+    );
+    // `mark` is a source the schema allows: its refusal is the handler's.
+    add(
+        "triggers.create mark source with sub-account 0",
+        create(&|p| {
+            p.trigger_price_source = Some("mark".into());
+            p.subaccount_id = zero;
+        }),
+        None,
+    );
+    add(
+        "triggers.create mark source alone",
+        create(&|p| p.trigger_price_source = Some("mark".into())),
+        Some(want(
+            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+            "trigger_price_source mark is not supported: spot markets have no mark price",
+        )),
+    );
+    let mut p = trigger(StopLoss, Buy, Market);
+    p.trigger_price_source = Some("mark".into());
+    p.symbol = UNLISTED.into();
+    add(
+        "triggers.create mark source on an unlisted market",
+        Box::pin(async move { done(t.create(p).await) }),
+        Some(want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG)),
+    );
+
+    // OCO create: `self_trade_prevention_mode` is field 4 of the intent,
+    // after `qty_scaled` (3) and before `client_list_id` (5) and the legs
+    // (6, 7); a leg's `trigger_price_source` is its field 3, after its
+    // trigger price (1).
+    let create_oco = |edit: &dyn Fn(&mut CreateOcoParams)| -> Call<'_> {
+        let mut p = oco();
+        edit(&mut p);
+        Box::pin(async move { done(t.create_oco(p).await) })
+    };
+    let oco_stp = |p: &mut CreateOcoParams| p.self_trade_prevention_mode = Some("none".into());
+    let tp_source =
+        |p: &mut CreateOcoParams| p.take_profit.trigger_price_source = Some("book".into());
+    add(
+        "triggers.create_oco STP label on an unlisted market",
+        create_oco(&|p| {
+            oco_stp(p);
+            p.symbol = UNLISTED.into();
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create_oco STP label with sub-account 0",
+        create_oco(&|p| {
+            oco_stp(p);
+            p.subaccount_id = zero;
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create_oco STP label and an earlier zero qty",
+        create_oco(&|p| {
+            oco_stp(p);
+            p.qty = zero_qty(QuantityDomain::OrderBase, 8);
+        }),
+        Some(want("TRIGGER_QTY_INVALID", "qty must be positive")),
+    );
+    add(
+        "triggers.create_oco STP label and a later bad client_list_id",
+        create_oco(&|p| {
+            oco_stp(p);
+            p.client_list_id = "bad id".into();
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create_oco STP label and a later zero take-profit trigger price",
+        create_oco(&|p| {
+            oco_stp(p);
+            p.take_profit.trigger_price = px("0");
+        }),
+        stp_want(),
+    );
+    add(
+        "triggers.create_oco take-profit source label on an unlisted market",
+        create_oco(&|p| {
+            tp_source(p);
+            p.symbol = UNLISTED.into();
+        }),
+        tp_source_want(),
+    );
+    add(
+        "triggers.create_oco take-profit source label with sub-account 0",
+        create_oco(&|p| {
+            tp_source(p);
+            p.subaccount_id = zero;
+        }),
+        tp_source_want(),
+    );
+    add(
+        "triggers.create_oco take-profit source label and an earlier zero take-profit trigger price",
+        create_oco(&|p| {
+            tp_source(p);
+            p.take_profit.trigger_price = px("0");
+        }),
+        Some(want(
+            "TRIGGER_PRICE_INVALID",
+            "take_profit trigger_price must be positive",
+        )),
+    );
+    add(
+        "triggers.create_oco take-profit source label and a later zero stop-loss trigger price",
+        create_oco(&|p| {
+            tp_source(p);
+            p.stop_loss.trigger_price = px("0");
+        }),
+        tp_source_want(),
+    );
+    add(
+        "triggers.create_oco take-profit source label and an earlier bad client_list_id",
+        create_oco(&|p| {
+            tp_source(p);
+            p.client_list_id = "bad id".into();
+        }),
+        Some(want(
+            "CLIENT_LIST_ID_INVALID",
+            "client_list_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+        )),
+    );
+
+    let mut failures = Vec::new();
+    for (name, call, want) in calls {
+        let result = call.await;
+        let why = match want {
+            Some(want) => mismatch(result, &want),
+            None => match result {
+                Err(Error::Validation(message)) if message == SUB_ZERO => None,
+                other => Some(format!("want the sub-account's refusal, got {other:?}")),
+            },
+        };
+        if let Some(why) = why {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{} case(s) differ:\n{}\nsent: {sent:?}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

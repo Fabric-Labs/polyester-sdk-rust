@@ -2786,7 +2786,11 @@ TWAP's duration and slice interval, and a POV's fee asset and STP mode. A previe
 create's, because the API checks a preview against its own request
 validation first. A mistake that cannot be put on the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
-does.
+does. A trigger's or an OCO's STP mode label and trigger price source label,
+which the schema checks as defined enums, are among the schema's mistakes:
+each answers after an earlier field's mistake and before a later field's, the
+sub-account and a market the catalog does not list. A `mark` source, which the
+schema allows, is refused after the sub-account.
 
 A cancel of an order that has already ended, a repeat of the cancel that ended
 it included, is refused with `ERROR_CODE_ORDER_ALREADY_TERMINAL`
