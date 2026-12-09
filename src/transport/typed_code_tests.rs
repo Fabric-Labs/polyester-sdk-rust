@@ -1079,3 +1079,53 @@ fn every_code_under_aborted_and_at_409() {
         }
     }
 }
+
+/// An HTTP 408 whose body names no ConnectRPC code reads by its status as
+/// connect-go and the other SDKs read it, `unknown`, not `deadline_exceeded`
+/// (connectrpc's own table): an answer that proves nothing, never the call's
+/// deadline.
+#[test]
+fn undecodable_408_reads_as_unknown() {
+    let detail = orders("BAD_PRICE");
+    let details = serde_json::json!([{"type": detail.type_url, "value": detail.value}]);
+    // A JSON body that is no ConnectRPC error reads by its status alone, its
+    // details and code unread: a server failure, not the call's deadline.
+    let by_status = [
+        (
+            BodyType::Json,
+            serde_json::json!({"message": "slow", "details": details}),
+        ),
+        (
+            BodyType::Json,
+            serde_json::json!({"code": "internal", "message": "slow"}),
+        ),
+    ];
+    for (body_type, body) in by_status {
+        let case = format!("{body_type:?} {body}");
+        let err = read_answer(408, body_type, &body.to_string(), CREATE_ORDER);
+        assert!(
+            matches!(err, Error::Server { code: None, .. }),
+            "{case}: {err:?}"
+        );
+        assert_eq!(reading(&err), (None, true, false), "{case}: {err:?}");
+    }
+    // A ConnectRPC error body with no code, or with only a placeholder code
+    // that names none, keeps its message and details, read under `unknown`.
+    let expected = map_connect_error(answered(
+        ConnectError::new(ErrorCode::Unknown, "slow").with_detail(detail.clone()),
+        408,
+    ));
+    for body in [
+        serde_json::json!({"message": "slow", "details": details}),
+        serde_json::json!({"code": "ERROR_CODE_UNSPECIFIED", "message": "slow", "details": details}),
+    ] {
+        let err = read_answer(408, BodyType::ConnectJson, &body.to_string(), CREATE_ORDER);
+        assert_eq!(format!("{err:?}"), format!("{expected:?}"), "{body}");
+    }
+    // A null detail beside a typed one still makes a malformed answer, as at
+    // any status.
+    let typed = serde_json::json!({"type": detail.type_url, "value": detail.value});
+    let body = serde_json::json!({"message": "slow", "details": [null, typed]}).to_string();
+    let err = read_answer(408, BodyType::ConnectJson, &body, CREATE_ORDER);
+    assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+}

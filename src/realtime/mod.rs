@@ -151,7 +151,7 @@ impl Transport for CentrifugoTransport {
             let websocket_config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(MAX_REALTIME_MESSAGE_BYTES));
-            let connector = crate::tls::websocket_connector()?;
+            let connector = crate::tls::websocket_connector(request.uri())?;
             let (ws, response) = timeout(
                 CENTRIFUGO_READ_TIMEOUT,
                 connect_async_tls_with_config(

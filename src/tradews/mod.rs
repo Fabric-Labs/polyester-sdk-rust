@@ -329,11 +329,18 @@ impl CancelAllAfterOptions {
 }
 
 /// Up to [`MAX_BATCH_CREATE`] post-only orders, each admitted or refused on
-/// its own. A client order ID repeated within the batch, or one the account
-/// still retains, is not refused before sending: the server rejects only
-/// that item, with [`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`], and
-/// admits the others. (The Orders API's `orders.batch_create` refuses a
-/// repeated one locally, before sending.)
+/// its own. An order's own mistake is not refused before sending: the server
+/// rejects only that order, with its code in the acknowledgement, and admits
+/// the others. That covers a symbol ID of 0, a price or quantity that is not
+/// positive, a client order ID that breaks its rule or starts with `trg:`,
+/// and a client order ID repeated within the batch or still retained by the
+/// account ([`RejectCode::CONFLICT_DUPLICATE_CLIENT_ORDER_ID`]), as the
+/// Orders API's `orders.batch_create` sends them. The batch is refused
+/// before sending only for its own rules (a correlation ID of 0, no orders
+/// or more than [`MAX_BATCH_CREATE`]) or an order it cannot put on the wire
+/// as given: a pair the catalog does not list, a quantity of another pair,
+/// domain or scale, or, with a symbol ID of 0, a quantity that carries a
+/// scale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchCreateOrders {
     /// The batch's idempotency identity for 15 minutes: resending the same
@@ -1418,10 +1425,20 @@ impl Pair {
         }
     }
 
-    /// The scaled value of a positive base quantity of this pair. As on the
-    /// Orders API, a scale, symbol or pair the quantity carries must be the
-    /// pair's, and one without a scale is already in the pair's units.
+    /// The scaled value of a positive base quantity of this pair: see
+    /// [`Self::qty_as_given`].
     fn qty_scaled(&self, qty: &Quantity) -> Result<i64> {
+        let scaled = self.qty_as_given(qty)?;
+        if scaled <= 0 {
+            return Err(Error::validation("tradews quantity must be positive"));
+        }
+        Ok(scaled)
+    }
+
+    /// The scaled value of a base quantity of this pair, positive or not. As
+    /// on the Orders API, a scale, symbol or pair the quantity carries must
+    /// be the pair's, and one without a scale is already in the pair's units.
+    fn qty_as_given(&self, qty: &Quantity) -> Result<i64> {
         if qty.domain() != QuantityDomain::OrderBase {
             return Err(Error::validation(
                 "tradews quantity must be a base quantity",
@@ -1440,21 +1457,25 @@ impl Pair {
             self.symbol_for("quantity", qty.symbol())?,
             Some(self.symbol_id),
         )?;
-        if qty.as_scaled() <= 0 {
-            return Err(Error::validation("tradews quantity must be positive"));
-        }
         Ok(qty.as_scaled())
     }
 
-    /// The ticks of a positive price of this pair. Ticks have the fixed
-    /// scale of 1e9 for every pair, so a price has no scale to mismatch; as
-    /// on the Orders API, a symbol it carries must be the pair's, and the
-    /// venue checks the pair's tick size.
+    /// The ticks of a positive price of this pair: see
+    /// [`Self::price_as_given`].
     fn price_ticks(&self, price: &Price) -> Result<i64> {
-        price.compatible_with(self.symbol_for("price", price.symbol())?)?;
-        if price.as_ticks() <= 0 {
+        let ticks = self.price_as_given(price)?;
+        if ticks <= 0 {
             return Err(Error::validation("tradews price must be positive"));
         }
+        Ok(ticks)
+    }
+
+    /// The ticks of a price of this pair, positive or not. Ticks have the
+    /// fixed scale of 1e9 for every pair, so a price has no scale to
+    /// mismatch; as on the Orders API, a symbol it carries must be the
+    /// pair's, and the venue checks the pair's tick size.
+    fn price_as_given(&self, price: &Price) -> Result<i64> {
+        price.compatible_with(self.symbol_for("price", price.symbol())?)?;
         Ok(price.as_ticks())
     }
 
@@ -1481,6 +1502,34 @@ impl PostOnlyOrder {
         let pair = Pair::of(pairs, self.symbol_id)?;
         Ok((pair.price_ticks(&self.price)?, pair.qty_scaled(&self.qty)?))
     }
+
+    /// The order as a [`BatchCreateOrders`] item sends it: its price ticks,
+    /// its scaled quantity and its client order ID. The server answers a
+    /// symbol ID of 0, a price or quantity that is not positive and a client
+    /// order ID that breaks its rule for that item alone, so each is sent as
+    /// given. A pair the catalog does not list, and a quantity of another
+    /// pair, domain or scale, are refused before sending; with a symbol ID
+    /// of 0 nothing checks a quantity's scale, so only one without a scale
+    /// is sent.
+    pub(crate) fn batch_item(&self, pairs: &dyn Pairs) -> Result<(i64, i64, String)> {
+        let client_order_id =
+            crate::services::batch_item::client_order_id_as_given(Some(&self.client_order_id));
+        if self.symbol_id == 0 {
+            if self.qty.domain() != QuantityDomain::OrderBase || self.qty.scale().is_some() {
+                return Err(Error::validation(
+                    "tradews quantity of an order without a pair must carry no scale: \
+                     no pair's scale checks it",
+                ));
+            }
+            return Ok((self.price.as_ticks(), self.qty.as_scaled(), client_order_id));
+        }
+        let pair = Pair::of(pairs, self.symbol_id)?;
+        Ok((
+            pair.price_as_given(&self.price)?,
+            pair.qty_as_given(&self.qty)?,
+            client_order_id,
+        ))
+    }
 }
 
 impl ModifyOrder {
@@ -1505,17 +1554,16 @@ impl CancelAllOrders {
 }
 
 impl BatchCreateOrders {
-    pub(crate) fn check(&self, pairs: &dyn Pairs) -> Result<()> {
+    /// The batch's own rules. Each order's mistakes the server answers for
+    /// that order alone are sent ([`PostOnlyOrder::batch_item`]).
+    pub(crate) fn check(&self) -> Result<()> {
         check_correlation(self.correlation_id)?;
         if self.orders.is_empty() || self.orders.len() > MAX_BATCH_CREATE {
             return Err(Error::validation(format!(
                 "tradews batch create carries 1 to {MAX_BATCH_CREATE} orders"
             )));
         }
-        self.orders
-            .iter()
-            .enumerate()
-            .try_for_each(|(index, o)| o.check(pairs).map(drop).map_err(|err| at_item(index, err)))
+        Ok(())
     }
 }
 

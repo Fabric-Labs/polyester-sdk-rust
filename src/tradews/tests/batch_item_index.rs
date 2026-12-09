@@ -105,28 +105,16 @@ fn report(failures: Vec<String>) {
     );
 }
 
-/// Each mistake of a batch create item: the order it is on.
+/// Each mistake of a batch create order the batch cannot put on the wire as
+/// given, and so refuses before sending: the order it is on. An order's own
+/// mistakes the server answers for that order alone are sent.
 fn create_mistakes() -> Vec<(&'static str, PostOnlyOrder)> {
     vec![
-        (
-            "symbol_id 0",
-            PostOnlyOrder {
-                symbol_id: 0,
-                ..order("b")
-            },
-        ),
         (
             "an unlisted pair",
             PostOnlyOrder {
                 symbol_id: UNLISTED,
                 qty: qty(1_000_000, Some(UNLISTED)),
-                ..order("b")
-            },
-        ),
-        (
-            "a quantity of 0",
-            PostOnlyOrder {
-                qty: qty(0, Some(PAIR)),
                 ..order("b")
             },
         ),
@@ -144,15 +132,6 @@ fn create_mistakes() -> Vec<(&'static str, PostOnlyOrder)> {
                 ..order("b")
             },
         ),
-        (
-            "a price of 0",
-            PostOnlyOrder {
-                price: price(0),
-                ..order("b")
-            },
-        ),
-        ("a client order ID outside the rule", order("bad!")),
-        ("a reserved client order ID", order("trg:1")),
     ]
 }
 
@@ -170,6 +149,26 @@ fn a_batch_create_names_the_refused_order() {
                 failures.push(format!("item {index} {name}: {why}"));
             }
         }
+    }
+    // A symbol ID of 0 with a quantity that carries a scale: no pair's scale
+    // checks it. The single create refuses the symbol ID instead.
+    let scaled_without_pair = PostOnlyOrder {
+        symbol_id: 0,
+        qty: Quantity::from_decimal_str("1.5", 6, None, None).unwrap(),
+        ..order("b")
+    };
+    let batch = codec::encode_batch_create(
+        &BatchCreateOrders::new(vec![order("a"), scaled_without_pair]),
+        &d,
+        pairs,
+    );
+    let want = "items[1]: tradews quantity of an order without a pair must carry no scale: no pair's scale checks it";
+    match batch {
+        Err(Error::Validation(message)) if message == want => {}
+        other => failures.push(format!(
+            "symbol_id 0 with a scaled quantity: {:?}",
+            other.map(|_| "sent")
+        )),
     }
     report(failures);
 }
@@ -296,16 +295,21 @@ fn a_batch_cancel_names_the_refused_item() {
 #[test]
 fn the_first_refused_item_is_named() {
     let (pairs, d) = (&*super::pairs(), deadline());
-    let zero_price = PostOnlyOrder {
-        price: price(0),
-        ..order("a")
+    let unlisted = PostOnlyOrder {
+        symbol_id: UNLISTED,
+        qty: qty(1_000_000, Some(UNLISTED)),
+        ..order("b")
+    };
+    let other_pair = PostOnlyOrder {
+        qty: qty(1_000_000, Some(UNLISTED)),
+        ..order("c")
     };
     let batch = codec::encode_batch_create(
-        &BatchCreateOrders::new(vec![order("a"), zero_price.clone(), order("bad!")]),
+        &BatchCreateOrders::new(vec![order("a"), unlisted.clone(), other_pair]),
         &d,
         pairs,
     );
-    let single = codec::encode_create(&zero_price, 2, &d, pairs);
+    let single = codec::encode_create(&unlisted, 2, &d, pairs);
     report(mismatch(single, batch, 1).into_iter().collect());
 }
 
