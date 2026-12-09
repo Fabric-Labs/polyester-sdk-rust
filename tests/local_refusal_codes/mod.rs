@@ -13,9 +13,10 @@ use polyester::models::{
     CancelAllTriggersOpts, CancelOrderParams, CreateOcoParams, CreateOrderParams, CreateOrderType,
     CreateSide, CreateTimeInForce, CreateTriggerParams, CreateTriggerType, ListOrderHistoryOpts,
     ListTriggersOpts, ListUserTradesOpts, MaxSlippage, ModifyOrderParams, ModifyTriggerParams,
-    OcoLegParams, OrderKey, OrderPeg, PegReference, PreviewOrderParams, RiskLeg, SubAccountScope,
-    TrailingDistance, TrailingStop, TriggerPriceSourceKind,
+    OcoLegParams, OrderKey, OrderPeg, PegReference, PreviewOrderParams, ResumeTriggerParams,
+    RiskLeg, SubAccountScope, TrailingDistance, TrailingStop, TriggerPriceSourceKind,
 };
+use polyester::proto::orders::v1::{CancelOrderRequest, cancel_order_request};
 use polyester::{Client, Config, Error, Price, Quantity, QuantityDomain};
 use serde_json::json;
 use std::future::Future;
@@ -34,6 +35,8 @@ const CID_CHARSET: &str =
 const CID_LENGTH: &str = "client_order_id must be 1 to 36 characters";
 const UNKNOWN_SYMBOL_MSG: &str =
     "unknown symbol DOGE-USDT; call hydrate_catalogs / get_spot_config first";
+/// A standalone trailing stop's maximum price, as the Triggers API names it.
+const TRAILING_LIMIT: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
@@ -62,6 +65,20 @@ fn want_at(
     Want {
         violation: Some((path.into(), rule)),
         ..want(code, message)
+    }
+}
+
+/// `want` as batch create reads it for item `index`: the violation's field,
+/// `order.` in a single create, is named under the item, `items[i].`, as the
+/// contract names a batch item's field when the whole request is refused.
+fn in_item(want: &Want, index: usize) -> Want {
+    Want {
+        code: want.code,
+        message: want.message.clone(),
+        violation: want.violation.as_ref().map(|(path, rule)| {
+            let field = path.strip_prefix("order.").unwrap_or(path);
+            (format!("items[{index}].{field}"), *rule)
+        }),
     }
 }
 
@@ -401,7 +418,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             "INVALID_TIME_IN_FORCE",
             "tif=gtd requires expire_at",
             "order.limit_gtd.expire_at",
-            "required",
+            "timestamp",
         ),
     );
     for (name, when) in [
@@ -738,7 +755,12 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_CHARSET),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "client_order_id",
+            "string.pattern",
+        ),
     );
     add(
         "modify new_client_order_id",
@@ -758,7 +780,12 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_CHARSET),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "items[0].client_order_id",
+            "string.pattern",
+        ),
     );
     add(
         "batch_replace new_client_order_id",
@@ -780,7 +807,12 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_CHARSET),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "client_order_id",
+            "string.pattern",
+        ),
     );
     add(
         "batch_cancel key",
@@ -794,8 +826,14 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", CID_CHARSET),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "items[0].client_order_id",
+            "string.pattern",
+        ),
     );
+    order_key_cases(o, &mut add);
 
     // Modify.
     add(
@@ -940,9 +978,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "selling trailing_stop with a limit_price",
         p,
-        want(
+        want_at(
             "TRAILING_CHILD_NOT_MARKET",
             "limit_price is only valid for a buy trailing_stop (its maximum price)",
+            TRAILING_LIMIT,
+            "sell_unset",
         ),
     ));
     triggers.push(create(
@@ -958,9 +998,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop without a limit_price",
         p,
-        want(
+        want_at(
             "TRIGGER_BUY_REQUIRES_LIMIT",
             "a buy trailing_stop requires limit_price: the maximum price its child pays",
+            TRAILING_LIMIT,
+            "buy_required",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -968,9 +1010,11 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     triggers.push(create(
         "buying trailing_stop with a limit_price of 0",
         p,
-        want(
+        want_at(
             "TRIGGER_BUY_REQUIRES_LIMIT",
             "a buy trailing_stop limit_price (its maximum price) must be positive",
+            TRAILING_LIMIT,
+            "buy_required",
         ),
     ));
     let mut p = trigger(Trailing, Buy, Market);
@@ -1406,11 +1450,17 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
     let (client, seen, _http) = client().await;
     let mut failures = Vec::new();
     for (name, params, want) in create_cases() {
-        for (path, result) in [
-            ("create", done(client.orders.create(params.clone()).await)),
+        let item = in_item(&want, 0);
+        for (path, result, want) in [
+            (
+                "create",
+                done(client.orders.create(params.clone()).await),
+                &want,
+            ),
             (
                 "preview",
                 done(client.orders.preview(preview(&params)).await),
+                &want,
             ),
             (
                 "batch_create",
@@ -1420,9 +1470,10 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
                         .batch_create(vec![params.clone()], SubAccountScope::Default, None)
                         .await,
                 ),
+                &item,
             ),
         ] {
-            if let Some(why) = mismatch(result, &want) {
+            if let Some(why) = mismatch(result, want) {
                 failures.push(format!("{path} {name}: {why}"));
             }
         }
@@ -1627,5 +1678,936 @@ async fn a_zero_size_at_another_scale_keeps_the_uncoded_mismatch_refusal() {
         failures.is_empty() && sent.is_empty(),
         "{}\nsent: {sent:?}",
         failures.join("\n")
+    );
+}
+
+/// A batch create item refused before sending names its field under the
+/// item's index, `items[i].`, where a single create names it `order.`: the
+/// form the contract's `FieldViolation` gives a batch item's field when the
+/// whole request is refused. Code and message are a single create's.
+#[tokio::test]
+async fn a_batch_create_item_refusal_names_the_item_by_its_index() {
+    let (client, seen, _http) = client().await;
+    let mut failures = Vec::new();
+    let cases = create_cases().into_iter().chain(
+        schema_create_cases()
+            .into_iter()
+            .map(|c| (c.name, c.params, c.create)),
+    );
+    for (name, params, want) in cases {
+        let items = vec![limit(CreateSide::Buy, None), params];
+        let result = done(
+            client
+                .orders
+                .batch_create(items, SubAccountScope::Default, None)
+                .await,
+        );
+        if let Some(why) = mismatch(result, &in_item(&want, 1)) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{} case(s) differ:\n{}\nsent: {sent:?}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// Order keys of modify, batch replace, cancel and batch cancel that name no
+/// order, with the contract's codes for them. An order ID that is 0 or does
+/// not decode is `ERROR_CODE_INVALID_ORDER_ID` ("The order identifier ... is
+/// not valid"), with no violation. A client order ID that is blank, too long
+/// or has a character outside the rule is `ERROR_CODE_INVALID_CLIENT_ORDER_ID`
+/// with the violation the server gives on that path: `string.min_len`,
+/// `string.max_len` (counted in characters) or `string.pattern`; a batch
+/// cancel item's blank ID, which no field rule covers, its
+/// `batch_cancel_item.key_required` rule.
+fn order_key_cases<'a>(
+    o: &'a polyester::services::OrdersService,
+    add: &mut impl FnMut(&str, Call<'a>, Want),
+) {
+    let long_chars = "é".repeat(20);
+    let order_id_cases: [(&str, &str); 4] = [
+        // "1" is 0 in base58.
+        ("1", ZERO_ORDER_ID),
+        ("", "order_id must be a base58 ID"),
+        (" 9", "order_id must be a base58 ID without whitespace"),
+        (
+            "19",
+            "order_id must be a public ID in canonical form, as the SDK writes it (no leading 1)",
+        ),
+    ];
+    for (raw, message) in order_id_cases {
+        add(
+            &format!("modify order_id {raw:?}"),
+            Box::pin(async move { done(o.modify(modify(OrderKey::OrderId(raw.into()))).await) }),
+            want("INVALID_ORDER_ID", message),
+        );
+        add(
+            &format!("batch_replace order_id {raw:?}"),
+            Box::pin(async move {
+                let items = vec![
+                    replace_item(OrderKey::OrderId("9".into())),
+                    replace_item(OrderKey::OrderId(raw.into())),
+                ];
+                done(
+                    o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                        .await,
+                )
+            }),
+            want("INVALID_ORDER_ID", message),
+        );
+        add(
+            &format!("cancel_by_order_id {raw:?}"),
+            Box::pin(
+                async move { done(o.cancel_by_order_id(raw, SubAccountScope::Default).await) },
+            ),
+            want("INVALID_ORDER_ID", message),
+        );
+        add(
+            &format!("cancel_with order_id {raw:?}"),
+            Box::pin(async move {
+                done(
+                    o.cancel_with(CancelOrderParams {
+                        key: OrderKey::OrderId(raw.into()),
+                        symbol: None,
+                        symbol_id: Some(1),
+                        subaccount_id: SubAccountScope::Default,
+                    })
+                    .await,
+                )
+            }),
+            want("INVALID_ORDER_ID", message),
+        );
+        add(
+            &format!("batch_cancel order_id {raw:?}"),
+            Box::pin(async move {
+                let items = vec![
+                    BatchCancelItem {
+                        key: OrderKey::OrderId("9".into()),
+                        symbol_id: Some(1),
+                    },
+                    BatchCancelItem {
+                        key: OrderKey::OrderId(raw.into()),
+                        symbol_id: Some(1),
+                    },
+                ];
+                done(o.batch_cancel(items, SubAccountScope::Default, None).await)
+            }),
+            want("INVALID_ORDER_ID", message),
+        );
+    }
+
+    // (client order ID, message, field rule).
+    let cid_cases = [
+        (" ".to_owned(), BLANK_CID, "string.min_len"),
+        ("x".repeat(37), CID_LENGTH, "string.max_len"),
+        // 20 two-byte characters: more than 36 bytes, but 20 characters,
+        // which the rule counts; the characters break the pattern.
+        (long_chars, CID_LENGTH, "string.pattern"),
+    ];
+    for (cid, message, rule_id) in cid_cases {
+        let blank = cid.trim().is_empty();
+        let (a, b, c, d, e) = (cid.clone(), cid.clone(), cid.clone(), cid.clone(), cid);
+        add(
+            &format!("modify client_order_id {a:?}"),
+            Box::pin(async move { done(o.modify(modify(OrderKey::ClientOrderId(a))).await) }),
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message,
+                "client_order_id",
+                rule_id,
+            ),
+        );
+        add(
+            &format!("batch_replace client_order_id {b:?}"),
+            Box::pin(async move {
+                let items = vec![
+                    replace_item(OrderKey::OrderId("9".into())),
+                    replace_item(OrderKey::ClientOrderId(b)),
+                ];
+                done(
+                    o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                        .await,
+                )
+            }),
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message,
+                "items[1].client_order_id",
+                rule_id,
+            ),
+        );
+        add(
+            &format!("cancel_by_client_order_id {c:?}"),
+            Box::pin(async move {
+                done(
+                    o.cancel_by_client_order_id(&c, None, SubAccountScope::Default)
+                        .await,
+                )
+            }),
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message,
+                "client_order_id",
+                rule_id,
+            ),
+        );
+        add(
+            &format!("raw cancel client_order_id {d:?}"),
+            Box::pin(async move {
+                done(
+                    o.cancel(CancelOrderRequest {
+                        key: Some(cancel_order_request::Key::ClientOrderId(d)),
+                        ..Default::default()
+                    })
+                    .await,
+                )
+            }),
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message,
+                "client_order_id",
+                rule_id,
+            ),
+        );
+        let (path, rule_id) = if blank {
+            ("items[1]", "batch_cancel_item.key_required")
+        } else {
+            ("items[1].client_order_id", rule_id)
+        };
+        add(
+            &format!("batch_cancel client_order_id {e:?}"),
+            Box::pin(async move {
+                let items = vec![
+                    BatchCancelItem {
+                        key: OrderKey::OrderId("9".into()),
+                        symbol_id: Some(1),
+                    },
+                    BatchCancelItem {
+                        key: OrderKey::ClientOrderId(e),
+                        symbol_id: Some(1),
+                    },
+                ];
+                done(o.batch_cancel(items, SubAccountScope::Default, None).await)
+            }),
+            want_at("INVALID_CLIENT_ORDER_ID", message, path, rule_id),
+        );
+    }
+}
+
+const REQUEST_ID_CHARSET: &str =
+    "request_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -";
+const REQUEST_ID_LENGTH: &str = "request_id must be 1 to 64 characters";
+const ZERO_ORDER_ID: &str = "order_id must be a non-zero ID, not 0";
+const ZERO_TRIGGER_ID: &str = "trigger_id must be a non-zero ID, not 0";
+const BLANK_CID: &str = "client_order_id is required and must remain stable across retries";
+const OCO_SHAPE: &str =
+    "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
+const OCO_RULE: &str = "risk_policy.oco_requires_tp_and_one_stop";
+
+/// A mistake only a validation rule names, refused as the server answers it:
+/// `ERROR_CODE_VALIDATION_ERROR` and the one violation, its field path and
+/// rule ID, the server gives for it.
+fn rule(message: impl Into<String>, path: impl Into<String>, rule: &'static str) -> Want {
+    want_at("VALIDATION_ERROR", message, path, rule)
+}
+
+/// A create-family mistake only a validation rule names. Create checks its
+/// intent in its own handler, under the handler's rule IDs, and batch create
+/// checks each item there too; preview runs the contract's validation rules
+/// first, under their IDs.
+struct SchemaCase {
+    name: String,
+    params: CreateOrderParams,
+    create: Want,
+    preview: Want,
+}
+
+fn schema_create_cases() -> Vec<SchemaCase> {
+    use CreateSide::{Buy, Sell};
+    use CreateTimeInForce::{Fok, Ioc};
+    let mut cases = Vec::new();
+    let mut add = |name: &str, params: CreateOrderParams, create: Want, preview: Want| {
+        cases.push(SchemaCase {
+            name: name.to_owned(),
+            params,
+            create,
+            preview,
+        });
+    };
+
+    let message = "symbol_id must be non-zero when supplied";
+    let mut p = limit(Buy, None);
+    p.symbol_id = Some(0);
+    add(
+        "symbol_id 0",
+        p,
+        rule(message, "order.symbol_id", "required"),
+        rule(message, "order.symbol_id", "uint32.gt"),
+    );
+
+    let message = "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
+    let mut p = limit(Buy, None);
+    p.quantity = None;
+    add(
+        "no size",
+        p,
+        rule(message, "order.sizing", "required"),
+        rule(message, "order.sizing", "required"),
+    );
+
+    let message = "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders";
+    let debit =
+        || Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.max_quote_debit_scaled = debit();
+    add(
+        "max_quote_debit on a sell",
+        p,
+        rule(message, "order.max_quote_debit_scaled", "buy_only"),
+        rule(message, "order", "order_intent.max_quote_debit_eligibility"),
+    );
+    for (name, tif) in [
+        ("max_quote_debit on a GTC buy", None),
+        ("max_quote_debit on a FOK buy", Some(Fok)),
+    ] {
+        let mut p = limit(Buy, tif);
+        p.quantity = None;
+        p.max_quote_debit_scaled = debit();
+        add(
+            name,
+            p,
+            rule(message, "order.max_quote_debit_scaled", "ioc_only"),
+            rule(message, "order", "order_intent.max_quote_debit_eligibility"),
+        );
+    }
+
+    let message =
+        "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders";
+    let proceeds =
+        || Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    let mut p = limit(Buy, Some(Ioc));
+    p.quantity = None;
+    p.quote_proceeds_scaled = proceeds();
+    add(
+        "quote_proceeds on a buy",
+        p,
+        rule(message, "order.quote_proceeds_scaled", "sell_only"),
+        rule(message, "order", "order_intent.quote_proceeds_eligibility"),
+    );
+    let mut p = limit(Sell, None);
+    p.quantity = None;
+    p.quote_proceeds_scaled = proceeds();
+    add(
+        "quote_proceeds on a GTC sell",
+        p,
+        rule(message, "order.quote_proceeds_scaled", "ioc_only"),
+        rule(message, "order", "order_intent.quote_proceeds_eligibility"),
+    );
+
+    for (name, risk) in [
+        (
+            "oco without a stop leg",
+            AttachedRisk {
+                take_profit: Some(RiskLeg::market(px("110"))),
+                oco: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "oco without a take_profit",
+            AttachedRisk {
+                stop_loss: Some(RiskLeg::market(px("90"))),
+                oco: true,
+                ..Default::default()
+            },
+        ),
+    ] {
+        let mut p = limit(Buy, None);
+        p.attached_risk = Some(risk);
+        add(
+            name,
+            p,
+            rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
+            rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
+        );
+    }
+    cases
+}
+
+/// Every other mistake only a validation rule names, as calls on `client`.
+fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
+    let o = &client.orders;
+    let t = &client.triggers;
+    let mut cases: Vec<(String, Call<'a>, Want)> = Vec::new();
+    let mut add = |name: &str, call: Call<'a>, w: Want| cases.push((name.to_owned(), call, w));
+    let bad_oco = || AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("110"))),
+        oco: true,
+        ..Default::default()
+    };
+    let zero_new_qty = || {
+        Some(
+            Quantity::from_scaled(
+                0,
+                Some(8),
+                QuantityDomain::OrderBase,
+                Some(PAIR.into()),
+                Some(1),
+            )
+            .unwrap(),
+        )
+    };
+
+    // Modify.
+    add(
+        "modify without a patch",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_price = None;
+            done(o.modify(p).await)
+        }),
+        rule(
+            "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+            "",
+            "modify_order.patch_required",
+        ),
+    );
+    add(
+        "modify new_price 0",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_price = Some(px("0"));
+            done(o.modify(p).await)
+        }),
+        rule(
+            "new_price must be positive; leave it None to keep the order's price",
+            "new_price_ticks",
+            "int64.gt",
+        ),
+    );
+    add(
+        "modify new_qty 0",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_qty = zero_new_qty();
+            done(o.modify(p).await)
+        }),
+        rule(
+            "new_qty must be positive; leave it None to keep the order's quantity",
+            "new_qty_scaled",
+            "int64.gt",
+        ),
+    );
+    add(
+        "modify new_attached_risk oco shape",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_attached_risk = Some(bad_oco());
+            done(o.modify(p).await)
+        }),
+        rule(OCO_SHAPE, "new_attached_risk", OCO_RULE),
+    );
+    for (name, id, message, rule_id) in [
+        (
+            "modify request_id charset",
+            "bad id".to_owned(),
+            REQUEST_ID_CHARSET,
+            "string.pattern",
+        ),
+        (
+            "modify request_id length",
+            "r".repeat(65),
+            REQUEST_ID_LENGTH,
+            "string.max_len",
+        ),
+        // 33 two-byte characters: more than 64 bytes, but 33 characters,
+        // which the rule counts; the characters break the pattern.
+        (
+            "modify request_id of long characters",
+            "é".repeat(33),
+            REQUEST_ID_LENGTH,
+            "string.pattern",
+        ),
+    ] {
+        add(
+            name,
+            Box::pin(async move {
+                let mut p = modify(OrderKey::OrderId("9".into()));
+                p.request_id = Some(id);
+                done(o.modify(p).await)
+            }),
+            rule(message, "request_id", rule_id),
+        );
+    }
+
+    // Batch replace: the second item is the refused one.
+    let replace = |item: BatchReplaceItem| -> Call<'a> {
+        Box::pin(async move {
+            let items = vec![replace_item(OrderKey::OrderId("9".into())), item];
+            done(
+                o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                    .await,
+            )
+        })
+    };
+    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    item.new_price = None;
+    add(
+        "batch_replace item without a patch",
+        replace(item),
+        rule(
+            "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+            "items[1]",
+            "batch_replace_item.patch_required",
+        ),
+    );
+    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    item.new_price = Some(px("0"));
+    add(
+        "batch_replace item new_price 0",
+        replace(item),
+        rule(
+            "new_price must be positive; leave it None to keep the order's price",
+            "items[1].new_price_ticks",
+            "int64.gt",
+        ),
+    );
+    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    item.new_qty = zero_new_qty();
+    add(
+        "batch_replace item new_qty 0",
+        replace(item),
+        rule(
+            "new_qty must be positive; leave it None to keep the order's quantity",
+            "items[1].new_qty_scaled",
+            "int64.gt",
+        ),
+    );
+    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    item.new_attached_risk = Some(bad_oco());
+    add(
+        "batch_replace item oco shape",
+        replace(item),
+        rule(OCO_SHAPE, "items[1].new_attached_risk", OCO_RULE),
+    );
+    add(
+        "batch_replace request_id",
+        Box::pin(async move {
+            let items = vec![replace_item(OrderKey::OrderId("9".into()))];
+            done(
+                o.batch_replace(items, PAIR, SubAccountScope::Default, Some("bad id".into()))
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+
+    // Empty batches.
+    add(
+        "batch_create no items",
+        Box::pin(async move { done(o.batch_create(vec![], SubAccountScope::Default, None).await) }),
+        rule(
+            "batch_create requires at least one item",
+            "items",
+            "min_items",
+        ),
+    );
+    add(
+        "batch_cancel no items",
+        Box::pin(async move { done(o.batch_cancel(vec![], SubAccountScope::Default, None).await) }),
+        rule(
+            "batch_cancel requires at least one item",
+            "items",
+            "repeated.min_items",
+        ),
+    );
+    add(
+        "batch_replace no items",
+        Box::pin(async move {
+            done(
+                o.batch_replace(vec![], PAIR, SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+        rule(
+            "batch_replace requires at least one item",
+            "items",
+            "repeated.min_items",
+        ),
+    );
+    add(
+        "triggers.batch_cancel no ids",
+        Box::pin(async move { done(t.batch_cancel(vec![], SubAccountScope::Default, None).await) }),
+        rule(
+            "batch_cancel requires at least one trigger_id",
+            "trigger_ids",
+            "repeated.min_items",
+        ),
+    );
+
+    // Batch create's request ID, which its own envelope check refuses.
+    for (name, id, message) in [
+        (
+            "batch_create request_id charset",
+            "bad id".to_owned(),
+            REQUEST_ID_CHARSET,
+        ),
+        (
+            "batch_create request_id length",
+            "r".repeat(65),
+            REQUEST_ID_LENGTH,
+        ),
+    ] {
+        add(
+            name,
+            Box::pin(async move {
+                let items = vec![limit(CreateSide::Buy, None)];
+                done(
+                    o.batch_create(items, SubAccountScope::Default, Some(id))
+                        .await,
+                )
+            }),
+            rule(message, "request_id", "format"),
+        );
+    }
+
+    add(
+        "batch_cancel request_id",
+        Box::pin(async move {
+            let items = vec![BatchCancelItem {
+                key: OrderKey::OrderId("9".into()),
+                symbol_id: Some(1),
+            }];
+            done(
+                o.batch_cancel(items, SubAccountScope::Default, Some("r".repeat(65)))
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_LENGTH, "request_id", "string.max_len"),
+    );
+
+    // Cancel-all, whose request ID is sent exactly as given.
+    for (name, id, message, rule_id) in [
+        (
+            "cancel_all request_id empty",
+            String::new(),
+            REQUEST_ID_LENGTH,
+            "string.min_len",
+        ),
+        (
+            "cancel_all request_id padded",
+            " r-1 ".to_owned(),
+            REQUEST_ID_CHARSET,
+            "string.pattern",
+        ),
+        (
+            "cancel_all request_id length",
+            "r".repeat(65),
+            REQUEST_ID_LENGTH,
+            "string.max_len",
+        ),
+    ] {
+        add(
+            name,
+            Box::pin(async move {
+                done(
+                    o.cancel_all_with(CancelAllOpts {
+                        request_id: Some(id),
+                        ..Default::default()
+                    })
+                    .await,
+                )
+            }),
+            rule(message, "request_id", rule_id),
+        );
+    }
+    // The wire carries each market once: a zero's index is among the
+    // markets that reach the wire.
+    for (name, symbol_id, symbol_ids, path) in [
+        ("cancel_all symbol_ids [0]", None, vec![0], "symbol_ids[0]"),
+        (
+            "cancel_all symbol_ids [1, 1, 0]",
+            None,
+            vec![1, 1, 0],
+            "symbol_ids[1]",
+        ),
+        ("cancel_all symbol_id 0", Some(0), vec![], "symbol_ids[0]"),
+    ] {
+        add(
+            name,
+            Box::pin(async move {
+                done(
+                    o.cancel_all_with(CancelAllOpts {
+                        symbol_id,
+                        symbol_ids,
+                        ..Default::default()
+                    })
+                    .await,
+                )
+            }),
+            rule(
+                "orders.cancel_all symbol_ids must be positive",
+                path,
+                "uint32.gt",
+            ),
+        );
+    }
+    add(
+        "cancel_all_after request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_after_with(CancelAllAfterOpts {
+                    timeout_sec: 30,
+                    request_id: Some("bad id".into()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+
+    // Triggers.
+    let zero_trigger = rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt");
+    let same = |w: &Want| {
+        rule(
+            w.message.clone(),
+            w.violation.clone().unwrap().0,
+            w.violation.as_ref().unwrap().1,
+        )
+    };
+    add(
+        "triggers.cancel_by_id 0",
+        Box::pin(async move { done(t.cancel_by_id("1", SubAccountScope::Default).await) }),
+        same(&zero_trigger),
+    );
+    add(
+        "triggers.pause_by_id 0",
+        Box::pin(async move { done(t.pause_by_id("1", SubAccountScope::Default).await) }),
+        same(&zero_trigger),
+    );
+    add(
+        "triggers.resume_by_id 0",
+        Box::pin(async move { done(t.resume_by_id("1", None, SubAccountScope::Default).await) }),
+        same(&zero_trigger),
+    );
+    add(
+        "triggers.resume_with 0",
+        Box::pin(async move {
+            done(
+                t.resume_with(ResumeTriggerParams {
+                    trigger_id: "1".into(),
+                    subaccount_id: SubAccountScope::Default,
+                    symbol: None,
+                    symbol_id: Some(1),
+                })
+                .await,
+            )
+        }),
+        same(&zero_trigger),
+    );
+    add(
+        "triggers.modify 0",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            done(t.modify(p).await)
+        }),
+        same(&zero_trigger),
+    );
+    add(
+        "triggers.cancel_oco_by_id 0",
+        Box::pin(async move { done(t.cancel_oco_by_id("1", SubAccountScope::Default).await) }),
+        rule(
+            "order_list_id must be a non-zero ID, not 0",
+            "order_list_id",
+            "fixed64.gt",
+        ),
+    );
+    add(
+        "triggers.batch_cancel id 0",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(vec!["2".into(), "1".into()], SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+        rule(ZERO_TRIGGER_ID, "trigger_ids[1]", "fixed64.gt"),
+    );
+    add(
+        "triggers.batch_cancel duplicate id",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(vec!["2".into(), "2".into()], SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+        rule(
+            "duplicate trigger_id \"2\" in batch_cancel",
+            "trigger_ids",
+            "repeated.unique",
+        ),
+    );
+    add(
+        "triggers.batch_cancel request_id",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(
+                    vec!["2".into()],
+                    SubAccountScope::Default,
+                    Some("bad id".into()),
+                )
+                .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "triggers.cancel_all request_id empty",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    request_id: Some(String::new()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        rule(REQUEST_ID_LENGTH, "request_id", "string.min_len"),
+    );
+    add(
+        "triggers.cancel_all symbol_ids [0]",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    symbol_ids: vec![0],
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        rule(
+            "triggers.cancel_all symbol_ids must be positive",
+            "symbol_ids[0]",
+            "uint32.gt",
+        ),
+    );
+    cases
+}
+
+/// A mistake only a validation rule names is refused before sending as the
+/// server answers it: `ERROR_CODE_VALIDATION_ERROR` with the one violation
+/// the server gives, the same message, no answer, never retryable and never
+/// an unknown outcome. Nothing is sent.
+#[tokio::test]
+async fn a_mistake_only_a_validation_rule_names_is_refused_as_the_server_answers_it() {
+    let (client, seen, _http) = client().await;
+    let mut failures = Vec::new();
+    for case in schema_create_cases() {
+        let item = in_item(&case.create, 0);
+        for (path, result, want) in [
+            (
+                "create",
+                done(client.orders.create(case.params.clone()).await),
+                &case.create,
+            ),
+            (
+                "preview",
+                done(client.orders.preview(preview(&case.params)).await),
+                &case.preview,
+            ),
+            (
+                "batch_create",
+                done(
+                    client
+                        .orders
+                        .batch_create(vec![case.params.clone()], SubAccountScope::Default, None)
+                        .await,
+                ),
+                &item,
+            ),
+        ] {
+            if let Some(why) = mismatch(result, want) {
+                failures.push(format!("{path} {}: {why}", case.name));
+            }
+        }
+    }
+    for (name, call, want) in schema_other_cases(&client) {
+        if let Some(why) = mismatch(call.await, &want) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{} case(s) differ:\n{}\nsent: {sent:?}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// Refusals the server answers with no `ERROR_CODE_VALIDATION_ERROR` stay
+/// uncoded [`Error::Validation`], with nothing sent: a trigger read's
+/// (the read service answers a refused field with no order code), a zero
+/// display quantity (the server reads 0 as a plain order), and an order
+/// read's key.
+#[tokio::test]
+async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
+    let (client, seen, _http) = client().await;
+    let o = &client.orders;
+    let t = &client.triggers;
+    let mut display = limit(CreateSide::Buy, None);
+    display.display_quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
+    let calls: Vec<(&str, Call<'_>)> = vec![
+        (
+            "triggers.get_by_id 0",
+            Box::pin(async move { done(t.get_by_id("1", SubAccountScope::Default).await) }),
+        ),
+        (
+            "triggers.list_events_by_id 0",
+            Box::pin(async move { done(t.list_events_by_id("1", Default::default()).await) }),
+        ),
+        (
+            "triggers.list_with limit 1001",
+            Box::pin(async move {
+                done(
+                    t.list_with(ListTriggersOpts {
+                        limit: Some(1001),
+                        ..Default::default()
+                    })
+                    .await,
+                )
+            }),
+        ),
+        (
+            "orders.get order_id 0",
+            Box::pin(async move {
+                done(
+                    o.get(OrderKey::OrderId("1".into()), SubAccountScope::Default)
+                        .await,
+                )
+            }),
+        ),
+        (
+            "display_quantity 0",
+            Box::pin(async move { done(o.create(display).await) }),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, call) in calls {
+        match call.await {
+            Err(Error::Validation(_)) => {}
+            other => failures.push(format!("{name}: {other:?}")),
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{failures:#?}\nsent: {sent:?}"
     );
 }

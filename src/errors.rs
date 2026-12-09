@@ -1846,6 +1846,31 @@ impl Error {
         Self::Validation(msg.into())
     }
 
+    /// An order or trigger request refused before sending for a mistake that
+    /// only a validation rule of the contract names: [`Error::Api`] with
+    /// `ERROR_CODE_VALIDATION_ERROR`, the code the server answers for it, and
+    /// the one violation the server gives, `field_path` (empty when the rule
+    /// is the request's own) and `rule_id`. It has no answer, and is never
+    /// retryable and never an unknown outcome.
+    pub(crate) fn rule_refusal(
+        field_path: impl Into<String>,
+        rule_id: &str,
+        message: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        Self::Api {
+            code: "ERROR_CODE_VALIDATION_ERROR".to_owned(),
+            metadata: Vec::new(),
+            violations: vec![OrderFieldViolation {
+                field_path: field_path.into(),
+                rule_id: rule_id.to_owned(),
+                message: message.clone(),
+            }],
+            message,
+            answer: None,
+        }
+    }
+
     pub fn transport(msg: impl Into<String>) -> Self {
         Self::Transport {
             message: msg.into(),

@@ -10,7 +10,7 @@ use crate::codecs::decode::{
     trigger_mutation_from_modify, trigger_mutation_from_pause, trigger_mutation_from_resume,
     triggers_list_from_proto,
 };
-use crate::codecs::scalars::id_to_u64;
+use crate::codecs::scalars::{id_to_u64, id_to_u64_or};
 use crate::connect::triggers::v1::TriggersServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
@@ -139,6 +139,38 @@ fn field_refusal(code: &str, message: impl Into<String>) -> Error {
         violations: Vec::new(),
         answer: None,
     }
+}
+
+/// A trigger or OCO field refused before sending, as [`Error::Api`] with the
+/// contract's code and the one violation the server gives the same mistake:
+/// its field path and rule ID.
+fn field_rule_refusal(
+    code: &str,
+    field_path: &str,
+    rule_id: &str,
+    message: impl Into<String>,
+) -> Error {
+    let message = message.into();
+    Error::Api {
+        code: code.to_owned(),
+        metadata: Vec::new(),
+        violations: vec![crate::models::OrderFieldViolation {
+            field_path: field_path.to_owned(),
+            rule_id: rule_id.to_owned(),
+            message: message.clone(),
+        }],
+        message,
+        answer: None,
+    }
+}
+
+/// The ID a trigger write names, at `field_path` of its request: one that
+/// decodes to 0 breaks the contract's `fixed64.gt` rule there and is refused
+/// with `ERROR_CODE_VALIDATION_ERROR` and that violation.
+fn write_trigger_id(raw: &str, label: &str, field_path: &str) -> Result<u64> {
+    id_to_u64_or(raw, label, |message| {
+        Error::rule_refusal(field_path, "fixed64.gt", message)
+    })
 }
 
 /// A basis-point cap or distance: outside 1 to 10000 (0 clears when
@@ -718,6 +750,9 @@ impl TriggersService {
                     trigger_price_source: trigger_price_source.into(),
                     ..Default::default()
                 };
+                // A refused maximum names its field, under the server's rule
+                // for the side.
+                const LIMIT_PATH: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
                 match (params.side, params.limit_price.as_ref()) {
                     (CreateSide::Buy, Some(max_price)) => {
                         max_price.compatible_with(Some(&params.symbol))?;
@@ -725,28 +760,35 @@ impl TriggersService {
                         // The wire reads 0 as no maximum price, which a buy
                         // requires.
                         if ticks <= 0 {
-                            return Err(field_refusal(
-                                if ticks == 0 {
-                                    codes::TRIGGER_BUY_REQUIRES_LIMIT
-                                } else {
-                                    codes::BAD_PRICE
-                                },
-                                "a buy trailing_stop limit_price (its maximum price) must be positive",
-                            ));
+                            let message = "a buy trailing_stop limit_price (its maximum price) must be positive";
+                            return Err(if ticks == 0 {
+                                field_rule_refusal(
+                                    codes::TRIGGER_BUY_REQUIRES_LIMIT,
+                                    LIMIT_PATH,
+                                    "buy_required",
+                                    message,
+                                )
+                            } else {
+                                field_refusal(codes::BAD_PRICE, message)
+                            });
                         }
                         trailing.limit_price_ticks = ticks;
                     }
                     (CreateSide::Buy, None) => {
-                        return Err(field_refusal(
+                        return Err(field_rule_refusal(
                             codes::TRIGGER_BUY_REQUIRES_LIMIT,
+                            LIMIT_PATH,
+                            "buy_required",
                             "a buy trailing_stop requires limit_price: the maximum price its child pays",
                         ));
                     }
                     // "A trailing stop that sells must have a MARKET child
                     // order."
                     (CreateSide::Sell, Some(_)) => {
-                        return Err(field_refusal(
+                        return Err(field_rule_refusal(
                             codes::TRAILING_CHILD_NOT_MARKET,
+                            LIMIT_PATH,
+                            "sell_unset",
                             "limit_price is only valid for a buy trailing_stop (its maximum price)",
                         ));
                     }
@@ -1306,7 +1348,9 @@ impl TriggersService {
         request_id: Option<String>,
     ) -> Result<BatchCancelTriggersRequest> {
         if trigger_ids.is_empty() {
-            return Err(Error::validation(
+            return Err(Error::rule_refusal(
+                "trigger_ids",
+                "repeated.min_items",
                 "batch_cancel requires at least one trigger_id",
             ));
         }
@@ -1320,17 +1364,14 @@ impl TriggersService {
             ));
         }
         let mut ids = Vec::with_capacity(trigger_ids.len());
-        for raw in trigger_ids {
-            let id = id_to_u64(raw, "trigger_id")?;
-            if id == 0 {
-                return Err(Error::validation(
-                    "trigger_id must be a non-zero trigger ID",
-                ));
-            }
+        for (index, raw) in trigger_ids.iter().enumerate() {
+            let id = write_trigger_id(raw, "trigger_id", &format!("trigger_ids[{index}]"))?;
             if ids.contains(&id) {
-                return Err(Error::validation(format!(
-                    "duplicate trigger_id {raw:?} in batch_cancel"
-                )));
+                return Err(Error::rule_refusal(
+                    "trigger_ids",
+                    "repeated.unique",
+                    format!("duplicate trigger_id {raw:?} in batch_cancel"),
+                ));
             }
             ids.push(id);
         }
@@ -1377,7 +1418,7 @@ impl TriggersService {
             // A caller's request ID is sent exactly as given, or refused:
             // never trimmed or replaced, so a retry replays the same key.
             request_id: match opts.request_id {
-                Some(id) => super::correlation_id::exact_request_id(&id)?,
+                Some(id) => super::correlation_id::exact_write_request_id(&id)?,
                 None => {
                     super::orders::OrdersService::coalesce_request_id(None, "cancel-all-triggers")?
                 }
@@ -1409,7 +1450,7 @@ impl TriggersService {
             ));
         }
         let mut req = ModifyTriggerRequest {
-            trigger_id: id_to_u64(&params.trigger_id, "trigger_id")?,
+            trigger_id: write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id")?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             symbol_id: self
                 .ctx
@@ -1607,7 +1648,7 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
         self.cancel_scoped(CancelTriggerRequest {
-            trigger_id: id_to_u64(trigger_id, "trigger_id")?,
+            trigger_id: write_trigger_id(trigger_id, "trigger_id", "trigger_id")?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         })
@@ -1675,10 +1716,7 @@ impl TriggersService {
         order_list_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<CancelOcoResult> {
-        let order_list_id = id_to_u64(order_list_id, "order_list_id")?;
-        if order_list_id == 0 {
-            return Err(Error::validation("order_list_id must be a non-zero OCO ID"));
-        }
+        let order_list_id = write_trigger_id(order_list_id, "order_list_id", "order_list_id")?;
         self.cancel_oco_scoped(CancelOcoRequest {
             order_list_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
@@ -1807,7 +1845,7 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
         self.pause_scoped(PauseTriggerRequest {
-            trigger_id: id_to_u64(trigger_id, "trigger_id")?,
+            trigger_id: write_trigger_id(trigger_id, "trigger_id", "trigger_id")?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         })
@@ -1886,7 +1924,7 @@ impl TriggersService {
             self.ctx.wait_for_catalogs().await?;
         }
         self.resume_scoped(ResumeTriggerRequest {
-            trigger_id: id_to_u64(&params.trigger_id, "trigger_id")?,
+            trigger_id: write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id")?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             symbol_id: self
                 .ctx
@@ -2443,7 +2481,12 @@ mod tests {
         params.side = CreateSide::Buy;
         let err = client.triggers.encode_create_params(&params).unwrap_err();
         assert!(
-            is_coded(&err, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"),
+            is_coded_at(
+                &err,
+                "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+                TRAILING_LIMIT,
+                "buy_required"
+            ),
             "{err:?}"
         );
         assert!(err.to_string().contains("requires limit_price"), "{err}");
@@ -2452,7 +2495,12 @@ mod tests {
         params.limit_price = Some(crate::Price::from_ticks(0, None).unwrap());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
         assert!(
-            is_coded(&err, "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"),
+            is_coded_at(
+                &err,
+                "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT",
+                TRAILING_LIMIT,
+                "buy_required"
+            ),
             "{err:?}"
         );
         assert!(err.to_string().contains("must be positive"), "{err}");
@@ -2467,7 +2515,12 @@ mod tests {
         let err = client.triggers.encode_create_params(&params).unwrap_err();
         // "A trailing stop that sells must have a MARKET child order."
         assert!(
-            is_coded(&err, "ERROR_CODE_TRAILING_CHILD_NOT_MARKET"),
+            is_coded_at(
+                &err,
+                "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+                TRAILING_LIMIT,
+                "sell_unset"
+            ),
             "{err:?}"
         );
         assert!(
@@ -3244,7 +3297,11 @@ mod tests {
             }) => {
                 assert_eq!(got, code, "{label}: {message}");
                 assert!(message.contains(mention), "{label}: {message}");
-                assert!(violations.is_empty(), "{label}: {violations:?}");
+                // Only a trailing stop's maximum names its field here.
+                assert!(
+                    violations.iter().all(|v| v.field_path == TRAILING_LIMIT),
+                    "{label}: {violations:?}"
+                );
             }
             other => panic!("{label}: expected {code}, got {other:?}"),
         }
@@ -3258,6 +3315,19 @@ mod tests {
             && !err.is_retryable()
             && !err.mutation_outcome_unknown()
     }
+
+    /// [`is_coded`], with the one violation `path` / `rule`.
+    fn is_coded_at(err: &Error, code: &str, path: &str, rule: &str) -> bool {
+        matches!(err, Error::Api { code: got, violations, answer: None, .. }
+            if got == code
+                && violations.len() == 1
+                && violations[0].field_path == path
+                && violations[0].rule_id == rule)
+            && !err.is_retryable()
+            && !err.mutation_outcome_unknown()
+    }
+
+    const TRAILING_LIMIT: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
 
     /// The TWAP limits are the contract's: the generated field docs state the
     /// same bounds, so a contract change that regenerates them breaks this.
@@ -4688,7 +4758,31 @@ mod tests {
             assert!(matches!(err, Error::Validation(_)), "{want}: {err:?}");
             assert!(err.to_string().contains(want), "{want}: {err}");
         };
-        refused(Vec::new(), None, "at least one trigger_id");
+        // A mistake only a validation rule names: VALIDATION_ERROR with the
+        // server's violation.
+        let ruled =
+            |ids: Vec<String>, request_id: Option<&str>, want: &str, path: &str, rule: &str| {
+                let err = client
+                    .triggers
+                    .encode_batch_cancel(
+                        &ids,
+                        SubAccountScope::Default,
+                        request_id.map(str::to_owned),
+                    )
+                    .unwrap_err();
+                assert!(
+                    is_coded_at(&err, "ERROR_CODE_VALIDATION_ERROR", path, rule),
+                    "{want}: {err:?}"
+                );
+                assert!(err.to_string().contains(want), "{want}: {err}");
+            };
+        ruled(
+            Vec::new(),
+            None,
+            "at least one trigger_id",
+            "trigger_ids",
+            "repeated.min_items",
+        );
         let fifty_one: Vec<String> = (1..=51).map(|n| format_id(n * 1000)).collect();
         let err = client
             .triggers
@@ -4708,14 +4802,22 @@ mod tests {
         assert!(is_coded(&err, "ERROR_CODE_INVALID_ARGUMENT"), "{err:?}");
         assert!(err.to_string().contains("non-zero ID, not 0"), "{err}");
         // The same trigger twice.
-        refused(
+        ruled(
             vec![format_id(40), format_id(40)],
             None,
             "duplicate trigger_id",
+            "trigger_ids",
+            "repeated.unique",
         );
         // Another spelling of a trigger: a leading `1` is a base58 zero.
         refused(vec![format!("1{}", format_id(40))], None, "canonical form");
-        refused(vec!["1".into()], None, "non-zero ID");
+        ruled(
+            vec![format_id(40), "1".into()],
+            None,
+            "non-zero ID",
+            "trigger_ids[1]",
+            "fixed64.gt",
+        );
         // A decimal-looking ID is not base58.
         refused(
             vec!["40".into(), "0".into()],
@@ -4723,11 +4825,19 @@ mod tests {
             "trigger_id must be a base58 ID",
         );
         refused(vec!["not an id".into()], None, "trigger_id");
-        refused(vec![format_id(42)], Some("has space"), "request_id");
-        refused(
+        ruled(
+            vec![format_id(42)],
+            Some("has space"),
+            "request_id",
+            "request_id",
+            "string.pattern",
+        );
+        ruled(
             vec![format_id(42)],
             Some("r".repeat(65).as_str()),
             "request_id",
+            "request_id",
+            "string.max_len",
         );
     }
 
@@ -4827,12 +4937,22 @@ mod tests {
             },
             "symbols[1] must not be blank",
         );
-        refused(
+        let ruled = |opts: CancelAllTriggersOpts, want: &str, path: &str, rule: &str| {
+            let err = client.triggers.encode_cancel_all(opts).unwrap_err();
+            assert!(
+                is_coded_at(&err, "ERROR_CODE_VALIDATION_ERROR", path, rule),
+                "{want}: {err:?}"
+            );
+            assert!(err.to_string().contains(want), "{want}: {err}");
+        };
+        ruled(
             CancelAllTriggersOpts {
                 symbol_ids: vec![0],
                 ..Default::default()
             },
             "symbol_ids must be positive",
+            "symbol_ids[0]",
+            "uint32.gt",
         );
         let coded = |opts: CancelAllTriggersOpts, code: &str, want: &str| {
             let err = client.triggers.encode_cancel_all(opts).unwrap_err();
@@ -4857,28 +4977,30 @@ mod tests {
         );
         // A supplied request ID is never trimmed or replaced: a blank or
         // padded one is refused.
-        for id in ["", "   ", " retry-1 "] {
-            refused(
+        for (id, rule) in [
+            ("", "string.min_len"),
+            ("   ", "string.pattern"),
+            (" retry-1 ", "string.pattern"),
+            ("has space", "string.pattern"),
+        ] {
+            ruled(
                 CancelAllTriggersOpts {
                     request_id: Some(id.into()),
                     ..Default::default()
                 },
                 "request_id",
+                "request_id",
+                rule,
             );
         }
-        refused(
-            CancelAllTriggersOpts {
-                request_id: Some("has space".into()),
-                ..Default::default()
-            },
-            "request_id",
-        );
-        refused(
+        ruled(
             CancelAllTriggersOpts {
                 request_id: Some("r".repeat(65)),
                 ..Default::default()
             },
             "request_id",
+            "request_id",
+            "string.max_len",
         );
     }
 }

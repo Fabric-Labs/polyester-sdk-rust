@@ -874,7 +874,9 @@ impl Manager {
     ///
     /// Empty means all symbols. Duplicates are ignored. At most 100 positive IDs
     /// are accepted: more are refused as [`Error::Api`] with
-    /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, and a name the catalog does not
+    /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, an ID of 0 with
+    /// `ERROR_CODE_VALIDATION_ERROR` and the violation `symbol_ids[i]` (rule
+    /// `uint32.gt`), `i` its index among the IDs sent, and a name the catalog does not
     /// list with `ERROR_CODE_UNKNOWN_SYMBOL` once the loaded catalog lists
     /// pairs (uncoded before), the contract's codes for the same mistakes.
     /// `symbol`, `symbols`, and `symbol_ids` are mutually exclusive once any
@@ -903,9 +905,17 @@ impl Manager {
         if !raw_ids.is_empty() {
             for id in raw_ids {
                 if *id == 0 {
-                    return Err(Error::validation(format!(
-                        "{label} symbol_ids must be positive"
-                    )));
+                    // The contract's `uint32.gt` rule on each ID, named at
+                    // the zero's index among the IDs sent, each sent once.
+                    let index = resolved
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len();
+                    return Err(Error::rule_refusal(
+                        format!("symbol_ids[{index}]"),
+                        "uint32.gt",
+                        format!("{label} symbol_ids must be positive"),
+                    ));
                 }
                 resolved.push(*id);
             }

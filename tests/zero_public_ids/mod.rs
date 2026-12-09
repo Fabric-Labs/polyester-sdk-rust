@@ -1,7 +1,9 @@
 //! A public ID that decodes to 0 names nothing: `"1"` is the base58 form of
-//! 0, and leading `1`s add nothing. Every call that takes one refuses it with
-//! `Error::Validation` and sends no request. (`"0"` is no base58 ID at all;
-//! see `public_id_strings`.)
+//! 0, and leading `1`s add nothing. Every call that takes one refuses it and
+//! sends no request: a read with `Error::Validation`; an order write, which
+//! the ID names, with `ERROR_CODE_INVALID_ORDER_ID`; a trigger write with
+//! `ERROR_CODE_VALIDATION_ERROR`, the contract's `fixed64.gt` rule. (`"0"` is
+//! no base58 ID at all; see `public_id_strings`.)
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{
@@ -15,12 +17,33 @@ const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 const ZERO_IDS: [&str; 3] = ["1", "11", "111"];
 
 fn assert_refused<T: std::fmt::Debug>(call: &str, id: &str, result: polyester::Result<T>) {
-    match result {
-        Err(Error::Validation(message)) => assert!(
+    let want = match call {
+        "orders.cancel_with" => Some("ERROR_CODE_INVALID_ORDER_ID"),
+        "triggers.cancel_by_id"
+        | "triggers.pause_by_id"
+        | "triggers.resume_with"
+        | "triggers.modify"
+        | "triggers.cancel_oco_by_id" => Some("ERROR_CODE_VALIDATION_ERROR"),
+        _ => None,
+    };
+    match (want, result) {
+        (None, Err(Error::Validation(message))) => assert!(
             message.contains("non-zero"),
             "{call}({id:?}): unexpected message {message}"
         ),
-        other => panic!("{call}({id:?}): want Error::Validation, got {other:?}"),
+        (
+            Some(want),
+            Err(Error::Api {
+                code,
+                message,
+                answer: None,
+                ..
+            }),
+        ) if code == want => assert!(
+            message.contains("non-zero"),
+            "{call}({id:?}): unexpected message {message}"
+        ),
+        (want, other) => panic!("{call}({id:?}): want {want:?}, got {other:?}"),
     }
 }
 

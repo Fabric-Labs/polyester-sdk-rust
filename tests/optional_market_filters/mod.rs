@@ -295,7 +295,13 @@ async fn triggers_cancel_all_sends_a_supplied_request_id_as_given() {
             })
             .await
             .expect_err("refused");
-        assert!(matches!(err, Error::Validation(_)), "{request_id:?}: {err}");
+        assert!(
+            matches!(&err, Error::Api { code, violations, .. }
+                if code == "ERROR_CODE_VALIDATION_ERROR"
+                    && violations.len() == 1
+                    && violations[0].field_path == "request_id"),
+            "{request_id:?}: {err:?}"
+        );
         assert!(
             err.to_string().contains("request_id"),
             "{request_id:?}: {err}"
