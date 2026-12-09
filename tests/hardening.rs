@@ -967,7 +967,7 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
     let callback_fired = Arc::new(AtomicBool::new(false));
     let callback_flag = callback_fired.clone();
     subscription.set_on_error(move |error| {
-        assert!(matches!(error, Error::QueueOverflow(_)));
+        assert!(matches!(error, Error::QueueOverflow { .. }));
         callback_flag.store(true, Ordering::SeqCst);
     });
 
@@ -976,7 +976,7 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
-        matches!(subscription.err(), Some(Error::QueueOverflow(_))),
+        matches!(subscription.err(), Some(Error::QueueOverflow { .. })),
         "unexpected terminal state: err={:?}, active={}, connects={}",
         subscription.err(),
         active.load(Ordering::SeqCst),
@@ -990,7 +990,10 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
             break;
         }
     }
-    assert!(matches!(subscription.err(), Some(Error::QueueOverflow(_))));
+    assert!(matches!(
+        subscription.err(),
+        Some(Error::QueueOverflow { .. })
+    ));
     assert!(callback_fired.load(Ordering::SeqCst));
     wait_until(
         || active.load(Ordering::SeqCst) == 0,
@@ -1067,7 +1070,7 @@ async fn managed_orderbook_overflow_terminates_receiver_callback_task_and_socket
     let callback_fired = Arc::new(AtomicBool::new(false));
     let callback_flag = callback_fired.clone();
     subscription.set_on_error(move |error| {
-        assert!(matches!(error, Error::QueueOverflow(_)));
+        assert!(matches!(error, Error::QueueOverflow { .. }));
         callback_flag.store(true, Ordering::SeqCst);
     });
 
@@ -1076,7 +1079,7 @@ async fn managed_orderbook_overflow_terminates_receiver_callback_task_and_socket
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
-        matches!(subscription.err(), Some(Error::QueueOverflow(_))),
+        matches!(subscription.err(), Some(Error::QueueOverflow { .. })),
         "unexpected terminal state: err={:?}, active={}, connects={}",
         subscription.err(),
         active.load(Ordering::SeqCst),
@@ -2602,12 +2605,9 @@ async fn l2_snapshot_then_stream_reconnect_snapshot_fail_sets_err_and_not_ready(
     sts.start().await.expect("initial start");
     assert!(sts.is_ready());
     fail_after_ready.store(true, Ordering::SeqCst);
-    // Wait for disconnect → reconnect → failing snapshot (with one retry) → fail-closed.
-    wait_until(
-        || sts.err().is_some() && !sts.is_ready(),
-        Duration::from_secs(5),
-    )
-    .await;
+    // Wait for disconnect → reconnect → failing snapshot, then its one retry
+    // after at least 200 ms → fail-closed.
+    wait_until(|| sts.is_disposed(), Duration::from_secs(5)).await;
     assert!(sts.err().is_some());
     assert!(!sts.is_ready());
     assert!(
@@ -7914,7 +7914,7 @@ async fn orderbook_setup_overflow_keeps_typed_error() {
     let rt = RealtimeClient::new(url, "", None, None);
     let result = rt.subscribe_raw(PUBLIC_CHANNEL).await;
     assert!(
-        matches!(result, Err(polyester::Error::QueueOverflow(_))),
+        matches!(result, Err(polyester::Error::QueueOverflow { .. })),
         "setup overflow lost its type"
     );
     tokio::time::timeout(Duration::from_secs(10), task)

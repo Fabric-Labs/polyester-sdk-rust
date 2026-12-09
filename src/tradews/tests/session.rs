@@ -1740,7 +1740,7 @@ async fn a_full_event_queue_stops_the_session() {
     })
     .await
     .expect("stopped");
-    assert!(matches!(session.err(), Some(Error::QueueOverflow(_))));
+    assert!(matches!(session.err(), Some(Error::QueueOverflow { .. })));
     // Queued events stay readable, then the stream ends.
     while session.recv().await.is_some() {}
     assert_eq!(

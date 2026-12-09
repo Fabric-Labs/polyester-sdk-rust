@@ -640,7 +640,7 @@ impl Client {
                 match outcome {
                     Ok(()) => break,
                     Err(_) if *stop_rx.borrow() => break,
-                    Err(err) if matches!(err, Error::QueueOverflow(_)) => {
+                    Err(err) if matches!(err, Error::QueueOverflow { .. }) => {
                         record_subscription_error(&error_task, err.clone());
                         if let Some(ready) = ready.take() {
                             let _ = ready.send(Err(err));
@@ -1808,7 +1808,7 @@ mod tests {
         assert!(closed.load(Ordering::SeqCst));
         assert!(matches!(
             last_error.lock().unwrap().as_ref(),
-            Some(Error::QueueOverflow(_))
+            Some(Error::QueueOverflow { .. })
         ));
         assert_eq!(rx.try_recv().unwrap(), 1);
         assert!(rx.try_recv().is_err());
@@ -1820,7 +1820,7 @@ mod tests {
         assert!(try_send_direct(&tx, 1, "full").unwrap());
         assert!(matches!(
             try_send_direct(&tx, 2, "full"),
-            Err(Error::QueueOverflow(_))
+            Err(Error::QueueOverflow { .. })
         ));
         assert_eq!(rx.try_recv().unwrap(), 1);
         assert!(rx.try_recv().is_err());

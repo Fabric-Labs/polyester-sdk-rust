@@ -3862,7 +3862,15 @@ Managed order books, market overviews and other snapshot-then-stream
 consumers keep their state across a recovered resume, and load a fresh
 snapshot after a gap. When one subscribes again and the upgrade or connect
 token is refused with `Retry-After`, it waits that delay when it is longer than
-the backoff, up to a day.
+the backoff, up to a day. When that snapshot's fetch fails, it is fetched
+again after the longer of its backoff and the `Retry-After` the failure asked
+for, up to 30 s: after a gap, once, after at least 200 ms; on
+`request_refresh`, up to three attempts, after at least 50 ms, then 100 ms. A
+failure asking for more than 30 s ends the stream at once with that failure,
+its `retry_after()` intact. A recovery buffer that fills while such a retry
+waits ends the stream with an `Error::QueueOverflow` whose `cause` is that
+failure: `answer()` and `retry_after()` report it, and `is_retryable()` is
+false for the overflow, as the stream is closed.
 
 ### Order stream
 

@@ -496,8 +496,23 @@ pub enum Error {
     TradeSession(crate::tradews::TradeError),
     /// Realtime subscription queue was full; the subscription fails instead of
     /// silently dropping updates.
-    #[error("{0}")]
-    QueueOverflow(String),
+    ///
+    /// `cause` is the failure the subscription was waiting to recover from
+    /// when its buffer filled, if any: a snapshot refresh's refusal whose
+    /// `Retry-After` it was waiting for before its retry. It is the error's
+    /// [`std::error::Error::source`], the message ends with it, and
+    /// [`Error::answer`] and [`Error::retry_after`] report it. The overflow
+    /// itself is never retryable, whatever its cause: the subscription is
+    /// closed, so create it again.
+    #[error(
+        "{message}{}",
+        .cause.as_ref().map(|cause| format!(": {cause}")).unwrap_or_default()
+    )]
+    QueueOverflow {
+        message: String,
+        #[source]
+        cause: Option<Box<Error>>,
+    },
     /// Realtime setup did not complete within its deadline: the server kept the
     /// connection alive, or stayed silent, without confirming the subscription.
     #[error("realtime setup of {channel:?} did not complete within {deadline:?}")]
@@ -1818,7 +1833,10 @@ impl Error {
             // redact.
             Self::MarketStream(err) => Self::MarketStream(err),
             Self::TradeSession(err) => Self::TradeSession(err.redacted()),
-            Self::QueueOverflow(message) => Self::QueueOverflow(text(message)),
+            Self::QueueOverflow { message, cause } => Self::QueueOverflow {
+                message: text(message),
+                cause: cause.map(|cause| Box::new(cause.redacted())),
+            },
             Self::RealtimeSetupTimeout { channel, deadline } => {
                 Self::RealtimeSetupTimeout { channel, deadline }
             }
@@ -1906,7 +1924,19 @@ impl Error {
     }
 
     pub fn queue_overflow(msg: impl Into<String>) -> Self {
-        Self::QueueOverflow(msg.into())
+        Self::QueueOverflow {
+            message: msg.into(),
+            cause: None,
+        }
+    }
+
+    /// [`Error::QueueOverflow`] of a subscription whose buffer filled while
+    /// it waited to recover from `cause`, if any.
+    pub(crate) fn queue_overflow_after(msg: impl Into<String>, cause: Option<Error>) -> Self {
+        Self::QueueOverflow {
+            message: msg.into(),
+            cause: cause.map(Box::new),
+        }
     }
 
     /// Whether retrying may succeed after backoff.
@@ -2075,6 +2105,10 @@ impl Error {
             | Self::Realtime { answer, .. }
             | Self::RedirectRefused { answer, .. } => answer.as_deref(),
             Self::UserOperationOutcomeUnknown { source, .. } => source.answer(),
+            // The refusal the overflowed subscription waited on.
+            Self::QueueOverflow {
+                cause: Some(cause), ..
+            } => cause.answer(),
             Self::TradeSession(crate::tradews::TradeError::Upgrade { answer, .. }) => {
                 answer.as_deref()
             }
@@ -2101,6 +2135,9 @@ impl Error {
                 answer.as_deref().and_then(|answer| answer.retry_after)
             }
             Self::TradeSession(trade) => trade.retry_after().map(|d| d.as_secs_f64()),
+            Self::QueueOverflow {
+                cause: Some(cause), ..
+            } => cause.retry_after(),
             _ => self.answer().and_then(|answer| answer.retry_after),
         }
     }
