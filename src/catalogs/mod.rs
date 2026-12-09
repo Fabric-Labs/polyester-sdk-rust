@@ -895,7 +895,10 @@ impl Manager {
     ///
     /// Empty means all symbols. Duplicates are ignored. At most 100 positive IDs
     /// are accepted: more are refused as [`Error::Api`] with
-    /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE`, and a name the catalog does not
+    /// `ERROR_CODE_CANCEL_SCOPE_TOO_LARGE` and the violation `symbol_ids` (rule
+    /// `repeated.max_items`), then an ID of 0 with
+    /// `ERROR_CODE_VALIDATION_ERROR` and the violation `symbol_ids[i]` (rule
+    /// `uint32.gt`), `i` its index among the IDs sent, and a name the catalog does not
     /// list with `ERROR_CODE_UNKNOWN_SYMBOL` once the loaded catalog lists
     /// pairs (uncoded before), the contract's codes for the same mistakes.
     /// `symbol`, `symbols`, and `symbol_ids` are mutually exclusive once any
@@ -922,14 +925,7 @@ impl Manager {
 
         let mut resolved = Vec::new();
         if !raw_ids.is_empty() {
-            for id in raw_ids {
-                if *id == 0 {
-                    return Err(Error::validation(format!(
-                        "{label} symbol_ids must be positive"
-                    )));
-                }
-                resolved.push(*id);
-            }
+            resolved.extend_from_slice(raw_ids);
         } else if let Some(symbol) = normalized_symbol {
             resolved.push(self.require_order_symbol_id(&symbol)?);
         } else {
@@ -945,10 +941,29 @@ impl Manager {
                 unique.push(id);
             }
         }
+        // The scope's size has its own code, which answers before a zero ID.
         if unique.len() > MAX_CANCEL_ALL_SYMBOL_IDS {
-            return Err(order_refusal(
-                CANCEL_SCOPE_TOO_LARGE,
-                format!("{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids"),
+            // The server's violation: `symbol_ids`, rule `repeated.max_items`.
+            let message = format!("{label} accepts at most {MAX_CANCEL_ALL_SYMBOL_IDS} symbol_ids");
+            return Err(Error::Api {
+                code: CANCEL_SCOPE_TOO_LARGE.to_owned(),
+                metadata: Vec::new(),
+                violations: vec![crate::models::OrderFieldViolation {
+                    field_path: "symbol_ids".to_owned(),
+                    rule_id: "repeated.max_items".to_owned(),
+                    message: message.clone(),
+                }],
+                message,
+                answer: None,
+            });
+        }
+        // The contract's `uint32.gt` rule on each ID, named at the zero's
+        // index among the IDs sent, each sent once.
+        if let Some(index) = unique.iter().position(|id| *id == 0) {
+            return Err(Error::rule_refusal(
+                format!("symbol_ids[{index}]"),
+                "uint32.gt",
+                format!("{label} symbol_ids must be positive"),
             ));
         }
         Ok(unique)

@@ -108,16 +108,29 @@ pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDE
 /// and no violation. Only a new order is checked for the prefix: a modify or
 /// replace may keep a trigger's order's own name, and a lookup names that
 /// order by it.
+/// Orders check the two steps apart ([`new_order_client_order_id_format`],
+/// [`refuse_reserved_prefix`]); the trading WebSocket's tests compare against
+/// both together.
+#[cfg(test)]
 pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<Option<String>> {
+    let id = new_order_client_order_id_format(value)?;
+    if let Some(id) = id.as_deref() {
+        refuse_reserved_prefix(id)?;
+    }
+    Ok(id)
+}
+
+/// A new order's client order ID: `optional_new_order_client_order_id`'s first check, the ID's length and
+/// characters, alone: the server checks the reserved prefix elsewhere.
+pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Option<String>> {
     let Some(id) = trimmed_if_any(value) else {
         return Ok(None);
     };
     check_order_client_order_id(id, "client_order_id", Some("order.client_order_id"))?;
-    refuse_reserved_prefix(id)?;
     Ok(Some(id.to_owned()))
 }
 
-/// [`optional_new_order_client_order_id`]'s rule without allocating, for the
+/// `optional_new_order_client_order_id`'s rule without allocating, for the
 /// trade session's create and batch create: a bad ID is an
 /// [`Error::Validation`] there, and a `trg:` one the same [`Error::Api`].
 pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
@@ -128,7 +141,9 @@ pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&st
     Ok(id)
 }
 
-fn refuse_reserved_prefix(id: &str) -> Result<()> {
+/// Refuse a new order's client order ID that starts with
+/// [`TRIGGER_CLIENT_ORDER_ID_PREFIX`].
+pub(crate) fn refuse_reserved_prefix(id: &str) -> Result<()> {
     if id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX) {
         return Err(Error::Api {
             message: format!(
@@ -198,16 +213,102 @@ pub(crate) fn client_style_id<'a>(value: &'a str, field: &str) -> Result<&'a str
     Ok(trimmed)
 }
 
-/// Trim and validate an optional request id. Blank/whitespace becomes `None`.
-pub(crate) fn optional_request_id(value: Option<&str>) -> Result<Option<String>> {
-    let Some(raw) = value else {
+/// The rule an order or trigger write's request ID is refused under, as the
+/// server names it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RequestIdRule {
+    /// The contract's string rules, which request validation answers:
+    /// `string.min_len` or `string.max_len`, both counted in characters,
+    /// then `string.pattern`.
+    Contract,
+    /// Batch create's own check of its request ID, which answers `format`.
+    Format,
+}
+
+/// Validate an order or trigger write's request ID as given. One that breaks
+/// its rule is refused as the server answers it: `ERROR_CODE_VALIDATION_ERROR`
+/// and the violation `request_id` under `rule`, with the same message as
+/// [`exact_request_id`].
+fn check_write_request_id(value: &str, rule: RequestIdRule) -> Result<()> {
+    let Some(message) = correlation_id_problem(value, "request_id", REQUEST_ID_MAX_LEN) else {
+        return Ok(());
+    };
+    let rule_id = match rule {
+        RequestIdRule::Format => "format",
+        RequestIdRule::Contract => string_rule(value, REQUEST_ID_MAX_LEN),
+    };
+    Err(Error::rule_refusal("request_id", rule_id, message))
+}
+
+/// The contract's string rule an identifier that breaks its rule fails
+/// first, as request validation checks it: `string.min_len`, then
+/// `string.max_len`, both counted in characters, then `string.pattern`.
+fn string_rule(value: &str, max_len: usize) -> &'static str {
+    match value.chars().count() {
+        0 => "string.min_len",
+        n if n > max_len => "string.max_len",
+        _ => "string.pattern",
+    }
+}
+
+/// The client order ID a modify, cancel, batch cancel or batch replace names
+/// an order by, trimmed. One that is blank, too long or has a character
+/// outside the rule names no order: it is refused as [`Error::Api`] with
+/// [`INVALID_CLIENT_ORDER_ID`], the contract's code for it, and the violation
+/// the server gives on that path, `field_path` under the contract's string
+/// rule ([`string_rule`]). A blank one takes `blank`'s field path and rule
+/// instead when the request has no length rule on the field. The messages
+/// are [`require_client_style_id`]'s.
+pub(crate) fn order_key_client_order_id(
+    value: &str,
+    field_path: &str,
+    blank: Option<(&str, &str)>,
+) -> Result<String> {
+    let trimmed = value.trim();
+    let message = if trimmed.is_empty() {
+        "client_order_id is required and must remain stable across retries".to_owned()
+    } else {
+        match correlation_id_problem(trimmed, "client_order_id", CLIENT_ORDER_ID_MAX_LEN) {
+            Some(message) => message,
+            None => return Ok(trimmed.to_owned()),
+        }
+    };
+    let (path, rule_id) = match blank {
+        Some(violation) if trimmed.is_empty() => violation,
+        _ => (field_path, string_rule(trimmed, CLIENT_ORDER_ID_MAX_LEN)),
+    };
+    Err(Error::Api {
+        code: INVALID_CLIENT_ORDER_ID.to_owned(),
+        metadata: Vec::new(),
+        violations: vec![crate::models::OrderFieldViolation {
+            field_path: path.to_owned(),
+            rule_id: rule_id.to_owned(),
+            message: message.clone(),
+        }],
+        message,
+        answer: None,
+    })
+}
+
+/// [`exact_request_id`] for an order or trigger write: a request ID that
+/// breaks its rule is refused with `ERROR_CODE_VALIDATION_ERROR` and the
+/// violation the contract's rules give it.
+pub(crate) fn exact_write_request_id(value: &str) -> Result<String> {
+    check_write_request_id(value, RequestIdRule::Contract)?;
+    Ok(value.to_owned())
+}
+
+/// Trim and validate an order or trigger write's optional request ID.
+/// Blank/whitespace becomes `None`; one that breaks its rule is refused with
+/// `ERROR_CODE_VALIDATION_ERROR` and the violation `request_id` under `rule`.
+pub(crate) fn optional_write_request_id(
+    value: Option<&str>,
+    rule: RequestIdRule,
+) -> Result<Option<String>> {
+    let Some(trimmed) = trimmed_if_any(value) else {
         return Ok(None);
     };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    validate_correlation_id(trimmed, "request_id", REQUEST_ID_MAX_LEN)?;
+    check_write_request_id(trimmed, rule)?;
     Ok(Some(trimmed.to_owned()))
 }
 
@@ -266,12 +367,16 @@ mod tests {
     #[test]
     fn optional_request_id_allows_up_to_64() {
         let max = "r".repeat(REQUEST_ID_MAX_LEN);
-        assert_eq!(
-            optional_request_id(Some(&max)).unwrap().as_deref(),
-            Some(max.as_str())
-        );
-        let too_long = "r".repeat(REQUEST_ID_MAX_LEN + 1);
-        assert!(optional_request_id(Some(&too_long)).is_err());
+        for rule in [RequestIdRule::Contract, RequestIdRule::Format] {
+            assert_eq!(
+                optional_write_request_id(Some(&max), rule)
+                    .unwrap()
+                    .as_deref(),
+                Some(max.as_str())
+            );
+            let too_long = "r".repeat(REQUEST_ID_MAX_LEN + 1);
+            assert!(optional_write_request_id(Some(&too_long), rule).is_err());
+        }
     }
 
     /// A client OCO ID follows the client order ID rule and keeps its error

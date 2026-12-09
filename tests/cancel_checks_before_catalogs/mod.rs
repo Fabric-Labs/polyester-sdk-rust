@@ -136,11 +136,15 @@ async fn check(catalogs: &'static str) {
         let (http, cancels) = server(catalogs).await;
         let c = client(&http);
         let side = label.contains(" side ");
+        let request_id = label.contains(" request ID");
         match tokio::time::timeout(Duration::from_secs(2), call(c)).await {
-            Ok(Some(Error::Validation(_))) if !side => {}
+            Ok(Some(Error::Validation(_))) if !side && !request_id => {}
             Ok(Some(Error::Api {
                 code, answer: None, ..
             })) if side && code == "ERROR_CODE_INVALID_SIDE" => {}
+            Ok(Some(Error::Api {
+                code, answer: None, ..
+            })) if request_id && code == "ERROR_CODE_VALIDATION_ERROR" => {}
             Ok(other) => failures.push(format!("{label}: got {other:?}")),
             Err(_) => failures.push(format!("{label}: the call waited")),
         }

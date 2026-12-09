@@ -9,6 +9,7 @@ pub(crate) mod correlation_id;
 mod daily_claims;
 mod deposit_withdraw;
 mod dust;
+mod held_rule;
 mod limits;
 mod market_data;
 mod orders;

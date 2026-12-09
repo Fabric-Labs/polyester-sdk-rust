@@ -80,12 +80,28 @@ fn replace_item(new_price: Option<Price>, new_qty: Option<Quantity>) -> BatchRep
     }
 }
 
+/// A zero `field` breaks the contract's `int64.gt` rule on it:
+/// `ERROR_CODE_VALIDATION_ERROR` with that violation, never retryable.
 fn assert_refused(err: Error, field: &str) {
-    match err {
-        Error::Validation(message) => assert!(
-            message.contains(&format!("{field} must be positive")),
-            "{message}"
-        ),
+    match &err {
+        Error::Api {
+            code,
+            message,
+            violations,
+            answer: None,
+            ..
+        } if code == "ERROR_CODE_VALIDATION_ERROR" => {
+            assert!(
+                message.contains(&format!("{field} must be positive")),
+                "{message}"
+            );
+            assert!(
+                matches!(violations.as_slice(), [v]
+                    if v.field_path.contains(field) && v.rule_id == "int64.gt"),
+                "{field}: {violations:?}"
+            );
+            assert!(!err.is_retryable() && !err.mutation_outcome_unknown());
+        }
         other => panic!("{field}: {other:?}"),
     }
 }
