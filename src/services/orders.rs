@@ -929,10 +929,9 @@ impl OrdersService {
                 continue;
             }
             if !seen.insert(id.clone()) {
-                return Err(at_batch_item(
-                    Error::validation(format!("duplicate client_order_id {id:?} in batch_create")),
-                    index,
-                ));
+                return Err(Error::validation(format!(
+                    "duplicate client_order_id {id:?} in batch_create"
+                )));
             }
         }
         Ok(())
@@ -2544,8 +2543,7 @@ impl OrdersService {
             let ncid = optional_client_order_id(
                 item.new_client_order_id.as_deref(),
                 "new_client_order_id",
-            )
-            .map_err(|err| at_batch_item(err, index));
+            );
             if let Some(ncid) = held.note(rank(6), ncid)?.flatten() {
                 proto.new_client_order_id = ncid;
             }

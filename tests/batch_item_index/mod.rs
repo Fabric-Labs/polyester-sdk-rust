@@ -2,7 +2,8 @@
 //! it refuses before its message, `items[i]: `, with its error and code
 //! unchanged; one that names a field names the item in the field's path
 //! (`items[i].`) and keeps its message. Nothing is sent. The cases the
-//! create, cancel and order key suites don't already cover.
+//! create, cancel and order key suites don't already cover, and the
+//! refusals that keep their message, as the Go SDK's do.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{
@@ -103,12 +104,14 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
         )
         .await
         .map(drop);
+    // The Go SDK sends a reused client order ID, so it has no such refusal
+    // to name the item in: the message is kept.
     check(
-        "batch_create duplicate client order ID, named on its second item",
+        "batch_create duplicate client order ID keeps its message",
         mismatch(
             result,
             None,
-            "items[2]: duplicate client_order_id \"c1\" in batch_create",
+            "duplicate client_order_id \"c1\" in batch_create",
         ),
     );
 
@@ -161,12 +164,13 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
     );
     let mut new_id = replace_item("A");
     new_id.new_client_order_id = Some("a b".into());
+    // The Go SDK names this refusal's field, so it keeps its message.
     check(
-        "batch_replace new_client_order_id",
+        "batch_replace new_client_order_id keeps its message",
         mismatch(
             replace(new_id).await,
             Some("ERROR_CODE_INVALID_CLIENT_ORDER_ID"),
-            "items[1]: new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
+            "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
         ),
     );
 

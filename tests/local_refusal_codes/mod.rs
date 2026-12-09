@@ -837,10 +837,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want(
-            "INVALID_CLIENT_ORDER_ID",
-            format!("items[0]: new_{CID_CHARSET}"),
-        ),
+        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_CHARSET}")),
     );
     add(
         "cancel by client order ID",
