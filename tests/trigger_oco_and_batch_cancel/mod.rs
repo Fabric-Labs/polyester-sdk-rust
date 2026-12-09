@@ -527,7 +527,17 @@ async fn batch_cancel_refuses_invalid_batches_before_sending() {
                 .batch_cancel(ids, SubAccountScope::Default, None)
                 .await
                 .expect_err("refused");
-            assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
+            // An empty or repeated list breaks the contract's rule on
+            // `trigger_ids`; an ID that does not decode is the SDK's own.
+            let rule = want.starts_with("at least") || want.starts_with("duplicate");
+            assert!(
+                if rule {
+                    matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_VALIDATION_ERROR")
+                } else {
+                    matches!(err, Error::Validation(_))
+                },
+                "{wire:?}: {err:?}"
+            );
             assert!(err.to_string().contains(want), "{wire:?}: {err}");
         }
         assert_eq!(s.sent(), 0, "{wire:?}: a refused batch must send nothing");
@@ -648,7 +658,15 @@ async fn cancel_all_refuses_invalid_filters_before_sending() {
                 .cancel_all(opts)
                 .await
                 .expect_err("refused");
-            assert!(matches!(err, Error::Validation(_)), "{wire:?}: {err}");
+            // A request ID breaks the contract's rule on `request_id`.
+            assert!(
+                if want == "request_id" {
+                    matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_VALIDATION_ERROR")
+                } else {
+                    matches!(err, Error::Validation(_))
+                },
+                "{wire:?}: {err:?}"
+            );
             assert!(err.to_string().contains(want), "{wire:?}: {err}");
         }
         // More than 100 markets: the contract's code for it.

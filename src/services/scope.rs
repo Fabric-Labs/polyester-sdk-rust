@@ -1,5 +1,6 @@
 use super::ServiceContext;
-use crate::codecs::scalars::parse_account_id;
+use super::held_rule::HeldRule;
+use crate::codecs::scalars::{id_to_u64_or, parse_account_id};
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
 
@@ -12,6 +13,70 @@ pub fn explicit_subaccount(id: u64) -> Result<u64> {
         ));
     }
     Ok(id)
+}
+
+/// [`resolve_subaccount`] for an orders or triggers write, whose
+/// sub-account the server authorizes after the request's schema and before
+/// its handler's checks. One that decodes to 0, given or configured, names
+/// none: its refusal, the same as [`resolve_subaccount`]'s, is held in
+/// `held` at that place, and `None` is returned. Any other refusal, such as a
+/// configured default that is no public ID, is returned at once.
+pub(super) fn resolve_write_subaccount(
+    ctx: &ServiceContext,
+    sub_account: SubAccountScope,
+    held: &mut HeldRule,
+) -> Result<Option<u64>> {
+    let default = match sub_account {
+        SubAccountScope::Default => ctx.default_sub_account_id.as_deref(),
+        _ => None,
+    };
+    let mut zero = None;
+    let resolved = match (sub_account, default) {
+        (SubAccountScope::Id(0), _) => Err(Error::validation(
+            "subaccount_id must be a non-zero ID, not 0",
+        ))
+        .inspect_err(|err| zero = Some(err.clone())),
+        (SubAccountScope::Default, Some(raw)) => id_to_u64_or(raw, "subaccount_id", |message| {
+            let err = Error::validation(message);
+            zero = Some(err.clone());
+            err
+        })
+        .map(Some),
+        _ => resolve_subaccount(ctx, sub_account),
+    };
+    match zero {
+        Some(err) => {
+            held.hold_account(err);
+            Ok(None)
+        }
+        None => resolved,
+    }
+}
+
+/// The sub-account a withdraw or internal transfer sends for `sub_account`,
+/// 0 for the main account, or the refusal its API makes in its handler: one
+/// that decodes to 0, given or configured, is refused as
+/// [`resolve_subaccount`] refuses it, with no code; a configured default
+/// that is no public ID is refused with `malformed_code`, naming no field.
+pub(super) fn resolve_handler_subaccount(
+    ctx: &ServiceContext,
+    sub_account: SubAccountScope,
+    malformed_code: &str,
+) -> Result<u64> {
+    match (sub_account, ctx.default_sub_account_id.as_deref()) {
+        (SubAccountScope::Default, Some(raw)) => {
+            let mut zero = false;
+            id_to_u64_or(raw, "subaccount_id", |message| {
+                zero = true;
+                Error::validation(message)
+            })
+            .map_err(|err| match err {
+                Error::Validation(message) if !zero => Error::code_refusal(malformed_code, message),
+                err => err,
+            })
+        }
+        _ => Ok(resolve_subaccount(ctx, sub_account)?.unwrap_or(0)),
+    }
 }
 
 /// The sub-account ID a call sends for `sub_account`: `None` for the main

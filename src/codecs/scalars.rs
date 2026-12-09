@@ -330,11 +330,19 @@ const BASE58_ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghij
 /// On the wire 0 is unset and names nothing, so `"1"` (`format_id(0)`) or
 /// `"11"` would send a request for an ID the caller did not mean.
 pub fn id_to_u64(value: &str, label: &str) -> Result<u64> {
+    id_to_u64_or(value, label, Error::validation)
+}
+
+/// [`id_to_u64`], with an ID that decodes to 0 refused by `zero`, given the
+/// same message. Every other refusal is [`id_to_u64`]'s.
+pub(crate) fn id_to_u64_or(
+    value: &str,
+    label: &str,
+    zero: impl FnOnce(String) -> Error,
+) -> Result<u64> {
     let id = parse_id(value, label)?;
     if id == 0 {
-        return Err(Error::validation(format!(
-            "{label} must be a non-zero ID, not 0"
-        )));
+        return Err(zero(format!("{label} must be a non-zero ID, not 0")));
     }
     if format_id(id) != value {
         return Err(Error::validation(format!(

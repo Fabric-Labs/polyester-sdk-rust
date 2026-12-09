@@ -8,7 +8,7 @@
 //! surface a stalled one within its deadline, and keep spot trading
 //! independent of the funding (deposit/withdraw) config.
 
-use super::hardening_support::RefusedPort;
+use super::hardening_support::{PROMPT, RefusedPort, STALL, prompt, wait_until};
 use buffa::Message as _;
 use polyester::models::{CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce};
 use polyester::proto::chain::zipper::v1::{
@@ -327,21 +327,21 @@ async fn spot_read_dropped_once_recovers() {
     assert_eq!(api.count(SPOT), 2);
 }
 
+/// The funding read stalls for as long as its hour-long timeout: spot
+/// readiness that waited for it would not come for an hour. It comes while
+/// the funding read is still in flight.
 #[tokio::test]
 async fn persistent_funding_stall_leaves_spot_trading_ready() {
     let api = Api::spawn(stall(FUNDING)).await;
-    let started = Instant::now();
-    let client = Client::new(api.config(Duration::from_millis(500))).expect("client");
-    tokio::time::timeout(Duration::from_secs(5), client.wait_for_catalogs())
+    let client = Client::new(api.config(STALL)).expect("client");
+    prompt("spot readiness", client.wait_for_catalogs())
         .await
-        .expect("wait ended")
         .expect("spot catalogs ready");
-    assert!(
-        started.elapsed() < Duration::from_millis(450),
-        "spot readiness waited {:?} for the funding config",
-        started.elapsed()
-    );
     assert_spot_order_reaches_server(&client, &api).await;
+    // The one funding read is sent, and still unanswered.
+    wait_until(|| api.count(FUNDING) == 1, PROMPT).await;
+    assert_eq!(client.catalogs.ledger_id_for_asset("USDT"), None);
+    assert_eq!(api.count(FUNDING), 1, "the funding read was retried");
 }
 
 #[tokio::test]
@@ -372,23 +372,21 @@ fn catalog_load(err: &Error) -> &polyester::CatalogLoadFailure {
     }
 }
 
+/// Each read of a stalled funding config ends by its own timeout and is
+/// tried again on a new connection, up to the startup's attempts. The catalog
+/// deadline is an hour, so the attempts alone end it, however slow the
+/// runner; `persistent_funding_stall_ends_at_the_catalog_deadline` shows the
+/// deadline ending a read.
 #[tokio::test]
-async fn persistent_funding_stall_fails_within_the_deadline() {
+async fn persistent_funding_stall_fails_after_its_attempts() {
     let api = Api::spawn(stall(FUNDING)).await;
     let mut config = api.config(Duration::from_millis(500));
-    config.catalog_timeout = Some(Duration::from_millis(1500));
-    let started = Instant::now();
+    config.catalog_timeout = Some(STALL);
     let client = Client::new(config).expect("client");
     client.wait_for_catalogs().await.expect("spot catalogs");
-    let err = client
-        .wait_for_funding_catalog()
+    let err = prompt("the funding wait", client.wait_for_funding_catalog())
         .await
         .expect_err("the funding config stalls");
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "the stall surfaced after {:?}",
-        started.elapsed()
-    );
     let failure = catalog_load(&err);
     assert_eq!(
         (failure.catalog, failure.operation, failure.failure),
@@ -398,7 +396,7 @@ async fn persistent_funding_stall_fails_within_the_deadline() {
             "timeout"
         )
     );
-    assert!(failure.attempts >= 2, "{failure:?}");
+    assert_eq!(failure.attempts, 3, "{failure:?}");
     assert_eq!(failure.attempts as usize, api.count(FUNDING));
     // The spot read and each funding read had a connection of their own.
     assert!(
@@ -427,17 +425,20 @@ async fn persistent_funding_stall_fails_within_the_deadline() {
     assert_spot_order_reaches_server(&client, &api).await;
 }
 
+/// A spot read stalled past the 1.5 s catalog deadline ends at it: the read's
+/// own timeout is an hour, so only the deadline ends it in time.
 #[tokio::test]
 async fn persistent_spot_stall_fails_closed_within_the_deadline() {
     let api = Api::spawn(stall(SPOT)).await;
-    let mut config = api.config(Duration::from_millis(500));
+    let mut config = api.config(STALL);
     config.catalog_timeout = Some(Duration::from_millis(1500));
-    let started = Instant::now();
     let client = Client::new(config).expect("client");
-    let err = client.wait_for_catalogs().await.expect_err("spot stalls");
-    assert!(started.elapsed() < Duration::from_secs(2));
+    let err = prompt("the spot wait", client.wait_for_catalogs())
+        .await
+        .expect_err("spot stalls");
     let failure = catalog_load(&err);
     assert_eq!((failure.catalog, failure.failure), ("spot", "timeout"));
+    assert_eq!(failure.attempts, 1, "{failure:?}");
     let refused = client
         .orders
         .create(limit_buy())
@@ -450,6 +451,26 @@ async fn persistent_spot_stall_fails_closed_within_the_deadline() {
         .wait_for_funding_catalog()
         .await
         .expect("the funding config loaded on its own");
+}
+
+/// A funding read stalled past the 1.5 s catalog deadline ends at it: the
+/// read's own timeout is an hour, so only the deadline ends it in time.
+#[tokio::test]
+async fn persistent_funding_stall_ends_at_the_catalog_deadline() {
+    let api = Api::spawn(stall(FUNDING)).await;
+    let mut config = api.config(STALL);
+    config.catalog_timeout = Some(Duration::from_millis(1500));
+    let client = Client::new(config).expect("client");
+    let err = prompt("the funding wait", client.wait_for_funding_catalog())
+        .await
+        .expect_err("the funding config stalls");
+    let failure = catalog_load(&err);
+    assert_eq!(
+        (failure.catalog, failure.failure, failure.attempts),
+        ("funding", "timeout", 1),
+        "{failure:?}"
+    );
+    assert_spot_order_reaches_server(&client, &api).await;
 }
 
 #[tokio::test]
@@ -563,11 +584,16 @@ async fn funding_state_client(pending: bool) -> (Client, Api) {
 async fn the_supply_stream_sends_nothing_without_the_funding_config() {
     for pending in [true, false] {
         let (client, _api) = funding_state_client(pending).await;
-        let outcome = tokio::time::timeout(
-            Duration::from_millis(300),
-            client.zipper.subscribe_zipped_asset_supply(true),
-        )
-        .await;
+        // A pending config holds the stream for its minute-long deadline:
+        // 300 ms without an answer shows it waits. A failed one is refused at
+        // once, but a loaded runner may take longer to say so.
+        let wait = if pending {
+            Duration::from_millis(300)
+        } else {
+            PROMPT
+        };
+        let outcome =
+            tokio::time::timeout(wait, client.zipper.subscribe_zipped_asset_supply(true)).await;
         match outcome {
             Err(_) => assert!(pending, "the failed config made the stream wait"),
             Ok(result) => {

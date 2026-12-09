@@ -430,7 +430,7 @@ field of its params:
 
 | `SubAccountScope` | Account the call acts on |
 | --- | --- |
-| `SubAccountScope::Default` (also `SubAccountScope::default()`) | `Config::default_sub_account_id`, or the main account when it is `None`; a set default that is no base58 ID, empty or blank included, is refused with `Error::Validation` |
+| `SubAccountScope::Default` (also `SubAccountScope::default()`) | `Config::default_sub_account_id`, or the main account when it is `None`; a set default that is no base58 ID, empty or blank included, is refused with `Error::Validation` (on a wallet withdraw, an internal transfer or a batch leg, `ERROR_CODE_INVALID_SUBACCOUNT_ID`, as the API refuses it) |
 | `SubAccountScope::Main` | always the main account, whatever default is set |
 | `SubAccountScope::Id(id)`, or `id.into()` | that sub-account; 0 is refused with `Error::Validation` before sending |
 
@@ -647,9 +647,16 @@ matches. Only create again with that id if reconciliation shows the first
 attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. On an `orders` call another one fails locally as `Error::Api` with code
-`ERROR_CODE_INVALID_CLIENT_ORDER_ID`: a new order's with the violation
-`order.client_order_id` (rule `format`), a key's or a `new_client_order_id`
-with none, its message naming the field. The API reserves the prefix `trg:` (lowercase, as written) for the orders
+`ERROR_CODE_INVALID_CLIENT_ORDER_ID`, its message naming the field: a new
+order's with the violation `order.client_order_id` (rule `format`), or
+`items[i].client_order_id` in a batch create; a cancel's, modify's, batch
+cancel's or batch replace's key, blank included, with the violation the server
+gives on that path (`client_order_id` or `items[i].client_order_id`, rule
+`string.min_len`, `string.max_len` or `string.pattern`; a blank cancel key
+names no order, which the request's own `cancel_order.key_required` rule
+refuses first, with no field path); a
+`new_client_order_id` or an `orders.get` key with none. An order ID key that is
+0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
 WebSocket, with a client order ID that starts with it fails locally as
 `Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
@@ -807,7 +814,12 @@ unfilled rest is canceled first (fills before stand) and the order ends
 Standalone trailing stops take either side. A SELL trailing stop tracks the
 highest price and fires a market-IOC child; it takes no `limit_price`. A BUY
 trailing stop tracks the lowest price and requires `limit_price`: its maximum
-price, the most its child pays per unit, fixed at create. Attached
+price, the most its child pays per unit, fixed at create. The SDK refuses a
+mistake with it before sending, as an `Error::Api` with the violation
+`trigger.strategy.trailing_stop.limit_price_ticks`: a SELL one with a
+`limit_price`, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` (rule `sell_unset`); a BUY
+one without one or with zero, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` (rule
+`buy_required`). Attached
 trailing-stop risk takes the side opposite the parent. Trigger reads project
 `trigger_type`, `side` and `parent_order_id`. A standalone BUY trailing stop
 reads as an IOC limit child (`order_type` `limit`, `time_in_force` `ioc`) with
@@ -2744,7 +2756,94 @@ Order refusals name the request fields to fix: `Error::violations()` lists the
 `orders.v1.ErrorDetail` violations (`field_path`, `rule_id`, `message`) with
 ConnectRPC field paths, such as `order.base_qty_scaled` for an off-step
 quantity or `order.limit_gtc.price_ticks` for an off-tick price. Branch on the
-code, then on `rule_id`.
+code, then on `field_path`. `rule_id` is advisory: the server names some
+mistakes with one rule on create and batch create (its handler's, such as
+`required` or `positive`) and another on preview, modify and the other calls
+(the contract's validation rule, such as `uint32.gt` or `int64.gt`).
+
+An order or trigger request the SDK refuses before sending reads like the
+server's refusal of the same mistake, and nothing is sent. A mistake a
+specific code names carries that code; a mistake only a validation rule names
+(`symbol_id` 0, no size, a quote size on an order it does not fit, an attached
+OCO's shape, a modify or batch replace item with nothing to change, a zero
+`new_price` or `new_qty`, an empty batch, a `request_id` that breaks its rule,
+a zero market or trigger ID) carries `ERROR_CODE_VALIDATION_ERROR` and the
+server's violation for it. A batch create item's violation is named under the
+item, `items[i].` followed by the field.
+
+A request with several mistakes is refused for the one the server answers
+first, with that mistake's own code. The server runs request validation
+before its handler and takes the code of the first violation only:
+validation checks a message's own rules, then its oneofs, then its fields in
+declaration order, item by item. It then authorizes the sub-account, and its
+handler checks the rest in its own order. So a create checks the
+`symbol_id`, the size, the client order ID, the execution, the limit price,
+the peg and the attached risk in that order; a batch answers too many items,
+then a batch replace's items naming the same order twice, then its request
+ID, then its items. A sub-account of 0 answers after a mistake of the
+schema and before one only the handler refuses, such as a market the
+catalog does not list; on a create it answers first, and on a cancel-all
+after the markets are resolved. A trigger create checks its shape first: a
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. A preview's order can differ from a
+create's, because the API checks a preview against its own request
+validation first. A mistake that cannot be put on the wire, such as a label
+or an ID that does not decode, keeps its own code and ranks where its field
+does.
+
+A request validation refusal over ConnectRPC (`buf.validate.Violations`)
+that also carries a service's error detail with a code reads with that code,
+in every service: `ERROR_CODE_VALIDATION_ERROR` or a mapped code such as
+`ERROR_CODE_INVALID_SIDE` from orders and triggers,
+`ERROR_CODE_INVALID_REQUEST` from withdraw and internal transfers.
+`Error::violations()` lists the service detail's violations when it lists
+any, else the request validation's. Without a service code it reads as
+before, with the ConnectRPC code and no violations.
+
+Withdraw and internal transfer calls refuse mistakes before sending under
+the same rules, with their services' codes, as an `Error::Api` with no
+answer:
+
+- A mistake of the request's schema: `ERROR_CODE_INVALID_REQUEST`, with the
+  field and rule the API answers, as a withdraw payload's empty
+  `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a missing
+  `payload_signature` (`payload_signature` / `bytes.min_len`), a transfer
+  without a destination (`destination` / `required`), a destination ID of 0
+  (`destination_account_id` / `fixed64.gt`), a smart account address
+  alone that is empty or over 128 characters
+  (`destination_smart_account_address` / `string.min_len` or
+  `string.max_len`), an asset ID of 0, an empty batch (`legs` /
+  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that is not a
+  0x-prefixed 20-byte hex address (`signer_wallet` / `string.pattern`). A
+  batch leg's field is named under its index: `legs[0].asset_id`.
+- A mistake the API's handler refuses, naming no field: an amount of 0
+  (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of
+  0, or a wallet withdraw to funding that names one
+  (`ERROR_CODE_INVALID_DESTINATION_CHAIN`); an external withdraw's empty address
+  (`ERROR_CODE_INVALID_DESTINATION_ADDRESS`); a configured default
+  sub-account that is no public ID (`ERROR_CODE_INVALID_SUBACCOUNT_ID`); a
+  transfer destination ID that is no public ID, or a smart account address
+  alone of only spaces (`ERROR_CODE_INVALID_DESTINATION`); a blank
+  idempotency key, abandon keys included, a batch of more than 500 legs or a
+  withdraw nonce of 0 (`ERROR_CODE_INVALID_REQUEST`). A blank or empty
+  address beside a destination ID is dropped. A batch leg's handler mistake
+  (its sub-account, amount or destination ID) is refused before sending with
+  the code the API puts on the leg: the API itself answers a `refused` batch
+  for it, which uses up the idempotency key.
+- `Error::Validation`: a mistake the API never sees, such as an unknown
+  wallet withdraw action label, an amount that cannot be put on the wire,
+  two transfer destinations, a sub-account of 0 (the wire can't tell it from
+  none), a restored prepared withdraw's signature that is not 64 bytes, or a
+  batch leg passed to `get_batch_by_key` or `abandon_batch_matching`, which
+  only send its fingerprint.
+
+A request with several mistakes is refused for the first the API meets: the
+schema's in field order (a withdraw's payload before its signature; a
+batch's legs before its key), a mistake that cannot be put on the wire
+ranking where its field does, then the handler's in its order (a wallet
+withdraw's sub-account, then its destination chain, amount and nonce, then
+an external withdraw's address; a transfer's sub-account, blank key, amount
+and destination; a batch's blank key, its number of legs, every leg's
+sub-account, then each leg's amount and destination).
 
 A cancel of an order that has already ended, a repeat of the cancel that ended
 it included, is refused with `ERROR_CODE_ORDER_ALREADY_TERMINAL`

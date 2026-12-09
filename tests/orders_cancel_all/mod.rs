@@ -234,7 +234,15 @@ async fn cancel_all_refuses_blank_filters_before_sending() {
                 .await
                 .unwrap_or_else(|_| panic!("{label}: waited for the catalogs"))
                 .expect_err("refused");
-                assert!(matches!(err, Error::Validation(_)), "{label}: {err}");
+                // A request ID breaks the contract's rule on `request_id`.
+                assert!(
+                    if want.starts_with("request_id") {
+                        matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_VALIDATION_ERROR")
+                    } else {
+                        matches!(err, Error::Validation(_))
+                    },
+                    "{label}: {err:?}"
+                );
                 assert!(err.to_string().contains(want), "{label}: {err}");
                 assert_eq!(s.sent(), 0, "{label}: a refused cancel must send nothing");
             }

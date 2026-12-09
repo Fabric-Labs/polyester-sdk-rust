@@ -232,18 +232,26 @@ pub fn orders_unit_from_proto(msg: &ProtoUnit) -> Result<OrdersUnit> {
 }
 
 /// Decode a private order stream `Unavailable` frame.
+///
+/// Only an `ORDER_UNAVAILABLE` report names orders. Every other reason,
+/// including one this SDK does not know, covers the whole view, so its
+/// `order_ids` are empty whatever IDs the frame carries.
 pub fn orders_stale_from_proto(msg: &ProtoUnavailable) -> OrdersStale {
+    let reason = msg.reason.as_known();
     OrdersStale {
         stale: true,
-        reason: match msg.reason.as_known() {
+        reason: match reason {
             Some(UnavailableReason::UNAVAILABLE_REASON_UNSPECIFIED) => String::new(),
             _ => lowercase_enum_label(msg.reason),
         },
-        order_ids: msg
-            .order_ids
-            .iter()
-            .map(|id| format_uint64_id(*id))
-            .collect(),
+        order_ids: if reason == Some(UnavailableReason::ORDER_UNAVAILABLE) {
+            msg.order_ids
+                .iter()
+                .map(|id| format_uint64_id(*id))
+                .collect()
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -409,6 +417,38 @@ mod tests {
                     reason: want_reason.into(),
                     order_ids: want_ids,
                 }
+            );
+        }
+    }
+
+    #[test]
+    fn orders_stale_names_orders_only_for_order_unavailable() {
+        // Every other reason covers the whole view, whatever IDs the frame carries.
+        let whole_view = [
+            (UnavailableReason::UNAVAILABLE_REASON_UNSPECIFIED.into(), ""),
+            (UnavailableReason::VIEW_BEHIND.into(), "view_behind"),
+            (UnavailableReason::NOT_READY.into(), "not_ready"),
+            (UnavailableReason::FAILOVER.into(), "failover"),
+            (
+                UnavailableReason::BOUNDARY_UNAVAILABLE.into(),
+                "boundary_unavailable",
+            ),
+            (buffa::EnumValue::from(999_999), "UNKNOWN(999999)"),
+        ];
+        for (reason, want_reason) in whole_view {
+            let stale = orders_stale_from_proto(&ProtoUnavailable {
+                reason,
+                order_ids: vec![5, 9],
+                ..Default::default()
+            });
+            assert_eq!(
+                stale,
+                OrdersStale {
+                    stale: true,
+                    reason: want_reason.into(),
+                    order_ids: Vec::new(),
+                },
+                "{want_reason:?}"
             );
         }
     }

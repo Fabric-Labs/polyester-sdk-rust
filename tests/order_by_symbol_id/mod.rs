@@ -150,7 +150,20 @@ async fn a_market_id_the_name_or_catalog_contradicts_is_refused_before_sending()
         ),
     ] {
         let err = result.expect_err(label);
-        assert!(matches!(err, Error::Validation(_)), "{label}: {err:?}");
+        if label.ends_with("zero ID") {
+            // A zero ID breaks the contract's rule on `symbol_id`, which
+            // create's handler names `required`.
+            assert!(
+                matches!(&err, Error::Api { code, violations, .. }
+                    if code == "ERROR_CODE_VALIDATION_ERROR"
+                        && violations.len() == 1
+                        && violations[0].field_path == "order.symbol_id"
+                        && violations[0].rule_id == "required"),
+                "{label}: {err:?}"
+            );
+        } else {
+            assert!(matches!(err, Error::Validation(_)), "{label}: {err:?}");
+        }
         assert!(err.to_string().contains("symbol_id"), "{label}: {err}");
     }
     assert!(

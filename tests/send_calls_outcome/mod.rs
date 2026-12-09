@@ -7,7 +7,7 @@
 //! reports is checked against what the bundler holds. No chain is contacted;
 //! the owner key is a throwaway test value.
 
-use super::hardening_support::{HttpScript, MockHttpServer};
+use super::hardening_support::{HttpScript, MockHttpServer, STALL, prompt};
 use alloy_primitives::{Address, B256, U256, keccak256};
 use alloy_sol_types::SolValue;
 use polyester::Error;
@@ -16,7 +16,7 @@ use polyester::chain::{
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const OWNER_KEY: &str = "0x4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f"; // throwaway
 
@@ -106,8 +106,6 @@ struct State {
     status_delay: Duration,
     /// Receipt reads send their headers this late, then never their body.
     receipt_headers_then_stall: Option<Duration>,
-    /// When the last eth_sendUserOperation arrived.
-    send_at: Option<Instant>,
 }
 
 struct Bundler {
@@ -133,7 +131,7 @@ impl Bundler {
                         ("Content-Type".into(), "application/json".into()),
                         ("Content-Length".into(), "100".into()),
                     ],
-                    stall: Duration::from_secs(3),
+                    stall: STALL,
                 };
             }
             let (status, answer, delay) = handle(&shared, chain_id, &body);
@@ -207,7 +205,6 @@ fn handle(state: &Mutex<State>, chain_id: u64, body: &Value) -> (u16, Option<Val
             "paymasterData": "0x1234",
         })),
         "eth_sendUserOperation" => {
-            state.send_at = Some(Instant::now());
             if let Some(error) = &state.send_error {
                 return (200, Some(json!({ "error": error })), Duration::ZERO);
             }
@@ -312,11 +309,10 @@ async fn mode_a_receipt_polls_failing_past_the_deadline_keep_the_hash() {
     let bundler = Bundler::spawn().await;
     bundler.set(|s| s.receipt_503s = usize::MAX);
     let account = bundler.account(Duration::from_secs(2));
-    let started = Instant::now();
-    let error = send(&account, Duration::from_millis(1500))
+    // Every receipt poll fails: only the 1.5 s budget ends the wait.
+    let error = prompt("send_calls", send(&account, Duration::from_millis(1500)))
         .await
         .unwrap_err();
-    assert!(started.elapsed() < Duration::from_secs(10));
     let hash = assert_unknown_with_hash(&error, &bundler);
     bundler.set(|s| s.receipt_503s = 0);
     recover_by_waiting(&account, &bundler, &hash).await;
@@ -478,18 +474,14 @@ async fn answer_naming_another_hash_keeps_the_computed_hash() {
 
 #[tokio::test]
 async fn receipt_answered_after_the_deadline_is_not_returned() {
+    // The receipt is answered an hour late, within the request's own hour-long
+    // timeout: only the 400 ms receipt budget ends the wait in time.
     let bundler = Bundler::spawn().await;
-    bundler.set(|s| s.receipt_delay = Duration::from_millis(1500));
-    let account = bundler.account(Duration::from_secs(5));
-    let started = Instant::now();
-    let error = send(&account, Duration::from_millis(400))
+    bundler.set(|s| s.receipt_delay = STALL);
+    let account = bundler.account(STALL);
+    let error = prompt("send_calls", send(&account, Duration::from_millis(400)))
         .await
         .unwrap_err();
-    assert!(
-        started.elapsed() < Duration::from_millis(1200),
-        "send_calls took {:?} on a 400ms receipt budget",
-        started.elapsed()
-    );
     let hash = assert_unknown_with_hash(&error, &bundler);
     bundler.set(|s| s.receipt_delay = Duration::ZERO);
     recover_by_waiting(&account, &bundler, &hash).await;
@@ -497,33 +489,23 @@ async fn receipt_answered_after_the_deadline_is_not_returned() {
 
 #[tokio::test]
 async fn receipt_body_withheld_after_its_headers_ends_with_the_wait() {
-    // The receipt read's headers arrive before the deadline and its body never
-    // does: the read still ends by the deadline, not a timeout later.
+    // The receipt read's headers arrive before the deadline and its body is
+    // held for an hour, within the request's own hour-long timeout: the read
+    // still ends by the deadline, not a timeout later.
     let bundler = Bundler::spawn().await;
     bundler.set(|s| s.receipt_headers_then_stall = Some(Duration::from_millis(350)));
-    let account = bundler.account(Duration::from_secs(5));
-    let error = send(&account, Duration::from_millis(650))
+    let account = bundler.account(STALL);
+    let error = prompt("send_calls", send(&account, Duration::from_millis(650)))
         .await
         .unwrap_err();
-    // The receipt wait starts once the send is answered.
-    let sent = bundler.state.lock().unwrap().send_at.expect("send");
-    assert!(
-        sent.elapsed() < Duration::from_millis(900),
-        "send_calls took {:?} after the send on a 650ms receipt budget",
-        sent.elapsed()
-    );
     let hash = assert_unknown_with_hash(&error, &bundler);
 
-    let started = Instant::now();
-    account
-        .wait_for_receipt(&hash, Duration::from_millis(650), Duration::from_millis(50))
-        .await
-        .unwrap_err();
-    assert!(
-        started.elapsed() < Duration::from_millis(900),
-        "wait_for_receipt took {:?} on a 650ms budget",
-        started.elapsed()
-    );
+    prompt(
+        "wait_for_receipt",
+        account.wait_for_receipt(&hash, Duration::from_millis(650), Duration::from_millis(50)),
+    )
+    .await
+    .unwrap_err();
 
     bundler.set(|s| s.receipt_headers_then_stall = None);
     recover_by_waiting(&account, &bundler, &hash).await;
@@ -540,21 +522,19 @@ async fn stalled_status_read_ends_with_the_wait() {
     else {
         panic!("no wait returned a receipt");
     };
+    // The status is answered an hour late, within the request's own hour-long
+    // timeout: only the 400 ms budget ends the wait in time.
     bundler.set(|s| {
         s.receipt_missing = true;
-        s.status_delay = Duration::from_secs(3);
+        s.status_delay = STALL;
     });
-    let account = bundler.account(Duration::from_secs(5));
-    let started = Instant::now();
-    account
-        .wait_for_receipt(&hash, Duration::from_millis(400), Duration::from_millis(50))
-        .await
-        .unwrap_err();
-    assert!(
-        started.elapsed() < Duration::from_millis(1200),
-        "wait_for_receipt took {:?} on a 400ms budget",
-        started.elapsed()
-    );
+    let account = bundler.account(STALL);
+    prompt(
+        "wait_for_receipt",
+        account.wait_for_receipt(&hash, Duration::from_millis(400), Duration::from_millis(50)),
+    )
+    .await
+    .unwrap_err();
     bundler.set(|s| {
         s.receipt_missing = false;
         s.status_delay = Duration::ZERO;

@@ -469,6 +469,27 @@ pub(crate) fn resolve_asset_amount_scaled_with_input_scale(
     domain: QuantityDomain,
     asset_id: Option<u32>,
 ) -> Result<i128> {
+    resolve_positive_asset_amount(
+        value,
+        input_scale,
+        target_scale,
+        domain,
+        asset_id,
+        Error::validation,
+    )
+}
+
+/// [`resolve_asset_amount_scaled_with_input_scale`], refusing an amount that
+/// fits and is not positive with `not_positive` of the message: an API that
+/// names a code for it refuses it after the amount's other checks.
+pub(crate) fn resolve_positive_asset_amount(
+    value: &AssetAmount,
+    input_scale: Option<u32>,
+    target_scale: u32,
+    domain: QuantityDomain,
+    asset_id: Option<u32>,
+    not_positive: impl FnOnce(&'static str) -> Error,
+) -> Result<i128> {
     crate::codecs::scalars::validate_protocol_scale(target_scale)?;
     if let Some(scale) = input_scale {
         crate::codecs::scalars::validate_protocol_scale(scale)?;
@@ -482,7 +503,7 @@ pub(crate) fn resolve_asset_amount_scaled_with_input_scale(
         )));
     }
     if value.scaled <= 0 {
-        return Err(Error::validation("amount must be positive"));
+        return Err(not_positive("amount must be positive"));
     }
     let source_scale = value.scale.or(input_scale).ok_or_else(|| {
         Error::validation(
