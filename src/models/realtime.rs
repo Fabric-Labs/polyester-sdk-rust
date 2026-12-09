@@ -70,7 +70,8 @@ pub struct OrdersStale {
     /// For `order_unavailable`: public IDs of the orders whose current state
     /// is unknown, ascending. Their rows show an earlier state, or none yet;
     /// the rest of the view is current and units keep arriving. Empty for
-    /// every other reason, which covers the whole view.
+    /// every other reason, which covers the whole view, even when the frame
+    /// carries order IDs.
     pub order_ids: Vec<String>,
 }
 
