@@ -706,13 +706,15 @@ impl Client {
                             record_subscription_error(&error_task, err);
                             break;
                         }
+                        // Per-subscription exponential backoff with jitter avoids
+                        // synchronized reconnect storms while remaining cancellable;
+                        // a refused upgrade or token's `Retry-After` is waited when
+                        // longer, up to a day.
+                        let delay = reconnect_wait(backoff.next_delay(), &err);
                         report_dropped(&error_task, err);
                         if std::mem::take(&mut up) && !send_disconnected(&tx, &error_task) {
                             break;
                         }
-                        // Per-subscription exponential backoff with jitter avoids
-                        // synchronized reconnect storms while remaining cancellable.
-                        let delay = backoff.next_delay();
                         tokio::select! {
                             _ = stop_rx.changed() => {
                                 if *stop_rx.borrow() {

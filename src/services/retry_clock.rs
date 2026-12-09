@@ -57,6 +57,10 @@ pub(crate) fn retry_after_wait(seconds: f64) -> Duration {
 /// The wall clock an HTTP-date `Retry-After` is counted from: the system's,
 /// or the one a test fixed for the current scope.
 pub(crate) fn wall_now() -> SystemTime {
+    #[cfg(all(test, feature = "test-util"))]
+    if let Some(now) = ticking::next() {
+        return now;
+    }
     #[cfg(feature = "test-util")]
     if let Some(now) = wall::now() {
         return now;
@@ -104,5 +108,46 @@ pub(crate) mod backoff {
 
     pub(crate) async fn scope<F: Future>(fut: F) -> F::Output {
         NOW.scope(Cell::new(Duration::ZERO), fut).await
+    }
+}
+
+/// A wall clock for the SDK's unit tests that moves on by a step at every
+/// read, so a test can tell how often one operation reads the clock.
+#[cfg(all(test, feature = "test-util"))]
+pub(crate) mod ticking {
+    use std::cell::Cell;
+    use std::time::{Duration, SystemTime};
+
+    thread_local! {
+        static CLOCK: Cell<Option<(SystemTime, Duration)>> = const { Cell::new(None) };
+    }
+
+    /// Runs `f` on this thread with a wall clock that reads `start` first,
+    /// then `step` later at each read. Returns `f`'s result and the time the
+    /// next read would have given.
+    pub(crate) fn with<R>(
+        start: SystemTime,
+        step: Duration,
+        f: impl FnOnce() -> R,
+    ) -> (R, SystemTime) {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                CLOCK.with(|clock| clock.set(None));
+            }
+        }
+        CLOCK.with(|clock| clock.set(Some((start, step))));
+        let _reset = Reset;
+        let result = f();
+        let next = CLOCK.with(Cell::get).map_or(start, |(next, _)| next);
+        (result, next)
+    }
+
+    pub(super) fn next() -> Option<SystemTime> {
+        CLOCK.with(|clock| {
+            let (now, step) = clock.get()?;
+            clock.set(Some((now + step, step)));
+            Some(now)
+        })
     }
 }

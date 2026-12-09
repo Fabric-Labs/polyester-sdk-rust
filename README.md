@@ -2306,7 +2306,9 @@ after the initial websocket handshake succeeds; managed create methods also
 wait for the initial snapshot. After connection, use
 `recv_result().await` or `set_on_error(...)` so delivery failures cannot look
 like a clean end of stream. Reconnects use capped exponential backoff with
-per-subscription jitter. Snapshot-recovery buffers also fail closed on overflow.
+per-subscription jitter, and wait at least the `Retry-After` of a refused
+upgrade or connect token, up to a day. Snapshot-recovery buffers also fail
+closed on overflow.
 
 Pass `default_account_id` (your Profile **Account ID**) on the client for bucket
 transfers and other account-scoped ledger operations.
@@ -3637,7 +3639,9 @@ A Centrifugo subscription (`TypedSubscription`) yields `SubscriptionEvent`s in
 stream order: `Publication(item)`, and its connection's state in the same
 queue. A lost connection yields `Disconnected` right after the last publication
 received before it; the subscription stays open, reconnects with backoff and
-reports the cause through `set_on_error`. Only an error it will not retry ends
+reports the cause through `set_on_error`. An upgrade or connect token refused
+with `Retry-After` (HTTP 503 at capacity) waits that delay when it is longer
+than the backoff, up to a day. Only an error it will not retry ends
 it, such as a refused token or channel, or the subscription closed.
 
 On reconnect the subscription asks the server to recover every publication it

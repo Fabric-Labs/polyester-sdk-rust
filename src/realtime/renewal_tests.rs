@@ -35,6 +35,8 @@ pub(super) enum RenewalAction {
 
 type TokenHook = Arc<dyn Fn(&str) -> (Duration, u16) + Send + Sync>;
 type CommandHook = Arc<dyn Fn(&str) -> (Duration, RenewalAction) + Send + Sync>;
+/// Sees each dial by its number, from 1; an error refuses that dial.
+type OpenHook = Arc<dyn Fn(usize) -> Option<Error> + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub(super) struct RenewalServerConfig {
@@ -82,6 +84,9 @@ struct ServerState {
     /// Open connections, by accept order; sending closes one.
     conns: Mutex<HashMap<usize, mpsc::UnboundedSender<()>>>,
     dials: AtomicUsize,
+    open_hook: Mutex<Option<OpenHook>>,
+    /// When each dial was made, refused ones included, in dial order.
+    dialed_at: Mutex<Vec<Instant>>,
 }
 
 /// A Centrifugo-shaped socket with its token API. It issues connection and
@@ -106,6 +111,8 @@ impl RenewalServer {
             command_hook: Mutex::default(),
             conns: Mutex::default(),
             dials: AtomicUsize::new(0),
+            open_hook: Mutex::default(),
+            dialed_at: Mutex::default(),
         });
         Self { state }
     }
@@ -125,6 +132,17 @@ impl RenewalServer {
         hook: impl Fn(&str) -> (Duration, RenewalAction) + Send + Sync + 'static,
     ) {
         *lock_unpoisoned(&self.state.command_hook) = Some(Arc::new(hook));
+    }
+
+    /// Runs before each dial: an error refuses the WebSocket, as a refused
+    /// upgrade does.
+    pub fn set_open_hook(&self, hook: impl Fn(usize) -> Option<Error> + Send + Sync + 'static) {
+        *lock_unpoisoned(&self.state.open_hook) = Some(Arc::new(hook));
+    }
+
+    /// When each dial was made, refused ones included, in dial order.
+    pub fn dialed_at(&self) -> Vec<Instant> {
+        lock_unpoisoned(&self.state.dialed_at).clone()
     }
 
     /// Closes every open connection from the server side; returns how many.
@@ -168,8 +186,13 @@ impl Transport for InProcess {
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let state = self.0.clone();
         Box::pin(async move {
-            let (client_io, server_io) = tokio::io::duplex(1 << 20);
             let n = state.dials.fetch_add(1, Ordering::SeqCst) + 1;
+            lock_unpoisoned(&state.dialed_at).push(Instant::now());
+            let hook = lock_unpoisoned(&state.open_hook).clone();
+            if let Some(refusal) = hook.and_then(|hook| hook(n)) {
+                return Err(refusal);
+            }
+            let (client_io, server_io) = tokio::io::duplex(1 << 20);
             tokio::spawn(serve_socket(state, server_io, n));
             let mut request = "ws://renewal.test/connection/websocket"
                 .into_client_request()
@@ -853,6 +876,80 @@ async fn transfer_renewal_continues_after_disconnect() {
         0
     );
     assert_eq!(Counters::get(&c.reused) + Counters::get(&c.stale), 0);
+}
+
+/// A refused WebSocket upgrade, as a server at capacity answers it.
+fn refused_upgrade(retry_after: f64) -> Error {
+    Error::Realtime {
+        message: "ws connect: HTTP error: 503 Service Unavailable".into(),
+        answer: Some(Box::new(crate::errors::AnswerMeta {
+            status: 503,
+            retry_after: Some(retry_after),
+        })),
+    }
+}
+
+/// How long after a dropped connection's first redial, refused with
+/// `Retry-After: retry_after`, the subscription dials again.
+async fn wait_after_refused_redial(retry_after: f64) -> Duration {
+    let srv = RenewalServer::spawn(RenewalServerConfig {
+        unit: Duration::from_secs(1),
+        ..Default::default()
+    })
+    .await;
+    srv.set_open_hook(move |dial| (dial == 2).then(|| refused_upgrade(retry_after)));
+    let client = srv.client();
+    let mut sub = subscribe_transfers(&client).await;
+    let errors = record_errors(&sub);
+    assert_eq!(srv.drop_all(), 1);
+    let c = srv.counters();
+    let started = Instant::now();
+    // Polled once a second, as a wait can last a day; the dials keep their
+    // own times.
+    while Counters::get(&c.subscribes) < 2 {
+        assert!(
+            started.elapsed() < Duration::from_secs(3 * 24 * 60 * 60),
+            "no resubscribe within three days"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert_eq!(resumes(&mut sub), 1);
+    assert!(
+        lock_unpoisoned(&errors)
+            .iter()
+            .any(|err| err.retry_after() == Some(retry_after)),
+        "the refusal is reported"
+    );
+    let dialed_at = srv.dialed_at();
+    assert_eq!(
+        dialed_at.len(),
+        3,
+        "one refused redial, then one that connects"
+    );
+    dialed_at[2] - dialed_at[1]
+}
+
+/// A refused redial's `Retry-After` is waited when it is longer than the
+/// backoff (under a second here), as on every other stream.
+#[tokio::test(start_paused = true)]
+async fn a_refused_redial_waits_its_retry_after() {
+    let waited = wait_after_refused_redial(30.0).await;
+    assert!(
+        waited >= Duration::from_secs(30) && waited < Duration::from_secs(31),
+        "{waited:?}"
+    );
+}
+
+/// A `Retry-After` longer than a day is waited for a day, the cap every
+/// stream's reconnect and every read's retry apply.
+#[tokio::test(start_paused = true)]
+async fn a_refused_redial_waits_at_most_a_day() {
+    let day = Duration::from_secs(24 * 60 * 60);
+    let waited = wait_after_refused_redial(2.0 * 86_400.0).await;
+    assert!(
+        waited >= day && waited < day + Duration::from_secs(1),
+        "{waited:?}"
+    );
 }
 
 /// SplitMix64: a small seeded generator, so a failing run replays.
