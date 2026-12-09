@@ -1,5 +1,6 @@
 use super::ServiceContext;
 use super::correlation_id::require_client_list_id;
+use super::held_rule::HeldRule;
 use super::limits::{TRIGGER_LIST_LIMIT_MAX, check_limit};
 use super::scope;
 use super::unary;
@@ -1341,18 +1342,37 @@ impl TriggersService {
         Ok(out)
     }
 
+    /// A batch cancel of triggers. A mistake a specific code names is
+    /// refused first; then one only a validation rule names, in the order
+    /// request validation names them: `request_id`, then the `trigger_ids`
+    /// list (empty or repeated), then each ID.
     fn encode_batch_cancel(
         &self,
         trigger_ids: &[String],
         subaccount_id: SubAccountScope,
         request_id: Option<String>,
     ) -> Result<BatchCancelTriggersRequest> {
+        let mut held = HeldRule::default();
+        let req = self.check_batch_cancel(trigger_ids, subaccount_id, request_id, &mut held);
+        held.settle(req)
+    }
+
+    fn check_batch_cancel(
+        &self,
+        trigger_ids: &[String],
+        subaccount_id: SubAccountScope,
+        request_id: Option<String>,
+        held: &mut HeldRule,
+    ) -> Result<BatchCancelTriggersRequest> {
         if trigger_ids.is_empty() {
-            return Err(Error::rule_refusal(
-                "trigger_ids",
-                "repeated.min_items",
-                "batch_cancel requires at least one trigger_id",
-            ));
+            held.hold(
+                (1, 0, 0),
+                Error::rule_refusal(
+                    "trigger_ids",
+                    "repeated.min_items",
+                    "batch_cancel requires at least one trigger_id",
+                ),
+            );
         }
         if trigger_ids.len() > MAX_BATCH_CANCEL_TRIGGERS {
             return Err(field_refusal(
@@ -1365,13 +1385,21 @@ impl TriggersService {
         }
         let mut ids = Vec::with_capacity(trigger_ids.len());
         for (index, raw) in trigger_ids.iter().enumerate() {
-            let id = write_trigger_id(raw, "trigger_id", &format!("trigger_ids[{index}]"))?;
+            let id = held
+                .note(
+                    (2, index, 0),
+                    write_trigger_id(raw, "trigger_id", &format!("trigger_ids[{index}]")),
+                )?
+                .unwrap_or_default();
             if ids.contains(&id) {
-                return Err(Error::rule_refusal(
-                    "trigger_ids",
-                    "repeated.unique",
-                    format!("duplicate trigger_id {raw:?} in batch_cancel"),
-                ));
+                held.hold(
+                    (1, 0, 1),
+                    Error::rule_refusal(
+                        "trigger_ids",
+                        "repeated.unique",
+                        format!("duplicate trigger_id {raw:?} in batch_cancel"),
+                    ),
+                );
             }
             ids.push(id);
         }
@@ -1386,10 +1414,15 @@ impl TriggersService {
         })?;
         Ok(BatchCancelTriggersRequest {
             subaccount_id,
-            request_id: super::orders::OrdersService::coalesce_request_id(
-                request_id,
-                "batch-cancel-triggers",
-            )?,
+            request_id: held
+                .note(
+                    (0, 0, 0),
+                    super::orders::OrdersService::coalesce_request_id(
+                        request_id,
+                        "batch-cancel-triggers",
+                    ),
+                )?
+                .unwrap_or_default(),
             trigger_ids: ids,
             ..Default::default()
         })
@@ -1436,7 +1469,20 @@ impl TriggersService {
         Ok(req)
     }
 
+    /// A trigger modify. A zero trigger ID, which only a validation rule
+    /// names, is held until every check whose refusal has a specific code
+    /// has run.
     fn encode_modify_params(&self, params: &ModifyTriggerParams) -> Result<ModifyTriggerRequest> {
+        let mut held = HeldRule::default();
+        let req = self.check_modify_params(params, &mut held);
+        held.settle(req)
+    }
+
+    fn check_modify_params(
+        &self,
+        params: &ModifyTriggerParams,
+        held: &mut HeldRule,
+    ) -> Result<ModifyTriggerRequest> {
         if params.trigger_price.is_none()
             && params.activation_price.is_none()
             && params.trailing_distance_ticks.is_none()
@@ -1450,7 +1496,12 @@ impl TriggersService {
             ));
         }
         let mut req = ModifyTriggerRequest {
-            trigger_id: write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id")?,
+            trigger_id: held
+                .note(
+                    (0, 0, 0),
+                    write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id"),
+                )?
+                .unwrap_or_default(),
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             symbol_id: self
                 .ctx
@@ -1923,16 +1974,27 @@ impl TriggersService {
         if params.symbol.is_some() {
             self.ctx.wait_for_catalogs().await?;
         }
-        self.resume_scoped(ResumeTriggerRequest {
-            trigger_id: write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id")?,
-            subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
-            symbol_id: self
-                .ctx
-                .catalogs
-                .optional_order_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
-            ..Default::default()
-        })
-        .await
+        // A zero trigger ID, which only a validation rule names, answers
+        // after the market, whose unknown name has its own code.
+        let mut held = HeldRule::default();
+        let req = (|| {
+            let trigger_id = held
+                .note(
+                    (0, 0, 0),
+                    write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id"),
+                )?
+                .unwrap_or_default();
+            Ok(ResumeTriggerRequest {
+                trigger_id,
+                subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
+                symbol_id: self
+                    .ctx
+                    .catalogs
+                    .optional_order_symbol_id(params.symbol.as_deref(), params.symbol_id)?,
+                ..Default::default()
+            })
+        })();
+        self.resume_scoped(held.settle(req)?).await
     }
 
     /// Modify a trigger. Price fields must be `Price` wrappers. When `symbol`

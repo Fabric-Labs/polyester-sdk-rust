@@ -2611,3 +2611,655 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
         "{failures:#?}\nsent: {sent:?}"
     );
 }
+
+/// Create-family requests with two mistakes: the one a specific code names
+/// wins over a `ERROR_CODE_VALIDATION_ERROR` one, and between two of those
+/// the one the server names first wins (create's handler checks in its own
+/// order; preview's rules run whole-message rules, then oneofs, then fields
+/// in declaration order).
+fn two_mistake_create_cases() -> Vec<SchemaCase> {
+    use CreateSide::{Buy, Sell};
+    let mut cases = Vec::new();
+    let mut add = |name: &str, params: CreateOrderParams, create: Want, preview: Want| {
+        cases.push(SchemaCase {
+            name: name.to_owned(),
+            params,
+            create,
+            preview,
+        });
+    };
+    let debit_message =
+        "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders";
+    let sizing_message =
+        "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
+    let symbol_message = "symbol_id must be non-zero when supplied";
+
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.max_quote_debit_scaled = Some(zero_qty(QuantityDomain::OrderQuote, 6));
+    let w = || {
+        want_at(
+            "BAD_QTY",
+            "quote amount must be positive",
+            "order.max_quote_debit_scaled",
+            "positive",
+        )
+    };
+    add("zero max_quote_debit on a sell", p, w(), w());
+
+    let mut p = market(Buy);
+    p.quantity = None;
+    p.market_max_slippage = Some(MaxSlippage::Ticks(0));
+    let w = || {
+        want_at(
+            "MAX_SLIPPAGE_INVALID",
+            "market_max_slippage must be positive",
+            "order.market_ioc.max_slippage_ticks",
+            "positive",
+        )
+    };
+    add("no size and a zero slippage", p, w(), w());
+
+    let mut p = limit(Buy, None);
+    p.symbol_id = Some(0);
+    p.client_order_id = Some(BAD_CID.into());
+    let w = || {
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "order.client_order_id",
+            "format",
+        )
+    };
+    add("symbol_id 0 and a bad client_order_id", p, w(), w());
+
+    let mut p = limit(Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(mark(leg(Some(px("110")), CreateOrderType::Market, None))),
+        oco: true,
+        ..Default::default()
+    });
+    let w = || {
+        want(
+            "TRIGGER_PRICE_SOURCE_UNSUPPORTED",
+            "attached trigger_price_source MarkPrice is not supported: spot markets have no mark price",
+        )
+    };
+    add("oco shape and a mark source", p, w(), w());
+
+    let mut p = market(Sell);
+    p.symbol_id = Some(0);
+    p.quantity = None;
+    p.max_quote_debit_scaled =
+        Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    add(
+        "symbol_id 0 and max_quote_debit on a sell",
+        p,
+        rule(symbol_message, "order.symbol_id", "required"),
+        rule(
+            debit_message,
+            "order",
+            "order_intent.max_quote_debit_eligibility",
+        ),
+    );
+
+    let mut p = limit(Buy, None);
+    p.symbol_id = Some(0);
+    p.quantity = None;
+    add(
+        "symbol_id 0 and no size",
+        p,
+        rule(symbol_message, "order.symbol_id", "required"),
+        rule(sizing_message, "order.sizing", "required"),
+    );
+    cases
+}
+
+/// Every other request with two mistakes, as calls on `client`.
+fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
+    let o = &client.orders;
+    let t = &client.triggers;
+    let mut cases: Vec<(String, Call<'a>, Want)> = Vec::new();
+    let mut add = |name: &str, call: Call<'a>, w: Want| cases.push((name.to_owned(), call, w));
+    let bad_id = || Some("bad id".to_owned());
+    let cancel_item = |key: &str| BatchCancelItem {
+        key: OrderKey::OrderId(key.into()),
+        symbol_id: Some(1),
+    };
+
+    // A specific code first.
+    add(
+        "modify without a patch, keyed by a bad client_order_id",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::ClientOrderId(BAD_CID.into()));
+            p.new_price = None;
+            done(o.modify(p).await)
+        }),
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "client_order_id",
+            "string.pattern",
+        ),
+    );
+    add(
+        "modify request_id and order_id 0",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("1".into()));
+            p.request_id = bad_id();
+            done(o.modify(p).await)
+        }),
+        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+    );
+    add(
+        "modify new_price 0 and a behavior label",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_price = Some(px("0"));
+            p.behavior = Some("fast".into());
+            done(o.modify(p).await)
+        }),
+        want(
+            "INVALID_MODIFY_BEHAVIOR",
+            "behavior must be amend_or_replace, amend_only, or replace_only",
+        ),
+    );
+    add(
+        "cancel_all_after timeout and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_after_with(CancelAllAfterOpts {
+                    timeout_sec: 5,
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want(
+            "CANCEL_ALL_AFTER_TIMEOUT_INVALID",
+            "cancel_all_after timeout_sec must be 0 or between 10 and 120; received 5",
+        ),
+    );
+    add(
+        "cancel_all_after side and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_after_with(CancelAllAfterOpts {
+                    timeout_sec: 30,
+                    side: Some("both".into()),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want("INVALID_SIDE", "side must be buy or sell"),
+    );
+    add(
+        "cancel_all_after unlisted symbol and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_after_with(CancelAllAfterOpts {
+                    timeout_sec: 30,
+                    symbol: Some(UNLISTED.into()),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+    add(
+        "cancel_all scope and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    symbol_ids: (1..=101).collect(),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want(
+            "CANCEL_SCOPE_TOO_LARGE",
+            "orders.cancel_all accepts at most 100 symbol_ids",
+        ),
+    );
+    add(
+        "cancel_all scope with a zero",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    symbol_ids: (0..=100).collect(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want(
+            "CANCEL_SCOPE_TOO_LARGE",
+            "orders.cancel_all accepts at most 100 symbol_ids",
+        ),
+    );
+    add(
+        "cancel_all side and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    side: Some("both".into()),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want("INVALID_SIDE", "side must be buy or sell"),
+    );
+    add(
+        "cancel_all unlisted symbol and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    symbol: Some(UNLISTED.into()),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+    add(
+        "triggers.cancel_all scope and request_id",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    symbol_ids: (1..=101).collect(),
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want(
+            "CANCEL_SCOPE_TOO_LARGE",
+            "triggers.cancel_all accepts at most 100 symbol_ids",
+        ),
+    );
+    add(
+        "triggers.cancel_all unlisted symbol and request_id",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    symbol: Some(UNLISTED.into()),
+                    request_id: Some(String::new()),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+    add(
+        "batch_create 21 items and request_id",
+        Box::pin(async move {
+            done(
+                o.batch_create(
+                    vec![limit(CreateSide::Buy, None); 21],
+                    SubAccountScope::Default,
+                    bad_id(),
+                )
+                .await,
+            )
+        }),
+        want(
+            "BATCH_TOO_LARGE",
+            "batch_create accepts at most 20 items; received 21",
+        ),
+    );
+    add(
+        "batch_create item symbol_id 0 and a later item's zero qty",
+        Box::pin(async move {
+            let mut first = limit(CreateSide::Buy, None);
+            first.symbol_id = Some(0);
+            let mut second = limit(CreateSide::Buy, None);
+            second.quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
+            done(
+                o.batch_create(vec![first, second], SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        want_at(
+            "BAD_QTY",
+            "qty must be positive",
+            "items[1].base_qty_scaled",
+            "positive",
+        ),
+    );
+    add(
+        "batch_replace item without a patch and a later item's order_id 0",
+        Box::pin(async move {
+            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            first.new_price = None;
+            let items = vec![first, replace_item(OrderKey::OrderId("1".into()))];
+            done(
+                o.batch_replace(items, PAIR, SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+    );
+    add(
+        "batch_replace item new_price 0 and a later item's new_client_order_id",
+        Box::pin(async move {
+            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            first.new_price = Some(px("0"));
+            let mut second = replace_item(OrderKey::OrderId("8".into()));
+            second.new_client_order_id = Some(BAD_CID.into());
+            done(
+                o.batch_replace(vec![first, second], PAIR, SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_CHARSET}")),
+    );
+    add(
+        "batch_replace no items on an unlisted symbol",
+        Box::pin(async move {
+            done(
+                o.batch_replace(vec![], UNLISTED, SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+    add(
+        "batch_cancel request_id and an item's order_id 0",
+        Box::pin(async move {
+            let items = vec![cancel_item("9"), cancel_item("1")];
+            done(
+                o.batch_cancel(items, SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+    );
+    add(
+        "triggers.batch_cancel duplicate and sub-account 0",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(vec!["2".into(), "2".into()], SubAccountScope::Id(0), None)
+                    .await,
+            )
+        }),
+        want(
+            "INVALID_ARGUMENT",
+            "subaccount_id must be a non-zero ID, not 0",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and an unlisted symbol",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.symbol = Some(UNLISTED.into());
+            done(t.modify(p).await)
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a zero trigger_price",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.trigger_price = Some(px("0"));
+            done(t.modify(p).await)
+        }),
+        want("TRIGGER_PRICE_INVALID", "trigger_price must be positive"),
+    );
+    add(
+        "triggers.resume_with trigger_id 0 and an unlisted symbol",
+        Box::pin(async move {
+            done(
+                t.resume_with(ResumeTriggerParams {
+                    trigger_id: "1".into(),
+                    subaccount_id: SubAccountScope::Default,
+                    symbol: Some(UNLISTED.into()),
+                    symbol_id: None,
+                })
+                .await,
+            )
+        }),
+        want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG),
+    );
+
+    // Two validation-rule mistakes: the server's order.
+    add(
+        "batch_create request_id and an item without a size",
+        Box::pin(async move {
+            let mut item = limit(CreateSide::Buy, None);
+            item.quantity = None;
+            done(
+                o.batch_create(vec![item], SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+    );
+    add(
+        "batch_create no items and request_id",
+        Box::pin(async move {
+            done(
+                o.batch_create(vec![], SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "format"),
+    );
+    add(
+        "batch_cancel no items and request_id",
+        Box::pin(async move {
+            done(
+                o.batch_cancel(vec![], SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "batch_replace no items and request_id",
+        Box::pin(async move {
+            done(
+                o.batch_replace(vec![], PAIR, SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "batch_replace request_id and an item without a patch",
+        Box::pin(async move {
+            let mut item = replace_item(OrderKey::OrderId("9".into()));
+            item.new_price = None;
+            done(
+                o.batch_replace(vec![item], PAIR, SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "batch_replace item new_qty 0 before a later item without a patch",
+        Box::pin(async move {
+            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            first.new_qty = Some(zero_qty(QuantityDomain::OrderBase, 8));
+            let mut second = replace_item(OrderKey::OrderId("8".into()));
+            second.new_price = None;
+            done(
+                o.batch_replace(vec![first, second], PAIR, SubAccountScope::Default, None)
+                    .await,
+            )
+        }),
+        rule(
+            "new_qty must be positive; leave it None to keep the order's quantity",
+            "items[0].new_qty_scaled",
+            "int64.gt",
+        ),
+    );
+    add(
+        "triggers.batch_cancel no ids and request_id",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(vec![], SubAccountScope::Default, bad_id())
+                    .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "triggers.batch_cancel request_id and a duplicate",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(
+                    vec!["2".into(), "2".into()],
+                    SubAccountScope::Default,
+                    bad_id(),
+                )
+                .await,
+            )
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "triggers.batch_cancel a zero before a later duplicate",
+        Box::pin(async move {
+            done(
+                t.batch_cancel(
+                    vec!["1".into(), "2".into(), "2".into()],
+                    SubAccountScope::Default,
+                    None,
+                )
+                .await,
+            )
+        }),
+        rule(
+            "duplicate trigger_id \"2\" in batch_cancel",
+            "trigger_ids",
+            "repeated.unique",
+        ),
+    );
+    add(
+        "modify without a patch and request_id",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_price = None;
+            p.request_id = bad_id();
+            done(o.modify(p).await)
+        }),
+        rule(
+            "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+            "",
+            "modify_order.patch_required",
+        ),
+    );
+    add(
+        "modify new_price 0 and request_id",
+        Box::pin(async move {
+            let mut p = modify(OrderKey::OrderId("9".into()));
+            p.new_price = Some(px("0"));
+            p.request_id = bad_id();
+            done(o.modify(p).await)
+        }),
+        rule(REQUEST_ID_CHARSET, "request_id", "string.pattern"),
+    );
+    add(
+        "cancel_all zero symbol_id and request_id",
+        Box::pin(async move {
+            done(
+                o.cancel_all_with(CancelAllOpts {
+                    symbol_ids: vec![0],
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        rule(
+            "orders.cancel_all symbol_ids must be positive",
+            "symbol_ids[0]",
+            "uint32.gt",
+        ),
+    );
+    add(
+        "triggers.cancel_all zero symbol_id and request_id",
+        Box::pin(async move {
+            done(
+                t.cancel_all(CancelAllTriggersOpts {
+                    symbol_ids: vec![0],
+                    request_id: bad_id(),
+                    ..Default::default()
+                })
+                .await,
+            )
+        }),
+        rule(
+            "triggers.cancel_all symbol_ids must be positive",
+            "symbol_ids[0]",
+            "uint32.gt",
+        ),
+    );
+    cases
+}
+
+/// A request with two mistakes is refused for one of them: a mistake a
+/// specific code names before any mistake only a validation rule names, and
+/// between two of those, the one the server names first. Nothing is sent.
+#[tokio::test]
+async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_first() {
+    let (client, seen, _http) = client().await;
+    let mut failures = Vec::new();
+    for case in two_mistake_create_cases() {
+        let item = in_item(&case.create, 0);
+        for (path, result, want) in [
+            (
+                "create",
+                done(client.orders.create(case.params.clone()).await),
+                &case.create,
+            ),
+            (
+                "preview",
+                done(client.orders.preview(preview(&case.params)).await),
+                &case.preview,
+            ),
+            (
+                "batch_create",
+                done(
+                    client
+                        .orders
+                        .batch_create(vec![case.params.clone()], SubAccountScope::Default, None)
+                        .await,
+                ),
+                &item,
+            ),
+        ] {
+            if let Some(why) = mismatch(result, want) {
+                failures.push(format!("{path} {}: {why}", case.name));
+            }
+        }
+    }
+    for (name, call, want) in two_mistake_other_cases(&client) {
+        if let Some(why) = mismatch(call.await, &want) {
+            failures.push(format!("{name}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{} case(s) differ:\n{}\nsent: {sent:?}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

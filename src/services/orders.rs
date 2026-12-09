@@ -4,6 +4,7 @@ use super::correlation_id::{
     optional_new_order_client_order_id, optional_write_request_id, order_key_client_order_id,
     require_client_style_id,
 };
+use super::held_rule::{HeldRule, Rank};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
@@ -168,6 +169,51 @@ enum RuleIds {
     /// Every other order call, which runs the contract's validation rules
     /// first, under their IDs (`uint32.gt`, a CEL rule's ID).
     Contract,
+}
+
+/// Ranks of a batch's mistakes that only a validation rule names, in the
+/// order the server names them: the request ID, then an empty batch, then
+/// each item's in turn (`(2, item, rank in the item)`).
+const BATCH_REQUEST_ID_RANK: Rank = (0, 0, 0);
+const BATCH_EMPTY_RANK: Rank = (1, 0, 0);
+
+/// The rank of item `index`'s mistake at `rank` within the item.
+fn batch_item_rank(index: usize, (_, _, within): Rank) -> Rank {
+    (2, index, within)
+}
+
+/// An order intent's mistakes that only a validation rule names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IntentRule {
+    /// `symbol_id` 0.
+    SymbolId,
+    /// No size.
+    Sizing,
+    /// A quote size on an order it does not fit; `ioc_only` when only the
+    /// time in force is wrong.
+    Eligibility { ioc_only: bool },
+    /// An attached OCO without a take-profit and exactly one stop leg.
+    Oco,
+}
+
+impl RuleIds {
+    /// Where `mistake` falls in the order the server names an intent's
+    /// mistakes. Create's handler checks the ID, then the size and its side,
+    /// then the time in force, then the attached risk; request validation
+    /// runs the intent's own rules (the quote size rules), then its oneofs
+    /// (the size), then its fields in declaration order.
+    fn rank(self, mistake: IntentRule) -> Rank {
+        let order = match (self, mistake) {
+            (Self::Handler, IntentRule::SymbolId) => 0,
+            (Self::Handler, IntentRule::Sizing) => 1,
+            (Self::Handler, IntentRule::Eligibility { ioc_only }) => 1 + usize::from(ioc_only),
+            (Self::Contract, IntentRule::Eligibility { .. }) => 0,
+            (Self::Contract, IntentRule::Sizing) => 1,
+            (Self::Contract, IntentRule::SymbolId) => 2,
+            (_, IntentRule::Oco) => 3,
+        };
+        (0, 0, order)
+    }
 }
 
 /// `err`, the refusal of batch create item `index`, as a refusal of the
@@ -649,28 +695,34 @@ impl OrdersService {
         })
     }
 
-    /// A batch's item count. An empty batch is refused with
-    /// `ERROR_CODE_VALIDATION_ERROR` and the violation `items` under
-    /// `empty_rule`, the rule the server names: batch create's own
-    /// `min_items`, the contract's `repeated.min_items` otherwise.
+    /// A batch's item count. Too many items is refused with
+    /// `ERROR_CODE_BATCH_TOO_LARGE`. An empty batch is held in `held` (rank
+    /// after the request ID, before the items) as `ERROR_CODE_VALIDATION_ERROR`
+    /// with the violation `items` under `empty_rule`, the rule the server
+    /// names: batch create's own `min_items`, the contract's
+    /// `repeated.min_items` otherwise.
     fn validate_batch_size(
         operation: &str,
         len: usize,
         max_items: usize,
         empty_rule: &str,
+        held: &mut HeldRule,
     ) -> Result<()> {
-        if len == 0 {
-            return Err(Error::rule_refusal(
-                "items",
-                empty_rule,
-                format!("{operation} requires at least one item"),
-            ));
-        }
         if len > max_items {
             return Err(order_code_refusal(
                 leg_codes::BATCH_TOO_LARGE,
                 format!("{operation} accepts at most {max_items} items; received {len}"),
             ));
+        }
+        if len == 0 {
+            held.hold(
+                BATCH_EMPTY_RANK,
+                Error::rule_refusal(
+                    "items",
+                    empty_rule,
+                    format!("{operation} requires at least one item"),
+                ),
+            );
         }
         Ok(())
     }
@@ -698,44 +750,60 @@ impl OrdersService {
     /// the market themselves and call [`Self::order_intent_for_market`].
     #[cfg(test)]
     fn order_intent_from_params(&self, params: &CreateOrderParams) -> Result<OrderIntent> {
-        let market = self
-            .ctx
-            .catalogs
-            .require_order_market(&params.symbol, params.symbol_id)?;
-        self.order_intent_for_market(params, &market, RuleIds::Handler)
+        let mut held = HeldRule::default();
+        let intent = self
+            .intent_market(
+                &params.symbol,
+                params.symbol_id,
+                RuleIds::Handler,
+                &mut held,
+            )
+            .and_then(|market| {
+                self.order_intent_for_market(params, &market, RuleIds::Handler, &mut held)
+            });
+        held.settle(intent)
     }
 
-    /// The market an order intent names: `symbol_id` 0 names none, which is
-    /// refused with `ERROR_CODE_VALIDATION_ERROR` and the violation
+    /// The market an order intent names. `symbol_id` 0 names none: that is
+    /// held in `held` as `ERROR_CODE_VALIDATION_ERROR` with the violation
     /// `order.symbol_id` the server gives under `rules` (`required` in
-    /// create's handler, the contract's `uint32.gt` otherwise).
+    /// create's handler, the contract's `uint32.gt` otherwise), and the rest
+    /// of the order is checked against the market its name names, if any.
     fn intent_market(
         &self,
         symbol: &str,
         symbol_id: Option<u32>,
         rules: RuleIds,
+        held: &mut HeldRule,
     ) -> Result<Market> {
         if symbol_id == Some(0) {
-            return Err(Error::rule_refusal(
+            let refusal = Error::rule_refusal(
                 "order.symbol_id",
                 match rules {
                     RuleIds::Handler => "required",
                     RuleIds::Contract => "uint32.gt",
                 },
                 "symbol_id must be non-zero when supplied",
-            ));
+            );
+            if symbol.trim().is_empty() {
+                return Err(refusal);
+            }
+            held.hold(rules.rank(IntentRule::SymbolId), refusal);
+            return self.ctx.catalogs.require_order_market(symbol, None);
         }
         self.ctx.catalogs.require_order_market(symbol, symbol_id)
     }
 
     /// The [`OrderIntent`] of `params` for a market already resolved: the ID
     /// sent, every scale and every symbol check come from `pair`. A mistake
-    /// only a validation rule covers is named with `rules`' rule IDs.
+    /// only a validation rule covers is held in `held`, named with `rules`'
+    /// rule IDs, and the intent is checked on.
     fn order_intent_for_market(
         &self,
         params: &CreateOrderParams,
         pair: &Market,
         rules: RuleIds,
+        held: &mut HeldRule,
     ) -> Result<OrderIntent> {
         let symbol = pair.symbol.as_str();
         let mut intent = OrderIntent {
@@ -756,81 +824,89 @@ impl OrdersService {
             CreateOrderType::Market => true,
             CreateOrderType::Limit => matches!(params.time_in_force, Some(CreateTimeInForce::Ioc)),
         };
-        intent.sizing = Some(
-            match (
-                &params.quantity,
-                &params.max_quote_debit_scaled,
-                &params.quote_proceeds_scaled,
-            ) {
-                (Some(quantity), None, None) => order_intent::Sizing::BaseQtyScaled(coded_size(
-                    quantity,
-                    crate::QuantityDomain::OrderBase,
-                    pair.base_quantity_scale,
+        intent.sizing = match (
+            &params.quantity,
+            &params.max_quote_debit_scaled,
+            &params.quote_proceeds_scaled,
+        ) {
+            (Some(quantity), None, None) => Some(order_intent::Sizing::BaseQtyScaled(coded_size(
+                quantity,
+                crate::QuantityDomain::OrderBase,
+                pair.base_quantity_scale,
+                pair,
+                "order.base_qty_scaled",
+                "qty must be positive",
+            )?)),
+            (None, Some(max_quote_debit), None) => {
+                // The contract's `order_intent.max_quote_debit_eligibility`
+                // rule: a BUY market IOC or BUY limit IOC only.
+                let buy = matches!(params.side, CreateSide::Buy);
+                if !buy || !ioc {
+                    held.hold(
+                            rules.rank(IntentRule::Eligibility { ioc_only: buy }),
+                            sizing_eligibility_refusal(
+                                rules,
+                                "order.max_quote_debit_scaled",
+                                if buy { "ioc_only" } else { "buy_only" },
+                                "order_intent.max_quote_debit_eligibility",
+                                "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
+                            ),
+                        );
+                }
+                Some(order_intent::Sizing::MaxQuoteDebitScaled(coded_size(
+                    max_quote_debit,
+                    crate::QuantityDomain::OrderQuote,
+                    Self::require_quote_quantity_scale(pair)?,
                     pair,
-                    "order.base_qty_scaled",
-                    "qty must be positive",
-                )?),
-                (None, Some(max_quote_debit), None) => {
-                    // The contract's `order_intent.max_quote_debit_eligibility`
-                    // rule: a BUY market IOC or BUY limit IOC only.
-                    let buy = matches!(params.side, CreateSide::Buy);
-                    if !buy || !ioc {
-                        return Err(sizing_eligibility_refusal(
-                            rules,
-                            "order.max_quote_debit_scaled",
-                            if buy { "ioc_only" } else { "buy_only" },
-                            "order_intent.max_quote_debit_eligibility",
-                            "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
-                        ));
-                    }
-                    order_intent::Sizing::MaxQuoteDebitScaled(coded_size(
-                        max_quote_debit,
-                        crate::QuantityDomain::OrderQuote,
-                        Self::require_quote_quantity_scale(pair)?,
-                        pair,
-                        "order.max_quote_debit_scaled",
-                        "quote amount must be positive",
-                    )?)
+                    "order.max_quote_debit_scaled",
+                    "quote amount must be positive",
+                )?))
+            }
+            (None, None, Some(quote_proceeds)) => {
+                // The contract's `order_intent.quote_proceeds_eligibility`
+                // rule: a SELL market IOC or SELL limit IOC only.
+                let sell = matches!(params.side, CreateSide::Sell);
+                if !sell || !ioc {
+                    held.hold(
+                            rules.rank(IntentRule::Eligibility { ioc_only: sell }),
+                            sizing_eligibility_refusal(
+                                rules,
+                                "order.quote_proceeds_scaled",
+                                if sell { "ioc_only" } else { "sell_only" },
+                                "order_intent.quote_proceeds_eligibility",
+                                "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
+                            ),
+                        );
                 }
-                (None, None, Some(quote_proceeds)) => {
-                    // The contract's `order_intent.quote_proceeds_eligibility`
-                    // rule: a SELL market IOC or SELL limit IOC only.
-                    let sell = matches!(params.side, CreateSide::Sell);
-                    if !sell || !ioc {
-                        return Err(sizing_eligibility_refusal(
-                            rules,
-                            "order.quote_proceeds_scaled",
-                            if sell { "ioc_only" } else { "sell_only" },
-                            "order_intent.quote_proceeds_eligibility",
-                            "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
-                        ));
-                    }
-                    order_intent::Sizing::QuoteProceedsScaled(coded_size(
-                        quote_proceeds,
-                        crate::QuantityDomain::OrderQuote,
-                        Self::require_quote_quantity_scale(pair)?,
-                        pair,
-                        "order.quote_proceeds_scaled",
-                        "quote_proceeds_scaled must be positive",
-                    )?)
-                }
-                (None, None, None) => {
-                    // The contract's required `sizing` oneof, which create's
-                    // handler names with the same field and rule.
-                    return Err(Error::rule_refusal(
-                        "order.sizing",
-                        "required",
-                        "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
-                    ));
-                }
-                // Two sizes, which the wire cannot carry.
-                _ => {
-                    return Err(Error::validation(
-                        "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
-                    ));
-                }
-            },
-        );
+                Some(order_intent::Sizing::QuoteProceedsScaled(coded_size(
+                    quote_proceeds,
+                    crate::QuantityDomain::OrderQuote,
+                    Self::require_quote_quantity_scale(pair)?,
+                    pair,
+                    "order.quote_proceeds_scaled",
+                    "quote_proceeds_scaled must be positive",
+                )?))
+            }
+            (None, None, None) => {
+                // The contract's required `sizing` oneof, which create's
+                // handler names with the same field and rule.
+                held.hold(
+                        rules.rank(IntentRule::Sizing),
+                        Error::rule_refusal(
+                            "order.sizing",
+                            "required",
+                            "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
+                        ),
+                    );
+                None
+            }
+            // Two sizes, which the wire cannot carry.
+            _ => {
+                return Err(Error::validation(
+                    "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
+                ));
+            }
+        };
         let display_qty_scaled = match params.display_quantity.as_ref() {
             None => 0,
             Some(display) => {
@@ -1104,6 +1180,7 @@ impl OrdersService {
                 Some(params.side),
                 "order.attached_risk",
                 rules,
+                (held, rules.rank(IntentRule::Oco)),
             )?;
         }
         Ok(intent)
@@ -1111,19 +1188,37 @@ impl OrdersService {
 
     #[cfg(test)]
     fn encode_create_params(&self, params: &CreateOrderParams) -> Result<CreateOrderRequest> {
-        let market = self
-            .ctx
-            .catalogs
-            .require_order_market(&params.symbol, params.symbol_id)?;
-        self.encode_create_for_market(params, &market)
+        self.encode_create_checked(params).map(|(req, _)| req)
+    }
+
+    /// The create request of `params` and the market it names, refused
+    /// before sending as [`HeldRule`] orders its mistakes.
+    fn encode_create_checked(
+        &self,
+        params: &CreateOrderParams,
+    ) -> Result<(CreateOrderRequest, Market)> {
+        let mut held = HeldRule::default();
+        let encoded = self
+            .intent_market(
+                &params.symbol,
+                params.symbol_id,
+                RuleIds::Handler,
+                &mut held,
+            )
+            .and_then(|market| {
+                let req = self.encode_create_for_market(params, &market, &mut held)?;
+                Ok((req, market))
+            });
+        held.settle(encoded)
     }
 
     fn encode_create_for_market(
         &self,
         params: &CreateOrderParams,
         market: &Market,
+        held: &mut HeldRule,
     ) -> Result<CreateOrderRequest> {
-        let order = self.order_intent_for_market(params, market, RuleIds::Handler)?;
+        let order = self.order_intent_for_market(params, market, RuleIds::Handler, held)?;
         let mut req = CreateOrderRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             ..Default::default()
@@ -1367,6 +1462,8 @@ impl OrdersService {
     /// `ERROR_CODE_VALIDATION_ERROR` and the violation the server gives
     /// under `rules`: `{risk_field}.oco` (`oco_legs`) in create's handler,
     /// `risk_field` (`risk_policy.oco_requires_tp_and_one_stop`) otherwise.
+    /// That refusal is held in `held` at `oco_rank`, and the legs are checked
+    /// on.
     fn encode_attached_risk(
         &self,
         risk: &AttachedRisk,
@@ -1374,6 +1471,7 @@ impl OrdersService {
         parent_side: Option<CreateSide>,
         risk_field: &str,
         rules: RuleIds,
+        (held, oco_rank): (&mut HeldRule, Rank),
     ) -> Result<RiskPolicy> {
         if risk.stop_loss.is_some() && risk.trailing_stop.is_some() {
             return Err(Error::validation(
@@ -1390,16 +1488,19 @@ impl OrdersService {
                 || (risk.stop_loss.is_some() == risk.trailing_stop.is_some()))
         {
             let message = "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
-            return Err(match rules {
-                RuleIds::Handler => {
-                    Error::rule_refusal(format!("{risk_field}.oco"), "oco_legs", message)
-                }
-                RuleIds::Contract => Error::rule_refusal(
-                    risk_field,
-                    "risk_policy.oco_requires_tp_and_one_stop",
-                    message,
-                ),
-            });
+            held.hold(
+                oco_rank,
+                match rules {
+                    RuleIds::Handler => {
+                        Error::rule_refusal(format!("{risk_field}.oco"), "oco_legs", message)
+                    }
+                    RuleIds::Contract => Error::rule_refusal(
+                        risk_field,
+                        "risk_policy.oco_requires_tp_and_one_stop",
+                        message,
+                    ),
+                },
+            );
         }
         let mut proto = RiskPolicy {
             oco: risk.oco,
@@ -1480,6 +1581,8 @@ impl OrdersService {
         clear: bool,
         symbol: &str,
         risk_field: &str,
+        held: &mut HeldRule,
+        oco_rank: Rank,
     ) -> Result<Option<RiskPolicy>> {
         match (new_risk, clear) {
             (Some(_), true) => Err(Error::validation(format!(
@@ -1487,50 +1590,88 @@ impl OrdersService {
             ))),
             (None, true) => Ok(Some(RiskPolicy::default())),
             (Some(risk), false) => self
-                .encode_attached_risk(risk, Some(symbol), None, risk_field, RuleIds::Contract)
+                .encode_attached_risk(
+                    risk,
+                    Some(symbol),
+                    None,
+                    risk_field,
+                    RuleIds::Contract,
+                    (held, oco_rank),
+                )
                 .map(Some),
             (None, false) => Ok(None),
         }
     }
 
+    /// A modify request. Its mistakes that only a validation rule names are
+    /// held and answered in the order request validation names them: the
+    /// request's `modify_order.patch_required` rule, then `request_id`,
+    /// `new_price_ticks`, `new_qty_scaled` and `new_attached_risk`, after
+    /// every mistake a specific code names.
     fn encode_modify_params(&self, params: ModifyOrderParams) -> Result<ModifyOrderRequest> {
+        let mut held = HeldRule::default();
+        let req = self.check_modify_params(params, &mut held);
+        held.settle(req)
+    }
+
+    fn check_modify_params(
+        &self,
+        params: ModifyOrderParams,
+        held: &mut HeldRule,
+    ) -> Result<ModifyOrderRequest> {
         if params.new_price.is_none()
             && params.new_qty.is_none()
             && params.new_attached_risk.is_none()
             && !params.clear_attached_risk
         {
-            return Err(Error::rule_refusal(
-                "",
-                "modify_order.patch_required",
-                "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-            ));
+            held.hold(
+                (0, 0, 0),
+                Error::rule_refusal(
+                    "",
+                    "modify_order.patch_required",
+                    "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                ),
+            );
         }
         let market = self.ctx.catalogs.require_market(&params.symbol)?;
         let symbol = market.symbol.as_str();
         let mut req = ModifyOrderRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
-            request_id: Self::coalesce_request_id(params.request_id, "mod")?,
             key: Some(Self::encode_modify_order_key(&params.key)?),
             symbol_id: market.symbol_id,
             ..Default::default()
         };
+        req.request_id = held
+            .note(
+                (0, 0, 1),
+                Self::coalesce_request_id(params.request_id, "mod"),
+            )?
+            .unwrap_or_default();
         if let Some(price) = params.new_price.as_ref() {
-            req.new_price_ticks = Some(resolve_new_price_ticks(price, symbol, "new_price_ticks")?);
+            req.new_price_ticks = held.note(
+                (0, 0, 2),
+                resolve_new_price_ticks(price, symbol, "new_price_ticks"),
+            )?;
         }
         if let Some(qty) = params.new_qty.as_ref() {
-            req.new_qty_scaled = Some(resolve_new_qty_scaled(
-                qty,
-                market.base_quantity_scale,
-                symbol,
-                market.symbol_id,
-                "new_qty_scaled",
-            )?);
+            req.new_qty_scaled = held.note(
+                (0, 0, 3),
+                resolve_new_qty_scaled(
+                    qty,
+                    market.base_quantity_scale,
+                    symbol,
+                    market.symbol_id,
+                    "new_qty_scaled",
+                ),
+            )?;
         }
         if let Some(risk) = self.encode_replacement_risk(
             params.new_attached_risk.as_ref(),
             params.clear_attached_risk,
             symbol,
             "new_attached_risk",
+            held,
+            (0, 0, 4),
         )? {
             *req.new_attached_risk.get_or_insert_default() = risk;
         }
@@ -1560,8 +1701,7 @@ impl OrdersService {
     /// [`crate::services::MarketDataService::get_spot_config`]).
     pub async fn create(&self, params: CreateOrderParams) -> Result<OrderMutationResult> {
         self.ctx.wait_for_catalogs().await?;
-        let market = self.intent_market(&params.symbol, params.symbol_id, RuleIds::Handler)?;
-        let req = self.encode_create_for_market(&params, &market)?;
+        let (req, market) = self.encode_create_checked(&params)?;
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -1599,8 +1739,7 @@ impl OrdersService {
     /// `POST_ONLY_CROSS`.
     pub async fn preview(&self, params: PreviewOrderParams) -> Result<PreviewOrderResult> {
         self.ctx.wait_for_catalogs().await?;
-        let market = self.intent_market(&params.symbol, params.symbol_id, RuleIds::Contract)?;
-        let req = self.encode_preview_for_market(&params, &market)?;
+        let (req, market) = self.encode_preview_checked(&params)?;
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -1621,17 +1760,35 @@ impl OrdersService {
 
     #[cfg(test)]
     fn encode_preview_params(&self, params: &PreviewOrderParams) -> Result<PreviewOrderRequest> {
-        let market = self
-            .ctx
-            .catalogs
-            .require_order_market(&params.symbol, params.symbol_id)?;
-        self.encode_preview_for_market(params, &market)
+        self.encode_preview_checked(params).map(|(req, _)| req)
+    }
+
+    /// The preview request of `params` and the market it names, refused
+    /// before sending as [`HeldRule`] orders its mistakes.
+    fn encode_preview_checked(
+        &self,
+        params: &PreviewOrderParams,
+    ) -> Result<(PreviewOrderRequest, Market)> {
+        let mut held = HeldRule::default();
+        let encoded = self
+            .intent_market(
+                &params.symbol,
+                params.symbol_id,
+                RuleIds::Contract,
+                &mut held,
+            )
+            .and_then(|market| {
+                let req = self.encode_preview_for_market(params, &market, &mut held)?;
+                Ok((req, market))
+            });
+        held.settle(encoded)
     }
 
     fn encode_preview_for_market(
         &self,
         params: &PreviewOrderParams,
         market: &Market,
+        held: &mut HeldRule,
     ) -> Result<PreviewOrderRequest> {
         // Preview uses the same OrderIntent contract as CreateOrder. The host
         // runs an admissibility check only — no hold is placed and any
@@ -1658,7 +1815,7 @@ impl OrdersService {
             attached_risk: params.attached_risk.clone(),
             expire_at: params.expire_at,
         };
-        let order = self.order_intent_for_market(&create, market, RuleIds::Contract)?;
+        let order = self.order_intent_for_market(&create, market, RuleIds::Contract, held)?;
         let mut req = PreviewOrderRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
             ..Default::default()
@@ -1677,11 +1834,13 @@ impl OrdersService {
         subaccount_id: SubAccountScope,
         request_id: Option<String>,
     ) -> Result<BatchCreateOrdersResult> {
+        let mut held = HeldRule::default();
         Self::validate_batch_size(
             "batch_create",
             items.len(),
             Self::MAX_BATCH_CREATE_ITEMS,
             "min_items",
+            &mut held,
         )?;
         if items
             .iter()
@@ -1692,30 +1851,17 @@ impl OrdersService {
             ));
         }
         Self::validate_batch_client_order_ids(&items)?;
-        self.ctx.wait_for_catalogs().await?;
-        let mut encoded = Vec::with_capacity(items.len());
-        let mut markets = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let market = self
-                .intent_market(&item.symbol, item.symbol_id, RuleIds::Handler)
-                .map_err(|err| in_batch_item(err, index))?;
-            encoded.push(
-                self.order_intent_for_market(item, &market, RuleIds::Handler)
-                    .map_err(|err| in_batch_item(err, index))?,
-            );
-            markets.push(market);
+        // Batch create checks its own request ID, under `format`.
+        let request_id = held.note(
+            BATCH_REQUEST_ID_RANK,
+            Self::coalesce_request_id_under(request_id, "batch-create", RequestIdRule::Format),
+        )?;
+        // An empty batch has no market to wait for.
+        if !items.is_empty() {
+            self.ctx.wait_for_catalogs().await?;
         }
-        let req = BatchCreateOrdersRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
-            // Batch create checks its own request ID, under `format`.
-            request_id: Self::coalesce_request_id_under(
-                request_id,
-                "batch-create",
-                RequestIdRule::Format,
-            )?,
-            items: encoded,
-            ..Default::default()
-        };
+        let encoded = self.encode_batch_create_items(&items, subaccount_id, request_id, &mut held);
+        let (req, markets) = held.settle(encoded)?;
         let client = self.write_client();
         let resp = unary::await_auth(
             &self.ctx.factory,
@@ -1744,6 +1890,52 @@ impl OrdersService {
         Ok(result)
     }
 
+    /// The batch create request of `items`, and each item's market. An item's
+    /// mistake that only a validation rule names is held in `held`, named
+    /// under the item (`items[i].`), and the next items are checked on.
+    fn encode_batch_create_items(
+        &self,
+        items: &[CreateOrderParams],
+        subaccount_id: SubAccountScope,
+        request_id: Option<String>,
+        held: &mut HeldRule,
+    ) -> Result<(BatchCreateOrdersRequest, Vec<Market>)> {
+        let mut encoded = Vec::with_capacity(items.len());
+        let mut markets = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            let mut item_held = HeldRule::default();
+            let intent = self
+                .intent_market(
+                    &item.symbol,
+                    item.symbol_id,
+                    RuleIds::Handler,
+                    &mut item_held,
+                )
+                .and_then(|market| {
+                    let intent = self.order_intent_for_market(
+                        item,
+                        &market,
+                        RuleIds::Handler,
+                        &mut item_held,
+                    )?;
+                    Ok((intent, market))
+                });
+            if let Some((rank, err)) = item_held.into_inner() {
+                held.hold(batch_item_rank(index, rank), in_batch_item(err, index));
+            }
+            let (intent, market) = intent.map_err(|err| in_batch_item(err, index))?;
+            encoded.push(intent);
+            markets.push(market);
+        }
+        let req = BatchCreateOrdersRequest {
+            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            request_id: request_id.unwrap_or_default(),
+            items: encoded,
+            ..Default::default()
+        };
+        Ok((req, markets))
+    }
+
     /// Batch-cancel orders.
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
@@ -1754,12 +1946,37 @@ impl OrdersService {
         subaccount_id: SubAccountScope,
         request_id: Option<String>,
     ) -> Result<BatchCancelOrdersResult> {
+        let mut held = HeldRule::default();
         Self::validate_batch_size(
             "batch_cancel",
             items.len(),
             Self::MAX_BATCH_CANCEL_ITEMS,
             "repeated.min_items",
+            &mut held,
         )?;
+        let encoded = self.encode_batch_cancel_items(items, subaccount_id, request_id, &mut held);
+        let req = held.settle(encoded)?;
+        let client = self.write_client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/orders.v1.OrdersService/BatchCancelOrders",
+            req,
+            |req, opts| client.batch_cancel_orders_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        batch_cancel_from_proto(&resp)
+    }
+
+    /// The batch cancel request of `items`. Each item's key is refused with
+    /// its code at once; the request ID's mistake is held in `held`.
+    fn encode_batch_cancel_items(
+        &self,
+        items: Vec<BatchCancelItem>,
+        subaccount_id: SubAccountScope,
+        request_id: Option<String>,
+        held: &mut HeldRule,
+    ) -> Result<BatchCancelOrdersRequest> {
         let mut proto_items = Vec::with_capacity(items.len());
         for (index, item) in items.into_iter().enumerate() {
             let mut proto = ProtoBatchCancelItem::default();
@@ -1783,22 +2000,17 @@ impl OrdersService {
             }
             proto_items.push(proto);
         }
-        let req = BatchCancelOrdersRequest {
+        Ok(BatchCancelOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
-            request_id: Self::coalesce_request_id(request_id, "batch-cancel")?,
+            request_id: held
+                .note(
+                    BATCH_REQUEST_ID_RANK,
+                    Self::coalesce_request_id(request_id, "batch-cancel"),
+                )?
+                .unwrap_or_default(),
             items: proto_items,
             ..Default::default()
-        };
-        let client = self.write_client();
-        let resp = unary::await_auth(
-            &self.ctx.factory,
-            "/orders.v1.OrdersService/BatchCancelOrders",
-            req,
-            |req, opts| client.batch_cancel_orders_with_options(req, opts),
-        )
-        .await?
-        .into_owned();
-        batch_cancel_from_proto(&resp)
+        })
     }
 
     /// Modify multiple same-symbol orders and return their admission receipt.
@@ -1827,13 +2039,47 @@ impl OrdersService {
         subaccount_id: SubAccountScope,
         request_id: Option<String>,
     ) -> Result<BatchReplaceOrdersResult> {
+        let mut held = HeldRule::default();
         Self::validate_batch_size(
             "batch_replace",
             items.len(),
             Self::MAX_BATCH_REPLACE_ITEMS,
             "repeated.min_items",
+            &mut held,
         )?;
-        self.ctx.wait_for_catalogs().await?;
+        // An empty batch is refused whatever else is checked: its market is
+        // checked against the catalog as it stands, never waited for.
+        if !held.is_holding() {
+            self.ctx.wait_for_catalogs().await?;
+        }
+        let encoded =
+            self.encode_batch_replace_items(&items, symbol, subaccount_id, request_id, &mut held);
+        let req = held.settle(encoded)?;
+        let client = self.write_client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/orders.v1.OrdersService/BatchReplaceOrders",
+            req,
+            |req, opts| client.batch_replace_orders_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        batch_replace_from_proto(&resp)
+    }
+
+    /// The batch replace request of `items` on `symbol`. A mistake a
+    /// specific code names is refused at once; one only a validation rule
+    /// names is held in `held`, ranked as request validation names an item's:
+    /// its `batch_replace_item.patch_required` rule, then `new_price_ticks`,
+    /// `new_qty_scaled` and `new_attached_risk`.
+    fn encode_batch_replace_items(
+        &self,
+        items: &[BatchReplaceItem],
+        symbol: &str,
+        subaccount_id: SubAccountScope,
+        request_id: Option<String>,
+        held: &mut HeldRule,
+    ) -> Result<BatchReplaceOrdersRequest> {
         let symbol_id = self
             .ctx
             .catalogs
@@ -1842,42 +2088,54 @@ impl OrdersService {
         let scale = Self::resolve_batch_replace_scale(&self.ctx.catalogs, symbol)?;
         let mut proto_items = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
+            let rank = |within| batch_item_rank(index, (0, 0, within));
             if item.new_price.is_none()
                 && item.new_qty.is_none()
                 && item.new_attached_risk.is_none()
                 && !item.clear_attached_risk
             {
-                return Err(Error::rule_refusal(
-                    format!("items[{index}]"),
-                    "batch_replace_item.patch_required",
-                    "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
-                ));
+                held.hold(
+                    rank(0),
+                    Error::rule_refusal(
+                        format!("items[{index}]"),
+                        "batch_replace_item.patch_required",
+                        "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                    ),
+                );
             }
             let mut proto = ProtoBatchReplaceOrderItem {
                 key: Some(Self::encode_batch_replace_key(&item.key, index)?),
                 ..Default::default()
             };
             if let Some(price) = item.new_price.as_ref() {
-                proto.new_price_ticks = Some(resolve_new_price_ticks(
-                    price,
-                    symbol,
-                    &format!("items[{index}].new_price_ticks"),
-                )?);
+                proto.new_price_ticks = held.note(
+                    rank(1),
+                    resolve_new_price_ticks(
+                        price,
+                        symbol,
+                        &format!("items[{index}].new_price_ticks"),
+                    ),
+                )?;
             }
             if let Some(qty) = item.new_qty.as_ref() {
-                proto.new_qty_scaled = Some(resolve_new_qty_scaled(
-                    qty,
-                    scale,
-                    symbol,
-                    symbol_id,
-                    &format!("items[{index}].new_qty_scaled"),
-                )?);
+                proto.new_qty_scaled = held.note(
+                    rank(2),
+                    resolve_new_qty_scaled(
+                        qty,
+                        scale,
+                        symbol,
+                        symbol_id,
+                        &format!("items[{index}].new_qty_scaled"),
+                    ),
+                )?;
             }
             if let Some(risk) = self.encode_replacement_risk(
                 item.new_attached_risk.as_ref(),
                 item.clear_attached_risk,
                 symbol,
                 &format!("items[{index}].new_attached_risk"),
+                held,
+                rank(3),
             )? {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
@@ -1889,23 +2147,18 @@ impl OrdersService {
             }
             proto_items.push(proto);
         }
-        let req = BatchReplaceOrdersRequest {
+        Ok(BatchReplaceOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             symbol_id,
-            request_id: Self::coalesce_request_id(request_id, "batch-replace")?,
+            request_id: held
+                .note(
+                    BATCH_REQUEST_ID_RANK,
+                    Self::coalesce_request_id(request_id, "batch-replace"),
+                )?
+                .unwrap_or_default(),
             items: proto_items,
             ..Default::default()
-        };
-        let client = self.write_client();
-        let resp = unary::await_auth(
-            &self.ctx.factory,
-            "/orders.v1.OrdersService/BatchReplaceOrders",
-            req,
-            |req, opts| client.batch_replace_orders_with_options(req, opts),
-        )
-        .await?
-        .into_owned();
-        batch_replace_from_proto(&resp)
+        })
     }
 
     /// Get the execution status of one accepted batch replacement: its
@@ -2176,19 +2429,29 @@ impl OrdersService {
         crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
         // The inputs that need no catalog are checked before the wait: a
         // failed or pending catalog load never hides their refusal.
+        // A request ID that breaks its rule is held: a mistake a specific
+        // code names answers first, the market name included, which is then
+        // checked against the catalog as it stands, never waited for.
         let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?;
-        let request_id = Self::coalesce_request_id(opts.request_id, "cancel-after")?;
         let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
-        if opts.symbol.is_some() {
+        let mut held = HeldRule::default();
+        let request_id = held
+            .note(
+                (0, 0, 0),
+                Self::coalesce_request_id(opts.request_id, "cancel-after"),
+            )?
+            .unwrap_or_default();
+        if opts.symbol.is_some() && !held.is_holding() {
             self.ctx.wait_for_catalogs().await?;
         }
+        let symbol_id = self
+            .ctx
+            .catalogs
+            .optional_order_symbol_id(opts.symbol.as_deref(), None);
         let mut req = CancelAllAfterRequest {
             subaccount_id,
             timeout_sec,
-            symbol_id: self
-                .ctx
-                .catalogs
-                .optional_order_symbol_id(opts.symbol.as_deref(), None)?,
+            symbol_id: held.settle(symbol_id)?,
             include_triggers: opts.include_triggers,
             request_id,
             ..Default::default()
@@ -2359,30 +2622,43 @@ impl OrdersService {
         // The inputs that need no catalog are checked before the wait: a
         // failed or pending catalog load never hides their refusal.
         let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?;
-        // A caller's request ID is sent exactly as given, or refused: never
-        // trimmed or replaced, so a retry replays the same key.
-        let request_id = match opts.request_id.clone() {
-            Some(id) => exact_write_request_id(&id)?,
-            None => Self::coalesce_request_id(None, "cancel-all")?,
-        };
         let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
-        if opts.symbol.is_some() || !opts.symbols.is_empty() {
+        // A caller's request ID is sent exactly as given, or refused: never
+        // trimmed or replaced, so a retry replays the same key. One that
+        // breaks its rule is held: the market scope answers first, as the
+        // server names `symbol_ids` before `request_id`, its market names
+        // checked against the catalog as it stands, never waited for.
+        let mut held = HeldRule::default();
+        let request_id = held
+            .note(
+                (0, 0, 1),
+                match opts.request_id.as_deref() {
+                    Some(id) => exact_write_request_id(id),
+                    None => Self::coalesce_request_id(None, "cancel-all"),
+                },
+            )?
+            .unwrap_or_default();
+        if (opts.symbol.is_some() || !opts.symbols.is_empty()) && !held.is_holding() {
             self.ctx.wait_for_catalogs().await?;
         }
+        let mut ids = opts.symbol_ids.clone();
+        if let Some(symbol_id) = opts.symbol_id {
+            ids.insert(0, symbol_id);
+        }
+        let resolved = self.ctx.catalogs.resolve_cancel_all_symbol_ids(
+            opts.symbol.as_deref(),
+            Some(opts.symbols.as_slice()),
+            Some(ids.as_slice()),
+            "orders.cancel_all",
+        );
+        let symbol_ids = match held.note((0, 0, 0), resolved) {
+            Ok(ids) => ids.unwrap_or_default(),
+            Err(err) => return held.settle(Err(err)),
+        };
+        held.settle(Ok(()))?;
         let mut req = CancelAllOrdersRequest {
             subaccount_id,
-            symbol_ids: {
-                let mut ids = opts.symbol_ids.clone();
-                if let Some(symbol_id) = opts.symbol_id {
-                    ids.insert(0, symbol_id);
-                }
-                self.ctx.catalogs.resolve_cancel_all_symbol_ids(
-                    opts.symbol.as_deref(),
-                    Some(opts.symbols.as_slice()),
-                    Some(ids.as_slice()),
-                    "orders.cancel_all",
-                )?
-            },
+            symbol_ids,
             dry_run: opts.dry_run,
             include_triggers: opts.include_triggers,
             request_id,
@@ -2403,10 +2679,8 @@ impl OrdersService {
         cancel_all_from_proto(&resp)
     }
 
-    /// Refuse a cancel-all whose market filter or request ID would not be
-    /// sent as given. A blank symbol would resolve to no market and so match
-    /// every market, and a trimmed or generated request ID would turn a retry
-    /// into a new cancel.
+    /// Refuse a cancel-all whose market filter would not be sent as given: a
+    /// blank symbol would resolve to no market and so match every market.
     pub(crate) fn check_cancel_all(opts: &CancelAllOpts) -> Result<()> {
         const OP: &str = "orders.cancel_all";
         if opts
@@ -2433,9 +2707,6 @@ impl OrdersService {
             return Err(Error::validation(format!(
                 "{OP} accepts only one of symbol, symbols, or symbol_ids"
             )));
-        }
-        if let Some(id) = opts.request_id.as_deref() {
-            exact_write_request_id(id)?;
         }
         Ok(())
     }
@@ -4629,6 +4900,10 @@ mod tests {
         ] {
             let mut resting = limit_ioc.clone();
             resting.time_in_force = tif;
+            // Only the size's mistake: a GTD order with its expiry.
+            if tif == Some(CreateTimeInForce::Gtd) {
+                resting.expire_at = Some(SystemTime::now() + Duration::from_secs(3600));
+            }
             assert_rule_refused(&client, &resting, eligibility, debit, "ioc_only");
         }
 
@@ -5120,6 +5395,10 @@ mod tests {
         ] {
             let mut resting = limit_ioc.clone();
             resting.time_in_force = tif;
+            // Only the size's mistake: a GTD order with its expiry.
+            if tif == Some(CreateTimeInForce::Gtd) {
+                resting.expire_at = Some(SystemTime::now() + Duration::from_secs(3600));
+            }
             assert_rule_refused(&client, &resting, eligibility, proceeds, "ioc_only");
         }
 
@@ -5272,18 +5551,23 @@ mod tests {
         assert_eq!(create, 20);
         assert_eq!(OrdersService::MAX_BATCH_CANCEL_ITEMS, 50);
         assert_eq!(OrdersService::MAX_BATCH_REPLACE_ITEMS, 50);
-        assert!(OrdersService::validate_batch_size("batch_create", 1, create, "min_items").is_ok());
+        let size = |len: usize| {
+            let mut held = HeldRule::default();
+            OrdersService::validate_batch_size("batch_create", len, create, "min_items", &mut held)
+                .and_then(|()| held.settle(Ok(())))
+        };
+        assert!(size(1).is_ok());
+        assert!(size(20).is_ok());
+        // An empty batch is held as the contract's rule on `items`.
+        let err = size(0).unwrap_err();
+        assert!(err.to_string().contains("at least one"), "{err}");
         assert!(
-            OrdersService::validate_batch_size("batch_create", 20, create, "min_items").is_ok()
+            matches!(&err, Error::Api { code, violations, .. }
+                if code == "ERROR_CODE_VALIDATION_ERROR" && violations[0].rule_id == "min_items"),
+            "{err:?}"
         );
         assert!(
-            OrdersService::validate_batch_size("batch_create", 0, create, "min_items")
-                .unwrap_err()
-                .to_string()
-                .contains("at least one")
-        );
-        assert!(
-            OrdersService::validate_batch_size("batch_create", 21, create, "min_items")
+            size(21)
                 .unwrap_err()
                 .to_string()
                 .contains("batch_create accepts at most 20 items; received 21")
