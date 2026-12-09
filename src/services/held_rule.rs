@@ -1,34 +1,28 @@
 //! The refusal a request with several mistakes gets before sending.
 //!
-//! A mistake that a specific code of the contract names is answered before
-//! any mistake that only a validation rule names
-//! (`ERROR_CODE_VALIDATION_ERROR`). Those are held as the checks run, and the
-//! first of them in the server's order is answered only when no check with a
-//! specific code refuses the request. No refusal is chosen by its text: the
-//! signal is the error's code.
+//! The server answers the first mistake in its own order, with that
+//! mistake's code: request validation runs first (a message's own rules,
+//! then its oneofs, then its fields in declaration order, item by item), then
+//! the handler's checks in the handler's order, and the code comes from the
+//! first violation only. The SDK holds each mistake that could reach the wire
+//! at its rank in that order and answers the first one held. A mistake that
+//! cannot be put on the wire (a label, a value finer than its scale, a market
+//! name) has no place in that order: it keeps its own refusal where it is
+//! found. No refusal is chosen by its text: the signal is the error's kind
+//! and where it was raised.
 
 use crate::errors::{Error, Result};
 
-const VALIDATION_ERROR: &str = "ERROR_CODE_VALIDATION_ERROR";
-
-/// Where a validation-rule mistake falls in the order the server names it,
-/// lowest first: request validation runs a message's own rules, then its
-/// oneofs, then its fields in declaration order, item by item.
+/// Where a mistake falls in the order the server names it, lowest first.
 pub(crate) type Rank = (usize, usize, usize);
 
-/// A refusal raised before sending for a mistake only a validation rule
-/// names.
-fn is_rule_refusal(err: &Error) -> bool {
-    matches!(err, Error::Api { code, answer: None, .. } if code == VALIDATION_ERROR)
+/// A refusal raised before sending with a code of the contract.
+fn is_coded_refusal(err: &Error) -> bool {
+    matches!(err, Error::Api { answer: None, .. })
 }
 
-/// A refusal raised before sending with a specific code of the contract.
-fn is_specific_refusal(err: &Error) -> bool {
-    matches!(err, Error::Api { code, answer: None, .. } if code != VALIDATION_ERROR)
-}
-
-/// The validation-rule mistake of a request that the server names first,
-/// held while the other checks run.
+/// The mistake of a request that the server names first, held while the
+/// other checks run.
 #[derive(Debug, Default)]
 pub(crate) struct HeldRule(Option<(Rank, Error)>);
 
@@ -41,12 +35,12 @@ impl HeldRule {
         }
     }
 
-    /// `result`'s value, or `None` with its error held at `rank` when only a
-    /// validation rule names it; any other error is returned.
+    /// `result`'s value, or `None` with its coded refusal held at `rank`; any
+    /// other error, which the server has no counterpart of, is returned.
     pub(crate) fn note<T>(&mut self, rank: Rank, result: Result<T>) -> Result<Option<T>> {
         match result {
             Ok(value) => Ok(Some(value)),
-            Err(err) if is_rule_refusal(&err) => {
+            Err(err) if is_coded_refusal(&err) => {
                 self.hold(rank, err);
                 Ok(None)
             }
@@ -65,12 +59,13 @@ impl HeldRule {
         self.0
     }
 
-    /// The outcome of a request checked with `self` holding its
-    /// validation-rule mistakes: a refusal with a specific code first, then
-    /// the held mistake, then any other refusal.
+    /// The outcome of a request checked with `self` holding its mistakes. A
+    /// coded refusal that was not held, of a mistake that cannot be put on
+    /// the wire, answers where it was found; otherwise the held mistake
+    /// answers, then any uncoded refusal.
     pub(crate) fn settle<T>(self, result: Result<T>) -> Result<T> {
         match (result, self.0) {
-            (Err(err), _) if is_specific_refusal(&err) => Err(err),
+            (Err(err), _) if is_coded_refusal(&err) => Err(err),
             (_, Some((_, held))) => Err(held),
             (result, None) => result,
         }
@@ -103,22 +98,28 @@ mod tests {
     }
 
     #[test]
-    fn a_specific_code_wins_then_the_earliest_held_mistake() {
+    fn the_earliest_held_mistake_answers_whatever_its_code() {
         let mut held = HeldRule::default();
-        held.hold((0, 1, 0), rule("later"));
+        held.hold((0, 1, 0), coded("ERROR_CODE_BAD_PRICE"));
         held.hold((0, 0, 3), rule("earlier"));
         held.hold((0, 0, 3), rule("same rank, held second"));
-        let err = HeldRule(held.0.take()).settle::<()>(Err(coded("ERROR_CODE_BAD_PRICE")));
-        assert!(matches!(&err, Err(Error::Api { code, .. }) if code == "ERROR_CODE_BAD_PRICE"));
+        assert_eq!(path(&held.settle(Ok(())).unwrap_err()), "earlier");
 
         let mut held = HeldRule::default();
         held.hold((0, 1, 0), rule("later"));
-        held.hold((0, 0, 3), rule("earlier"));
-        assert_eq!(path(&held.settle(Ok(())).unwrap_err()), "earlier");
+        assert_eq!(
+            held.note::<()>((0, 0, 0), Err(coded("ERROR_CODE_BAD_QTY")))
+                .unwrap(),
+            None
+        );
+        assert!(matches!(
+            held.settle(Ok(())),
+            Err(Error::Api { code, .. }) if code == "ERROR_CODE_BAD_QTY"
+        ));
     }
 
     #[test]
-    fn a_held_mistake_answers_before_an_uncoded_refusal() {
+    fn an_unheld_code_answers_where_found_and_an_uncoded_refusal_last() {
         let mut held = HeldRule::default();
         assert_eq!(held.note((0, 0, 0), Ok(7)).unwrap(), Some(7));
         assert_eq!(held.note::<()>((0, 0, 1), Err(rule("held"))).unwrap(), None);
@@ -130,6 +131,12 @@ mod tests {
             path(&held.settle::<()>(Err(Error::validation("x"))).unwrap_err()),
             "held"
         );
+        let mut held = HeldRule::default();
+        held.hold((0, 0, 0), rule("held"));
+        assert!(matches!(
+            held.settle::<()>(Err(coded("ERROR_CODE_INVALID_SIDE"))),
+            Err(Error::Api { code, .. }) if code == "ERROR_CODE_INVALID_SIDE"
+        ));
         let none = HeldRule::default();
         assert!(matches!(
             none.settle::<()>(Err(Error::validation("x"))),

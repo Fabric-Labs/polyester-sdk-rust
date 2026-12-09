@@ -108,16 +108,29 @@ pub(crate) const INVALID_CLIENT_ORDER_ID: &str = "ERROR_CODE_INVALID_CLIENT_ORDE
 /// and no violation. Only a new order is checked for the prefix: a modify or
 /// replace may keep a trigger's order's own name, and a lookup names that
 /// order by it.
+/// Orders check the two steps apart ([`new_order_client_order_id_format`],
+/// [`refuse_reserved_prefix`]); the trading WebSocket's tests compare against
+/// both together.
+#[cfg(test)]
 pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<Option<String>> {
+    let id = new_order_client_order_id_format(value)?;
+    if let Some(id) = id.as_deref() {
+        refuse_reserved_prefix(id)?;
+    }
+    Ok(id)
+}
+
+/// A new order's client order ID: `optional_new_order_client_order_id`'s first check, the ID's length and
+/// characters, alone: the server checks the reserved prefix elsewhere.
+pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Option<String>> {
     let Some(id) = trimmed_if_any(value) else {
         return Ok(None);
     };
     check_order_client_order_id(id, "client_order_id", Some("order.client_order_id"))?;
-    refuse_reserved_prefix(id)?;
     Ok(Some(id.to_owned()))
 }
 
-/// [`optional_new_order_client_order_id`]'s rule without allocating, for the
+/// `optional_new_order_client_order_id`'s rule without allocating, for the
 /// trade session's create and batch create: a bad ID is an
 /// [`Error::Validation`] there, and a `trg:` one the same [`Error::Api`].
 pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
@@ -128,7 +141,9 @@ pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&st
     Ok(id)
 }
 
-fn refuse_reserved_prefix(id: &str) -> Result<()> {
+/// Refuse a new order's client order ID that starts with
+/// [`TRIGGER_CLIENT_ORDER_ID_PREFIX`].
+pub(crate) fn refuse_reserved_prefix(id: &str) -> Result<()> {
     if id.starts_with(TRIGGER_CLIENT_ORDER_ID_PREFIX) {
         return Err(Error::Api {
             message: format!(
