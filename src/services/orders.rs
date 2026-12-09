@@ -1,10 +1,11 @@
 use super::ServiceContext;
+use super::batch_item::{LegsAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
     refuse_reserved_prefix, require_client_style_id,
 };
-use super::held_rule::{HeldRule, Place, Rank, Stage};
+use super::held_rule::{HeldRule, Place, Rank, Stage, is_coded_refusal};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
@@ -30,9 +31,8 @@ use crate::models::{
     CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
     GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
     ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
-    OrderMutationResult, OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams,
-    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
-    UserTradesList,
+    OrderMutationResult, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult, RiskLeg,
+    TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
 use crate::proto::orders::v1::{
     BatchCancelItem as ProtoBatchCancelItem, BatchCancelOrdersRequest, BatchCreateOrdersRequest,
@@ -42,10 +42,10 @@ use crate::proto::orders::v1::{
     GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
     LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
     PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
-    RiskPolicy, SelfTradePreventionMode, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy,
-    TrailingStopPolicy, TriggerPriceSource, batch_replace_order_item, cancel_order_request,
-    get_order_request, get_user_trades_request, market_ioc, modify_order_request, order_intent,
-    risk_execution, risk_policy, trailing_stop_policy,
+    RiskPolicy, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy, TrailingStopPolicy,
+    TriggerPriceSource, batch_replace_order_item, cancel_order_request, get_order_request,
+    get_user_trades_request, market_ioc, modify_order_request, order_intent, risk_execution,
+    risk_policy, trailing_stop_policy,
 };
 use crate::types::{
     Price, Quantity, resolve_price_ticks, resolve_qty_scaled, resolve_quote_qty_scaled,
@@ -57,7 +57,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const GTD_MIN_OFFSET: Duration = Duration::from_secs(1);
 const GTD_MAX_OFFSET: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
+pub(super) fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
     let dur = when
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::validation("expire_at must be after the Unix epoch"))?;
@@ -221,11 +221,6 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
 /// The rank of item `index`'s mistake at `rank` within the item.
 fn batch_item_rank(index: usize, (_, _, within): Rank) -> Rank {
     (2, index, within)
-}
-
-/// [`batch_item_rank`] at the item mistake's own stage.
-fn batch_item_place(index: usize, (stage, rank): Place) -> Place {
-    (stage, batch_item_rank(index, rank))
 }
 
 /// The mistakes of an order intent that could reach the wire, each named
@@ -874,43 +869,6 @@ impl OrdersService {
         Ok(())
     }
 
-    /// Refuse a batch create whose items reuse a client order ID. An item's
-    /// client order ID that breaks its rule is held in `held` at the item's
-    /// place in the server's order, named under the item, and its item is
-    /// left out of the comparison.
-    fn validate_batch_client_order_ids(
-        items: &[CreateOrderParams],
-        held: &mut HeldRule,
-    ) -> Result<()> {
-        let mut seen = HashSet::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let place = |mistake| batch_item_place(index, RuleIds::Handler.rank(mistake));
-            let format = new_order_client_order_id_format(item.client_order_id.as_deref());
-            let Some(id) = held
-                .note_at(
-                    place(IntentRule::ClientOrderId),
-                    format.map_err(|err| in_batch_item(err, index)),
-                )?
-                .flatten()
-            else {
-                continue;
-            };
-            let reserved = refuse_reserved_prefix(&id).map_err(|err| in_batch_item(err, index));
-            if held
-                .note_at(place(IntentRule::ReservedPrefix), reserved)?
-                .is_none()
-            {
-                continue;
-            }
-            if !seen.insert(id.clone()) {
-                return Err(Error::validation(format!(
-                    "duplicate client_order_id {id:?} in batch_create"
-                )));
-            }
-        }
-        Ok(())
-    }
-
     /// Build the transport-independent [`OrderIntent`] shared by single and batch
     /// create. The flat public params (`order_type`/`time_in_force`/`post_only`)
     /// are mapped onto the appropriate execution variant. The services resolve
@@ -1160,15 +1118,7 @@ impl OrdersService {
                 ProtoFeeAsset::Base.into()
             }
         };
-        intent.self_trade_prevention_mode = match params
-            .self_trade_prevention
-            .unwrap_or(OrderSelfTradePrevention::ExpireMaker)
-        {
-            OrderSelfTradePrevention::ExpireTaker => SelfTradePreventionMode::ExpireTaker.into(),
-            OrderSelfTradePrevention::ExpireMaker => SelfTradePreventionMode::ExpireMaker.into(),
-            OrderSelfTradePrevention::ExpireBoth => SelfTradePreventionMode::ExpireBoth.into(),
-            OrderSelfTradePrevention::Decrement => SelfTradePreventionMode::Decrement.into(),
-        };
+        intent.self_trade_prevention_mode = stp_mode(params.self_trade_prevention);
         let post_only = params.post_only.unwrap_or(false);
         intent.execution = Some(match params.order_type {
             CreateOrderType::Market => {
@@ -2156,6 +2106,28 @@ impl OrdersService {
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// The API admits or rejects each item on its own. An item's own mistake
+    /// that the API answers on the item is sent: a symbol ID of 0 (for an
+    /// item that names no symbol, with a quantity given scaled), no size, a
+    /// quantity or price that is not positive, a quote amount on the wrong
+    /// side or execution, a base fee asset on a sell, a GTD expiry missing or
+    /// out of range, a peg the order cannot take, a slippage cap out of
+    /// range, an attached risk the API refuses, a client order ID the API
+    /// refuses (its format, its length, the reserved `trg:` prefix), or one
+    /// an earlier item uses. Its result carries the API's code and, when it
+    /// names a field, the violation (`order.<field>`).
+    ///
+    /// What cannot reach the API as an item refuses the whole batch before
+    /// sending, with an error naming the item (`items[i]`): an item
+    /// sub-account, two sizes, a stop loss beside a trailing stop, a field
+    /// the item's execution has no slot for, a value of another pair or
+    /// scale, a symbol the catalog does not list, a symbol ID of 0 beside a
+    /// symbol or with a quantity at a scale, and a value of 0 the wire reads
+    /// as none, which the API would take as unset: an attached risk with no
+    /// leg, a trailing stop's activation or maximum price of 0, a market
+    /// reference price of 0 and a display quantity of 0. So do the batch's
+    /// own mistakes: its request ID, no items or more than 20.
     pub async fn batch_create(
         &self,
         items: Vec<CreateOrderParams>,
@@ -2177,9 +2149,6 @@ impl OrdersService {
             return Err(Error::validation(
                 "batch_create item scope is unsupported; use the batch-level subaccount_id",
             ));
-        }
-        if let Err(err) = Self::validate_batch_client_order_ids(&items, &mut held) {
-            return held.settle(Err(err));
         }
         // Batch create checks its own request ID, under `format`.
         let request_id = held.note(
@@ -2211,7 +2180,7 @@ impl OrdersService {
         // quantity its own pair's base scale, as `create` does.
         if result.results.len() == markets.len() {
             for (item, market) in result.results.iter_mut().zip(markets) {
-                if let Some(qty) = item.resolved_base_qty.as_ref() {
+                if let (Some(qty), Some(market)) = (item.resolved_base_qty.as_ref(), market) {
                     item.resolved_base_qty = crate::codecs::decode::decode_qty_scaled(
                         qty.as_scaled(),
                         Some(market.base_quantity_scale),
@@ -2225,8 +2194,12 @@ impl OrdersService {
         Ok(result)
     }
 
-    /// The batch create request of `items`, and each item's market. An item's
-    /// mistake that only a validation rule names is held in `held`, named
+    /// The batch create request of `items`, and the listed pair each item
+    /// names. The API answers an item's own mistake for that item alone,
+    /// with its code and, when it names a field, the violation: such an item
+    /// is sent as given, the mistake included, and the others go with it. An
+    /// item the wire cannot carry as given, or with a mistake the API has no
+    /// code for, is refused before sending as before: held in `held`, named
     /// under the item (`items[i].`), and the next items are checked on.
     fn encode_batch_create_items(
         &self,
@@ -2234,27 +2207,31 @@ impl OrdersService {
         subaccount_id: Option<u64>,
         request_id: Option<String>,
         held: &mut HeldRule,
-    ) -> Result<(BatchCreateOrdersRequest, Vec<Market>)> {
+    ) -> Result<(BatchCreateOrdersRequest, Vec<Option<Market>>)> {
         let mut encoded = Vec::with_capacity(items.len());
         let mut markets = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             let mut item_held = HeldRule::default();
-            let intent = self
-                .intent_market(
-                    &item.symbol,
-                    item.symbol_id,
-                    RuleIds::Handler,
-                    &mut item_held,
-                )
-                .and_then(|market| {
-                    let intent = self.order_intent_for_market(
-                        item,
-                        &market,
-                        RuleIds::Handler,
-                        &mut item_held,
-                    )?;
-                    Ok((intent, market))
-                });
+            let market = self.intent_market(
+                &item.symbol,
+                item.symbol_id,
+                RuleIds::Handler,
+                &mut item_held,
+            );
+            let checked = market.clone().and_then(|market| {
+                self.order_intent_for_market(item, &market, RuleIds::Handler, &mut item_held)
+            });
+            let answered_alone = match &checked {
+                Ok(_) => item_held.is_holding(),
+                Err(err) => is_coded_refusal(err),
+            };
+            if answered_alone
+                && let Some(intent) = order_intent_as_given(item, market.as_ref().ok())
+            {
+                encoded.push(intent);
+                markets.push(market.ok());
+                continue;
+            }
             if let Some((stage, rank, err)) = item_held.into_inner() {
                 held.hold_in(
                     stage,
@@ -2262,9 +2239,9 @@ impl OrdersService {
                     in_batch_item(err, index),
                 );
             }
-            let (intent, market) = intent.map_err(|err| in_batch_item(err, index))?;
+            let intent = checked.map_err(|err| in_batch_item(err, index))?;
             encoded.push(intent);
-            markets.push(market);
+            markets.push(market.ok());
         }
         let req = BatchCreateOrdersRequest {
             request_id: request_id.unwrap_or_default(),
@@ -2502,13 +2479,17 @@ impl OrdersService {
                     ),
                 )?;
             }
-            let risk = self.encode_replacement_risk(
-                item.new_attached_risk.as_ref(),
-                item.clear_attached_risk,
-                symbol,
-                &format!("items[{index}].new_attached_risk"),
-                (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
-            );
+            let risk_field = format!("items[{index}].new_attached_risk");
+            let risk = match self.replacement_risk_answered_on_the_item(item, symbol, &risk_field) {
+                Some(policy) => Ok(Some(policy)),
+                None => self.encode_replacement_risk(
+                    item.new_attached_risk.as_ref(),
+                    item.clear_attached_risk,
+                    symbol,
+                    &risk_field,
+                    (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
+                ),
+            };
             if let Some(risk) = held.note(rank(5), risk)?.flatten() {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
@@ -2529,6 +2510,38 @@ impl OrdersService {
             items: proto_items,
             ..Default::default()
         })
+    }
+
+    /// The new attached risk of batch replace `item` when its only mistakes
+    /// are leg values the API answers on the item
+    /// ([`LegsAnsweredOnTheItem`]): the policy with those values as
+    /// given, so the item is sent and the API rejects it alone. `None`
+    /// otherwise, when the risk is checked as usual.
+    fn replacement_risk_answered_on_the_item(
+        &self,
+        item: &BatchReplaceItem,
+        symbol: &str,
+        risk_field: &str,
+    ) -> Option<RiskPolicy> {
+        if item.clear_attached_risk {
+            return None;
+        }
+        let (legs, checked) = LegsAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
+        let mut scratch = HeldRule::default();
+        let place = (Stage::Schema, (0, 0, 0));
+        let mut policy = self
+            .encode_replacement_risk(
+                Some(&checked),
+                false,
+                symbol,
+                risk_field,
+                (&mut scratch, place, place),
+            )
+            .ok()
+            .flatten()
+            .filter(|_| !scratch.is_holding())?;
+        legs.restore(&mut policy);
+        Some(policy)
     }
 
     /// Get the execution status of one accepted batch replacement: its
@@ -3616,6 +3629,8 @@ mod tests {
     use super::*;
     use crate::codecs::scalars::format_id;
     use crate::models::Order;
+    use crate::models::OrderSelfTradePrevention;
+    use crate::proto::orders::v1::SelfTradePreventionMode;
     use buffa::Message;
     use serde_json::json;
 
@@ -4899,7 +4914,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_create_rejects_duplicate_non_empty_client_order_ids_locally() {
+    async fn batch_create_sends_a_repeated_client_order_id_for_the_api_to_answer() {
         let client = client();
         client
             .catalogs
@@ -4922,14 +4937,9 @@ mod tests {
             .unwrap(),
             Price::from_ticks(50_000_000_000, Some("BTC-USDT".into())).unwrap(),
         );
-        let mut distinct = item.clone();
-        distinct.client_order_id = Some("order-distinct".into());
-        let mut held = HeldRule::default();
-        assert!(
-            OrdersService::validate_batch_client_order_ids(&[item.clone(), distinct], &mut held)
-                .is_ok()
-                && !held.is_holding()
-        );
+        // The API rejects the repeat alone, with
+        // ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID: the batch reaches
+        // the send, here refused for the client's missing credentials.
         let err = client
             .orders
             .batch_create(
@@ -4938,15 +4948,8 @@ mod tests {
                 Some("batch-dup".into()),
             )
             .await
-            .expect_err("duplicate client_order_id must fail before transport");
-        assert!(
-            matches!(err, Error::Validation(_)),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.to_string().contains("duplicate client_order_id"),
-            "{err}"
-        );
+            .expect_err("missing credentials should be reached for a repeated id");
+        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
 
         let mut empty = create_params(
             Quantity::from_scaled(
