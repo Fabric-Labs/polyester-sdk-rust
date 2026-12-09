@@ -5,6 +5,8 @@
 
 #[path = "api_key_display/mod.rs"]
 mod api_key_display;
+#[path = "batch_item_index/mod.rs"]
+mod batch_item_index;
 #[path = "batch_replace_status_errors/mod.rs"]
 mod batch_replace_status_errors;
 #[path = "blank_ids/mod.rs"]
