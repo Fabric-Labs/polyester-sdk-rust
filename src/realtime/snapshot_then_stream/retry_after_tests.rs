@@ -313,7 +313,10 @@ async fn an_overflow_while_a_retry_waits_keeps_the_refusal_as_its_cause() {
             let (err, fetched) = overflow_while_waiting(gap, refusal.clone()).await;
             let name = format!("gap {gap}, {refusal:?}");
             assert_eq!(fetched, 1, "{name}: the overflow ends the wait");
-            assert!(matches!(err, Error::QueueOverflow { .. }), "{name}: {err:?}");
+            assert!(
+                matches!(err, Error::QueueOverflow { .. }),
+                "{name}: {err:?}"
+            );
             assert_eq!(err.to_string(), format!("{OVERFLOW}: {refusal}"), "{name}");
             let source = std::error::Error::source(&err).expect("the refusal is its source");
             assert_eq!(source.to_string(), refusal.to_string(), "{name}");
@@ -335,7 +338,12 @@ async fn an_overflow_while_a_retry_waits_keeps_the_refusal_as_its_cause() {
 async fn an_overflow_with_no_retry_waiting_has_no_cause() {
     // A refresh whose retry succeeded waits no more.
     let fetches = Fetches::new(vec![rate_limited(1.0)], 2);
-    fetches.sts.inner.refresh_after_gap().await.expect("retried");
+    fetches
+        .sts
+        .inner
+        .refresh_after_gap()
+        .await
+        .expect("retried");
     fetches.sts.inner.begin_buffering();
     for publication in 0..3 {
         fetches.sts.inner.handle_publication(publication).unwrap();
