@@ -123,6 +123,15 @@ policy's whole action list must keep the permissions it read back. Starting,
 confirming and unlinking a social verification (Telegram included) stay
 session-only.
 
+A method the API accepts only from a signed-in session refuses every API key,
+so this SDK refuses it before sending, with `Error::SessionRequired`: the
+address book's entry and tag writes (`create_entry`, `update_entry`,
+`delete_entry`, `copy_entry`, `create_tag`, `update_tag`, `delete_tag`),
+`social_verification.start` and `mark_ready`, the guard signer's wallet and
+approval calls (`create_wallet`, `sign_protected_action`,
+`batch_sign_protected_actions`, `rotate_wallet`, `export_wallet`) and
+`withdraw.create_wallet_trading_withdraw`.
+
 An **admin API key** (`ApiKeySummary::purpose` `"ADMIN_KEY"`) is an elevated
 key the main account's owner creates in a signed-in session; it can create,
 change and revoke the account's other API keys and attach or update its keys'
