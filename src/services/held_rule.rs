@@ -33,7 +33,7 @@ pub(crate) enum Stage {
 }
 
 /// A refusal raised before sending with a code of the contract.
-fn is_coded_refusal(err: &Error) -> bool {
+pub(crate) fn is_coded_refusal(err: &Error) -> bool {
     matches!(err, Error::Api { answer: None, .. })
 }
 
@@ -164,7 +164,7 @@ mod tests {
     }
 
     fn rule(path: &str) -> Error {
-        Error::rule_refusal(path, "rule", path)
+        crate::services::violation_text::rule_refusal(path, "rule", path, path)
     }
 
     fn path(err: &Error) -> &str {

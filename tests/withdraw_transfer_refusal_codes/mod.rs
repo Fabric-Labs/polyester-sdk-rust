@@ -67,18 +67,20 @@ const PREPARED_EXTERNAL: &str =
     "prepared external withdraw is missing destination chain or address";
 const PREPARED_FUNDING_CHAIN: &str = "prepared funding withdraw has destination_chain_id";
 const FUNDING_CHAIN: &str = "a to_funding withdraw names no destination_chain_id";
-const SIGNER_PATTERN: &str = "signer_wallet must be a 0x-prefixed 20-byte hex address";
+const SIGNER_PATTERN: &str = "signer_wallet must match ^0x[0-9a-fA-F]{40}$";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
 /// What a refusal must read.
 enum Want {
     /// [`Error::Api`] with this code and message, and this one violation
-    /// (field path and rule ID) or none.
+    /// (field path and rule ID) or none. The violation's message is
+    /// `detail`, the API's text for its rule, or `message` without one.
     Coded {
         code: &'static str,
         message: String,
         violation: Option<(String, &'static str)>,
+        detail: Option<&'static str>,
     },
     /// [`Error::Validation`] with this message.
     Uncoded(String),
@@ -87,10 +89,36 @@ enum Want {
 /// A mistake the request's schema names: `ERROR_CODE_INVALID_REQUEST` with
 /// the field's violation.
 fn schema(message: impl Into<String>, path: impl Into<String>, rule: &'static str) -> Want {
+    let path = path.into();
     Want::Coded {
         code: INVALID_REQUEST,
         message: message.into(),
-        violation: Some((path.into(), rule)),
+        detail: Some(api_text(&path, rule)),
+        violation: Some((path, rule)),
+    }
+}
+
+/// The API's text for a violation of the request's schema at `path` under
+/// `rule`: protovalidate v1.3.0's native wording of the contract's rules on
+/// the withdraw and internal transfer requests.
+fn api_text(path: &str, rule: &str) -> &'static str {
+    let field = path.rsplit('.').next().unwrap_or(path);
+    match (field, rule) {
+        (_, "uint32.gt" | "uint64.gt" | "fixed64.gt") => "must be greater than 0",
+        // A transfer's or leg's destination oneof.
+        ("destination", "required") => "exactly one field is required in oneof",
+        (_, "required") => "value is required",
+        (_, "enum.defined_only") => "value must be one of the defined enum values",
+        (_, "string.min_len") => "must be at least 1 characters",
+        // A batch request ID, decimal digits of a 128-bit number.
+        ("request_id", "string.max_len") => "must be at most 39 characters",
+        (_, "string.max_len") => "must be at most 128 characters",
+        ("signer_wallet", "string.pattern") => "does not match regex pattern `^0x[0-9a-fA-F]{40}$`",
+        ("request_id", "string.pattern") => "does not match regex pattern `^[1-9][0-9]*$`",
+        (_, "bytes.min_len") => "must be at least 1 bytes",
+        (_, "repeated.min_items") => "must contain at least 1 item(s)",
+        (_, "message.oneof") => "one of request_id, idempotency_key must be set",
+        _ => panic!("no API text pinned for {path:?} under {rule}"),
     }
 }
 
@@ -100,6 +128,7 @@ fn handler(code: &'static str, message: impl Into<String>) -> Want {
         code,
         message: message.into(),
         violation: None,
+        detail: None,
     }
 }
 
@@ -129,6 +158,7 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
             code: want_code,
             message: want_message,
             violation,
+            detail,
         } => {
             let Error::Api {
                 message,
@@ -146,7 +176,10 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
                 .collect();
             let wanted: Vec<_> = violation
                 .iter()
-                .map(|(path, rule)| (path.clone(), (*rule).to_owned(), want_message.clone()))
+                .map(|(path, rule)| {
+                    let message = detail.map_or_else(|| want_message.clone(), str::to_owned);
+                    (path.clone(), (*rule).to_owned(), message)
+                })
                 .collect();
             if code != want_code
                 || message != want_message
@@ -484,6 +517,28 @@ fn withdraw_rows() -> Vec<WithdrawRow> {
             |w| w.signer = "",
             schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
         ),
+        // `$` is the end of the text: a trailing newline does not match.
+        row(
+            "signer_wallet with a trailing newline",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000a1\n",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet of 39 hex digits",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000a",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet with a non-hex digit",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000g1",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
         row(
             "amount in another domain",
             ALL,
@@ -811,11 +866,18 @@ async fn a_wallet_withdraw_default_sub_account_is_refused_in_the_handler() {
             key: String::new(),
             ..withdraw()
         };
+        let bad_signer = Withdraw {
+            signer: "0x1",
+            ..withdraw()
+        };
         let key_want = schema(KEY_EMPTY, "payload.idempotency_key", "string.min_len");
+        // `signer_wallet` is the schema's, before the handler's sub-account.
+        let signer_want = schema(SIGNER_PATTERN, "signer_wallet", "string.pattern");
         for (name, w, want) in [
             ("alone", withdraw(), &want_alone),
             ("and amount 0", zero_amount, &want_alone),
             ("and empty key", empty_key, &key_want),
+            ("and signer_wallet 0x1", bad_signer, &signer_want),
         ] {
             for to in [To::Funding, To::External] {
                 let result = withdraw_call(&client, Via::Wallet, to, w.clone()).await;
@@ -1913,4 +1975,51 @@ async fn a_batch_read_or_abandon_mistake_is_refused_as_the_api_answers_it() {
         }
     }
     report(failures, &seen);
+}
+
+/// Control: a `signer_wallet` the contract's pattern takes, in either case
+/// of hex digit, is sent as given.
+#[tokio::test]
+async fn a_well_formed_signer_wallet_is_sent_as_given() {
+    use buffa::Message as _;
+    use polyester::proto::chain::withdraw::v1::CreateWalletTradingWithdrawRequest;
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let recorded = bodies.clone();
+    let http = MockHttpServer::spawn(move |req| {
+        recorded.lock().unwrap().push(req.body.clone());
+        HttpScript::NotFound
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        hydrate_catalogs: false,
+        ..Default::default()
+    })
+    .expect("client");
+    let signers = [
+        "0x00000000000000000000000000000000000000a1",
+        "0xABCDEF0123456789ABCDEF0123456789ABCDEF01",
+        "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
+    ];
+    for signer in signers {
+        let w = Withdraw {
+            signer,
+            ..withdraw()
+        };
+        // The server answers no withdraw: only the request counts.
+        let _ = withdraw_call(&client, Via::Wallet, To::Funding, w).await;
+    }
+    let sent: Vec<String> = bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|body| {
+            CreateWalletTradingWithdrawRequest::decode_from_slice(body)
+                .expect("a wallet withdraw request")
+                .signer_wallet
+        })
+        .collect();
+    assert_eq!(sent, signers);
 }

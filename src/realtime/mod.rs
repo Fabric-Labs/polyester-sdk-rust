@@ -61,6 +61,31 @@ pub(crate) trait Transport: Send + Sync + 'static {
     fn connect_token(&self) -> BoxFuture<Result<String>>;
     fn subscribe_token(&self, channel: String) -> BoxFuture<Result<String>>;
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>>;
+
+    /// The REST list of the sub-accounts the key can access, as its JSON
+    /// body: what decides whether a subscription the server ended resumes.
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>>;
+}
+
+/// The REST list of the sub-accounts `credentials` can access, as its JSON
+/// body, from the API at `api_url`.
+pub(crate) async fn fetch_subaccount_list(
+    credentials: Credentials,
+    api_url: String,
+    timeout: Duration,
+    allow_insecure_http: bool,
+) -> Result<bytes::Bytes> {
+    crate::transport::validate_http_url(&api_url, allow_insecure_http)?;
+    let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
+    auth::signed_get(
+        &credentials,
+        &url,
+        resubscribe::SUBACCOUNTS_LIST_LABEL,
+        resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
+        timeout,
+        allow_insecure_http,
+    )
+    .await
 }
 
 /// Centrifugo's WebSocket, with tokens from the API's realtime token endpoints.
@@ -102,6 +127,15 @@ impl Transport for CentrifugoTransport {
         })
     }
 
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        let credentials = self.credentials();
+        let api_url = self.api_url.clone();
+        let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        Box::pin(
+            async move { fetch_subaccount_list(credentials?, api_url, timeout, insecure).await },
+        )
+    }
+
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let (ws_url, url) = (self.ws_url.clone(), self.url.clone());
         let insecure = self.allow_insecure_http;
@@ -117,7 +151,7 @@ impl Transport for CentrifugoTransport {
             let websocket_config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(MAX_REALTIME_MESSAGE_BYTES));
-            let connector = crate::tls::websocket_connector()?;
+            let connector = crate::tls::websocket_connector(request.uri())?;
             let (ws, response) = timeout(
                 CENTRIFUGO_READ_TIMEOUT,
                 connect_async_tls_with_config(
@@ -706,13 +740,15 @@ impl Client {
                             record_subscription_error(&error_task, err);
                             break;
                         }
+                        // Per-subscription exponential backoff with jitter avoids
+                        // synchronized reconnect storms while remaining cancellable;
+                        // a refused upgrade or token's `Retry-After` is waited when
+                        // longer, up to a day.
+                        let delay = reconnect_wait(backoff.next_delay(), &err);
                         report_dropped(&error_task, err);
                         if std::mem::take(&mut up) && !send_disconnected(&tx, &error_task) {
                             break;
                         }
-                        // Per-subscription exponential backoff with jitter avoids
-                        // synchronized reconnect storms while remaining cancellable.
-                        let delay = backoff.next_delay();
                         tokio::select! {
                             _ = stop_rx.changed() => {
                                 if *stop_rx.borrow() {

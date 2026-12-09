@@ -113,6 +113,18 @@ impl Transport for LiveTransport {
         })
     }
 
+    fn list_subaccounts(&self) -> BoxFuture<Result<bytes::Bytes>> {
+        let credentials = self.credentials.clone();
+        let api_url = self.api_url.clone();
+        let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        Box::pin(super::fetch_subaccount_list(
+            credentials,
+            api_url,
+            timeout,
+            insecure,
+        ))
+    }
+
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let url = self.url.clone();
         Box::pin(async move {
@@ -127,7 +139,7 @@ impl Transport for LiveTransport {
             let config = WebSocketConfig::default()
                 .max_message_size(Some(super::MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(super::MAX_REALTIME_MESSAGE_BYTES));
-            let connector = crate::tls::websocket_connector()?;
+            let connector = crate::tls::websocket_connector(request.uri())?;
             let (ws, response) = tokio::time::timeout(
                 CONNECT_TIMEOUT,
                 tokio_tungstenite::connect_async_tls_with_config(
@@ -862,7 +874,7 @@ impl Actor {
                     self.terminate(pending.account, err);
                 } else {
                     self.report(pending.account, &err);
-                    self.retry_subscribe(pending.account);
+                    self.retry_subscribe(pending.account, Some(&err));
                 }
             }
             Ok(token) => {
@@ -911,14 +923,18 @@ impl Actor {
         self.pending.remove(request);
         self.report(account, &err);
         if unsubscribed {
-            self.retry_subscribe(account);
+            self.retry_subscribe(account, Some(&err));
         }
     }
 
-    /// Subscribes again after a backoff that grows until the subscription delivers data.
-    fn retry_subscribe(&mut self, account: u64) {
+    /// Subscribes again after a backoff that grows until the subscription
+    /// delivers data. `err`, the failure that asks for the retry, waits longer
+    /// when its answer asked for more with `Retry-After`, such as a subscribe
+    /// token refused at capacity, up to a day.
+    fn retry_subscribe(&mut self, account: u64, err: Option<&Error>) {
         if let Some(s) = self.subs.get_mut(&account) {
-            let delay = backoff(s.retries, &mut self.jitter);
+            let backoff = backoff(s.retries, &mut self.jitter);
+            let delay = err.map_or(backoff, |err| super::reconnect_wait(backoff, err));
             s.retries += 1;
             s.retry_at = Some(Instant::now() + delay);
         }
@@ -997,7 +1013,7 @@ impl Actor {
             self.unsubscribe(sub);
         }
         if retry {
-            self.retry_subscribe(account);
+            self.retry_subscribe(account, None);
         } else {
             self.subscribe(account);
         }

@@ -4,6 +4,7 @@ mod alerts;
 mod api_keys;
 mod auth;
 mod balances;
+pub(crate) mod batch_item;
 mod changelog;
 pub(crate) mod correlation_id;
 mod daily_claims;
@@ -23,6 +24,7 @@ pub(crate) mod system;
 mod thin;
 mod triggers;
 pub(crate) mod unary;
+pub(crate) mod violation_text;
 
 pub use alerts::AlertsService;
 pub use api_keys::ApiKeysService;

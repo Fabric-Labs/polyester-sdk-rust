@@ -1655,6 +1655,11 @@ impl PreviewOrderParams {
 pub struct OrderFieldViolation {
     pub field_path: String,
     pub rule_id: String,
+    /// For humans only: branch on the refusal's code, then `field_path` and
+    /// `rule_id`. A refusal raised before sending gives a contract rule the
+    /// API's own text (protovalidate's for a standard rule, the `.proto`'s for
+    /// a CEL rule), and a rule the order or trigger handler checks the SDK's
+    /// sentence, as the handler's wording is not part of the contract.
     pub message: String,
 }
 

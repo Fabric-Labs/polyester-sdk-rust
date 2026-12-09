@@ -1,13 +1,15 @@
 use super::ServiceContext;
+use super::batch_item::{LegsAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
     refuse_reserved_prefix, require_client_style_id,
 };
-use super::held_rule::{HeldRule, Place, Rank, Stage};
+use super::held_rule::{HeldRule, Place, Rank, Stage, is_coded_refusal};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
+use super::violation_text;
 use crate::catalogs::Manager as CatalogManager;
 use crate::catalogs::Market;
 use crate::codecs::decode::{
@@ -29,9 +31,8 @@ use crate::models::{
     CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
     GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
     ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
-    OrderMutationResult, OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams,
-    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
-    UserTradesList,
+    OrderMutationResult, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult, RiskLeg,
+    TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
 use crate::proto::orders::v1::{
     BatchCancelItem as ProtoBatchCancelItem, BatchCancelOrdersRequest, BatchCreateOrdersRequest,
@@ -41,10 +42,10 @@ use crate::proto::orders::v1::{
     GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
     LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
     PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
-    RiskPolicy, SelfTradePreventionMode, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy,
-    TrailingStopPolicy, TriggerPriceSource, batch_replace_order_item, cancel_order_request,
-    get_order_request, get_user_trades_request, market_ioc, modify_order_request, order_intent,
-    risk_execution, risk_policy, trailing_stop_policy,
+    RiskPolicy, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy, TrailingStopPolicy,
+    TriggerPriceSource, batch_replace_order_item, cancel_order_request, get_order_request,
+    get_user_trades_request, market_ioc, modify_order_request, order_intent, risk_execution,
+    risk_policy, trailing_stop_policy,
 };
 use crate::types::{
     Price, Quantity, resolve_price_ticks, resolve_qty_scaled, resolve_quote_qty_scaled,
@@ -56,7 +57,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const GTD_MIN_OFFSET: Duration = Duration::from_secs(1);
 const GTD_MAX_OFFSET: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
+pub(super) fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
     let dur = when
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::validation("expire_at must be after the Unix epoch"))?;
@@ -129,21 +130,12 @@ fn validate_time_range(
     Ok(())
 }
 
-/// A refusal the SDK raises before sending, with the code, field path and
-/// rule ID the server answers for the same mistake, so both read the same
-/// ([`Error::Api`] with one violation).
+/// A refusal the SDK raises before sending for a rule the order handler
+/// checks, with the code, field path and rule ID the server answers for the
+/// same mistake ([`Error::Api`] with one violation). The violation's message
+/// is the SDK's `message`: the handler's wording is not part of the contract.
 fn order_field_refusal(code: &str, field_path: String, rule_id: &str, message: &str) -> Error {
-    Error::Api {
-        message: message.to_owned(),
-        code: code.to_owned(),
-        metadata: Vec::new(),
-        violations: vec![crate::models::OrderFieldViolation {
-            field_path,
-            rule_id: rule_id.to_owned(),
-            message: message.to_owned(),
-        }],
-        answer: None,
-    }
+    violation_text::refusal(code, field_path, rule_id, message, message)
 }
 
 /// An order refused before sending, as [`Error::Api`] with the contract's
@@ -184,6 +176,12 @@ const CANCEL_KEY_REQUIRED: Option<(&str, &str)> = Some(("", "cancel_order.key_re
 const BATCH_REQUEST_ID_RANK: Rank = (0, 1, 0);
 const BATCH_EMPTY_RANK: Rank = (1, 0, 0);
 
+/// An order intent's market ID of 0, which names no market.
+const SYMBOL_ID_ZERO: &str = "symbol_id must be non-zero when supplied";
+/// An order intent with no size.
+const SIZING_MISSING: &str =
+    "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
+
 /// The refusal of a batch replace whose items name the same order twice: the
 /// contract's `batch_replace_orders.unique_targets` rule, which compares each
 /// item's key as the server reads it from the wire (`o:` and the order ID, or
@@ -207,12 +205,13 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
             OrderKey::ClientOrderId(cid) => format!("c:{}", cid.trim()),
         };
         if !seen.insert(target) {
-            return Some(Error::rule_refusal(
+            return Some(violation_text::rule_refusal(
                 "",
                 "batch_replace_orders.unique_targets",
                 format!(
                     "batch_replace items must each name another order: item {index} names one an earlier item names"
                 ),
+                violation_text::UNIQUE_TARGETS,
             ));
         }
     }
@@ -222,11 +221,6 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
 /// The rank of item `index`'s mistake at `rank` within the item.
 fn batch_item_rank(index: usize, (_, _, within): Rank) -> Rank {
     (2, index, within)
-}
-
-/// [`batch_item_rank`] at the item mistake's own stage.
-fn batch_item_place(index: usize, (stage, rank): Place) -> Place {
-    (stage, batch_item_rank(index, rank))
 }
 
 /// The mistakes of an order intent that could reach the wire, each named
@@ -761,7 +755,12 @@ impl OrdersService {
                 Ok(cancel_order_request::Key::OrderId(order_key_order_id(oid)?))
             }
             OrderKey::ClientOrderId(cid) => Ok(cancel_order_request::Key::ClientOrderId(
-                order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?,
+                order_key_client_order_id(
+                    cid,
+                    "client_order_id",
+                    CANCEL_KEY_REQUIRED,
+                    violation_text::ID_PATTERN,
+                )?,
             )),
         }
     }
@@ -782,7 +781,12 @@ impl OrdersService {
             OrderKey::ClientOrderId(cid) => Ok(modify_order_request::Key::ClientOrderId(
                 held.note(
                     KEY_RANK,
-                    order_key_client_order_id(cid, "client_order_id", None),
+                    order_key_client_order_id(
+                        cid,
+                        "client_order_id",
+                        None,
+                        violation_text::ID_PATTERN,
+                    ),
                 )?
                 .unwrap_or_default(),
             )),
@@ -809,6 +813,7 @@ impl OrdersService {
                         cid,
                         &format!("items[{index}].client_order_id"),
                         None,
+                        violation_text::ID_PATTERN,
                     ),
                 )?
                 .unwrap_or_default(),
@@ -847,49 +852,19 @@ impl OrdersService {
         if len == 0 {
             held.hold(
                 BATCH_EMPTY_RANK,
-                Error::rule_refusal(
+                violation_text::rule_refusal(
                     "items",
                     empty_rule,
                     format!("{operation} requires at least one item"),
+                    // Batch create's handler names the empty batch itself, in
+                    // its own words; the contract's rule has a fixed text.
+                    if empty_rule == "min_items" {
+                        format!("{operation} requires at least one item")
+                    } else {
+                        violation_text::min_items(1)
+                    },
                 ),
             );
-        }
-        Ok(())
-    }
-
-    /// Refuse a batch create whose items reuse a client order ID. An item's
-    /// client order ID that breaks its rule is held in `held` at the item's
-    /// place in the server's order, named under the item, and its item is
-    /// left out of the comparison.
-    fn validate_batch_client_order_ids(
-        items: &[CreateOrderParams],
-        held: &mut HeldRule,
-    ) -> Result<()> {
-        let mut seen = HashSet::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let place = |mistake| batch_item_place(index, RuleIds::Handler.rank(mistake));
-            let format = new_order_client_order_id_format(item.client_order_id.as_deref());
-            let Some(id) = held
-                .note_at(
-                    place(IntentRule::ClientOrderId),
-                    format.map_err(|err| in_batch_item(err, index)),
-                )?
-                .flatten()
-            else {
-                continue;
-            };
-            let reserved = refuse_reserved_prefix(&id).map_err(|err| in_batch_item(err, index));
-            if held
-                .note_at(place(IntentRule::ReservedPrefix), reserved)?
-                .is_none()
-            {
-                continue;
-            }
-            if !seen.insert(id.clone()) {
-                return Err(Error::validation(format!(
-                    "duplicate client_order_id {id:?} in batch_create"
-                )));
-            }
         }
         Ok(())
     }
@@ -927,14 +902,12 @@ impl OrdersService {
         held: &mut HeldRule,
     ) -> Result<Market> {
         if symbol_id == Some(0) {
-            let refusal = Error::rule_refusal(
-                "order.symbol_id",
-                match rules {
-                    RuleIds::Handler => "required",
-                    RuleIds::Contract => "uint32.gt",
-                },
-                "symbol_id must be non-zero when supplied",
-            );
+            let (rule_id, detail) = match rules {
+                RuleIds::Handler => ("required", SYMBOL_ID_ZERO.to_owned()),
+                RuleIds::Contract => ("uint32.gt", violation_text::greater_than(0)),
+            };
+            let refusal =
+                violation_text::rule_refusal("order.symbol_id", rule_id, SYMBOL_ID_ZERO, detail);
             held.hold_at(rules.rank(IntentRule::SymbolId), refusal.clone());
             if symbol.trim().is_empty() {
                 return Err(refusal);
@@ -1020,6 +993,7 @@ impl OrdersService {
                                 "order.max_quote_debit_scaled",
                                 if buy { "ioc_only" } else { "buy_only" },
                                 "order_intent.max_quote_debit_eligibility",
+                                violation_text::MAX_QUOTE_DEBIT_ELIGIBILITY,
                                 "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
                             ),
                         );
@@ -1054,6 +1028,7 @@ impl OrdersService {
                                 "order.quote_proceeds_scaled",
                                 if sell { "ioc_only" } else { "sell_only" },
                                 "order_intent.quote_proceeds_eligibility",
+                                violation_text::QUOTE_PROCEEDS_ELIGIBILITY,
                                 "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
                             ),
                         );
@@ -1075,13 +1050,17 @@ impl OrdersService {
                 // The contract's required `sizing` oneof, which create's
                 // handler names with the same field and rule.
                 held.hold_at(
-                        rank(IntentRule::SizingMissing),
-                        Error::rule_refusal(
-                            "order.sizing",
-                            "required",
-                            "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled",
-                        ),
-                    );
+                    rank(IntentRule::SizingMissing),
+                    violation_text::rule_refusal(
+                        "order.sizing",
+                        "required",
+                        SIZING_MISSING,
+                        match rules {
+                            RuleIds::Handler => SIZING_MISSING,
+                            RuleIds::Contract => violation_text::ONEOF_REQUIRED,
+                        },
+                    ),
+                );
                 None
             }
             // Two sizes, which the wire cannot carry.
@@ -1139,15 +1118,7 @@ impl OrdersService {
                 ProtoFeeAsset::Base.into()
             }
         };
-        intent.self_trade_prevention_mode = match params
-            .self_trade_prevention
-            .unwrap_or(OrderSelfTradePrevention::ExpireMaker)
-        {
-            OrderSelfTradePrevention::ExpireTaker => SelfTradePreventionMode::ExpireTaker.into(),
-            OrderSelfTradePrevention::ExpireMaker => SelfTradePreventionMode::ExpireMaker.into(),
-            OrderSelfTradePrevention::ExpireBoth => SelfTradePreventionMode::ExpireBoth.into(),
-            OrderSelfTradePrevention::Decrement => SelfTradePreventionMode::Decrement.into(),
-        };
+        intent.self_trade_prevention_mode = stp_mode(params.self_trade_prevention);
         let post_only = params.post_only.unwrap_or(false);
         intent.execution = Some(match params.order_type {
             CreateOrderType::Market => {
@@ -1771,13 +1742,17 @@ impl OrdersService {
             held.hold_at(
                 oco,
                 match rules {
-                    RuleIds::Handler => {
-                        Error::rule_refusal(format!("{risk_field}.oco"), "oco_legs", message)
-                    }
-                    RuleIds::Contract => Error::rule_refusal(
+                    RuleIds::Handler => violation_text::rule_refusal(
+                        format!("{risk_field}.oco"),
+                        "oco_legs",
+                        message,
+                        message,
+                    ),
+                    RuleIds::Contract => violation_text::rule_refusal(
                         risk_field,
                         "risk_policy.oco_requires_tp_and_one_stop",
                         message,
+                        violation_text::OCO_REQUIRES_TP_AND_ONE_STOP,
                     ),
                 },
             );
@@ -1905,10 +1880,11 @@ impl OrdersService {
         {
             held.hold(
                 (0, 0, 0),
-                Error::rule_refusal(
+                violation_text::rule_refusal(
                     "",
                     "modify_order.patch_required",
                     "modify requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                    violation_text::MODIFY_PATCH_REQUIRED,
                 ),
             );
         }
@@ -2127,6 +2103,28 @@ impl OrdersService {
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// The API admits or rejects each item on its own. An item's own mistake
+    /// that the API answers on the item is sent: a symbol ID of 0 (for an
+    /// item that names no symbol, with a quantity given scaled), no size, a
+    /// quantity or price that is not positive, a quote amount on the wrong
+    /// side or execution, a base fee asset on a sell, a GTD expiry missing or
+    /// out of range, a peg the order cannot take, a slippage cap out of
+    /// range, an attached risk the API refuses, a client order ID the API
+    /// refuses (its format, its length, the reserved `trg:` prefix), or one
+    /// an earlier item uses. Its result carries the API's code and, when it
+    /// names a field, the violation (`order.<field>`).
+    ///
+    /// What cannot reach the API as an item refuses the whole batch before
+    /// sending, with an error naming the item (`items[i]`): an item
+    /// sub-account, two sizes, a stop loss beside a trailing stop, a field
+    /// the item's execution has no slot for, a value of another pair or
+    /// scale, a symbol the catalog does not list, a symbol ID of 0 beside a
+    /// symbol or with a quantity at a scale, and a value of 0 the wire reads
+    /// as none, which the API would take as unset: an attached risk with no
+    /// leg, a trailing stop's activation or maximum price of 0, a market
+    /// reference price of 0 and a display quantity of 0. So do the batch's
+    /// own mistakes: its request ID, no items or more than 20.
     pub async fn batch_create(
         &self,
         items: Vec<CreateOrderParams>,
@@ -2148,9 +2146,6 @@ impl OrdersService {
             return Err(Error::validation(
                 "batch_create item scope is unsupported; use the batch-level subaccount_id",
             ));
-        }
-        if let Err(err) = Self::validate_batch_client_order_ids(&items, &mut held) {
-            return held.settle(Err(err));
         }
         // Batch create checks its own request ID, under `format`.
         let request_id = held.note(
@@ -2182,7 +2177,7 @@ impl OrdersService {
         // quantity its own pair's base scale, as `create` does.
         if result.results.len() == markets.len() {
             for (item, market) in result.results.iter_mut().zip(markets) {
-                if let Some(qty) = item.resolved_base_qty.as_ref() {
+                if let (Some(qty), Some(market)) = (item.resolved_base_qty.as_ref(), market) {
                     item.resolved_base_qty = crate::codecs::decode::decode_qty_scaled(
                         qty.as_scaled(),
                         Some(market.base_quantity_scale),
@@ -2196,8 +2191,12 @@ impl OrdersService {
         Ok(result)
     }
 
-    /// The batch create request of `items`, and each item's market. An item's
-    /// mistake that only a validation rule names is held in `held`, named
+    /// The batch create request of `items`, and the listed pair each item
+    /// names. The API answers an item's own mistake for that item alone,
+    /// with its code and, when it names a field, the violation: such an item
+    /// is sent as given, the mistake included, and the others go with it. An
+    /// item the wire cannot carry as given, or with a mistake the API has no
+    /// code for, is refused before sending as before: held in `held`, named
     /// under the item (`items[i].`), and the next items are checked on.
     fn encode_batch_create_items(
         &self,
@@ -2205,27 +2204,31 @@ impl OrdersService {
         subaccount_id: Option<u64>,
         request_id: Option<String>,
         held: &mut HeldRule,
-    ) -> Result<(BatchCreateOrdersRequest, Vec<Market>)> {
+    ) -> Result<(BatchCreateOrdersRequest, Vec<Option<Market>>)> {
         let mut encoded = Vec::with_capacity(items.len());
         let mut markets = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             let mut item_held = HeldRule::default();
-            let intent = self
-                .intent_market(
-                    &item.symbol,
-                    item.symbol_id,
-                    RuleIds::Handler,
-                    &mut item_held,
-                )
-                .and_then(|market| {
-                    let intent = self.order_intent_for_market(
-                        item,
-                        &market,
-                        RuleIds::Handler,
-                        &mut item_held,
-                    )?;
-                    Ok((intent, market))
-                });
+            let market = self.intent_market(
+                &item.symbol,
+                item.symbol_id,
+                RuleIds::Handler,
+                &mut item_held,
+            );
+            let checked = market.clone().and_then(|market| {
+                self.order_intent_for_market(item, &market, RuleIds::Handler, &mut item_held)
+            });
+            let answered_alone = match &checked {
+                Ok(_) => item_held.is_holding(),
+                Err(err) => is_coded_refusal(err),
+            };
+            if answered_alone
+                && let Some(intent) = order_intent_as_given(item, market.as_ref().ok())
+            {
+                encoded.push(intent);
+                markets.push(market.ok());
+                continue;
+            }
             if let Some((stage, rank, err)) = item_held.into_inner() {
                 held.hold_in(
                     stage,
@@ -2233,9 +2236,9 @@ impl OrdersService {
                     in_batch_item(err, index),
                 );
             }
-            let (intent, market) = intent.map_err(|err| in_batch_item(err, index))?;
+            let intent = checked.map_err(|err| in_batch_item(err, index))?;
             encoded.push(intent);
-            markets.push(market);
+            markets.push(market.ok());
         }
         let req = BatchCreateOrdersRequest {
             request_id: request_id.unwrap_or_default(),
@@ -2304,6 +2307,7 @@ impl OrdersService {
                         cid,
                         &format!("{item_path}.client_order_id"),
                         Some((&item_path, "batch_cancel_item.key_required")),
+                        violation_text::OPTIONAL_ID_PATTERN,
                     );
                     proto.client_order_id = held.note(rank, id)?.unwrap_or_default();
                 }
@@ -2433,10 +2437,11 @@ impl OrdersService {
             {
                 held.hold(
                     rank(0),
-                    Error::rule_refusal(
+                    violation_text::rule_refusal(
                         format!("items[{index}]"),
                         "batch_replace_item.patch_required",
                         "each batch item requires new_price, new_qty, new_attached_risk, and/or clear_attached_risk",
+                        violation_text::ITEM_PATCH_REQUIRED,
                     ),
                 );
             }
@@ -2471,13 +2476,17 @@ impl OrdersService {
                     ),
                 )?;
             }
-            let risk = self.encode_replacement_risk(
-                item.new_attached_risk.as_ref(),
-                item.clear_attached_risk,
-                symbol,
-                &format!("items[{index}].new_attached_risk"),
-                (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
-            );
+            let risk_field = format!("items[{index}].new_attached_risk");
+            let risk = match self.replacement_risk_answered_on_the_item(item, symbol, &risk_field) {
+                Some(policy) => Ok(Some(policy)),
+                None => self.encode_replacement_risk(
+                    item.new_attached_risk.as_ref(),
+                    item.clear_attached_risk,
+                    symbol,
+                    &risk_field,
+                    (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
+                ),
+            };
             if let Some(risk) = held.note(rank(5), risk)?.flatten() {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
@@ -2497,6 +2506,38 @@ impl OrdersService {
             items: proto_items,
             ..Default::default()
         })
+    }
+
+    /// The new attached risk of batch replace `item` when its only mistakes
+    /// are leg values the API answers on the item
+    /// ([`LegsAnsweredOnTheItem`]): the policy with those values as
+    /// given, so the item is sent and the API rejects it alone. `None`
+    /// otherwise, when the risk is checked as usual.
+    fn replacement_risk_answered_on_the_item(
+        &self,
+        item: &BatchReplaceItem,
+        symbol: &str,
+        risk_field: &str,
+    ) -> Option<RiskPolicy> {
+        if item.clear_attached_risk {
+            return None;
+        }
+        let (legs, checked) = LegsAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
+        let mut scratch = HeldRule::default();
+        let place = (Stage::Schema, (0, 0, 0));
+        let mut policy = self
+            .encode_replacement_risk(
+                Some(&checked),
+                false,
+                symbol,
+                risk_field,
+                (&mut scratch, place, place),
+            )
+            .ok()
+            .flatten()
+            .filter(|_| !scratch.is_holding())?;
+        legs.restore(&mut policy);
+        Some(policy)
     }
 
     /// Get the execution status of one accepted batch replacement: its
@@ -2753,12 +2794,16 @@ impl OrdersService {
                 .contains(&timeout_sec)
         {
             // The request's own rule, which the server names at the field.
-            return Err(order_field_refusal(
+            return Err(violation_text::refusal(
                 leg_codes::CANCEL_ALL_AFTER_TIMEOUT_INVALID,
-                "timeout_sec".to_owned(),
+                "timeout_sec",
                 "cancel_all_after.timeout_range",
-                &format!(
+                format!(
                     "cancel_all_after timeout_sec must be 0 or between {} and {}; received {timeout_sec}",
+                    Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
+                    Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
+                ),
+                violation_text::timeout_range(
                     Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
                     Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
                 ),
@@ -2848,7 +2893,12 @@ impl OrdersService {
     /// otherwise.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
         if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
-            *cid = order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?;
+            *cid = order_key_client_order_id(
+                cid,
+                "client_order_id",
+                CANCEL_KEY_REQUIRED,
+                violation_text::ID_PATTERN,
+            )?;
         }
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         self.cancel_scoped(req).await
@@ -3353,18 +3403,22 @@ fn risk_trigger_price_source(
 /// with `ERROR_CODE_BAD_QTY`, `message` and the violation `field_path` (rule
 /// `positive`).
 /// A quote size on an order it does not fit: `ERROR_CODE_VALIDATION_ERROR`
-/// with the violation the server gives under `rules`, create's handler's
-/// `handler_rule` on `field_path`, or the contract's `cel_rule` on `order`.
+/// with the violation the server gives under `rules`: create's handler's
+/// `handler_rule` on `field_path`, in the SDK's words, or the contract's
+/// `cel_rule` on `order`, in its message `cel_detail`.
 fn sizing_eligibility_refusal(
     rules: RuleIds,
     field_path: &str,
     handler_rule: &str,
     cel_rule: &str,
+    cel_detail: &str,
     message: &str,
 ) -> Error {
     match rules {
-        RuleIds::Handler => Error::rule_refusal(field_path, handler_rule, message),
-        RuleIds::Contract => Error::rule_refusal("order", cel_rule, message),
+        RuleIds::Handler => {
+            violation_text::rule_refusal(field_path, handler_rule, message, message)
+        }
+        RuleIds::Contract => violation_text::rule_refusal("order", cel_rule, message, cel_detail),
     }
 }
 
@@ -3514,10 +3568,11 @@ fn coded_positive_price(
 fn resolve_new_price_ticks(price: &Price, symbol: &str, field_path: &str) -> Result<i64> {
     let ticks = resolve_price_ticks(price, Some(symbol))?;
     if ticks <= 0 {
-        return Err(Error::rule_refusal(
+        return Err(violation_text::rule_refusal(
             field_path,
             "int64.gt",
             "new_price must be positive; leave it None to keep the order's price",
+            violation_text::greater_than(0),
         ));
     }
     Ok(ticks)
@@ -3543,10 +3598,11 @@ fn resolve_new_qty_scaled(
             Some(symbol),
             Some(symbol_id),
         )?;
-        return Err(Error::rule_refusal(
+        return Err(violation_text::rule_refusal(
             field_path,
             "int64.gt",
             "new_qty must be positive; leave it None to keep the order's quantity",
+            violation_text::greater_than(0),
         ));
     }
     resolve_qty_scaled(qty, scale, Some(symbol), Some(symbol_id))
@@ -3569,6 +3625,8 @@ mod tests {
     use super::*;
     use crate::codecs::scalars::format_id;
     use crate::models::Order;
+    use crate::models::OrderSelfTradePrevention;
+    use crate::proto::orders::v1::SelfTradePreventionMode;
     use buffa::Message;
     use serde_json::json;
 
@@ -4852,7 +4910,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_create_rejects_duplicate_non_empty_client_order_ids_locally() {
+    async fn batch_create_sends_a_repeated_client_order_id_for_the_api_to_answer() {
         let client = client();
         client
             .catalogs
@@ -4875,14 +4933,9 @@ mod tests {
             .unwrap(),
             Price::from_ticks(50_000_000_000, Some("BTC-USDT".into())).unwrap(),
         );
-        let mut distinct = item.clone();
-        distinct.client_order_id = Some("order-distinct".into());
-        let mut held = HeldRule::default();
-        assert!(
-            OrdersService::validate_batch_client_order_ids(&[item.clone(), distinct], &mut held)
-                .is_ok()
-                && !held.is_holding()
-        );
+        // The API rejects the repeat alone, with
+        // ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID: the batch reaches
+        // the send, here refused for the client's missing credentials.
         let err = client
             .orders
             .batch_create(
@@ -4891,15 +4944,8 @@ mod tests {
                 Some("batch-dup".into()),
             )
             .await
-            .expect_err("duplicate client_order_id must fail before transport");
-        assert!(
-            matches!(err, Error::Validation(_)),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.to_string().contains("duplicate client_order_id"),
-            "{err}"
-        );
+            .expect_err("missing credentials should be reached for a repeated id");
+        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
 
         let mut empty = create_params(
             Quantity::from_scaled(
