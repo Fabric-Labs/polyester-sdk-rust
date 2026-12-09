@@ -13,10 +13,15 @@ use crate::models::{
     supply_status_carries_supply,
 };
 use crate::realtime::{lock_unpoisoned, read_unpoisoned, write_unpoisoned};
+use crate::types::Quantity;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError, RwLock};
 use tokio::task::AbortHandle;
+
+mod floor;
+
+pub use floor::QuantityInput;
 
 /// The contract's code for a market it does not list.
 const UNKNOWN_SYMBOL: &str = "ERROR_CODE_UNKNOWN_SYMBOL";
@@ -225,6 +230,9 @@ struct Inner {
     id_to_market_data_volume_scale: HashMap<u32, u32>,
     id_to_reference_price_scale: HashMap<u32, u32>,
     id_to_order_limits: HashMap<u32, PairOrderLimits>,
+    /// Each pair's `step_size` as the spot config gives it, unchecked: only
+    /// [`Manager::floor_quantity_for_symbol`] reads it.
+    id_to_step_size: HashMap<u32, Value>,
     max_open_orders_total: u32,
     asset_to_ledger_id: HashMap<String, u32>,
     asset_to_qty_scale: HashMap<String, u32>,
@@ -247,6 +255,9 @@ struct SpotSnapshot {
     id_to_market_data_volume_scale: HashMap<u32, u32>,
     id_to_reference_price_scale: HashMap<u32, u32>,
     id_to_order_limits: HashMap<u32, PairOrderLimits>,
+    /// Each pair's `step_size` as the spot config gives it, unchecked: only
+    /// [`Manager::floor_quantity_for_symbol`] reads it.
+    id_to_step_size: HashMap<u32, Value>,
     max_open_orders_total: u32,
     orderbook_buckets: HashMap<String, Vec<String>>,
     spot_config: Value,
@@ -391,9 +402,19 @@ fn build_spot_snapshot(value: Value) -> Result<SpotSnapshot> {
                 price_band: parse_price_band(field(m, "price_band", "priceBand"))?,
             },
         );
-        // Optional catalog minima/tick/step fields are ignored here. Venue
-        // admission owns those checks; zero-valued optional minima must not
-        // block hydration of otherwise valid spot rows.
+        // Optional catalog minima/tick/step fields are not checked here.
+        // Venue admission owns those checks; zero-valued optional minima must
+        // not block hydration of otherwise valid spot rows. The step is kept
+        // as given, for the opt-in `floor_quantity_for_symbol` to check. A
+        // null `step_size` is absent, so `stepSize` is read, as the Go and
+        // Python SDKs read it.
+        let step = m
+            .get("step_size")
+            .filter(|step| !step.is_null())
+            .or_else(|| m.get("stepSize"));
+        if let Some(step) = step {
+            snap.id_to_step_size.insert(symbol_id, step.clone());
+        }
         id_to_symbol.insert(symbol_id, symbol.to_owned());
         snap.id_to_symbol.insert(symbol_id, symbol.to_owned());
         // The API sends them under `marketdata`, as `orderbookPriceBuckets`.
@@ -1030,6 +1051,102 @@ impl Manager {
             .cloned()
     }
 
+    /// `qty` rounded down onto the pair's quantity grid, as a base
+    /// [`Quantity`] bound to the pair.
+    ///
+    /// The grid is the pair's `base_quantity_scale` and `step_size` from the
+    /// loaded spot config: the result is the largest multiple of the step,
+    /// in whole units of the scale, that is not larger than `qty`, so it is
+    /// less than one step below it. Digits past the scale are dropped, never
+    /// rounded up, with exact integer arithmetic; a value already on the
+    /// grid comes back unchanged. A scale of 0 is valid.
+    ///
+    /// `qty` is a decimal string, a [`Decimal`](rust_decimal::Decimal) or a
+    /// base `&Quantity` (an order's `cum_qty`, say; one without a scale is in
+    /// the pair's units), see [`QuantityInput`]. The result carries the
+    /// pair's scale, symbol and symbol ID, so an order's `quantity` takes it
+    /// as it is and an order on another pair refuses it.
+    ///
+    /// Flooring is opt-in: the order calls never round, so a quantity with
+    /// more decimals than the scale is still refused where it is built, and
+    /// one off the step is sent for the server to refuse. This checks
+    /// neither balance nor minimum order size or notional.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`], with no code and nothing sent, naming the field
+    /// it refuses, when:
+    ///
+    /// - the spot config is not loaded (await
+    ///   [`crate::Client::wait_for_catalogs`] first), or does not list
+    ///   `symbol`;
+    /// - the pair's `base_quantity_scale` or `step_size` is missing, or the
+    ///   step is not a positive decimal or not a whole number of units of the
+    ///   scale;
+    /// - `qty` is negative, not a decimal, above the int64 range in units of
+    ///   the scale, or a `Quantity` of another pair or a quote amount;
+    /// - the result would be zero: `qty` is smaller than one step.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # fn main() -> polyester::errors::Result<()> {
+    /// let catalogs = polyester::catalogs::Manager::new();
+    /// catalogs.hydrate_spot_config_json(serde_json::json!({
+    ///     "pairs": [{
+    ///         "symbol": "DOGE-USDT",
+    ///         "symbol_id": 7,
+    ///         "base_quantity_scale": 8,
+    ///         "step_size": "0.000001",
+    ///     }]
+    /// }))?;
+    ///
+    /// let qty = catalogs.floor_quantity_for_symbol("DOGE-USDT", "123.45678912")?;
+    /// assert_eq!(qty.format(None)?, "123.456789");
+    /// assert_eq!(qty.symbol(), Some("DOGE-USDT"));
+    ///
+    /// // Less than one step floors to zero, which is refused.
+    /// assert!(catalogs.floor_quantity_for_symbol("DOGE-USDT", "0.0000009").is_err());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn floor_quantity_for_symbol<'a>(
+        &self,
+        symbol: &str,
+        qty: impl Into<QuantityInput<'a>>,
+    ) -> Result<Quantity> {
+        let qty = qty.into();
+        let (symbol, symbol_id, scale, step) = {
+            let inner = read_unpoisoned(&self.inner);
+            if inner.spot_config.is_none() {
+                return Err(Error::validation(
+                    "spot catalog is not loaded; await client.wait_for_catalogs() \
+                     before flooring a quantity",
+                ));
+            }
+            let Some(symbol) = Self::normalize_raw_symbol_filter(Some(symbol)) else {
+                return Err(Error::validation("symbol must be non-empty"));
+            };
+            let Some(&symbol_id) = inner.symbol_to_id.get(&symbol) else {
+                return Err(Error::validation(format!(
+                    "symbol {symbol:?} is not in the loaded spot catalog"
+                )));
+            };
+            let scale = inner
+                .id_to_base_scale
+                .get(&symbol_id)
+                .copied()
+                .ok_or_else(|| {
+                    Error::validation(format!(
+                        "catalog base_quantity_scale for {symbol:?} is missing"
+                    ))
+                })?;
+            let step = inner.id_to_step_size.get(&symbol_id).cloned();
+            (symbol, symbol_id, scale, step)
+        };
+        floor::floor_onto_grid(&symbol, symbol_id, scale, step.as_ref(), qty)
+    }
+
     /// Default resting-order (GTC and GTD) limit for a typical account across
     /// all pairs: `Some(0)` when unpublished, `None` before the spot catalog
     /// is hydrated. An account may have a lower limit of its own.
@@ -1151,6 +1268,7 @@ fn apply_spot(inner: &mut Inner, snap: SpotSnapshot) {
     inner.id_to_market_data_volume_scale = snap.id_to_market_data_volume_scale;
     inner.id_to_reference_price_scale = snap.id_to_reference_price_scale;
     inner.id_to_order_limits = snap.id_to_order_limits;
+    inner.id_to_step_size = snap.id_to_step_size;
     inner.max_open_orders_total = snap.max_open_orders_total;
     inner.orderbook_buckets = snap.orderbook_buckets;
     inner.spot_config = Some(snap.spot_config);
