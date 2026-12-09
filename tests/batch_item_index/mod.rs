@@ -130,6 +130,23 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
         ),
     );
 
+    let result = o
+        .batch_create(
+            vec![limit(None), limit(Some("trg:1"))],
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .map(drop);
+    check(
+        "batch_create client order ID with the trigger prefix",
+        mismatch(
+            result,
+            Some("ERROR_CODE_INVALID_CLIENT_ORDER_ID"),
+            "items[1]: client_order_id \"trg:1\" starts with \"trg:\", which the API reserves for the orders a trigger places",
+        ),
+    );
+
     let replace = |item: BatchReplaceItem| async {
         o.batch_replace(
             vec![replace_item("9"), item],
