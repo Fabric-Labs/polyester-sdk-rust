@@ -817,10 +817,22 @@ pub mod withdraw_codes {
     /// HTTP 400). Final: send `ZipperChainConfig::chain_id` from the deposit and
     /// withdraw config.
     pub const INVALID_DESTINATION_CHAIN: &str = "ERROR_CODE_INVALID_DESTINATION_CHAIN";
+    /// The request breaks a rule of its schema, named by its one violation,
+    /// or a rule of the API with no code of its own, such as a withdrawal
+    /// nonce of 0 (`invalid_argument`).
+    pub const INVALID_REQUEST: &str = "ERROR_CODE_INVALID_REQUEST";
+    /// The amount is not positive (`invalid_argument`).
+    pub const INVALID_AMOUNT: &str = "ERROR_CODE_INVALID_AMOUNT";
+    /// An external-chain withdrawal names no destination address, or one the
+    /// destination whitelist refuses (`invalid_argument`).
+    pub const INVALID_DESTINATION_ADDRESS: &str = "ERROR_CODE_INVALID_DESTINATION_ADDRESS";
+    /// A wallet withdrawal's sub-account ID is no public ID
+    /// (`invalid_argument`).
+    pub const INVALID_SUBACCOUNT_ID: &str = "ERROR_CODE_INVALID_SUBACCOUNT_ID";
 }
 
-/// `transfer.v1.ErrorCode` names of dust conversion and batch transfer
-/// refusals.
+/// `transfer.v1.ErrorCode` names of dust conversion, internal transfer and
+/// batch transfer refusals.
 pub mod transfer_codes {
     /// The quote is older than 30 seconds, unknown, or another account's:
     /// quote again. Final.
@@ -860,6 +872,17 @@ pub mod transfer_codes {
     /// (`failed_precondition`); see
     /// [`super::Error::is_batch_request_hash_mismatch`].
     pub const BATCH_REQUEST_HASH_MISMATCH: &str = "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH";
+    /// The request breaks a rule of its schema, named by its one violation,
+    /// or a rule of the API with no code of its own, such as a blank
+    /// idempotency key (`invalid_argument`).
+    pub const INVALID_REQUEST: &str = "ERROR_CODE_INVALID_REQUEST";
+    /// A transfer's or batch leg's amount is not positive.
+    pub const INVALID_AMOUNT: &str = "ERROR_CODE_INVALID_AMOUNT";
+    /// A transfer's or batch leg's destination account or sub-account ID is
+    /// no public ID.
+    pub const INVALID_DESTINATION: &str = "ERROR_CODE_INVALID_DESTINATION";
+    /// A transfer's or batch leg's sub-account ID is no public ID.
+    pub const INVALID_SUBACCOUNT_ID: &str = "ERROR_CODE_INVALID_SUBACCOUNT_ID";
 }
 
 /// `ledger.read.v1.ErrorCode` names of statement export refusals.
@@ -1848,27 +1871,15 @@ impl Error {
         Self::Validation(msg.into())
     }
 
-    /// An order or trigger request refused before sending for a mistake that
-    /// only a validation rule of the contract names: [`Error::Api`] with
-    /// `ERROR_CODE_VALIDATION_ERROR`, the code the server answers for it, and
-    /// the one violation the server gives, `field_path` (empty when the rule
-    /// is the request's own) and `rule_id`. It has no answer, and is never
+    /// A request refused before sending for a mistake its API answers with
+    /// `code`, naming no field: [`Error::Api`] with no answer, never
     /// retryable and never an unknown outcome.
-    pub(crate) fn rule_refusal(
-        field_path: impl Into<String>,
-        rule_id: &str,
-        message: impl Into<String>,
-    ) -> Self {
-        let message = message.into();
+    pub(crate) fn code_refusal(code: &str, message: impl Into<String>) -> Self {
         Self::Api {
-            code: "ERROR_CODE_VALIDATION_ERROR".to_owned(),
+            message: message.into(),
+            code: code.to_owned(),
             metadata: Vec::new(),
-            violations: vec![OrderFieldViolation {
-                field_path: field_path.into(),
-                rule_id: rule_id.to_owned(),
-                message: message.clone(),
-            }],
-            message,
+            violations: Vec::new(),
             answer: None,
         }
     }
@@ -2830,13 +2841,18 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
 /// The HTTP answer behind `err`: its real status, as the transport recorded
 /// it, and the delay it asked for. `None` when the transport saw no answer.
 pub(crate) fn answer_meta(err: &ConnectError) -> Option<AnswerMeta> {
+    answer_status(err).map(|status| AnswerMeta {
+        status,
+        retry_after: retry_after_seconds(err),
+    })
+}
+
+/// The real status of the HTTP answer behind `err`, as the transport
+/// recorded it; `None` when the transport saw no answer.
+fn answer_status(err: &ConnectError) -> Option<u16> {
     err.response_headers()
         .get(crate::transport::ANSWER_STATUS_HEADER)
         .and_then(|value| value.to_str().ok()?.parse::<u16>().ok())
-        .map(|status| AnswerMeta {
-            status,
-            retry_after: retry_after_seconds(err),
-        })
 }
 
 /// The structured code a failed answer names: the first typed detail's code
@@ -3163,7 +3179,13 @@ pub fn map_connect_error(err: ConnectError) -> Error {
     // The status is the answer's own, recorded by the transport, never one
     // inferred from the error's code; an error the transport saw no answer
     // for, such as a refused connection, has none.
-    let answer = answer_meta(&err);
+    // The delay is read once, so the error's own and its answer's are the
+    // same: an HTTP-date `Retry-After` is counted from the wall clock.
+    let retry_after = retry_after_seconds(&err);
+    let answer = answer_status(&err).map(|status| AnswerMeta {
+        status,
+        retry_after,
+    });
     // The window a skew refusal states: an `auth.v1.AuthErrorDetail`'s
     // typed window, whichever path names the refusal (its detail code, or
     // the code in the message as the gateway answers it), or a REST
@@ -3212,7 +3234,7 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .as_str()
                 .map(str::to_owned)
         });
-    let mut mapped = map_connect_error_inner(err);
+    let mut mapped = map_connect_error_inner(err, retry_after);
     if let Error::TimestampSkew { window, .. } = &mut mapped
         && window.is_none()
     {
@@ -3285,7 +3307,75 @@ fn rate_limit_detail_from_json(value: &serde_json::Value) -> Option<RateLimitDet
     })
 }
 
-fn map_connect_error_inner(err: ConnectError) -> Error {
+/// [`map_connect_error`]'s reading of `err`, with the delay its answer asks
+/// for, `header_retry`, read once by the caller.
+fn map_connect_error_inner(err: ConnectError, header_retry: Option<f64>) -> Error {
+    // A request validation refusal that a service also coded reads with the
+    // service's code, as its detail names it. The service sends its detail
+    // after the request's violations, and names none of its own unless it
+    // maps the rule to its own code: the request's violations are kept when
+    // it names none.
+    let request_violations = answer_request_violations(&err);
+    if request_violations.is_empty()
+        || err.code != ErrorCode::InvalidArgument
+        || !err.details.iter().any(is_coded_service_detail)
+    {
+        return map_connect_answer(err, header_retry);
+    }
+    match map_connect_answer(err, header_retry) {
+        // An unknown outcome and a final resource limit keep their reading.
+        Error::Api {
+            message,
+            code,
+            metadata,
+            violations,
+            answer,
+        } if violations.is_empty()
+            && !is_outcome_unknown_code(&code)
+            && !final_resource_code(&code) =>
+        {
+            Error::Api {
+                message,
+                code,
+                metadata,
+                violations: request_violations,
+                answer,
+            }
+        }
+        mapped => mapped,
+    }
+}
+
+/// The field violations of the answer's request validation refusal
+/// (`buf.validate.Violations`): the first detail that lists any, or none.
+/// One that does not decode is passed over.
+fn answer_request_violations(err: &ConnectError) -> Vec<OrderFieldViolation> {
+    err.details
+        .iter()
+        .filter(|detail| detail.type_url.rsplit('/').next() == Some("buf.validate.Violations"))
+        .filter_map(|detail| request_violations::decode(&decode_detail_bytes(detail)?))
+        .find(|violations| !violations.is_empty())
+        .unwrap_or_default()
+}
+
+/// Whether `detail` is a service's error detail that names a code.
+fn is_coded_service_detail(detail: &ErrorDetail) -> bool {
+    let code = decode_auth_error_detail(detail)
+        .map(|d| d.code.to_i32())
+        .or_else(|| decode_order_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_withdraw_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_transfer_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_ledger_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_claim_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_alert_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| decode_service_code(detail).map(|service| service.number));
+    code.is_some_and(|code| code != 0)
+}
+
+/// [`map_connect_error`]'s reading of `err`, before a coded service detail
+/// takes the request's violations, with the delay its answer asks for,
+/// `header_retry`.
+fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
     let problem_rate_limit = err
         .details
         .iter()
@@ -3300,7 +3390,6 @@ fn map_connect_error_inner(err: ConnectError) -> Error {
             message
         }
     };
-    let header_retry = retry_after_seconds(&err);
     let status = err.http_status().as_u16();
     let raw_message = err.message.as_deref().unwrap_or_default();
     let has_marker = |marker: &str| err.details.iter().any(|detail| detail.type_url == marker);
@@ -4141,6 +4230,9 @@ pub(crate) fn order_refusal_code(detail: Option<&OrderErrorDetail>, name: &str) 
     }
 }
 
+mod request_violations;
+#[cfg(test)]
+mod request_violations_tests;
 #[cfg(test)]
 mod typed_code_tests;
 
@@ -5951,6 +6043,41 @@ mod tests {
             }
         })
         .await;
+    }
+
+    /// A ConnectRPC error reads the wall clock once, for an HTTP-date
+    /// `Retry-After`: its own delay and its answer's are the same delay, on a
+    /// clock that moves on between two reads.
+    #[cfg(feature = "test-util")]
+    #[test]
+    fn connect_error_reads_the_wall_clock_once_for_a_date() {
+        let start = http_date_now();
+        let step = std::time::Duration::from_secs(1);
+        for in_trailers in [false, true] {
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                crate::transport::ANSWER_STATUS_HEADER,
+                http::HeaderValue::from_static("429"),
+            );
+            let date = retry_after_headers(Some("Sun, 06 Dec 2026 15:11:30 GMT"));
+            let mut err = ConnectError::new(ErrorCode::ResourceExhausted, "slow down");
+            if in_trailers {
+                err = err.with_headers(headers).with_trailers(date);
+            } else {
+                headers.extend(date);
+                err = err.with_headers(headers);
+            }
+            let (mapped, next) =
+                crate::services::retry_clock::ticking::with(start, step, || map_connect_error(err));
+            assert!(matches!(mapped, Error::RateLimit { .. }), "{mapped:?}");
+            assert_eq!(mapped.retry_after(), Some(90.0), "trailers: {in_trailers}");
+            assert_eq!(
+                mapped.answer().map(|answer| answer.retry_after),
+                Some(Some(90.0)),
+                "trailers: {in_trailers}"
+            );
+            assert_eq!(next, start + step, "one read, trailers: {in_trailers}");
+        }
     }
 
     /// An HTTP answer read outside ConnectRPC (realtime token, WebSocket
