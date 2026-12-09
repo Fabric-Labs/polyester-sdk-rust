@@ -651,7 +651,9 @@ order's with the violation `order.client_order_id` (rule `format`), or
 `items[i].client_order_id` in a batch create; a cancel's, modify's, batch
 cancel's or batch replace's key, blank included, with the violation the server
 gives on that path (`client_order_id` or `items[i].client_order_id`, rule
-`string.min_len`, `string.max_len` or `string.pattern`); a
+`string.min_len`, `string.max_len` or `string.pattern`; a blank cancel key
+names no order, which the request's own `cancel_order.key_required` rule
+refuses first, with no field path); a
 `new_client_order_id` or an `orders.get` key with none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
@@ -2705,14 +2707,19 @@ A request with several mistakes is refused for the one the server answers
 first, with that mistake's own code. The server runs request validation
 before its handler and takes the code of the first violation only:
 validation checks a message's own rules, then its oneofs, then its fields in
-declaration order, item by item, and the handler then checks in its own
-order. So a create checks the `symbol_id`, the size, the client order ID, the
-execution, the limit price, the peg and the attached risk in that order, a
-batch answers too many items, then its request ID, then its items, and a
-sub-account of 0, the handler's check, answers last. A preview's order can
-differ from a create's, because the API checks a preview against its own
-request validation first. A mistake that cannot be put on the wire, such as a
-label or an ID that does not decode, keeps its own refusal where it is found.
+declaration order, item by item. It then authorizes the sub-account, and its
+handler checks the rest in its own order. So a create checks the
+`symbol_id`, the size, the client order ID, the execution, the limit price,
+the peg and the attached risk in that order; a batch answers too many items,
+then a batch replace's items naming the same order twice, then its request
+ID, then its items. A sub-account of 0 answers after a mistake of the
+schema and before one only the handler refuses, such as a market the
+catalog does not list; on a create it answers first, and on a cancel-all
+after the markets are resolved. A preview's order can differ from a
+create's, because the API checks a preview against its own request
+validation first. A mistake that cannot be put on the wire, such as a label
+or an ID that does not decode, keeps its own code and ranks where its field
+does.
 
 A cancel of an order that has already ended, a repeat of the cancel that ended
 it included, is refused with `ERROR_CODE_ORDER_ALREADY_TERMINAL`
