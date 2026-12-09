@@ -1,13 +1,14 @@
 //! Batch items whose mistake the API answers for that item alone.
 //!
 //! The API checks each batch create item on its own: an item with a mistake
-//! is rejected alone, with the code and field violation a single create
-//! gets, and the other items are admitted. Such an item is sent as given,
-//! its mistake included, so the API names the mistake. A batch replace item
-//! whose attached leg only the account cell refuses (a mark-price trigger,
-//! a trailing stop without a distance or with a 10000 bps slippage cap) is
-//! likewise sent as given. An item the wire cannot carry as given is still
-//! refused before sending.
+//! is rejected alone, with the API's code and, when it names a field, the
+//! violation, and the other items are admitted. Such an item is sent as
+//! given, its mistake included, so the API names the mistake. A batch
+//! replace item's trailing stop without a distance, or with a slippage cap
+//! of 10000 basis points, is likewise sent as given: the API, which knows
+//! the order's side, answers it on the item. An item the wire cannot carry
+//! as given, or would carry as something else, is still refused before
+//! sending.
 
 use super::correlation_id::new_order_client_order_id_format;
 use super::orders::timestamp_from_system_time;
@@ -45,11 +46,16 @@ pub(super) fn stp_mode(
 /// item alone. `None` when the wire cannot carry the item as given: a value
 /// its execution has no field for, a value of 0 the field reads as unset,
 /// two sizes, a stop loss beside a trailing stop, or a value that does not
-/// fit `pair`.
+/// fit `pair`. A symbol ID of 0 is sent only for an item that names no
+/// symbol, with a base quantity given scaled: without a pair nothing checks
+/// a scale.
 pub(super) fn order_intent_as_given(
     params: &CreateOrderParams,
     pair: Option<&Market>,
 ) -> Option<OrderIntent> {
+    if params.symbol_id == Some(0) && !params.symbol.trim().is_empty() {
+        return None;
+    }
     let symbol = pair.map(|pair| pair.symbol.as_str());
     let mut intent = OrderIntent {
         symbol_id: params.symbol_id.or(pair.map(|pair| pair.symbol_id))?,
@@ -361,100 +367,53 @@ fn positive_price_as_given(price: &Price, symbol: Option<&str>) -> Option<i64> {
     price_as_given(price, symbol).filter(|ticks| *ticks > 0)
 }
 
-/// The attached-leg values of a batch replace item that only the account
-/// cell refuses, for that item alone: a mark-price trigger on any leg, a
-/// trailing stop without a distance, and a trailing stop's slippage cap of
+/// The trailing stop values of a batch replace item the API answers on the
+/// item, once it knows the order's side: no distance, and a slippage cap of
 /// 10000 basis points, which request validation takes.
 #[derive(Debug, Default)]
-pub(super) struct CellRefusedLegs {
-    take_profit_mark: bool,
-    stop_loss_mark: bool,
-    trailing_mark: bool,
+pub(super) struct TrailingAnsweredOnTheItem {
     trailing_without_distance: bool,
     full_slippage_cap: bool,
 }
 
 /// A stand-in distance for a trailing stop sent without one, so the rest of
-/// the policy is checked as usual; [`CellRefusedLegs::restore`] removes it.
+/// the policy is checked as usual; [`TrailingAnsweredOnTheItem::restore`] removes it.
 const STAND_IN_DISTANCE: TrailingDistance = TrailingDistance::Ticks(1);
 /// The largest slippage cap the SDK takes, standing in for 10000.
 const STAND_IN_SLIPPAGE_BPS: i32 = 9_999;
 const FULL_SLIPPAGE_BPS: i32 = 10_000;
 
-impl CellRefusedLegs {
-    /// The values of `risk` only the account cell refuses, and `risk` with
-    /// each replaced by an accepted stand-in, to check the rest of it as
-    /// usual; `None` when it has none.
+impl TrailingAnsweredOnTheItem {
+    /// The values of `risk`'s trailing stop the API answers on the item, and
+    /// `risk` with each replaced by an accepted stand-in, to check the rest
+    /// of it as usual; `None` when it has none.
     pub(super) fn of(risk: &AttachedRisk) -> Option<(Self, AttachedRisk)> {
-        let mark =
-            |kind: Option<TriggerPriceSourceKind>| kind == Some(TriggerPriceSourceKind::MarkPrice);
         let mut legs = Self::default();
         let mut checked = risk.clone();
-        if let Some(leg) = checked
-            .take_profit
-            .as_mut()
-            .filter(|leg| mark(leg.trigger_price_source))
-        {
-            legs.take_profit_mark = true;
-            leg.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
+        let stop = checked.trailing_stop.as_mut()?;
+        if stop.distance.is_none() {
+            legs.trailing_without_distance = true;
+            stop.distance = Some(STAND_IN_DISTANCE);
         }
-        if let Some(leg) = checked
-            .stop_loss
-            .as_mut()
-            .filter(|leg| mark(leg.trigger_price_source))
-        {
-            legs.stop_loss_mark = true;
-            leg.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
+        if stop.max_slippage == Some(MaxSlippage::Bps(FULL_SLIPPAGE_BPS)) {
+            legs.full_slippage_cap = true;
+            stop.max_slippage = Some(MaxSlippage::Bps(STAND_IN_SLIPPAGE_BPS));
         }
-        if let Some(stop) = checked.trailing_stop.as_mut() {
-            if mark(stop.trigger_price_source) {
-                legs.trailing_mark = true;
-                stop.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
-            }
-            if stop.distance.is_none() {
-                legs.trailing_without_distance = true;
-                stop.distance = Some(STAND_IN_DISTANCE);
-            }
-            if stop.max_slippage == Some(MaxSlippage::Bps(FULL_SLIPPAGE_BPS)) {
-                legs.full_slippage_cap = true;
-                stop.max_slippage = Some(MaxSlippage::Bps(STAND_IN_SLIPPAGE_BPS));
-            }
-        }
-        let any = legs.take_profit_mark
-            || legs.stop_loss_mark
-            || legs.trailing_mark
-            || legs.trailing_without_distance
-            || legs.full_slippage_cap;
-        any.then_some((legs, checked))
+        (legs.trailing_without_distance || legs.full_slippage_cap).then_some((legs, checked))
     }
 
-    /// Put the values only the account cell refuses back on `policy`, the
+    /// Put the values the API answers on the item back on `policy`, the
     /// stand-ins' policy, as given.
     pub(super) fn restore(&self, policy: &mut RiskPolicy) {
-        let mark = || TriggerPriceSource::MarkPrice.into();
-        if self.take_profit_mark
-            && let Some(tp) = policy.take_profit.as_option_mut()
-        {
-            tp.trigger_price_source = mark();
-        }
-        match policy.stop_leg.as_mut() {
-            Some(risk_policy::StopLeg::StopLoss(sl)) if self.stop_loss_mark => {
-                sl.trigger_price_source = mark();
+        if let Some(risk_policy::StopLeg::TrailingStop(stop)) = policy.stop_leg.as_mut() {
+            if self.trailing_without_distance {
+                stop.trailing_distance = None;
             }
-            Some(risk_policy::StopLeg::TrailingStop(stop)) => {
-                if self.trailing_mark {
-                    stop.trigger_price_source = mark();
-                }
-                if self.trailing_without_distance {
-                    stop.trailing_distance = None;
-                }
-                if self.full_slippage_cap {
-                    stop.max_slippage = Some(trailing_stop_policy::MaxSlippage::MaxSlippageBps(
-                        FULL_SLIPPAGE_BPS,
-                    ));
-                }
+            if self.full_slippage_cap {
+                stop.max_slippage = Some(trailing_stop_policy::MaxSlippage::MaxSlippageBps(
+                    FULL_SLIPPAGE_BPS,
+                ));
             }
-            _ => {}
         }
     }
 }

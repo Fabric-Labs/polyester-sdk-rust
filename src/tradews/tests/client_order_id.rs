@@ -3,16 +3,19 @@
 //! command, so an ID the REST path trims and sends is trimmed and sent here,
 //! one it leaves out is left out here, and one it refuses is refused here.
 //!
-//! A create (and each batch create item) takes an optional ID, as REST
-//! create does (`optional_new_order_client_order_id`): empty or blank is no
-//! ID, sent as the schema's empty `clientOrderId`, and a `trg:` name is
-//! refused. A modify, batch replace, cancel or batch cancel names an order by
+//! A create takes an optional ID, as REST create does
+//! (`optional_new_order_client_order_id`): empty or blank is no ID, sent as
+//! the schema's empty `clientOrderId`, and a `trg:` name is refused. A batch
+//! create item's ID is sent as REST batch create sends it: trimmed when it
+//! keeps the rule, and otherwise as given, for the server to reject that
+//! item alone. A modify, batch replace, cancel or batch cancel names an order by
 //! it, as the REST key does (`require_client_style_id`): empty or blank is
 //! refused.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::errors::{Error, Result};
+use crate::services::batch_item::client_order_id_as_given;
 use crate::services::correlation_id::{
     optional_new_order_client_order_id, require_client_style_id,
 };
@@ -93,9 +96,11 @@ fn encodings(id: &str) -> Vec<(&'static str, Result<Vec<u8>>)> {
 /// for none), or a refusal.
 fn rest(command: &str, id: &str) -> Result<String> {
     match command {
-        "create" | "batch create" => {
-            optional_new_order_client_order_id(Some(id)).map(Option::unwrap_or_default)
-        }
+        "create" => optional_new_order_client_order_id(Some(id)).map(Option::unwrap_or_default),
+        // The API answers a batch create item's client order ID for that
+        // item alone: one that keeps the rule is trimmed, another is sent
+        // as given.
+        "batch create" => Ok(client_order_id_as_given(Some(id))),
         _ => require_client_style_id(id, "client_order_id"),
     }
 }
@@ -155,22 +160,24 @@ fn a_create_without_a_client_order_id_sends_it_empty() {
 
 /// A new order whose client order ID starts with `trg:`, the prefix the API
 /// reserves for the orders a trigger places, is refused before sending with
-/// the API's code, as the REST create refuses it. Commands that name an
-/// existing order by its client order ID send a trigger's name: that is how
-/// a trigger's order is modified, replaced and canceled.
+/// the API's code, as the REST create refuses it; a batch create item's is
+/// sent, as REST batch create sends it, for the server to reject that item
+/// alone. Commands that name an existing order by its client order ID send a
+/// trigger's name: that is how a trigger's order is modified, replaced and
+/// canceled.
 #[test]
 fn a_new_order_cannot_take_the_trigger_prefix() {
     for id in ["trg:1", "trg:40:1", " trg:40:1 "] {
         for (command, encoded) in encodings(id) {
             match (command, encoded) {
-                ("create" | "batch create", Err(Error::Api { code, message, .. })) => {
+                ("create", Err(Error::Api { code, message, .. })) => {
                     assert_eq!(
                         code, "ERROR_CODE_INVALID_CLIENT_ORDER_ID",
                         "{command} {id:?}"
                     );
                     assert!(message.contains("trg:"), "{command} {id:?}: {message}");
                 }
-                ("create" | "batch create", other) => panic!(
+                ("create", other) => panic!(
                     "{command} {id:?}: want a refusal, got {:?}",
                     other.map(|_| "sent")
                 ),

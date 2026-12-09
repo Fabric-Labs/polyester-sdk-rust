@@ -1,5 +1,5 @@
 use super::ServiceContext;
-use super::batch_item::{CellRefusedLegs, order_intent_as_given, stp_mode};
+use super::batch_item::{TrailingAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
@@ -2077,6 +2077,28 @@ impl OrdersService {
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// The API admits or rejects each item on its own. An item's own mistake
+    /// that the API answers on the item is sent: a symbol ID of 0 (for an
+    /// item that names no symbol, with a quantity given scaled), no size, a
+    /// quantity or price that is not positive, a quote amount on the wrong
+    /// side or execution, a base fee asset on a sell, a GTD expiry missing or
+    /// out of range, a peg the order cannot take, a slippage cap out of
+    /// range, an attached risk the API refuses, a client order ID the API
+    /// refuses (its format, its length, the reserved `trg:` prefix), or one
+    /// an earlier item uses. Its result carries the API's code and, when it
+    /// names a field, the violation (`order.<field>`).
+    ///
+    /// What cannot reach the API as an item refuses the whole batch before
+    /// sending, with an error naming the item (`items[i]`): an item
+    /// sub-account, two sizes, a stop loss beside a trailing stop, a field
+    /// the item's execution has no slot for, a value of another pair or
+    /// scale, a symbol the catalog does not list, a symbol ID of 0 beside a
+    /// symbol or with a quantity at a scale, and a value of 0 the wire reads
+    /// as none, which the API would take as unset: an attached risk with no
+    /// leg, a trailing stop's activation or maximum price of 0, a market
+    /// reference price of 0 and a display quantity of 0. So do the batch's
+    /// own mistakes: its request ID, no items or more than 20.
     pub async fn batch_create(
         &self,
         items: Vec<CreateOrderParams>,
@@ -2144,9 +2166,9 @@ impl OrdersService {
     }
 
     /// The batch create request of `items`, and the listed pair each item
-    /// names. The API answers an item's own mistake for that item alone
-    /// (its code, and the violation a single create gets): such an item is
-    /// sent as given, the mistake included, and the others go with it. An
+    /// names. The API answers an item's own mistake for that item alone,
+    /// with its code and, when it names a field, the violation: such an item
+    /// is sent as given, the mistake included, and the others go with it. An
     /// item the wire cannot carry as given, or with a mistake the API has no
     /// code for, is refused before sending as before: held in `held`, named
     /// under the item (`items[i].`), and the next items are checked on.
@@ -2427,7 +2449,7 @@ impl OrdersService {
                 )?;
             }
             let risk_field = format!("items[{index}].new_attached_risk");
-            let risk = match self.replacement_risk_refused_by_the_cell(item, symbol, &risk_field) {
+            let risk = match self.replacement_risk_answered_on_the_item(item, symbol, &risk_field) {
                 Some(policy) => Ok(Some(policy)),
                 None => self.encode_replacement_risk(
                     item.new_attached_risk.as_ref(),
@@ -2459,11 +2481,11 @@ impl OrdersService {
     }
 
     /// The new attached risk of batch replace `item` when its only mistakes
-    /// are legs the account cell refuses for the item alone
-    /// ([`CellRefusedLegs`]): the policy with those legs as given, so the
-    /// item is sent and the API rejects it alone. `None` otherwise, when the
-    /// risk is checked as usual.
-    fn replacement_risk_refused_by_the_cell(
+    /// are trailing stop values the API answers on the item
+    /// ([`TrailingAnsweredOnTheItem`]): the policy with those values as
+    /// given, so the item is sent and the API rejects it alone. `None`
+    /// otherwise, when the risk is checked as usual.
+    fn replacement_risk_answered_on_the_item(
         &self,
         item: &BatchReplaceItem,
         symbol: &str,
@@ -2472,7 +2494,7 @@ impl OrdersService {
         if item.clear_attached_risk {
             return None;
         }
-        let (legs, checked) = CellRefusedLegs::of(item.new_attached_risk.as_ref()?)?;
+        let (legs, checked) = TrailingAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
         let mut scratch = HeldRule::default();
         let place = (Stage::Schema, (0, 0, 0));
         let mut policy = self

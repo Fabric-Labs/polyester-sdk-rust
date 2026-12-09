@@ -31,11 +31,14 @@ const PAIR: &str = "BTC-USDT";
 const CREATE: &str = "/orders.v1.OrdersService/BatchCreateOrders";
 const REPLACE: &str = "/orders.v1.OrdersService/BatchReplaceOrders";
 
+/// Each request received: its path and body.
+type Requests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
 /// A client whose server answers a batch create with `create` and a batch
 /// replace with `replace`, and records every request it receives.
 struct Api {
     client: Client,
-    requests: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    requests: Requests,
     _http: MockHttpServer,
 }
 
@@ -178,19 +181,6 @@ fn create_cases() -> Vec<CreateCase> {
         })
     };
 
-    let mut p = limit(Buy, BAD);
-    p.symbol_id = Some(0);
-    add(
-        "symbol_id 0",
-        p,
-        |i| i.symbol_id == 0 && i.client_order_id == BAD,
-        ErrorCode::ERROR_CODE_VALIDATION_ERROR,
-        Some(violation(
-            "order.symbol_id",
-            "required",
-            "symbol ID is required",
-        )),
-    );
     let mut p = CreateOrderParams::new("", Buy, CreateOrderType::Limit);
     p.symbol_id = Some(0);
     p.quantity =
@@ -833,6 +823,21 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
     p.price = Some(Price::from_decimal_str("100", None).unwrap());
     cases.push(("symbol_id 0, no symbol and a quantity at a scale", vec![p]));
     let mut p = limit(Buy, BAD);
+    p.symbol_id = Some(0);
+    cases.push(("symbol_id 0 beside a symbol", vec![p]));
+    let mut p = limit(Buy, BAD);
+    p.symbol_id = Some(0);
+    p.quantity =
+        Some(Quantity::from_scaled(100_000, None, QuantityDomain::OrderBase, None, None).unwrap());
+    cases.push((
+        "symbol_id 0 beside a symbol, a quantity without a scale",
+        vec![p],
+    ));
+    let mut p = CreateOrderParams::new("", Buy, CreateOrderType::Market);
+    p.symbol_id = Some(0);
+    p.max_quote_debit_scaled = Some(Quantity::from_quote_scaled(1_000_000, 6, None, None).unwrap());
+    cases.push(("symbol_id 0, no symbol and a quote amount", vec![p]));
+    let mut p = limit(Buy, BAD);
     p.attached_risk = Some(AttachedRisk::default());
     cases.push(("an attached_risk without a leg", vec![p]));
     let mut stop = trailing(TrailingDistance::Bps(100));
@@ -843,6 +848,16 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
         ..Default::default()
     });
     cases.push(("a trailing activation price of 0", vec![p]));
+    for side in [CreateSide::Buy, CreateSide::Sell] {
+        let mut stop = trailing(TrailingDistance::Bps(100));
+        stop.limit_price = Some(Price::from_ticks(0, Some(PAIR.into())).unwrap());
+        let mut p = limit(side, BAD);
+        p.attached_risk = Some(AttachedRisk {
+            trailing_stop: Some(stop),
+            ..Default::default()
+        });
+        cases.push(("a trailing maximum price of 0", vec![p]));
+    }
     let mut p = limit(Buy, BAD);
     p.display_quantity = Some(
         Quantity::from_scaled(
@@ -879,48 +894,23 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
     }
 }
 
-/// A batch replace item whose attached leg the account cell refuses on its
-/// own, a mark-price trigger, a trailing stop without a distance or one
-/// whose slippage cap is 10000 basis points, is sent as given, and its
-/// rejection comes back as the API sent it.
+/// A batch replace item whose trailing stop has no distance, or a slippage
+/// cap of 10000 basis points, is sent as given: the API, which knows the
+/// order's side, rejects that item alone, and its rejection comes back as
+/// the API sent it.
 #[tokio::test]
-async fn a_batch_replace_sends_a_leg_the_account_cell_refuses_on_its_own() {
+async fn a_batch_replace_sends_a_trailing_stop_the_api_answers_on_the_item() {
     let mut no_distance = trailing(TrailingDistance::Bps(100));
     no_distance.distance = None;
     let mut full_cap = trailing(TrailingDistance::Bps(100));
     full_cap.max_slippage = Some(MaxSlippage::Bps(10_000));
-    let cases: Vec<(&str, AttachedRisk, fn(&RiskPolicy) -> bool, ErrorCode)> = vec![
-        (
-            "a stop_loss on the mark price",
-            AttachedRisk {
-                stop_loss: Some(
-                    RiskLeg::market(px("90"))
-                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
-                ),
-                ..Default::default()
-            },
-            |r| {
-                matches!(r.stop_leg.as_ref(), Some(risk_policy::StopLeg::StopLoss(sl))
-                    if sl.trigger_price_source == TriggerPriceSource::MarkPrice)
-            },
-            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-        ),
-        (
-            "a take_profit on the mark price",
-            AttachedRisk {
-                take_profit: Some(
-                    RiskLeg::market(px("110"))
-                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
-                ),
-                ..Default::default()
-            },
-            |r| {
-                r.take_profit
-                    .as_option()
-                    .is_some_and(|tp| tp.trigger_price_source == TriggerPriceSource::MarkPrice)
-            },
-            ErrorCode::ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED,
-        ),
+    type Case = (
+        &'static str,
+        AttachedRisk,
+        fn(&RiskPolicy) -> bool,
+        ErrorCode,
+    );
+    let cases: Vec<Case> = vec![
         (
             "a trailing_stop without a distance",
             AttachedRisk {
@@ -1029,4 +1019,79 @@ async fn a_batch_replace_sends_a_leg_the_account_cell_refuses_on_its_own() {
         "refused before sending:\n{}",
         refused.join("\n")
     );
+}
+
+/// Every other mistake of a batch replace item's attached risk is still
+/// refused before sending: a trailing slippage cap of 0 or over 10000 basis
+/// points, and a mark-price trigger.
+#[tokio::test]
+async fn a_batch_replace_still_refuses_its_other_risk_mistakes() {
+    let capped = |bps: i32| {
+        let mut stop = trailing(TrailingDistance::Bps(100));
+        stop.max_slippage = Some(MaxSlippage::Bps(bps));
+        AttachedRisk {
+            trailing_stop: Some(stop),
+            ..Default::default()
+        }
+    };
+    let cases: Vec<(&str, AttachedRisk)> = vec![
+        ("a trailing slippage cap of 0 bps", capped(0)),
+        ("a trailing slippage cap of 10001 bps", capped(10_001)),
+        (
+            "a stop_loss on the mark price",
+            AttachedRisk {
+                stop_loss: Some(
+                    RiskLeg::market(px("90"))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+        ),
+        (
+            "a take_profit on the mark price",
+            AttachedRisk {
+                take_profit: Some(
+                    RiskLeg::market(px("110"))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+        ),
+        (
+            "a trailing_stop on the mark price",
+            AttachedRisk {
+                trailing_stop: Some(
+                    trailing(TrailingDistance::Bps(100))
+                        .with_trigger_price_source(TriggerPriceSourceKind::MarkPrice),
+                ),
+                ..Default::default()
+            },
+        ),
+    ];
+    for (name, risk) in cases {
+        let api = Api::start(
+            BatchCreateOrdersResponse::default(),
+            BatchReplaceOrdersResponse::default(),
+        )
+        .await;
+        let result = api
+            .client
+            .orders
+            .batch_replace(
+                vec![BatchReplaceItem {
+                    key: OrderKey::OrderId(polyester::codecs::format_uint64_id(44)),
+                    new_price: Some(px("101")),
+                    new_qty: None,
+                    new_attached_risk: Some(risk),
+                    clear_attached_risk: false,
+                    new_client_order_id: None,
+                }],
+                PAIR,
+                SubAccountScope::Default,
+                None,
+            )
+            .await;
+        assert!(result.is_err(), "{name}: {result:?}");
+        assert!(api.paths().is_empty(), "{name}: sent {:?}", api.paths());
+    }
 }
