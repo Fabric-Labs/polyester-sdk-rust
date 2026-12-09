@@ -2806,20 +2806,27 @@ answer:
   `idempotency_key` (`payload.idempotency_key` / `string.min_len`), a missing
   `payload_signature` (`payload_signature` / `bytes.min_len`), a transfer
   without a destination (`destination` / `required`), a destination ID of 0
-  (`destination_account_id` / `fixed64.gt`), an asset ID of 0, or an empty
-  batch (`legs` / `repeated.min_items`). A batch leg's field is named under
-  its index: `legs[0].asset_id`.
+  (`destination_account_id` / `fixed64.gt`), a smart account address
+  alone that is empty or over 128 characters
+  (`destination_smart_account_address` / `string.min_len` or
+  `string.max_len`), an asset ID of 0, an empty batch (`legs` /
+  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that is not a
+  0x-prefixed 20-byte hex address (`signer_wallet` / `string.pattern`). A
+  batch leg's field is named under its index: `legs[0].asset_id`.
 - A mistake the API's handler refuses, naming no field: an amount of 0
   (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of
   0, or a wallet withdraw to funding that names one
   (`ERROR_CODE_INVALID_DESTINATION_CHAIN`); an external withdraw's empty address
   (`ERROR_CODE_INVALID_DESTINATION_ADDRESS`); a configured default
   sub-account that is no public ID (`ERROR_CODE_INVALID_SUBACCOUNT_ID`); a
-  transfer destination ID that is no public ID
-  (`ERROR_CODE_INVALID_DESTINATION`); a blank idempotency key, a batch of
-  more than 500 legs or a withdraw nonce of 0 (`ERROR_CODE_INVALID_REQUEST`).
-  A batch leg's handler mistake is refused with the code the API puts on the
-  leg of a `refused` batch.
+  transfer destination ID that is no public ID, or a smart account address
+  alone of only spaces (`ERROR_CODE_INVALID_DESTINATION`); a blank
+  idempotency key, abandon keys included, a batch of more than 500 legs or a
+  withdraw nonce of 0 (`ERROR_CODE_INVALID_REQUEST`). A blank or empty
+  address beside a destination ID is dropped. A batch leg's handler mistake
+  (its sub-account, amount or destination ID) is refused before sending with
+  the code the API puts on the leg: the API itself answers a `refused` batch
+  for it, which uses up the idempotency key.
 - `Error::Validation`: a mistake the API never sees, such as an unknown
   wallet withdraw action label, an amount that cannot be put on the wire,
   two transfer destinations, a sub-account of 0 (the wire can't tell it from

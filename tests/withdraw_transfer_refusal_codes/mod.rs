@@ -67,6 +67,7 @@ const PREPARED_EXTERNAL: &str =
     "prepared external withdraw is missing destination chain or address";
 const PREPARED_FUNDING_CHAIN: &str = "prepared funding withdraw has destination_chain_id";
 const FUNDING_CHAIN: &str = "a to_funding withdraw names no destination_chain_id";
+const SIGNER_PATTERN: &str = "signer_wallet must be a 0x-prefixed 20-byte hex address";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
@@ -230,6 +231,8 @@ struct Withdraw {
     action: Option<&'static str>,
     /// The chain a wallet withdraw to funding names, which it must not.
     funding_chain: u64,
+    /// The wallet call's `signer_wallet`.
+    signer: &'static str,
     sub: SubAccountScope,
 }
 
@@ -245,6 +248,7 @@ fn withdraw() -> Withdraw {
         signature: vec![1; 64],
         action: None,
         funding_chain: 0,
+        signer: SIGNER,
         sub: SubAccountScope::Default,
     }
 }
@@ -337,7 +341,7 @@ fn withdraw_call<'a>(client: &'a Client, via: Via, to: To, w: Withdraw) -> Call<
                 amount: w.amount,
                 idempotency_key: w.key,
                 payload_signature: w.signature,
-                signer_wallet: SIGNER.into(),
+                signer_wallet: w.signer.into(),
                 destination_chain_id: chain,
                 destination_address: address,
                 subaccount_id: w.sub,
@@ -458,6 +462,27 @@ fn withdraw_rows() -> Vec<WithdrawRow> {
             FUNDING,
             |w| w.funding_chain = CHAIN,
             handler(INVALID_DESTINATION_CHAIN, FUNDING_CHAIN),
+        ),
+        row(
+            "signer_wallet 0x1",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x1",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet with a 0X prefix",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0X00000000000000000000000000000000000000a1",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet empty",
+            WALLET,
+            BOTH,
+            |w| w.signer = "",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
         ),
         row(
             "amount in another domain",
@@ -682,6 +707,58 @@ fn withdraw_rows() -> Vec<WithdrawRow> {
                 w.funding_chain = CHAIN;
             },
             uncoded(SUB_ZERO),
+        ),
+        // `signer_wallet` is the request's field 3: after the payload,
+        // before `payload_signature` and every handler check.
+        row(
+            "signer_wallet 0x1 and amount 0",
+            WALLET,
+            BOTH,
+            |w| {
+                w.signer = "0x1";
+                w.amount = amount(0);
+            },
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet 0x1 and no signature",
+            WALLET,
+            BOTH,
+            |w| {
+                w.signer = "0x1";
+                w.signature = Vec::new();
+            },
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "empty key and signer_wallet 0x1",
+            WALLET,
+            BOTH,
+            |w| {
+                w.key = String::new();
+                w.signer = "0x1";
+            },
+            schema(KEY_EMPTY, "payload.idempotency_key", "string.min_len"),
+        ),
+        row(
+            "sub-account 0 and signer_wallet 0x1",
+            WALLET,
+            BOTH,
+            |w| {
+                w.sub = SubAccountScope::Id(0);
+                w.signer = "0x1";
+            },
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet 0x1 and funding naming a chain",
+            WALLET,
+            FUNDING,
+            |w| {
+                w.signer = "0x1";
+                w.funding_chain = CHAIN;
+            },
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
         ),
         row(
             "sub-account 0 and nonce 0",
@@ -1008,7 +1085,16 @@ fn leg() -> InternalTransferBatchLeg {
 #[derive(Clone, Copy, Debug)]
 enum Mistake {
     NoDestination,
+    /// An address of only spaces, the only destination.
     BlankAddressOnly,
+    /// An empty address, the only destination.
+    EmptyAddressOnly,
+    /// An address of 129 characters, the only destination.
+    AddressTooLong,
+    /// A blank address beside the destination ID, which drops it.
+    BlankAddressBesideId,
+    /// An empty address beside the destination ID, which drops it.
+    EmptyAddressBesideId,
     TwoDestinations,
     DestinationZero,
     DestinationSubZero,
@@ -1034,6 +1120,16 @@ fn set_mistake(
             *account = None;
             *address = Some("  ".into());
         }
+        Mistake::EmptyAddressOnly => {
+            *account = None;
+            *address = Some(String::new());
+        }
+        Mistake::AddressTooLong => {
+            *account = None;
+            *address = Some("a".repeat(129));
+        }
+        Mistake::BlankAddressBesideId => *address = Some("  ".into()),
+        Mistake::EmptyAddressBesideId => *address = Some(String::new()),
         Mistake::TwoDestinations => *subaccount = Some(format_id(8)),
         Mistake::DestinationZero => *account = Some("1".into()),
         Mistake::DestinationSubZero => {
@@ -1109,8 +1205,24 @@ fn mistake_want(mistake: Mistake, item: &str) -> Want {
         )
     };
     match mistake {
-        Mistake::NoDestination | Mistake::BlankAddressOnly => {
-            schema(one_destination, path("destination"), "required")
+        Mistake::NoDestination => schema(one_destination, path("destination"), "required"),
+        // The API's handler trims a blank address to none.
+        Mistake::BlankAddressOnly => handler(
+            INVALID_DESTINATION,
+            message("destination_smart_account_address is not a valid smart account address"),
+        ),
+        Mistake::EmptyAddressOnly => schema(
+            message("destination_smart_account_address is required"),
+            path("destination_smart_account_address"),
+            "string.min_len",
+        ),
+        Mistake::AddressTooLong => schema(
+            message("destination_smart_account_address is 129 characters; at most 128 are allowed"),
+            path("destination_smart_account_address"),
+            "string.max_len",
+        ),
+        Mistake::BlankAddressBesideId | Mistake::EmptyAddressBesideId => {
+            unreachable!("{mistake:?} alone is sent")
         }
         Mistake::TwoDestinations => uncoded(one_destination),
         Mistake::DestinationZero => schema(
@@ -1147,6 +1259,8 @@ fn mistake_want(mistake: Mistake, item: &str) -> Want {
 const SINGLE: &[Mistake] = &[
     Mistake::NoDestination,
     Mistake::BlankAddressOnly,
+    Mistake::EmptyAddressOnly,
+    Mistake::AddressTooLong,
     Mistake::TwoDestinations,
     Mistake::DestinationZero,
     Mistake::DestinationSubZero,
@@ -1162,6 +1276,49 @@ const SINGLE: &[Mistake] = &[
 /// that cannot be put on the wire ranks at its field), then the handler's
 /// sub-account, amount and destination ID.
 const PAIRS: &[(Mistake, Mistake, Mistake)] = &[
+    // An empty or too long address alone is its schema's, at field 4; a
+    // blank one alone is the handler's, after the amount; beside an ID
+    // either is dropped.
+    (
+        Mistake::EmptyAddressOnly,
+        Mistake::AssetZero,
+        Mistake::EmptyAddressOnly,
+    ),
+    (
+        Mistake::AddressTooLong,
+        Mistake::AssetZero,
+        Mistake::AddressTooLong,
+    ),
+    (
+        Mistake::BlankAddressOnly,
+        Mistake::AssetZero,
+        Mistake::AssetZero,
+    ),
+    (
+        Mistake::BlankAddressOnly,
+        Mistake::AmountZero,
+        Mistake::AmountZero,
+    ),
+    (
+        Mistake::SubZero,
+        Mistake::BlankAddressOnly,
+        Mistake::SubZero,
+    ),
+    (
+        Mistake::BlankAddressBesideId,
+        Mistake::AssetZero,
+        Mistake::AssetZero,
+    ),
+    (
+        Mistake::EmptyAddressBesideId,
+        Mistake::AssetZero,
+        Mistake::AssetZero,
+    ),
+    (
+        Mistake::EmptyAddressBesideId,
+        Mistake::DestinationMalformed,
+        Mistake::DestinationMalformed,
+    ),
     (
         Mistake::NoDestination,
         Mistake::AssetZero,
@@ -1687,9 +1844,16 @@ async fn a_batch_read_or_abandon_mistake_is_refused_as_the_api_answers_it() {
             "string.max_len",
         )
     };
+    let abandon_blank = || {
+        handler(
+            INVALID_REQUEST,
+            format!("{ABANDON} idempotency_key must not be blank"),
+        )
+    };
     for (key, want) in [
         (String::new(), abandon_empty()),
         (long_key(), abandon_long()),
+        ("  ".to_owned(), abandon_blank()),
     ] {
         if let Some(why) = mismatch(done(transfers.abandon_batch(&key).await), &want) {
             failures.push(format!("abandon_batch {key:?}: {why}"));
@@ -1711,6 +1875,17 @@ async fn a_batch_read_or_abandon_mistake_is_refused_as_the_api_answers_it() {
             "no legs and empty key",
             matching(Vec::new(), ""),
             abandon_empty(),
+        ),
+        ("blank key", matching(vec![leg()], "  "), abandon_blank()),
+        (
+            "no legs and blank key",
+            matching(Vec::new(), "  "),
+            abandon_blank(),
+        ),
+        (
+            "a leg's asset_id 0 and blank key",
+            matching(vec![leg_with(&[Mistake::AssetZero])], "  "),
+            abandon_blank(),
         ),
         (
             "a leg's asset_id 0 and empty key",

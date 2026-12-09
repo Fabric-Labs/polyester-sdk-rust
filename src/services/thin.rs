@@ -285,19 +285,31 @@ fn internal_transfer_amount_e18(
 /// The operation a batch leg's refusal names.
 const BATCH_CREATE_OP: &str = "batch_create_internal_transfers";
 
-/// The refusal of an abandon's idempotency key that breaks the contract's
-/// length bounds: `ERROR_CODE_INVALID_REQUEST`, `idempotency_key` /
-/// `string.min_len` or `string.max_len`. A blank key is sent.
+/// The most characters the contract takes in a transfer's or batch leg's
+/// `destination_smart_account_address`.
+const SMART_ACCOUNT_ADDRESS_MAX_LEN: usize = 128;
+
+/// The refusal of an abandon's idempotency key, as the API refuses it,
+/// `ERROR_CODE_INVALID_REQUEST`: by its schema when it breaks the contract's
+/// length bounds (`idempotency_key` / `string.min_len` or `string.max_len`),
+/// then by its handler when it is only spaces, naming no field.
 fn abandon_key_refusal(idempotency_key: &str) -> crate::errors::Result<()> {
-    match length_refusal(
-        "abandon_internal_transfer_batch",
+    const OP: &str = "abandon_internal_transfer_batch";
+    if let Some((message, rule)) = length_refusal(
+        OP,
         "idempotency_key",
         idempotency_key,
         super::limits::IDEMPOTENCY_KEY_MAX_LEN,
     ) {
-        Some((message, rule)) => Err(transfer_schema_refusal(message, "idempotency_key", rule)),
-        None => Ok(()),
+        return Err(transfer_schema_refusal(message, "idempotency_key", rule));
     }
+    if idempotency_key.trim().is_empty() {
+        return Err(crate::errors::Error::code_refusal(
+            crate::errors::transfer_codes::INVALID_REQUEST,
+            format!("{OP} idempotency_key must not be blank"),
+        ));
+    }
+    Ok(())
 }
 
 /// The fields of a transfer, or of a batch leg, as the API reads them.
@@ -460,14 +472,17 @@ fn length_refusal(
 /// wire, holding each of its mistakes in `held` where the API refuses it:
 /// - no destination, `destination` / `required`; a destination ID of 0,
 ///   `destination_account_id` or `destination_subaccount_id` /
-///   `fixed64.gt`; an `asset_id` of 0, `asset_id` / `uint32.gt`
+///   `fixed64.gt`; an address alone that is empty or over 128 characters,
+///   `destination_smart_account_address` / `string.min_len` or
+///   `string.max_len`; an `asset_id` of 0, `asset_id` / `uint32.gt`
 ///   (`ERROR_CODE_INVALID_REQUEST`, under `legs[i].` in a batch);
 /// - two destinations, or an amount that cannot be put on the wire, with no
 ///   code, where the oneof or the field ranks;
 /// - a sub-account of 0, with no code, or a configured default that is no
 ///   public ID, `ERROR_CODE_INVALID_SUBACCOUNT_ID`; an amount of 0,
-///   `ERROR_CODE_INVALID_AMOUNT`; a destination ID that is no public ID,
-///   `ERROR_CODE_INVALID_DESTINATION`: the handler's, naming no field.
+///   `ERROR_CODE_INVALID_AMOUNT`; a destination ID that is no public ID, or
+///   an address alone of only spaces, `ERROR_CODE_INVALID_DESTINATION`: the
+///   handler's, naming no field.
 fn read_transfer_leg(
     ctx: &ServiceContext,
     leg: TransferLeg<'_>,
@@ -490,11 +505,17 @@ fn read_transfer_leg(
         0
     });
     // A supplied account or sub-account ID is that destination, even an
-    // empty or blank one, which is then refused as no ID; a blank address is
-    // none.
+    // empty or blank one, which is then refused as no ID. A blank or empty
+    // address beside one is dropped; alone it is the destination, and
+    // refused as the API refuses it.
+    let has_id = leg.destination_account_id.is_some() || leg.destination_subaccount_id.is_some();
     let address = leg
         .destination_smart_account_address
-        .filter(|address| !address.trim().is_empty());
+        .filter(|address| !has_id || !address.trim().is_empty());
+    let leg_message = |message: &str| match at {
+        None => message.to_owned(),
+        Some(i) => format!("{BATCH_CREATE_OP} legs[{i}]: {message}"),
+    };
     let given = [
         leg.destination_account_id.is_some(),
         leg.destination_subaccount_id.is_some(),
@@ -552,9 +573,53 @@ fn read_transfer_leg(
             }
             (_, Some(raw), _) => destination_id(raw, "destination_subaccount_id", 3)
                 .map(TransferDestination::Subaccount),
-            (_, _, address) => {
-                address.map(|address| TransferDestination::Address(address.to_owned()))
+            (_, _, Some(address)) => {
+                let schema = |rule: &str, message: String| {
+                    transfer_schema_refusal(
+                        leg_message(&message),
+                        path("destination_smart_account_address"),
+                        rule,
+                    )
+                };
+                let len = address.chars().count();
+                if address.is_empty() {
+                    held.hold_at(
+                        transfer_place::field(at, 4),
+                        schema(
+                            "string.min_len",
+                            "destination_smart_account_address is required".to_owned(),
+                        ),
+                    );
+                    None
+                } else if len > SMART_ACCOUNT_ADDRESS_MAX_LEN {
+                    held.hold_at(
+                        transfer_place::field(at, 4),
+                        schema(
+                            "string.max_len",
+                            format!(
+                                "destination_smart_account_address is {len} characters; at most {SMART_ACCOUNT_ADDRESS_MAX_LEN} are allowed"
+                            ),
+                        ),
+                    );
+                    None
+                } else if address.trim().is_empty() {
+                    // The schema takes it; the API's handler trims it to
+                    // none.
+                    held.hold_at(
+                        transfer_place::destination_id(at),
+                        Error::code_refusal(
+                            transfer_codes::INVALID_DESTINATION,
+                            leg_message(
+                                "destination_smart_account_address is not a valid smart account address",
+                            ),
+                        ),
+                    );
+                    None
+                } else {
+                    Some(TransferDestination::Address(address.to_owned()))
+                }
             }
+            (None, None, None) => None,
         },
         // Two destinations cannot be put on the wire.
         _ => {
@@ -605,15 +670,20 @@ impl InternalTransfersService {
     /// with no answer. Its schema first, `ERROR_CODE_INVALID_REQUEST` with
     /// the field's violation: no destination (`destination` / `required`), a
     /// destination ID of 0 (`destination_account_id` or
-    /// `destination_subaccount_id` / `fixed64.gt`), an `asset_id` of 0
-    /// (`asset_id` / `uint32.gt`), an idempotency key that is empty or over
+    /// `destination_subaccount_id` / `fixed64.gt`), a smart account address,
+    /// the only destination, that is empty or over 128 characters
+    /// (`destination_smart_account_address` / `string.min_len` or
+    /// `string.max_len`), an `asset_id` of 0 (`asset_id` / `uint32.gt`), an
+    /// idempotency key that is empty or over
     /// 128 characters (`idempotency_key` / `string.min_len` or
     /// `string.max_len`). Then its handler, naming no field: a configured
     /// default sub-account that is no public ID
     /// (`ERROR_CODE_INVALID_SUBACCOUNT_ID`), a blank key
     /// (`ERROR_CODE_INVALID_REQUEST`), an amount of 0
     /// (`ERROR_CODE_INVALID_AMOUNT`) and a destination ID that is no public
-    /// ID (`ERROR_CODE_INVALID_DESTINATION`). Two destinations, an amount
+    /// ID or a lone address of only spaces
+    /// (`ERROR_CODE_INVALID_DESTINATION`). A blank or empty address beside a
+    /// destination ID is dropped. Two destinations, an amount
     /// that cannot be put on the wire and a sub-account of 0 are refused
     /// with [`crate::errors::Error::Validation`], where their field ranks.
     pub async fn create(
@@ -902,8 +972,9 @@ impl InternalTransfersService {
     /// failure or a timeout) is resolved by calling it again with the same
     /// key.
     ///
-    /// An idempotency key that is empty or over 128 characters is refused
-    /// before sending. A reply that breaks the contract is an
+    /// An idempotency key that is empty or over 128 characters, or only
+    /// spaces, is refused before sending as the API refuses it,
+    /// `ERROR_CODE_INVALID_REQUEST`. A reply that breaks the contract is an
     /// [`crate::errors::Error::ResponseContract`].
     pub async fn abandon_batch(
         &self,
@@ -1047,9 +1118,12 @@ impl InternalTransfersService {
     /// (`ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`): the key and the funds are
     /// unchanged, and it is not retryable. Otherwise it answers as
     /// [`Self::abandon_batch`] does; a key that is free or already abandoned
-    /// answers `abandoned`. `params` is refused before sending as
-    /// [`Self::batch_create`] refuses it, so convert it with the same
-    /// catalogs and default sub-account the create used.
+    /// answers `abandoned`. Its key is refused before sending as
+    /// [`Self::abandon_batch`] refuses it, first; then its legs as
+    /// [`Self::batch_create`] refuses them, with
+    /// [`crate::errors::Error::Validation`], as the API reads only their
+    /// fingerprint. Convert them with the same catalogs and default
+    /// sub-account the create used.
     pub async fn abandon_batch_matching(
         &self,
         params: crate::models::BatchCreateInternalTransfersParams,

@@ -84,7 +84,11 @@ mod place {
     pub(super) const fn payload(field: usize) -> Place {
         (Stage::Schema, (1, field, 0))
     }
-    pub(super) const SIGNATURE: Place = (Stage::Schema, (2, 0, 0));
+    /// A wallet withdraw's `signer_wallet`, the request's field 3.
+    pub(super) const SIGNER_WALLET: Place = (Stage::Schema, (3, 0, 0));
+    /// `payload_signature`: field 2 of an API-key withdraw, 4 of a wallet
+    /// one, after the payload and, on a wallet withdraw, `signer_wallet`.
+    pub(super) const SIGNATURE: Place = (Stage::Schema, (4, 0, 0));
     pub(super) const SUB_ACCOUNT: Place = (Stage::Handler, (0, 0, 0));
     pub(super) const CHAIN: Place = (Stage::Handler, (1, 0, 0));
     pub(super) const AMOUNT: Place = (Stage::Handler, (2, 0, 0));
@@ -99,6 +103,14 @@ const ADDRESS_MISSING: &str = "destination_address is required for external-chai
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
 fn schema_refusal(message: &str, path: &str, rule_id: &str) -> Error {
     Error::field_refusal(withdraw_codes::INVALID_REQUEST, path, rule_id, message)
+}
+
+/// Whether `wallet` matches the contract's pattern on a wallet withdraw's
+/// `signer_wallet`, `^0x[0-9a-fA-F]{40}$`.
+fn is_signer_wallet(wallet: &str) -> bool {
+    wallet.len() == 42
+        && wallet.starts_with("0x")
+        && wallet[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// The refusal held, if any.
@@ -706,6 +718,12 @@ impl WithdrawService {
     }
 
     /// Wallet-signed trading withdraw. Amount must be an [`AssetAmount`].
+    ///
+    /// `signer_wallet` is the wallet that signed, a 0x-prefixed 20-byte hex
+    /// address; any other is refused before sending as the request's schema
+    /// refuses it, `ERROR_CODE_INVALID_REQUEST` naming `signer_wallet` /
+    /// `string.pattern`, after the payload's own fields and before
+    /// `payload_signature`.
     pub async fn create_wallet_trading_withdraw(
         &self,
         params: CreateWalletTradingWithdrawParams,
@@ -740,6 +758,16 @@ impl WithdrawService {
             held.hold_at(place::SUB_ACCOUNT, err);
             0
         });
+        if !is_signer_wallet(&params.signer_wallet) {
+            held.hold_at(
+                place::SIGNER_WALLET,
+                schema_refusal(
+                    "signer_wallet must be a 0x-prefixed 20-byte hex address",
+                    "signer_wallet",
+                    "string.pattern",
+                ),
+            );
+        }
         if params.payload_signature.is_empty() {
             held.hold_at(
                 place::SIGNATURE,
