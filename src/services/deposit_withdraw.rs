@@ -1,4 +1,5 @@
 use super::ServiceContext;
+use super::held_rule::{HeldRule, Place, Stage};
 use super::scope;
 use super::unary;
 use crate::codecs::decode::{
@@ -11,7 +12,7 @@ use crate::codecs::scalars::{LEDGER_SCALE, i128_to_u128, u128_to_proto};
 use crate::connect::chain::deposit::v1::DepositAddressServiceClient;
 use crate::connect::chain::withdraw::v1::WithdrawServiceClient;
 use crate::connect::chain::zipper::v1::ZipperServiceClient;
-use crate::errors::{Error, Result};
+use crate::errors::{Error, Result, withdraw_codes};
 use crate::models::SubAccountScope;
 use crate::models::ZippedAssetSupplyBatch;
 use crate::models::{
@@ -25,7 +26,7 @@ use crate::proto::chain::withdraw::v1::{
     TradingWithdrawAction, TradingWithdrawIntentPayload, ValidateWithdrawDestinationRequest,
 };
 use crate::proto::chain::zipper::v1::GetDepositWithdrawConfigRequest;
-use crate::types::{AssetAmount, QuantityDomain, resolve_asset_amount_scaled_with_input_scale};
+use crate::types::{AssetAmount, QuantityDomain, resolve_positive_asset_amount};
 use buffa::Message;
 
 /// Generate a cryptographically random withdrawal idempotency key.
@@ -66,8 +67,105 @@ struct EncodeWithdrawPayload<'a> {
     idempotency_key: String,
     destination_chain_id: u64,
     destination_address: String,
-    deadline_ts_sec: u64,
+    /// `None` when a payload signed by the caller names none.
+    deadline_ts_sec: Option<u64>,
     nonce: u128,
+}
+
+/// Where the withdraw API refuses each mistake. Its request schema checks
+/// the payload's fields in declaration order, then `payload_signature`. Its
+/// handler then decodes a wallet withdraw's sub-account, checks the
+/// destination chain, the amount and the nonce, verifies the signature and
+/// checks the destination address.
+mod place {
+    use super::{Place, Stage};
+
+    /// The payload's field numbered `field`.
+    pub(super) const fn payload(field: usize) -> Place {
+        (Stage::Schema, (1, field, 0))
+    }
+    pub(super) const SIGNATURE: Place = (Stage::Schema, (2, 0, 0));
+    pub(super) const SUB_ACCOUNT: Place = (Stage::Handler, (0, 0, 0));
+    pub(super) const CHAIN: Place = (Stage::Handler, (1, 0, 0));
+    pub(super) const AMOUNT: Place = (Stage::Handler, (2, 0, 0));
+    pub(super) const NONCE: Place = (Stage::Handler, (3, 0, 0));
+    pub(super) const ADDRESS: Place = (Stage::Handler, (4, 0, 0));
+}
+
+const SIGNATURE_MISSING: &str = "payload_signature is required for trading withdraw";
+const ADDRESS_MISSING: &str = "destination_address is required for external-chain withdraw";
+
+/// A mistake the withdraw API's request schema refuses:
+/// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
+fn schema_refusal(message: &str, path: &str, rule_id: &str) -> Error {
+    Error::field_refusal(withdraw_codes::INVALID_REQUEST, path, rule_id, message)
+}
+
+/// The refusal held, if any.
+fn refuse(mut held: HeldRule) -> Result<()> {
+    held.take_refusal().map_or(Ok(()), Err)
+}
+
+/// Refuse a prepared request the withdraw API would refuse, for the first
+/// mistake it meets: its schema (the payload's fields, then the signature;
+/// `ERROR_CODE_INVALID_REQUEST` with the field's violation), then its
+/// handler (the destination chain, the amount, the nonce), then a signature
+/// that is not 64 bytes, which it refuses when it verifies it, then an
+/// external destination address.
+fn validate_prepared(request: &CreateTradingWithdrawRequest) -> Result<()> {
+    const ASSET: &str = "prepared withdraw request has invalid asset_id or amount_e18";
+    const SEAL: &str = "prepared withdraw request is missing deadline, nonce, or idempotency_key";
+    const ACTION: &str = "prepared withdraw request has unknown action";
+    const EXTERNAL: &str = "prepared external withdraw is missing destination chain or address";
+    let Some(payload) = request.payload.as_option() else {
+        return Err(schema_refusal(
+            "prepared withdraw request is missing payload",
+            "payload",
+            "required",
+        ));
+    };
+    let zero = |value: &crate::proto::polyester::r#type::v1::U128| value.hi == 0 && value.lo == 0;
+    let action = payload.action.as_known();
+    let external = action == Some(TradingWithdrawAction::ToExternalChain);
+    let refusal = if payload.action.to_i32() == 0 {
+        schema_refusal(ACTION, "payload.action", "required")
+    } else if action.is_none() {
+        schema_refusal(ACTION, "payload.action", "enum.defined_only")
+    } else if payload.asset_id == 0 {
+        schema_refusal(ASSET, "payload.asset_id", "uint32.gt")
+    } else if payload.amount_e18.as_option().is_none() {
+        schema_refusal(ASSET, "payload.amount_e18", "required")
+    } else if payload.deadline_ts_sec == 0 {
+        schema_refusal(SEAL, "payload.deadline_ts_sec", "uint64.gt")
+    } else if payload.nonce.as_option().is_none() {
+        schema_refusal(SEAL, "payload.nonce", "required")
+    } else if payload.idempotency_key.is_empty() {
+        schema_refusal(SEAL, "payload.idempotency_key", "string.min_len")
+    } else if request.payload_signature.is_empty() {
+        schema_refusal(
+            "prepared withdraw request is missing payload_signature",
+            "payload_signature",
+            "bytes.min_len",
+        )
+    } else if !external && payload.destination_chain_id != 0 {
+        Error::code_refusal(
+            withdraw_codes::INVALID_DESTINATION_CHAIN,
+            "prepared funding withdraw has destination_chain_id",
+        )
+    } else if external && payload.destination_chain_id == 0 {
+        Error::code_refusal(withdraw_codes::INVALID_DESTINATION_CHAIN, EXTERNAL)
+    } else if payload.amount_e18.as_option().is_some_and(zero) {
+        Error::code_refusal(withdraw_codes::INVALID_AMOUNT, ASSET)
+    } else if payload.nonce.as_option().is_some_and(zero) {
+        Error::code_refusal(withdraw_codes::INVALID_REQUEST, SEAL)
+    } else if request.payload_signature.len() != 64 {
+        Error::validation("prepared withdraw request has invalid payload_signature length")
+    } else if external && payload.destination_address.is_empty() {
+        Error::code_refusal(withdraw_codes::INVALID_DESTINATION_ADDRESS, EXTERNAL)
+    } else {
+        return Ok(());
+    };
+    Err(refusal)
 }
 
 /// Exact API-key signed withdraw request prepared for durable persistence and retry.
@@ -87,19 +185,24 @@ impl std::fmt::Debug for PreparedTradingWithdraw {
 
 impl PreparedTradingWithdraw {
     /// Restore a prepared request previously persisted with [`Self::request_bytes`].
+    ///
+    /// Bytes that do not decode are refused with [`Error::Validation`]. A
+    /// request the withdraw API would refuse is refused as it answers the
+    /// first mistake it meets, an [`Error::Api`] with no answer: a mistake of
+    /// its schema (no payload, an unspecified or undefined action, an
+    /// `asset_id` of 0, no amount, a `deadline_ts_sec` of 0, no nonce, an
+    /// empty idempotency key, no signature) is `ERROR_CODE_INVALID_REQUEST`
+    /// with the field's violation; then a funding withdraw that names a
+    /// chain or an external one with a chain of 0,
+    /// `ERROR_CODE_INVALID_DESTINATION_CHAIN`; an amount of 0,
+    /// `ERROR_CODE_INVALID_AMOUNT`; a nonce of 0,
+    /// `ERROR_CODE_INVALID_REQUEST`; a signature that is not 64 bytes,
+    /// [`Error::Validation`]; and an external withdraw with no destination
+    /// address, `ERROR_CODE_INVALID_DESTINATION_ADDRESS`.
     pub fn from_request_bytes(bytes: &[u8]) -> Result<Self> {
         let request = CreateTradingWithdrawRequest::decode_from_slice(bytes)
             .map_err(|err| Error::validation(format!("invalid prepared withdraw bytes: {err}")))?;
-        if request.payload.as_option().is_none() {
-            return Err(Error::validation(
-                "prepared withdraw request is missing payload",
-            ));
-        }
-        if request.payload_signature.is_empty() {
-            return Err(Error::validation(
-                "prepared withdraw request is missing payload_signature",
-            ));
-        }
+        validate_prepared(&request)?;
         Ok(Self { request })
     }
 
@@ -212,44 +315,157 @@ impl WithdrawService {
         )
     }
 
-    fn encode_payload(opts: EncodeWithdrawPayload<'_>) -> Result<TradingWithdrawIntentPayload> {
-        // Signed exactly as given, never trimmed: the contract only requires
-        // a non-empty key (`min_len: 1`).
-        if opts.idempotency_key.is_empty() {
-            return Err(Error::validation("idempotency_key is required"));
+    /// The payload `opts` names, with each mistake the withdraw API would
+    /// refuse held in `held` where the API meets it: one of the payload's
+    /// schema (`asset_id`, `deadline_ts_sec`, `idempotency_key`;
+    /// `ERROR_CODE_INVALID_REQUEST` with the field's violation) or an amount
+    /// that cannot be put on the wire, at its field; then one of the
+    /// handler: an external-chain `destination_chain_id` of 0, or a funding
+    /// one that names a chain (`ERROR_CODE_INVALID_DESTINATION_CHAIN`), an
+    /// amount of 0
+    /// (`ERROR_CODE_INVALID_AMOUNT`), a nonce of 0
+    /// (`ERROR_CODE_INVALID_REQUEST`).
+    fn encode_payload(
+        opts: EncodeWithdrawPayload<'_>,
+        held: &mut HeldRule,
+    ) -> TradingWithdrawIntentPayload {
+        if opts.asset_id == 0 {
+            held.hold_at(
+                place::payload(2),
+                schema_refusal("asset_id is required", "payload.asset_id", "uint32.gt"),
+            );
         }
-        if opts.deadline_ts_sec == 0 {
-            return Err(Error::validation("deadline_ts_sec must be non-zero"));
-        }
-        if opts.nonce == 0 {
-            return Err(Error::validation("nonce must be non-zero"));
-        }
-        let scaled = resolve_asset_amount_scaled_with_input_scale(
-            opts.amount,
-            opts.amount_scale,
-            LEDGER_SCALE,
-            QuantityDomain::LedgerE18,
-            Some(opts.asset_id),
-        )?;
         let mut payload = TradingWithdrawIntentPayload {
             action: opts.action.into(),
             asset_id: opts.asset_id,
             destination_chain_id: opts.destination_chain_id,
             destination_address: opts.destination_address,
-            idempotency_key: opts.idempotency_key,
-            deadline_ts_sec: opts.deadline_ts_sec,
+            deadline_ts_sec: opts.deadline_ts_sec.unwrap_or_default(),
             ..Default::default()
         };
-        *payload.amount_e18.get_or_insert_default() = i128_to_u128(scaled)?;
-        *payload.nonce.get_or_insert_default() = u128_to_proto(opts.nonce);
-        if payload
-            .amount_e18
-            .as_option()
-            .is_none_or(|u| u.hi == 0 && u.lo == 0)
-        {
-            return Err(Error::validation("amount must be positive"));
+        let mut not_positive = false;
+        let amount = resolve_positive_asset_amount(
+            opts.amount,
+            opts.amount_scale,
+            LEDGER_SCALE,
+            QuantityDomain::LedgerE18,
+            Some(opts.asset_id),
+            |message| {
+                not_positive = true;
+                Error::code_refusal(withdraw_codes::INVALID_AMOUNT, message)
+            },
+        )
+        .and_then(i128_to_u128);
+        match amount {
+            Ok(amount) => *payload.amount_e18.get_or_insert_default() = amount,
+            Err(err) if not_positive => held.hold_at(place::AMOUNT, err),
+            Err(err) => held.hold_at(place::payload(4), err),
         }
-        Ok(payload)
+        match opts.deadline_ts_sec {
+            None => held.hold_at(
+                place::payload(5),
+                schema_refusal(
+                    "deadline_ts_sec is required when payload_signature is precomputed",
+                    "payload.deadline_ts_sec",
+                    "uint64.gt",
+                ),
+            ),
+            Some(0) => held.hold_at(
+                place::payload(5),
+                schema_refusal(
+                    "deadline_ts_sec must be non-zero",
+                    "payload.deadline_ts_sec",
+                    "uint64.gt",
+                ),
+            ),
+            Some(_) => {}
+        }
+        if opts.nonce == 0 {
+            held.hold_at(
+                place::NONCE,
+                Error::code_refusal(withdraw_codes::INVALID_REQUEST, "nonce must be non-zero"),
+            );
+        }
+        *payload.nonce.get_or_insert_default() = u128_to_proto(opts.nonce);
+        // Signed exactly as given, never trimmed: the contract only requires
+        // a non-empty key (`min_len: 1`).
+        if opts.idempotency_key.is_empty() {
+            held.hold_at(
+                place::payload(8),
+                schema_refusal(
+                    "idempotency_key is required",
+                    "payload.idempotency_key",
+                    "string.min_len",
+                ),
+            );
+        }
+        payload.idempotency_key = opts.idempotency_key;
+        let external = opts.action == TradingWithdrawAction::ToExternalChain;
+        if external && opts.destination_chain_id == 0 {
+            held.hold_at(
+                place::CHAIN,
+                Error::code_refusal(
+                    withdraw_codes::INVALID_DESTINATION_CHAIN,
+                    "destination_chain_id is required for external-chain withdraw",
+                ),
+            );
+        } else if !external && opts.destination_chain_id != 0 {
+            // Refused, never sent and never dropped: the payload is signed
+            // as given.
+            held.hold_at(
+                place::CHAIN,
+                Error::code_refusal(
+                    withdraw_codes::INVALID_DESTINATION_CHAIN,
+                    "a to_funding withdraw names no destination_chain_id",
+                ),
+            );
+        }
+        payload
+    }
+
+    /// The request of a withdraw signed by the caller, refused as the API
+    /// refuses it: the payload's schema, then the signature, then its
+    /// handler's checks, then an external destination address.
+    fn signed_request(
+        action: TradingWithdrawAction,
+        params: CreateTradingWithdrawParams,
+        destination_chain_id: u64,
+    ) -> Result<CreateTradingWithdrawRequest> {
+        let mut held = HeldRule::default();
+        if action == TradingWithdrawAction::ToExternalChain && params.destination_address.is_empty()
+        {
+            held.hold_at(
+                place::ADDRESS,
+                Error::code_refusal(withdraw_codes::INVALID_DESTINATION_ADDRESS, ADDRESS_MISSING),
+            );
+        }
+        if params.payload_signature.is_empty() {
+            held.hold_at(
+                place::SIGNATURE,
+                schema_refusal(SIGNATURE_MISSING, "payload_signature", "bytes.min_len"),
+            );
+        }
+        let payload = Self::encode_payload(
+            EncodeWithdrawPayload {
+                action,
+                asset_id: params.asset_id,
+                amount: &params.amount,
+                amount_scale: params.amount_scale,
+                idempotency_key: params.idempotency_key,
+                destination_chain_id,
+                destination_address: params.destination_address,
+                deadline_ts_sec: params.deadline_ts_sec,
+                nonce: params.nonce,
+            },
+            &mut held,
+        );
+        refuse(held)?;
+        let mut req = CreateTradingWithdrawRequest {
+            payload_signature: params.payload_signature,
+            ..Default::default()
+        };
+        *req.payload.get_or_insert_default() = payload;
+        Ok(req)
     }
 
     fn default_deadline_ts_sec() -> Result<u64> {
@@ -267,13 +483,6 @@ impl WithdrawService {
         params: CreateApiKeyTradingWithdrawParams,
         destination_chain_id: u64,
     ) -> Result<PreparedTradingWithdraw> {
-        if action == TradingWithdrawAction::ToExternalChain
-            && params.destination_address.trim().is_empty()
-        {
-            return Err(Error::validation(
-                "destination_address is required for external-chain withdraw",
-            ));
-        }
         let deadline_ts_sec = match params.deadline_ts_sec {
             Some(deadline) => deadline,
             None => Self::default_deadline_ts_sec()?,
@@ -282,17 +491,30 @@ impl WithdrawService {
             Some(nonce) => nonce,
             None => new_trading_withdraw_nonce()?,
         };
-        let payload = Self::encode_payload(EncodeWithdrawPayload {
-            action,
-            asset_id: params.asset_id,
-            amount: &params.amount,
-            amount_scale: params.amount_scale,
-            idempotency_key: params.idempotency_key,
-            destination_chain_id,
-            destination_address: params.destination_address,
-            deadline_ts_sec,
-            nonce,
-        })?;
+        let mut held = HeldRule::default();
+        if action == TradingWithdrawAction::ToExternalChain
+            && params.destination_address.trim().is_empty()
+        {
+            held.hold_at(
+                place::ADDRESS,
+                Error::code_refusal(withdraw_codes::INVALID_DESTINATION_ADDRESS, ADDRESS_MISSING),
+            );
+        }
+        let payload = Self::encode_payload(
+            EncodeWithdrawPayload {
+                action,
+                asset_id: params.asset_id,
+                amount: &params.amount,
+                amount_scale: params.amount_scale,
+                idempotency_key: params.idempotency_key,
+                destination_chain_id,
+                destination_address: params.destination_address,
+                deadline_ts_sec: Some(deadline_ts_sec),
+                nonce,
+            },
+            &mut held,
+        );
+        refuse(held)?;
         let payload_signature = self
             .ctx
             .factory
@@ -399,15 +621,31 @@ impl WithdrawService {
     /// answers `valid: false` with `UNSUPPORTED_CHAIN`, and a withdrawal that
     /// names one is refused with
     /// [`crate::errors::withdraw_codes::INVALID_DESTINATION_CHAIN`].
+    ///
+    /// A `destination_chain_id` of 0 or an empty `destination_address` is
+    /// refused before sending as the request's schema refuses it,
+    /// `ERROR_CODE_INVALID_REQUEST` with the field's violation, the chain
+    /// first. A blank address is refused with [`Error::Validation`].
     pub async fn validate_destination(
         &self,
         destination_chain_id: u64,
         destination_address: impl Into<String>,
     ) -> Result<WithdrawDestinationValidation> {
         if destination_chain_id == 0 {
-            return Err(Error::validation("destination_chain_id must be non-zero"));
+            return Err(schema_refusal(
+                "destination_chain_id must be non-zero",
+                "destination_chain_id",
+                "uint64.gt",
+            ));
         }
         let destination_address = destination_address.into();
+        if destination_address.is_empty() {
+            return Err(schema_refusal(
+                "destination_address is required",
+                "destination_address",
+                "string.min_len",
+            ));
+        }
         if destination_address.trim().is_empty() {
             return Err(Error::validation("destination_address is required"));
         }
@@ -433,30 +671,7 @@ impl WithdrawService {
         &self,
         params: CreateTradingWithdrawParams,
     ) -> Result<WithdrawIntentResult> {
-        if params.payload_signature.is_empty() {
-            return Err(Error::validation(
-                "payload_signature is required for trading withdraw",
-            ));
-        }
-        let deadline_ts_sec = params.deadline_ts_sec.ok_or_else(|| {
-            Error::validation("deadline_ts_sec is required when payload_signature is precomputed")
-        })?;
-        let payload = Self::encode_payload(EncodeWithdrawPayload {
-            action: TradingWithdrawAction::ToFunding,
-            asset_id: params.asset_id,
-            amount: &params.amount,
-            amount_scale: params.amount_scale,
-            idempotency_key: params.idempotency_key,
-            destination_chain_id: 0,
-            destination_address: params.destination_address,
-            deadline_ts_sec,
-            nonce: params.nonce,
-        })?;
-        let mut req = CreateTradingWithdrawRequest {
-            payload_signature: params.payload_signature,
-            ..Default::default()
-        };
-        *req.payload.get_or_insert_default() = payload;
+        let req = Self::signed_request(TradingWithdrawAction::ToFunding, params, 0)?;
         self.create_trading_withdraw(req).await
     }
 
@@ -466,35 +681,11 @@ impl WithdrawService {
         params: CreateTradingWithdrawParams,
         destination_chain_id: u64,
     ) -> Result<WithdrawIntentResult> {
-        if params.payload_signature.is_empty() {
-            return Err(Error::validation(
-                "payload_signature is required for trading withdraw",
-            ));
-        }
-        if params.destination_address.is_empty() {
-            return Err(Error::validation(
-                "destination_address is required for external-chain withdraw",
-            ));
-        }
-        let deadline_ts_sec = params.deadline_ts_sec.ok_or_else(|| {
-            Error::validation("deadline_ts_sec is required when payload_signature is precomputed")
-        })?;
-        let payload = Self::encode_payload(EncodeWithdrawPayload {
-            action: TradingWithdrawAction::ToExternalChain,
-            asset_id: params.asset_id,
-            amount: &params.amount,
-            amount_scale: params.amount_scale,
-            idempotency_key: params.idempotency_key,
+        let req = Self::signed_request(
+            TradingWithdrawAction::ToExternalChain,
+            params,
             destination_chain_id,
-            destination_address: params.destination_address,
-            deadline_ts_sec,
-            nonce: params.nonce,
-        })?;
-        let mut req = CreateTradingWithdrawRequest {
-            payload_signature: params.payload_signature,
-            ..Default::default()
-        };
-        *req.payload.get_or_insert_default() = payload;
+        )?;
         self.create_trading_withdraw(req).await
     }
 
@@ -519,11 +710,9 @@ impl WithdrawService {
         &self,
         params: CreateWalletTradingWithdrawParams,
     ) -> Result<WithdrawIntentResult> {
-        if params.payload_signature.is_empty() {
-            return Err(Error::validation(
-                "payload_signature is required for trading withdraw",
-            ));
-        }
+        // A label the contract has no action for cannot be put on the wire.
+        // The payload's action is the request's first field, so the label is
+        // refused first.
         let action = match params
             .action
             .to_ascii_lowercase()
@@ -539,24 +728,43 @@ impl WithdrawService {
                 )));
             }
         };
-        let deadline_ts_sec = params.deadline_ts_sec.ok_or_else(|| {
-            Error::validation("deadline_ts_sec is required when payload_signature is precomputed")
-        })?;
-        let payload = Self::encode_payload(EncodeWithdrawPayload {
-            action,
-            asset_id: params.asset_id,
-            amount: &params.amount,
-            amount_scale: params.amount_scale,
-            idempotency_key: params.idempotency_key,
-            destination_chain_id: params.destination_chain_id,
-            destination_address: params.destination_address,
-            deadline_ts_sec,
-            nonce: params.nonce,
-        })?;
+        let mut held = HeldRule::default();
+        // The API decodes the sub-account in its handler, before it reads
+        // the payload.
+        let subaccount_id = scope::resolve_handler_subaccount(
+            &self.ctx,
+            params.subaccount_id,
+            withdraw_codes::INVALID_SUBACCOUNT_ID,
+        )
+        .unwrap_or_else(|err| {
+            held.hold_at(place::SUB_ACCOUNT, err);
+            0
+        });
+        if params.payload_signature.is_empty() {
+            held.hold_at(
+                place::SIGNATURE,
+                schema_refusal(SIGNATURE_MISSING, "payload_signature", "bytes.min_len"),
+            );
+        }
+        let payload = Self::encode_payload(
+            EncodeWithdrawPayload {
+                action,
+                asset_id: params.asset_id,
+                amount: &params.amount,
+                amount_scale: params.amount_scale,
+                idempotency_key: params.idempotency_key,
+                destination_chain_id: params.destination_chain_id,
+                destination_address: params.destination_address,
+                deadline_ts_sec: params.deadline_ts_sec,
+                nonce: params.nonce,
+            },
+            &mut held,
+        );
+        refuse(held)?;
         let mut req = CreateWalletTradingWithdrawRequest {
             signer_wallet: params.signer_wallet,
             payload_signature: params.payload_signature,
-            subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?.unwrap_or(0),
+            subaccount_id,
             ..Default::default()
         };
         *req.payload.get_or_insert_default() = payload;
@@ -628,8 +836,15 @@ mod tests {
     use super::*;
     use buffa::Message;
 
+    /// The payload `opts` names, or the refusal of its first mistake.
+    fn encode_checked(opts: EncodeWithdrawPayload<'_>) -> Result<TradingWithdrawIntentPayload> {
+        let mut held = HeldRule::default();
+        let payload = WithdrawService::encode_payload(opts, &mut held);
+        refuse(held).map(|()| payload)
+    }
+
     fn encode(amount: &AssetAmount) -> Result<TradingWithdrawIntentPayload> {
-        WithdrawService::encode_payload(EncodeWithdrawPayload {
+        encode_checked(EncodeWithdrawPayload {
             action: TradingWithdrawAction::ToFunding,
             asset_id: 7,
             amount,
@@ -637,7 +852,7 @@ mod tests {
             idempotency_key: "withdraw-equivalence".into(),
             destination_chain_id: 0,
             destination_address: String::new(),
-            deadline_ts_sec: 1_800_000_000,
+            deadline_ts_sec: Some(1_800_000_000),
             nonce: 42,
         })
     }
@@ -670,7 +885,7 @@ mod tests {
     #[test]
     fn withdraw_rejects_missing_amount_scale_before_transport() {
         let amount = AssetAmount::from_scaled(1, None, QuantityDomain::LedgerE18, Some(7)).unwrap();
-        let err = WithdrawService::encode_payload(EncodeWithdrawPayload {
+        let err = encode_checked(EncodeWithdrawPayload {
             action: TradingWithdrawAction::ToFunding,
             asset_id: 7,
             amount: &amount,
@@ -678,7 +893,7 @@ mod tests {
             idempotency_key: "missing-scale".into(),
             destination_chain_id: 0,
             destination_address: String::new(),
-            deadline_ts_sec: 1_800_000_000,
+            deadline_ts_sec: Some(1_800_000_000),
             nonce: 42,
         })
         .expect_err("missing scale must not silently mean e18");
@@ -710,7 +925,7 @@ mod tests {
     fn encode_with_key(key: &str) -> Result<TradingWithdrawIntentPayload> {
         let amount =
             AssetAmount::from_scaled(100, Some(18), QuantityDomain::LedgerE18, Some(7)).unwrap();
-        WithdrawService::encode_payload(EncodeWithdrawPayload {
+        encode_checked(EncodeWithdrawPayload {
             action: TradingWithdrawAction::ToFunding,
             asset_id: 7,
             amount: &amount,
@@ -718,7 +933,7 @@ mod tests {
             idempotency_key: key.into(),
             destination_chain_id: 0,
             destination_address: String::new(),
-            deadline_ts_sec: 1_800_000_000,
+            deadline_ts_sec: Some(1_800_000_000),
             nonce: 42,
         })
     }
@@ -739,7 +954,7 @@ mod tests {
     fn withdraw_rejects_zero_nonce() {
         let amount =
             AssetAmount::from_scaled(100, Some(18), QuantityDomain::LedgerE18, Some(7)).unwrap();
-        let err = WithdrawService::encode_payload(EncodeWithdrawPayload {
+        let err = encode_checked(EncodeWithdrawPayload {
             action: TradingWithdrawAction::ToFunding,
             asset_id: 7,
             amount: &amount,
@@ -747,7 +962,7 @@ mod tests {
             idempotency_key: "stable-withdraw".into(),
             destination_chain_id: 0,
             destination_address: String::new(),
-            deadline_ts_sec: 1_800_000_000,
+            deadline_ts_sec: Some(1_800_000_000),
             nonce: 0,
         })
         .unwrap_err();
@@ -850,7 +1065,8 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)));
+        assert_eq!(err.auth_error_code(), Some(withdraw_codes::INVALID_REQUEST));
+        assert_eq!(err.violations()[0].field_path, "payload.deadline_ts_sec");
         assert!(err.to_string().contains("deadline_ts_sec"));
     }
 
@@ -866,7 +1082,10 @@ mod tests {
             .validate_destination(0, "0xabc")
             .await
             .unwrap_err();
-        assert!(matches!(chain_err, Error::Validation(_)));
+        assert_eq!(
+            chain_err.auth_error_code(),
+            Some(withdraw_codes::INVALID_REQUEST)
+        );
         assert!(chain_err.to_string().contains("destination_chain_id"));
         let address_err = client
             .withdraw
