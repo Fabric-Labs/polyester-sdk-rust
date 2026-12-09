@@ -4,7 +4,7 @@ use super::correlation_id::{
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
     refuse_reserved_prefix, require_client_style_id,
 };
-use super::held_rule::{HeldRule, Rank};
+use super::held_rule::{HeldRule, Place, Rank, Stage};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
@@ -172,14 +172,61 @@ enum RuleIds {
 }
 
 /// Ranks of a batch's mistakes that only a validation rule names, in the
-/// order the server names them: the request ID, then an empty batch, then
-/// each item's in turn (`(2, item, rank in the item)`).
-const BATCH_REQUEST_ID_RANK: Rank = (0, 0, 0);
+/// order the server names them: the request's own rule, then the request
+/// ID, then an empty batch, then each item's in turn (`(2, item, rank in the
+/// item)`).
+const BATCH_MESSAGE_RULE_RANK: Rank = (0, 0, 0);
+
+/// A cancel whose client order ID key is blank names no order: the
+/// request's own `cancel_order.key_required` rule, which request validation
+/// runs before the key's field.
+const CANCEL_KEY_REQUIRED: Option<(&str, &str)> = Some(("", "cancel_order.key_required"));
+const BATCH_REQUEST_ID_RANK: Rank = (0, 1, 0);
 const BATCH_EMPTY_RANK: Rank = (1, 0, 0);
+
+/// The refusal of a batch replace whose items name the same order twice: the
+/// contract's `batch_replace_orders.unique_targets` rule, which compares each
+/// item's key as the server reads it from the wire (`o:` and the order ID, or
+/// `c:` and the client order ID as sent, which is the empty one for an order
+/// ID of 0). A key that cannot be put on the wire is left out.
+fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
+    let mut seen = HashSet::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let target = match &item.key {
+            OrderKey::OrderId(raw) => {
+                let mut zero = false;
+                match id_to_u64_or(raw, "order_id", |message| {
+                    zero = true;
+                    Error::validation(message)
+                }) {
+                    Ok(id) => format!("o:{id}"),
+                    Err(_) if zero => "c:".to_owned(),
+                    Err(_) => continue,
+                }
+            }
+            OrderKey::ClientOrderId(cid) => format!("c:{}", cid.trim()),
+        };
+        if !seen.insert(target) {
+            return Some(Error::rule_refusal(
+                "",
+                "batch_replace_orders.unique_targets",
+                format!(
+                    "batch_replace items must each name another order: item {index} names one an earlier item names"
+                ),
+            ));
+        }
+    }
+    None
+}
 
 /// The rank of item `index`'s mistake at `rank` within the item.
 fn batch_item_rank(index: usize, (_, _, within): Rank) -> Rank {
     (2, index, within)
+}
+
+/// [`batch_item_rank`] at the item mistake's own stage.
+fn batch_item_place(index: usize, (stage, rank): Place) -> Place {
+    (stage, batch_item_rank(index, rank))
 }
 
 /// The mistakes of an order intent that could reach the wire, each named
@@ -214,6 +261,9 @@ enum IntentRule {
     Peg,
     /// An attached OCO without a take-profit and exactly one stop leg.
     Oco,
+    /// A time in force, post-only flag or display quantity the execution
+    /// sent cannot carry: off the wire, it ranks where the execution does.
+    Execution,
     /// Another refusal of an attached leg.
     RiskLeg,
 }
@@ -227,7 +277,10 @@ impl RuleIds {
     /// quote size and sell fee rules), its oneofs (the size), then its fields
     /// in declaration order (ID, size, execution, client order ID, attached
     /// risk); then the handler's checks, in the handler's order.
-    fn rank(self, mistake: IntentRule) -> Rank {
+    ///
+    /// Create has no request validation step: every check of its intent is
+    /// its handler's, after the sub-account.
+    fn rank(self, mistake: IntentRule) -> Place {
         let handler = |mistake| match mistake {
             IntentRule::SymbolId => 0,
             IntentRule::SizingMissing | IntentRule::SizeNotPositive => 20,
@@ -235,7 +288,7 @@ impl RuleIds {
             IntentRule::ClientOrderId => 30,
             IntentRule::ReservedPrefix => 31,
             IntentRule::FeeAsset => 40,
-            IntentRule::RefPrice | IntentRule::Expiry { .. } => 60,
+            IntentRule::Execution | IntentRule::RefPrice | IntentRule::Expiry { .. } => 60,
             IntentRule::Slippage { .. } => 61,
             IntentRule::Eligibility { ioc_only: true } => 70,
             IntentRule::Price => 80,
@@ -251,7 +304,8 @@ impl RuleIds {
                 IntentRule::SizingMissing => 3,
                 IntentRule::SymbolId => 4,
                 IntentRule::SizeNotPositive => 5,
-                IntentRule::Slippage { in_range: false }
+                IntentRule::Execution
+                | IntentRule::Slippage { in_range: false }
                 | IntentRule::Expiry { missing: false } => 80,
                 IntentRule::RefPrice | IntentRule::Price => 81,
                 IntentRule::Expiry { missing: true } => 82,
@@ -264,7 +318,11 @@ impl RuleIds {
                 | IntentRule::Peg => 1000 + handler(mistake),
             },
         };
-        (0, 0, order)
+        let stage = match self {
+            Self::Contract if order < 1000 => Stage::Schema,
+            _ => Stage::Handler,
+        };
+        (stage, (0, 0, order))
     }
 }
 
@@ -703,7 +761,7 @@ impl OrdersService {
                 Ok(cancel_order_request::Key::OrderId(order_key_order_id(oid)?))
             }
             OrderKey::ClientOrderId(cid) => Ok(cancel_order_request::Key::ClientOrderId(
-                order_key_client_order_id(cid, "client_order_id", None)?,
+                order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?,
             )),
         }
     }
@@ -809,11 +867,11 @@ impl OrdersService {
     ) -> Result<()> {
         let mut seen = HashSet::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            let rank = |mistake| batch_item_rank(index, RuleIds::Handler.rank(mistake));
+            let place = |mistake| batch_item_place(index, RuleIds::Handler.rank(mistake));
             let format = new_order_client_order_id_format(item.client_order_id.as_deref());
             let Some(id) = held
-                .note(
-                    rank(IntentRule::ClientOrderId),
+                .note_at(
+                    place(IntentRule::ClientOrderId),
                     format.map_err(|err| in_batch_item(err, index)),
                 )?
                 .flatten()
@@ -822,7 +880,7 @@ impl OrdersService {
             };
             let reserved = refuse_reserved_prefix(&id).map_err(|err| in_batch_item(err, index));
             if held
-                .note(rank(IntentRule::ReservedPrefix), reserved)?
+                .note_at(place(IntentRule::ReservedPrefix), reserved)?
                 .is_none()
             {
                 continue;
@@ -877,10 +935,10 @@ impl OrdersService {
                 },
                 "symbol_id must be non-zero when supplied",
             );
+            held.hold_at(rules.rank(IntentRule::SymbolId), refusal.clone());
             if symbol.trim().is_empty() {
                 return Err(refusal);
             }
-            held.hold(rules.rank(IntentRule::SymbolId), refusal);
             return self.ctx.catalogs.require_order_market(symbol, None);
         }
         self.ctx.catalogs.require_order_market(symbol, symbol_id)
@@ -910,13 +968,13 @@ impl OrdersService {
         // server's order, and the intent is checked on.
         let rank = |mistake| rules.rank(mistake);
         if let Some(client_order_id) = held
-            .note(
+            .note_at(
                 rank(IntentRule::ClientOrderId),
                 new_order_client_order_id_format(params.client_order_id.as_deref()),
             )?
             .flatten()
         {
-            held.note(
+            held.note_at(
                 rank(IntentRule::ReservedPrefix),
                 refuse_reserved_prefix(&client_order_id),
             )?;
@@ -933,7 +991,7 @@ impl OrdersService {
             &params.quote_proceeds_scaled,
         ) {
             (Some(quantity), None, None) => held
-                .note(
+                .note_at(
                     rank(IntentRule::SizeNotPositive),
                     coded_size(
                         quantity,
@@ -946,11 +1004,16 @@ impl OrdersService {
                 )?
                 .map(order_intent::Sizing::BaseQtyScaled),
             (None, Some(max_quote_debit), None) => {
+                // A pair's scale is looked up after the sub-account.
+                let quote_scale = match Self::require_quote_quantity_scale(pair) {
+                    Ok(scale) => scale,
+                    Err(err) => return Err(held.after_lookup(err)),
+                };
                 // The contract's `order_intent.max_quote_debit_eligibility`
                 // rule: a BUY market IOC or BUY limit IOC only.
                 let buy = matches!(params.side, CreateSide::Buy);
                 if !buy || !ioc {
-                    held.hold(
+                    held.hold_at(
                             rank(IntentRule::Eligibility { ioc_only: buy }),
                             sizing_eligibility_refusal(
                                 rules,
@@ -961,12 +1024,12 @@ impl OrdersService {
                             ),
                         );
                 }
-                held.note(
+                held.note_at(
                     rank(IntentRule::SizeNotPositive),
                     coded_size(
                         max_quote_debit,
                         crate::QuantityDomain::OrderQuote,
-                        Self::require_quote_quantity_scale(pair)?,
+                        quote_scale,
                         pair,
                         "order.max_quote_debit_scaled",
                         "quote amount must be positive",
@@ -975,11 +1038,16 @@ impl OrdersService {
                 .map(order_intent::Sizing::MaxQuoteDebitScaled)
             }
             (None, None, Some(quote_proceeds)) => {
+                // A pair's scale is looked up after the sub-account.
+                let quote_scale = match Self::require_quote_quantity_scale(pair) {
+                    Ok(scale) => scale,
+                    Err(err) => return Err(held.after_lookup(err)),
+                };
                 // The contract's `order_intent.quote_proceeds_eligibility`
                 // rule: a SELL market IOC or SELL limit IOC only.
                 let sell = matches!(params.side, CreateSide::Sell);
                 if !sell || !ioc {
-                    held.hold(
+                    held.hold_at(
                             rank(IntentRule::Eligibility { ioc_only: sell }),
                             sizing_eligibility_refusal(
                                 rules,
@@ -990,12 +1058,12 @@ impl OrdersService {
                             ),
                         );
                 }
-                held.note(
+                held.note_at(
                     rank(IntentRule::SizeNotPositive),
                     coded_size(
                         quote_proceeds,
                         crate::QuantityDomain::OrderQuote,
-                        Self::require_quote_quantity_scale(pair)?,
+                        quote_scale,
                         pair,
                         "order.quote_proceeds_scaled",
                         "quote_proceeds_scaled must be positive",
@@ -1006,7 +1074,7 @@ impl OrdersService {
             (None, None, None) => {
                 // The contract's required `sizing` oneof, which create's
                 // handler names with the same field and rule.
-                held.hold(
+                held.hold_at(
                         rank(IntentRule::SizingMissing),
                         Error::rule_refusal(
                             "order.sizing",
@@ -1058,7 +1126,7 @@ impl OrdersService {
             FeeAsset::Base if matches!(params.side, CreateSide::Buy) => ProtoFeeAsset::Base.into(),
             FeeAsset::Base => {
                 // The server's code for the same refusal.
-                held.hold(
+                held.hold_at(
                     rank(IntentRule::FeeAsset),
                     Error::Api {
                         message: "fee_asset=base is only valid for BUY orders".to_owned(),
@@ -1089,24 +1157,34 @@ impl OrdersService {
                 match params.time_in_force {
                     None | Some(CreateTimeInForce::Ioc | CreateTimeInForce::Gtd) => {}
                     Some(CreateTimeInForce::Gtc) => {
-                        return Err(tif_refused("tif=gtc is only valid for limit orders"));
+                        held.hold_at(
+                            rank(IntentRule::Execution),
+                            tif_refused("tif=gtc is only valid for limit orders"),
+                        );
                     }
                     Some(CreateTimeInForce::Fok) => {
-                        return Err(tif_refused("tif=fok is only valid for limit orders"));
+                        held.hold_at(
+                            rank(IntentRule::Execution),
+                            tif_refused("tif=fok is only valid for limit orders"),
+                        );
                     }
                 }
                 if matches!(params.time_in_force, Some(CreateTimeInForce::Gtd))
                     || params.expire_at.is_some()
                 {
-                    return Err(tif_refused(
-                        "tif=gtd / expire_at is only valid for limit orders",
-                    ));
+                    held.hold_at(
+                        rank(IntentRule::Execution),
+                        tif_refused("tif=gtd / expire_at is only valid for limit orders"),
+                    );
                 }
                 if post_only {
-                    return Err(order_code_refusal(
-                        leg_codes::POST_ONLY_LIMIT_ONLY,
-                        "post_only is not supported for market orders",
-                    ));
+                    held.hold_at(
+                        rank(IntentRule::Execution),
+                        order_code_refusal(
+                            leg_codes::POST_ONLY_LIMIT_ONLY,
+                            "post_only is not supported for market orders",
+                        ),
+                    );
                 }
                 if params.price.is_some() {
                     return Err(Error::validation(
@@ -1114,10 +1192,10 @@ impl OrdersService {
                     ));
                 }
                 if params.display_quantity.is_some() {
-                    return Err(display_refused());
+                    held.hold_at(rank(IntentRule::Execution), display_refused());
                 }
                 if params.peg.is_some() {
-                    held.hold(
+                    held.hold_at(
                         rank(IntentRule::Peg),
                         peg_refused("peg is valid only for limit orders"),
                     );
@@ -1131,7 +1209,7 @@ impl OrdersService {
                     ref_price.compatible_with(Some(symbol))?;
                     let ticks = ref_price.as_ticks();
                     if ticks <= 0 {
-                        held.hold(
+                        held.hold_at(
                             rank(IntentRule::RefPrice),
                             order_code_refusal(
                                 "ERROR_CODE_BAD_PRICE",
@@ -1153,14 +1231,14 @@ impl OrdersService {
                         // The contract's range takes 10000; the side's maximum is the
                         // handler's.
                         let in_range = (1..=MAX_BPS).contains(&value);
-                        held.note(
+                        held.note_at(
                             rank(IntentRule::Slippage { in_range }),
                             validate_market_slippage_bps(value, max),
                         )?;
                         Some(market_ioc::MaxSlippage::MaxSlippageBps(value))
                     }
                     Some(_) => {
-                        held.hold(
+                        held.hold_at(
                             rank(IntentRule::Slippage { in_range: false }),
                             order_field_refusal(
                                 leg_codes::MAX_SLIPPAGE_INVALID,
@@ -1205,7 +1283,7 @@ impl OrdersService {
                 };
                 let price_ticks = match params.price.as_ref() {
                     None => {
-                        held.hold(
+                        held.hold_at(
                             rank(IntentRule::Price),
                             price_refused(
                                 "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
@@ -1216,7 +1294,7 @@ impl OrdersService {
                     Some(price) => {
                         let ticks = resolve_price_ticks(price, Some(symbol))?;
                         if ticks <= 0 {
-                            held.hold(
+                            held.hold_at(
                                 rank(IntentRule::Price),
                                 price_refused("price must be positive for a limit order"),
                             );
@@ -1227,18 +1305,22 @@ impl OrdersService {
                 match params.time_in_force {
                     Some(CreateTimeInForce::Ioc) => {
                         if post_only {
-                            return Err(order_code_refusal(
-                                leg_codes::INVALID_ORDER_FLAGS,
-                                "post_only is not supported for ioc limit orders",
-                            ));
+                            held.hold_at(
+                                rank(IntentRule::Execution),
+                                order_code_refusal(
+                                    leg_codes::INVALID_ORDER_FLAGS,
+                                    "post_only is not supported for ioc limit orders",
+                                ),
+                            );
                         }
                         if params.expire_at.is_some() {
-                            return Err(tif_refused(
-                                "expire_at is only valid for limit GTD orders",
-                            ));
+                            held.hold_at(
+                                rank(IntentRule::Execution),
+                                tif_refused("expire_at is only valid for limit GTD orders"),
+                            );
                         }
                         if params.display_quantity.is_some() {
-                            return Err(display_refused());
+                            held.hold_at(rank(IntentRule::Execution), display_refused());
                         }
                         order_intent::Execution::LimitIoc(Box::new(LimitIoc {
                             price_ticks,
@@ -1247,18 +1329,22 @@ impl OrdersService {
                     }
                     Some(CreateTimeInForce::Fok) => {
                         if post_only {
-                            return Err(order_code_refusal(
-                                leg_codes::INVALID_ORDER_FLAGS,
-                                "post_only is not supported for fok limit orders",
-                            ));
+                            held.hold_at(
+                                rank(IntentRule::Execution),
+                                order_code_refusal(
+                                    leg_codes::INVALID_ORDER_FLAGS,
+                                    "post_only is not supported for fok limit orders",
+                                ),
+                            );
                         }
                         if params.expire_at.is_some() {
-                            return Err(tif_refused(
-                                "expire_at is only valid for limit GTD orders",
-                            ));
+                            held.hold_at(
+                                rank(IntentRule::Execution),
+                                tif_refused("expire_at is only valid for limit GTD orders"),
+                            );
                         }
                         if params.display_quantity.is_some() {
-                            return Err(display_refused());
+                            held.hold_at(rank(IntentRule::Execution), display_refused());
                         }
                         order_intent::Execution::LimitFok(Box::new(LimitFok {
                             price_ticks,
@@ -1273,7 +1359,7 @@ impl OrdersService {
                             ..Default::default()
                         };
                         match params.expire_at {
-                            None => held.hold(
+                            None => held.hold_at(
                                 rank(IntentRule::Expiry { missing: true }),
                                 order_field_refusal(
                                     leg_codes::INVALID_TIME_IN_FORCE,
@@ -1283,7 +1369,7 @@ impl OrdersService {
                                 ),
                             ),
                             Some(expire_at) => {
-                                if let Some(expire_at) = held.note(
+                                if let Some(expire_at) = held.note_at(
                                     rank(IntentRule::Expiry { missing: false }),
                                     validate_gtd_expire_at(expire_at, SystemTime::now()),
                                 )? {
@@ -1296,9 +1382,10 @@ impl OrdersService {
                     // gtc or unspecified
                     _ => {
                         if params.expire_at.is_some() {
-                            return Err(tif_refused(
-                                "expire_at is only valid for limit GTD orders",
-                            ));
+                            held.hold_at(
+                                rank(IntentRule::Execution),
+                                tif_refused("expire_at is only valid for limit GTD orders"),
+                            );
                         }
                         order_intent::Execution::LimitGtc(Box::new(LimitGtc {
                             price_ticks,
@@ -1314,14 +1401,14 @@ impl OrdersService {
             // The contract never combines a peg with quote sizing or attached
             // risk; a market order was refused above.
             if params.max_quote_debit_scaled.is_some() || params.quote_proceeds_scaled.is_some() {
-                held.hold(
+                held.hold_at(
                     rank(IntentRule::Peg),
                     peg_refused(
                         "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
                     ),
                 );
             } else if params.attached_risk.is_some() {
-                held.hold(
+                held.hold_at(
                     rank(IntentRule::Peg),
                     peg_refused("peg cannot be combined with attached_risk"),
                 );
@@ -1342,9 +1429,9 @@ impl OrdersService {
                 Some(params.side),
                 "order.attached_risk",
                 rules,
-                (held, rank(IntentRule::Oco)),
+                (held, rank(IntentRule::Oco), rank(IntentRule::RiskLeg)),
             );
-            if let Some(policy) = held.note(rank(IntentRule::RiskLeg), policy)? {
+            if let Some(policy) = held.note_at(rank(IntentRule::RiskLeg), policy)? {
                 *intent.attached_risk.get_or_insert_default() = policy;
             }
         }
@@ -1362,6 +1449,9 @@ impl OrdersService {
         &self,
         params: &CreateOrderParams,
     ) -> Result<(CreateOrderRequest, Market)> {
+        // Create has no request validation step: the server authorizes the
+        // sub-account before it checks the order.
+        let subaccount_id = scope::resolve_subaccount(&self.ctx, params.subaccount_id)?;
         let mut held = HeldRule::default();
         let encoded = self
             .intent_market(
@@ -1371,7 +1461,8 @@ impl OrdersService {
                 &mut held,
             )
             .and_then(|market| {
-                let req = self.encode_create_for_market(params, &market, &mut held)?;
+                let req =
+                    self.encode_create_for_market(params, &market, subaccount_id, &mut held)?;
                 Ok((req, market))
             });
         held.settle(encoded)
@@ -1381,11 +1472,12 @@ impl OrdersService {
         &self,
         params: &CreateOrderParams,
         market: &Market,
+        subaccount_id: Option<u64>,
         held: &mut HeldRule,
     ) -> Result<CreateOrderRequest> {
         let order = self.order_intent_for_market(params, market, RuleIds::Handler, held)?;
         let mut req = CreateOrderRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
+            subaccount_id,
             ..Default::default()
         };
         *req.order.get_or_insert_default() = order;
@@ -1480,6 +1572,7 @@ impl OrdersService {
         symbol: Option<&str>,
         parent_side: Option<CreateSide>,
         risk_field: &str,
+        (held, handler): (&mut HeldRule, Place),
     ) -> Result<TrailingStopPolicy> {
         // `order_type` is not on the trailing-stop policy wire; the child
         // follows from the buy-back limit.
@@ -1517,26 +1610,37 @@ impl OrdersService {
                 message,
             )
         };
-        let limit_ticks = stop
+        let mut limit_ticks = stop
             .limit_price
             .as_ref()
             .map(|limit| self.resolve_constraint_price(limit, symbol))
             .transpose()?;
+        // The side rules, the maximum below the activation price and a cap
+        // the schema allows but the side does not are the handler's checks:
+        // they are held at `handler`, after the schema and the sub-account.
         match (parent_side, limit_ticks) {
             // "A trailing stop that sells must have a MARKET child order."
             (Some(CreateSide::Buy), Some(_)) => {
-                return Err(refuse(
-                    leg_codes::TRAILING_CHILD_NOT_MARKET,
-                    "sell_unset",
-                    "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
-                ));
+                held.hold_at(
+                    handler,
+                    refuse(
+                        leg_codes::TRAILING_CHILD_NOT_MARKET,
+                        "sell_unset",
+                        "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
+                    ),
+                );
+                limit_ticks = None;
             }
             (Some(CreateSide::Sell), None | Some(0)) => {
-                return Err(refuse(
-                    leg_codes::TRIGGER_BUY_REQUIRES_LIMIT,
-                    "buy_required",
-                    "an attached trailing_stop of a sell order requires limit_price: the maximum price its buy-back pays",
-                ));
+                held.hold_at(
+                    handler,
+                    refuse(
+                        leg_codes::TRIGGER_BUY_REQUIRES_LIMIT,
+                        "buy_required",
+                        "an attached trailing_stop of a sell order requires limit_price: the maximum price its buy-back pays",
+                    ),
+                );
+                limit_ticks = None;
             }
             _ => {}
         }
@@ -1547,13 +1651,17 @@ impl OrdersService {
                 ));
             }
             if ticks < proto.activation_price_ticks {
-                return Err(refuse(
-                    leg_codes::BAD_PRICE,
-                    "buy_at_least_activation",
-                    "attached trailing_stop limit_price must be at least its activation_price",
-                ));
+                held.hold_at(
+                    handler,
+                    refuse(
+                        leg_codes::BAD_PRICE,
+                        "buy_at_least_activation",
+                        "attached trailing_stop limit_price must be at least its activation_price",
+                    ),
+                );
+            } else {
+                proto.limit_price_ticks = ticks;
             }
-            proto.limit_price_ticks = ticks;
         }
         // Refusals carry the codes a standalone trailing stop answers for
         // the same mistake.
@@ -1605,12 +1713,18 @@ impl OrdersService {
                         ));
                     }
                     if v > MAX_SELLING_SLIPPAGE_BPS {
-                        return Err(order_code_refusal(
+                        let refused = order_code_refusal(
                             leg_codes::MAX_SLIPPAGE_INVALID,
                             format!(
                                 "max_slippage_bps must be between 1 and {MAX_SELLING_SLIPPAGE_BPS}"
                             ),
-                        ));
+                        );
+                        // The schema takes up to 10000: the handler refuses
+                        // that one.
+                        if v > MAX_BPS {
+                            return Err(refused);
+                        }
+                        held.hold_at(handler, refused);
                     }
                     trailing_stop_policy::MaxSlippage::MaxSlippageBps(v)
                 }
@@ -1627,7 +1741,8 @@ impl OrdersService {
     /// `ERROR_CODE_VALIDATION_ERROR` and the violation the server gives
     /// under `rules`: `{risk_field}.oco` (`oco_legs`) in create's handler,
     /// `risk_field` (`risk_policy.oco_requires_tp_and_one_stop`) otherwise.
-    /// That refusal is held in `held` at `oco_rank`, and the legs are checked
+    /// That refusal is held in `held` at `oco`, a refusal of a leg only the
+    /// handler makes at `handler`, and the legs are checked
     /// on.
     fn encode_attached_risk(
         &self,
@@ -1636,7 +1751,7 @@ impl OrdersService {
         parent_side: Option<CreateSide>,
         risk_field: &str,
         rules: RuleIds,
-        (held, oco_rank): (&mut HeldRule, Rank),
+        (held, oco, handler): (&mut HeldRule, Place, Place),
     ) -> Result<RiskPolicy> {
         if risk.stop_loss.is_some() && risk.trailing_stop.is_some() {
             return Err(Error::validation(
@@ -1653,8 +1768,8 @@ impl OrdersService {
                 || (risk.stop_loss.is_some() == risk.trailing_stop.is_some()))
         {
             let message = "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
-            held.hold(
-                oco_rank,
+            held.hold_at(
+                oco,
                 match rules {
                     RuleIds::Handler => {
                         Error::rule_refusal(format!("{risk_field}.oco"), "oco_legs", message)
@@ -1680,7 +1795,7 @@ impl OrdersService {
             )));
         } else if let Some(ts) = risk.trailing_stop.as_ref() {
             proto.stop_leg = Some(risk_policy::StopLeg::TrailingStop(Box::new(
-                self.encode_trailing_stop(ts, symbol, parent_side, risk_field)?,
+                self.encode_trailing_stop(ts, symbol, parent_side, risk_field, (held, handler))?,
             )));
         }
         Ok(proto)
@@ -1746,8 +1861,7 @@ impl OrdersService {
         clear: bool,
         symbol: &str,
         risk_field: &str,
-        held: &mut HeldRule,
-        oco_rank: Rank,
+        hold: (&mut HeldRule, Place, Place),
     ) -> Result<Option<RiskPolicy>> {
         match (new_risk, clear) {
             (Some(_), true) => Err(Error::validation(format!(
@@ -1761,7 +1875,7 @@ impl OrdersService {
                     None,
                     risk_field,
                     RuleIds::Contract,
-                    (held, oco_rank),
+                    hold,
                 )
                 .map(Some),
             (None, false) => Ok(None),
@@ -1805,13 +1919,12 @@ impl OrdersService {
                 Self::coalesce_request_id(params.request_id, "mod"),
             )?
             .unwrap_or_default();
-        // The market is the request's last field: its name is checked after
-        // the checks that need no market. Without the market the rest
-        // cannot be checked, so the first mistake held answers.
-        let Some(market) =
-            held.note((0, 0, 10), self.ctx.catalogs.require_market(&params.symbol))?
-        else {
-            return Ok(ModifyOrderRequest::default());
+        // The sub-account is authorized after the request's schema, and the
+        // pair looked up after it.
+        let subaccount_id = scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, held)?;
+        let market = match self.ctx.catalogs.require_market(&params.symbol) {
+            Ok(market) => market,
+            Err(err) => return Err(held.after_lookup(err)),
         };
         let symbol = market.symbol.as_str();
         let mut req = ModifyOrderRequest {
@@ -1843,23 +1956,28 @@ impl OrdersService {
             params.clear_attached_risk,
             symbol,
             "new_attached_risk",
-            held,
-            (0, 0, 5),
+            (
+                held,
+                (Stage::Schema, (0, 0, 5)),
+                (Stage::Handler, (0, 0, 6)),
+            ),
         );
         if let Some(risk) = held.note((0, 0, 6), risk)?.flatten() {
             *req.new_attached_risk.get_or_insert_default() = risk;
         }
         // A label never reaches the wire: it is refused where it is found.
         if let Some(behavior) = params.behavior.as_deref() {
-            req.behavior = Self::modify_behavior(behavior)?.into();
+            // A label is off the wire: it ranks at `behavior`, field 8.
+            if let Some(behavior) = held.note((0, 0, 7), Self::modify_behavior(behavior))? {
+                req.behavior = behavior.into();
+            }
         }
         let ncid =
             optional_client_order_id(params.new_client_order_id.as_deref(), "new_client_order_id");
         if let Some(ncid) = held.note((0, 0, 8), ncid)?.flatten() {
             req.new_client_order_id = ncid;
         }
-        // The handler's check, after the request's own fields.
-        req.subaccount_id = scope::resolve_subaccount(&self.ctx, params.subaccount_id)?;
+        req.subaccount_id = subaccount_id;
         Ok(req)
     }
 
@@ -1947,24 +2065,28 @@ impl OrdersService {
         params: &PreviewOrderParams,
     ) -> Result<(PreviewOrderRequest, Market)> {
         let mut held = HeldRule::default();
-        let encoded = self
-            .intent_market(
-                &params.symbol,
-                params.symbol_id,
-                RuleIds::Contract,
-                &mut held,
-            )
-            .and_then(|market| {
-                let req = self.encode_preview_for_market(params, &market, &mut held)?;
-                Ok((req, market))
-            });
-        held.settle(encoded)
+        // The sub-account is authorized after the request's schema and
+        // before the pair is looked up.
+        let subaccount_id =
+            scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, &mut held)?;
+        let market = match self.intent_market(
+            &params.symbol,
+            params.symbol_id,
+            RuleIds::Contract,
+            &mut held,
+        ) {
+            Ok(market) => market,
+            Err(err) => return Err(held.after_lookup(err)),
+        };
+        let req = self.encode_preview_for_market(params, &market, subaccount_id, &mut held);
+        held.settle(req).map(|req| (req, market))
     }
 
     fn encode_preview_for_market(
         &self,
         params: &PreviewOrderParams,
         market: &Market,
+        subaccount_id: Option<u64>,
         held: &mut HeldRule,
     ) -> Result<PreviewOrderRequest> {
         // Preview uses the same OrderIntent contract as CreateOrder. The host
@@ -1994,7 +2116,7 @@ impl OrdersService {
         };
         let order = self.order_intent_for_market(&create, market, RuleIds::Contract, held)?;
         let mut req = PreviewOrderRequest {
-            subaccount_id: scope::resolve_subaccount(&self.ctx, params.subaccount_id)?,
+            subaccount_id,
             ..Default::default()
         };
         *req.order.get_or_insert_default() = order;
@@ -2035,10 +2157,15 @@ impl OrdersService {
             BATCH_REQUEST_ID_RANK,
             Self::coalesce_request_id_under(request_id, "batch-create", RequestIdRule::Format),
         )?;
-        // An empty batch has no market to wait for.
-        if !items.is_empty() {
-            self.ctx.wait_for_catalogs().await?;
+        // The server checks the request ID and an empty batch, then
+        // authorizes the sub-account, then checks each item.
+        let subaccount_id = scope::resolve_write_subaccount(&self.ctx, subaccount_id, &mut held)?;
+        if matches!(held.stage(), Some(Stage::Schema | Stage::Account))
+            && let Some(err) = held.take_refusal()
+        {
+            return Err(err);
         }
+        self.ctx.wait_for_catalogs().await?;
         let encoded = self.encode_batch_create_items(&items, subaccount_id, request_id, &mut held);
         let (req, markets) = held.settle(encoded)?;
         let client = self.write_client();
@@ -2075,7 +2202,7 @@ impl OrdersService {
     fn encode_batch_create_items(
         &self,
         items: &[CreateOrderParams],
-        subaccount_id: SubAccountScope,
+        subaccount_id: Option<u64>,
         request_id: Option<String>,
         held: &mut HeldRule,
     ) -> Result<(BatchCreateOrdersRequest, Vec<Market>)> {
@@ -2099,8 +2226,12 @@ impl OrdersService {
                     )?;
                     Ok((intent, market))
                 });
-            if let Some((rank, err)) = item_held.into_inner() {
-                held.hold(batch_item_rank(index, rank), in_batch_item(err, index));
+            if let Some((stage, rank, err)) = item_held.into_inner() {
+                held.hold_in(
+                    stage,
+                    batch_item_rank(index, rank),
+                    in_batch_item(err, index),
+                );
             }
             let (intent, market) = intent.map_err(|err| in_batch_item(err, index))?;
             encoded.push(intent);
@@ -2108,8 +2239,7 @@ impl OrdersService {
         }
         let req = BatchCreateOrdersRequest {
             request_id: request_id.unwrap_or_default(),
-            // The handler's check, after the request's own fields.
-            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            subaccount_id,
             items: encoded,
             ..Default::default()
         };
@@ -2231,9 +2361,14 @@ impl OrdersService {
             "repeated.min_items",
             &mut held,
         )?;
+        // The request's own rule, before any field: each item names another
+        // order.
+        if let Some(refused) = batch_replace_repeated_target(&items) {
+            held.hold(BATCH_MESSAGE_RULE_RANK, refused);
+        }
         // An empty batch is refused whatever else is checked: its market is
         // checked against the catalog as it stands, never waited for.
-        if !held.is_holding() {
+        if !items.is_empty() {
             self.ctx.wait_for_catalogs().await?;
         }
         let encoded =
@@ -2264,12 +2399,30 @@ impl OrdersService {
         request_id: Option<String>,
         held: &mut HeldRule,
     ) -> Result<BatchReplaceOrdersRequest> {
-        let symbol_id = self
+        let request_id = held
+            .note(
+                BATCH_REQUEST_ID_RANK,
+                Self::coalesce_request_id(request_id, "batch-replace"),
+            )?
+            .unwrap_or_default();
+        // The sub-account is authorized after the request's schema, and the
+        // pair looked up after it.
+        let subaccount_id = scope::resolve_write_subaccount(&self.ctx, subaccount_id, held)?;
+        let lookup = self
             .ctx
             .catalogs
             .symbol_id_for_symbol(symbol)
-            .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(symbol))?;
-        let scale = Self::resolve_batch_replace_scale(&self.ctx.catalogs, symbol)?;
+            .ok_or_else(|| self.ctx.catalogs.unknown_order_symbol(symbol))
+            .and_then(|symbol_id| {
+                Ok((
+                    symbol_id,
+                    Self::resolve_batch_replace_scale(&self.ctx.catalogs, symbol)?,
+                ))
+            });
+        let (symbol_id, scale) = match lookup {
+            Ok(found) => found,
+            Err(err) => return Err(held.after_lookup(err)),
+        };
         let mut proto_items = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             let rank = |within| batch_item_rank(index, (0, 0, within));
@@ -2323,8 +2476,7 @@ impl OrdersService {
                 item.clear_attached_risk,
                 symbol,
                 &format!("items[{index}].new_attached_risk"),
-                held,
-                rank(4),
+                (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
             );
             if let Some(risk) = held.note(rank(5), risk)?.flatten() {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
@@ -2340,14 +2492,8 @@ impl OrdersService {
         }
         Ok(BatchReplaceOrdersRequest {
             symbol_id,
-            request_id: held
-                .note(
-                    BATCH_REQUEST_ID_RANK,
-                    Self::coalesce_request_id(request_id, "batch-replace"),
-                )?
-                .unwrap_or_default(),
-            // The handler's check, after the request's own fields.
-            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            request_id,
+            subaccount_id,
             items: proto_items,
             ..Default::default()
         })
@@ -2606,9 +2752,12 @@ impl OrdersService {
             && !(Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC..=Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC)
                 .contains(&timeout_sec)
         {
-            return Err(order_code_refusal(
+            // The request's own rule, which the server names at the field.
+            return Err(order_field_refusal(
                 leg_codes::CANCEL_ALL_AFTER_TIMEOUT_INVALID,
-                format!(
+                "timeout_sec".to_owned(),
+                "cancel_all_after.timeout_range",
+                &format!(
                     "cancel_all_after timeout_sec must be 0 or between {} and {}; received {timeout_sec}",
                     Self::CANCEL_ALL_AFTER_MIN_TIMEOUT_SEC,
                     Self::CANCEL_ALL_AFTER_MAX_TIMEOUT_SEC,
@@ -2627,11 +2776,18 @@ impl OrdersService {
         // The sub-account is the handler's check, answered after the
         // request's own fields.
         let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id);
-        let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
         let mut held = HeldRule::default();
+        // A side label is off the wire: it ranks at `side`, field 4, before
+        // `request_id`, field 5.
+        let side = held
+            .note(
+                (0, 0, 4),
+                opts.side.as_deref().map(Self::parse_side).transpose(),
+            )?
+            .flatten();
         let request_id = held
             .note(
-                (0, 0, 0),
+                (0, 0, 5),
                 Self::coalesce_request_id(opts.request_id, "cancel-after"),
             )?
             .unwrap_or_default();
@@ -2692,7 +2848,7 @@ impl OrdersService {
     /// otherwise.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
         if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
-            *cid = order_key_client_order_id(cid, "client_order_id", None)?;
+            *cid = order_key_client_order_id(cid, "client_order_id", CANCEL_KEY_REQUIRED)?;
         }
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         self.cancel_scoped(req).await
@@ -2823,16 +2979,23 @@ impl OrdersService {
         // The sub-account is the handler's check, answered after the
         // request's own fields.
         let subaccount_id = scope::resolve_subaccount(&self.ctx, opts.subaccount_id);
-        let side = opts.side.as_deref().map(Self::parse_side).transpose()?;
+        // A side label is off the wire: it ranks at `side`, field 3, after
+        // `symbol_ids` and before `request_id`.
+        let mut held = HeldRule::default();
+        let side = held
+            .note(
+                (0, 0, 1),
+                opts.side.as_deref().map(Self::parse_side).transpose(),
+            )?
+            .flatten();
         // A caller's request ID is sent exactly as given, or refused: never
         // trimmed or replaced, so a retry replays the same key. One that
         // breaks its rule is held: the market scope answers first, as the
         // server names `symbol_ids` before `request_id`, its market names
         // checked against the catalog as it stands, never waited for.
-        let mut held = HeldRule::default();
         let request_id = held
             .note(
-                (0, 0, 1),
+                (0, 0, 2),
                 match opts.request_id.as_deref() {
                     Some(id) => exact_write_request_id(id),
                     None => Self::coalesce_request_id(None, "cancel-all"),
@@ -3217,22 +3380,11 @@ fn order_key_order_id(oid: &str) -> Result<u64> {
 }
 
 /// [`order_key_order_id`] where the key has a place in the server's order:
-/// a zero ID, which could reach the wire, is held in `held` at `rank`; one
-/// that does not decode, which could not, is refused where it is found.
+/// its refusal is held in `held` at `rank`, the key's place, whether the ID
+/// is 0 or does not decode, which keeps it off the wire.
 fn held_order_key_order_id(oid: &str, held: &mut HeldRule, rank: Rank) -> Result<u64> {
-    let zero = |message| order_code_refusal(leg_codes::INVALID_ORDER_ID, message);
-    match id_to_u64_or(oid, "order_id", zero) {
-        Ok(id) => Ok(id),
-        // Only the zero hook answers a coded refusal here.
-        Err(err @ Error::Api { .. }) => {
-            held.hold(rank, err);
-            Ok(0)
-        }
-        Err(Error::Validation(message)) => {
-            Err(order_code_refusal(leg_codes::INVALID_ORDER_ID, message))
-        }
-        Err(other) => Err(other),
-    }
+    let id = order_key_order_id(oid);
+    Ok(held.note(rank, id)?.unwrap_or_default())
 }
 
 fn coded_size(
