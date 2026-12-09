@@ -2823,8 +2823,8 @@ answer:
   alone that is empty or over 128 characters
   (`destination_smart_account_address` / `string.min_len` or
   `string.max_len`), an asset ID of 0, an empty batch (`legs` /
-  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that is not a
-  0x-prefixed 20-byte hex address (`signer_wallet` / `string.pattern`). A
+  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that does
+  not match `^0x[0-9a-fA-F]{40}$` (`signer_wallet` / `string.pattern`). A
   batch leg's field is named under its index: `legs[0].asset_id`.
 - A mistake the API's handler refuses, naming no field: an amount of 0
   (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of
