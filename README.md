@@ -3887,6 +3887,11 @@ new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one report
 as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
 one server subscription.
 
+The reconnect pacing outlives the subscriptions: after every consumer has left,
+the next `orders.subscribe` still waits out the rest of the delay before it
+connects, and the backoff goes on from its step unless the connection was up for
+10 s.
+
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
 use polyester::models::{OrderUnitEvent, PrivateOrdersEvent};

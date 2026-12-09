@@ -487,7 +487,10 @@ impl Client {
     /// Reconnects wait a jittered backoff of 0.5 s doubling to 10 s, longer
     /// when the server is at capacity: an upgrade or connect token refused
     /// with `Retry-After` waits that delay (up to a day), and a connection
-    /// closed with 1013 (Try Again Later) waits at least 1 s.
+    /// closed with 1013 (Try Again Later) waits at least 1 s. The pacing
+    /// outlives the subscriptions: after every consumer has left, the next
+    /// subscribe still waits out the rest of the delay, and the backoff goes
+    /// on from its step unless the connection was up for 10 s.
     pub async fn subscribe_private_orders(
         &self,
         account_id: &str,

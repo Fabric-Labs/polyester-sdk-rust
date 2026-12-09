@@ -360,6 +360,14 @@ impl Harness {
         ));
     }
 
+    /// Refuses the next upgrade with HTTP 503 and no `Retry-After`.
+    fn refuse_next_upgrade_without_retry_after(&self) {
+        self.transport.0.refusals.lock().unwrap().push_back(
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .into(),
+        );
+    }
+
     fn subscribe_channels(&self) -> Vec<String> {
         self.transport.0.subscribe_channels.lock().unwrap().clone()
     }
@@ -1833,6 +1841,109 @@ async fn close_1013_reconnects_after_a_second_and_resumes() {
     assert!(waited <= Duration::from_millis(2_100), "{waited:?}");
     assert_eq!(request.cursor, "c2");
     expect_connected(&mut consumer).await;
+}
+
+/// Every consumer leaves 10 minutes into a refusal's one-hour `Retry-After`,
+/// and a new one subscribes at once: the new run waits out the rest of the
+/// hour before it fetches a connect token.
+#[tokio::test(start_paused = true)]
+async fn a_subscribe_after_every_consumer_left_waits_out_the_retry_after() {
+    let mut harness = Harness::new();
+    harness.refuse_next_upgrade("3600");
+    let mut consumer = harness.connect(ACCOUNT);
+    assert_eq!(
+        expect_error(&mut consumer).await.retry_after(),
+        Some(3600.0)
+    );
+    let refused = Instant::now();
+    let hour = Duration::from_secs(3600);
+
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    drop(consumer);
+    // The leave runs on its own, not in one batch with the next subscribe.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let mut consumer = harness.connect(ACCOUNT);
+    tokio::time::sleep_until(refused + hour - Duration::from_millis(1)).await;
+    assert_eq!(
+        harness.connect_tokens(),
+        1,
+        "a connect token inside the Retry-After"
+    );
+
+    let _ = harness.accept("s1").await;
+    let waited = refused.elapsed();
+    assert!(waited >= hour, "{waited:?}");
+    assert!(waited < hour + Duration::from_millis(100), "{waited:?}");
+    assert_eq!(harness.connect_tokens(), 2);
+    expect_connected(&mut consumer).await;
+}
+
+/// Every consumer leaves after two refusals, and a new one subscribes at
+/// once: the new run waits out the second refusal's backoff (1 to 2 s), and
+/// its own refusal backs off one step further (2 to 4 s), not from the first
+/// step again.
+#[tokio::test(start_paused = true)]
+async fn a_subscribe_after_every_consumer_left_keeps_the_backoff_step() {
+    let mut harness = Harness::new();
+    for _ in 0..3 {
+        harness.refuse_next_upgrade_without_retry_after();
+    }
+    let mut consumer = harness.connect(ACCOUNT);
+    expect_error(&mut consumer).await;
+    expect_error(&mut consumer).await;
+    let second = Instant::now();
+
+    drop(consumer);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let mut consumer = harness.connect(ACCOUNT);
+    expect_error(&mut consumer).await;
+    let third = Instant::now();
+    let waited = third - second;
+    assert!(waited >= Duration::from_secs(1), "{waited:?}");
+    assert!(waited <= Duration::from_secs(2), "{waited:?}");
+
+    let _ = harness.accept("s1").await;
+    let waited = third.elapsed();
+    assert!(waited >= Duration::from_secs(2), "{waited:?}");
+    assert!(waited <= Duration::from_secs(4), "{waited:?}");
+    assert_eq!(harness.connect_tokens(), 4);
+    expect_connected(&mut consumer).await;
+}
+
+/// Every consumer leaving a connection resets the backoff only when the
+/// connection was up 10 s, as its close would. A shorter one keeps the step.
+/// Either way nothing is left to wait, so the next subscribe connects at once.
+#[tokio::test(start_paused = true)]
+async fn leaving_resets_the_backoff_only_after_a_stable_connection() {
+    let harness = Harness::new();
+    for (up, attempt) in [
+        (STABLE_CONNECTION, 0),
+        (STABLE_CONNECTION - Duration::from_millis(1), 3),
+    ] {
+        let (mut actor, _rx) = connected_actor_with_seed(&harness, 1);
+        actor.reconnect_attempt = 3;
+        tokio::time::advance(up).await;
+        actor.on_command(Command::Remove { consumer: 1 });
+        actor.finish_event();
+        assert!(actor.subs.is_empty() && actor.conn.is_none(), "up {up:?}");
+        assert_eq!(actor.reconnect_attempt, attempt, "up {up:?}");
+        assert_eq!(actor.reconnect_at, None, "up {up:?}");
+
+        let (tx, _rx) = mpsc::channel(8);
+        actor.on_command(Command::Add {
+            account: ACCOUNT,
+            consumer: Consumer {
+                id: 2,
+                tx,
+                ended: Arc::default(),
+                catch_up: false,
+            },
+        });
+        assert!(
+            actor.connecting,
+            "up {up:?}: the next subscribe connects at once"
+        );
+    }
 }
 
 /// A plain close still reconnects after the first backoff, 0.5 to 1 s.
