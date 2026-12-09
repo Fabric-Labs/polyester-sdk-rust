@@ -970,18 +970,19 @@ pub async fn on_wall_clock<F: std::future::Future>(
     polyester::test_util::with_wall_clock(now, Box::pin(fut)).await
 }
 
-/// Asserts that a read returned at once, without a backoff wait. On
+/// Asserts that a read asked to wait 30 s returned at once instead. On
 /// [`on_backoff_clock`] it waited nothing since `before` (read with
-/// [`backoff_waited`] before the read), however slow the runner; on the real
-/// clock it returned within 1.5 s of `started`.
+/// [`backoff_waited`] before the read), however slow the runner. On the real
+/// clock, without the `test-util` feature, it returned within [`PROMPT`] of
+/// `started`: a third of the 30 s wait, which no runner's slowness reaches.
 pub fn assert_returned_at_once(before: Option<Duration>, started: std::time::Instant, case: &str) {
     match (before, backoff_waited()) {
         (Some(before), Some(now)) => {
             assert_eq!(now - before, Duration::ZERO, "{case}: a backoff wait")
         }
         _ => assert!(
-            started.elapsed() < Duration::from_millis(1500),
-            "{case}: {:?}",
+            started.elapsed() < PROMPT,
+            "{case}: waited {:?} for a 30 s Retry-After",
             started.elapsed()
         ),
     }

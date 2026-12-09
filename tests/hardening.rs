@@ -154,6 +154,8 @@ mod trigger_reads_and_filters;
 mod typed_codes_are_definite;
 #[path = "url_userinfo/mod.rs"]
 mod url_userinfo;
+#[path = "withdraw_transfer_refusal_codes/mod.rs"]
+mod withdraw_transfer_refusal_codes;
 #[path = "ws_url_query/mod.rs"]
 mod ws_url_query;
 #[path = "zero_public_ids/mod.rs"]
@@ -3707,7 +3709,13 @@ async fn precomputed_withdraw_fields_and_unknown_wallet_actions_fail_closed() {
         })
         .await
         .unwrap_err();
-    assert!(matches!(missing_deadline, Error::Validation(_)));
+    // The API's schema refuses it: `ERROR_CODE_INVALID_REQUEST` naming the field.
+    assert!(
+        matches!(&missing_deadline, Error::Api { code, violations, answer: None, .. }
+            if code == "ERROR_CODE_INVALID_REQUEST"
+                && violations[0].field_path == "payload.deadline_ts_sec"),
+        "{missing_deadline:?}"
+    );
 
     let unknown_action = client
         .withdraw
@@ -5186,14 +5194,17 @@ async fn l2_trigger_reads_give_up_after_about_two_seconds() {
         let http = MockHttpServer::spawn(|_| catching_up(false)).await;
         let client = api_key_client(&http);
         let started = Instant::now();
-        let err = client
-            .triggers
-            .get(GetTriggerRequest {
+        // The server never stops answering unavailable: only the retry budget
+        // ends the read.
+        let err = prompt(
+            "the trigger read",
+            client.triggers.get(GetTriggerRequest {
                 trigger_id: 77,
                 ..Default::default()
-            })
-            .await
-            .expect_err("still unavailable");
+            }),
+        )
+        .await
+        .expect_err("still unavailable");
         let elapsed = started.elapsed();
         assert!(
             matches!(err, Error::Server { .. }) && !err.is_retryable(),
@@ -5211,13 +5222,11 @@ async fn l2_trigger_reads_give_up_after_about_two_seconds() {
                 assert!(elapsed >= Duration::from_millis(1_500), "{elapsed:?}");
             }
             // On the real clock a slow host stretches the requests: fewer
-            // attempts, stopping between 1.5 s and 2 s plus one request.
+            // attempts, stopping no sooner than 1.5 s. `prompt` above shows the
+            // budget ended the retries.
             None => {
                 assert!((2..=8).contains(&attempts), "{attempts} attempts");
-                assert!(
-                    elapsed >= Duration::from_millis(1_500) && elapsed < Duration::from_secs(10),
-                    "{elapsed:?}"
-                );
+                assert!(elapsed >= Duration::from_millis(1_500), "{elapsed:?}");
             }
         }
     })
@@ -8914,11 +8923,15 @@ async fn l2_orderbook_reports_time_since_last_publication() {
             }
         }
         if publishes {
-            // The publication just arrived, 400 ms after the start.
+            // The publication arrived at least 400 ms after `created`, so
+            // its age is at least that much less than the subscription's,
+            // however long the runner took to get here. An age counted from
+            // the subscription's start would not be.
             let age = subscription.since_last_publication();
+            let since_created = created.elapsed();
             assert!(
-                age < Duration::from_millis(200),
-                "age just after a publication {age:?}"
+                age + Duration::from_millis(400) <= since_created,
+                "age just after a publication {age:?}, {since_created:?} after the start"
             );
         }
 
@@ -11585,13 +11598,27 @@ async fn zero_internal_transfer_destination_is_refused_before_sending() {
                 })
                 .await
                 .map(drop);
-            check_zero_id_refused(
-                &mut failures,
-                &format!("internal_transfers.create {label} {zero:?}"),
-                label,
-                result,
-                &server,
+            // Refused before sending as the API refuses it: an ID that
+            // decodes to 0 by its schema (`fixed64.gt` on the field), any
+            // other by its handler (`ERROR_CODE_INVALID_DESTINATION`).
+            let sent = server.requests.swap(0, Ordering::SeqCst);
+            let (want_code, want_path) = if zero == "1" {
+                ("ERROR_CODE_INVALID_REQUEST", Some(label))
+            } else {
+                ("ERROR_CODE_INVALID_DESTINATION", None)
+            };
+            let refused = matches!(
+                &result,
+                Err(Error::Api { message, code, violations, answer: None, .. })
+                    if message.contains(label)
+                        && code == want_code
+                        && violations.first().map(|v| v.field_path.as_str()) == want_path
             );
+            if !refused || sent != 0 {
+                failures.push(format!(
+                    "internal_transfers.create {label} {zero:?}: {result:?} after {sent} requests"
+                ));
+            }
         }
     }
     assert_no_zero_id_failures(failures);

@@ -55,6 +55,31 @@ where
     }
 }
 
+/// The transfer call must be refused at once. Two destinations
+/// (`two_destinations`) cannot be put on the wire: `Error::Validation`, as
+/// [`assert_refused`] requires. A lone destination ID that is no public ID
+/// gets the internal transfer API's own refusal, made before sending:
+/// `ERROR_CODE_INVALID_DESTINATION`, naming no field.
+async fn assert_transfer_refused<T, F>(label: &str, two_destinations: bool, call: F)
+where
+    F: Future<Output = polyester::Result<T>>,
+{
+    if two_destinations {
+        return assert_refused(label, call).await;
+    }
+    match tokio::time::timeout(Duration::from_secs(2), call).await {
+        Ok(Err(Error::Api {
+            code,
+            violations,
+            answer: None,
+            ..
+        })) if code == "ERROR_CODE_INVALID_DESTINATION" && violations.is_empty() => {}
+        Ok(Err(other)) => panic!("{label}: want ERROR_CODE_INVALID_DESTINATION, got {other:?}"),
+        Ok(Ok(_)) => panic!("{label}: the call went ahead"),
+        Err(_) => panic!("{label}: the call went ahead and waited"),
+    }
+}
+
 /// `None` is no ID: the call goes ahead (here it fails or waits on the local
 /// server, but it is no validation error).
 async fn assert_not_refused<T, F>(label: &str, call: F)
@@ -219,8 +244,10 @@ async fn internal_transfers_refuse_a_blank_destination_instead_of_another() {
             (None, Some(id.to_owned())),
         ] {
             let label = format!("account {account:?} sub {sub:?}");
-            assert_refused(
+            let two_destinations = account.is_some() && sub.is_some();
+            assert_transfer_refused(
                 &format!("internal_transfers.create {label}"),
+                two_destinations,
                 c.internal_transfers.create(CreateInternalTransferParams {
                     asset_id: 7,
                     quantity: amount(),
@@ -233,8 +260,9 @@ async fn internal_transfers_refuse_a_blank_destination_instead_of_another() {
                 }),
             )
             .await;
-            assert_refused(
+            assert_transfer_refused(
                 &format!("internal_transfers.batch_create {label}"),
+                two_destinations,
                 c.internal_transfers
                     .batch_create(BatchCreateInternalTransfersParams {
                         legs: vec![InternalTransferBatchLeg {
