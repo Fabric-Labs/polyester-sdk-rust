@@ -5,8 +5,9 @@
 //! key), `signed` (an account API key is accepted), `session` (a session
 //! only), `admin` (a session or an admin API key) or `broker` (a QuickSwap
 //! broker key), from the contract's `polyester.api.authentication_methods`.
-//! `scripts/gen_rpc_auth.py --check`, which CI runs, holds it to the
-//! descriptor `manifest.json` pins. Every class but `public` needs
+//! `scripts/gen_rpc_auth.py` writes it from the descriptor `manifest.json`
+//! pins, and its `--check`, which CI runs, fails when the table names another
+//! descriptor. Every class but `public` needs
 //! credentials. This test reads the generated Connect clients under
 //! `src/gen/connect` and the handwritten wrappers under `src`: a wrapper
 //! signs a call by sending it through a generated `*_with_options` method

@@ -7,8 +7,8 @@
 //! token), so a session-only method can never succeed through it: it refuses
 //! them before signing or sending anything, with the error that answer maps
 //! to. The list is the `session` rows of `testdata/rpc_auth.tsv`, which a
-//! guard test holds it to; `scripts/gen_rpc_auth.py --check` holds the table
-//! to the contract.
+//! guard test holds it to; `scripts/gen_rpc_auth.py` writes the table from
+//! the contract.
 
 use crate::errors::{Error, Result};
 

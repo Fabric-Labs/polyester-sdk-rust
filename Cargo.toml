@@ -15,7 +15,6 @@ categories = ["api-bindings", "finance", "network-programming"]
 exclude = [
   ".github/",
   "tests/integration/",
-  "testdata/public.pb",
   "src/gen/buffa/gnostic.openapi.v3.rs",
   "src/gen/buffa/buf.validate.rs",
   "src/gen/buffa/google.api.rs",

@@ -95,9 +95,9 @@ jobs:
             -f 'client_payload[sdk]=rust' \
             -f 'client_payload[sha]=${{ github.sha }}'
 
-      # testdata/rpc_auth.tsv must equal the authentication methods of the
-      # contract manifest.json pins (testdata/public.pb): a contract update
-      # fails here until both are refreshed with scripts/gen_rpc_auth.py.
+      # testdata/rpc_auth.tsv must be written from the descriptor
+      # manifest.json pins: a contract update whose sync did not rewrite it
+      # with scripts/gen_rpc_auth.py --descriptor fails here.
       - name: RPC authentication table follows the contract
         run: python3 scripts/gen_rpc_auth.py --check
 

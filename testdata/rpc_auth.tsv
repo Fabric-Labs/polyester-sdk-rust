@@ -16,14 +16,16 @@
 #   bearer token. The API refuses every account API key.
 # Every class but `public` needs credentials, and the SDK signs every one but
 # `session` with its API key.
-# The table is derived from `testdata/public.pb`, the descriptor
-# `manifest.json` pins; `python3 scripts/gen_rpc_auth.py --check` fails when
-# either is stale. After a contract update, rewrite both with
+# The table is written from the contract's descriptor, named by its SHA-256
+# below, which must be the one `manifest.json` pins:
+# `python3 scripts/gen_rpc_auth.py --check` fails when it is not. With a
+# contract update, rewrite it with
 # `python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb`.
 # Guard tests read the generated Connect clients and the service wrappers:
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
+# descriptor-sha256: 831c0565feb5290f4e21a90328cb075ea634888fe6f773029d275a61c43e64f7
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session

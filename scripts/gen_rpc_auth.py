@@ -4,17 +4,21 @@
 The table lists every RPC the generated Connect clients send (src/gen/connect)
 with how a client authenticates it, read from the contract's method options:
 ``(polyester.api.public)`` and ``(polyester.api.authentication_methods)``.
-It is derived from ``testdata/public.pb``, a copy of the published contract's
-public FileDescriptorSet (``descriptor/public.pb`` of polyester-proto), the one
-``manifest.json`` pins by ``publicDescriptorSha256``.
+It is written from the published contract's public FileDescriptorSet
+(``descriptor/public.pb`` of polyester-proto), the one ``manifest.json`` pins
+by ``publicDescriptorSha256``, and names that descriptor's SHA-256 in its
+header. The repository does not keep the descriptor.
 
 Usage:
-  python3 scripts/gen_rpc_auth.py --check
-      Fails when testdata/public.pb is not the descriptor manifest.json pins,
-      or when the table differs from it. CI runs this.
   python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb
-      After a contract update: copies the descriptor manifest.json pins into
-      testdata/public.pb and rewrites the table from it.
+      With a contract update, after src/gen and manifest.json: rewrites the
+      table from the descriptor manifest.json pins.
+  python3 scripts/gen_rpc_auth.py --check
+      Fails when the table names another descriptor than manifest.json pins:
+      the contract changed and the table was not rewritten. CI runs this.
+  python3 scripts/gen_rpc_auth.py --check --descriptor <polyester-proto>/descriptor/public.pb
+      The full check, wherever the descriptor is at hand: also fails when the
+      descriptor is not the pinned one or the table differs from it.
 
 Standard library only.
 """
@@ -31,7 +35,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Paths relative to the repository root.
 TABLE = Path("testdata/rpc_auth.tsv")
-DESCRIPTOR = Path("testdata/public.pb")
 MANIFEST = Path("manifest.json")
 CONNECT = Path("src/gen/connect")
 
@@ -65,16 +68,18 @@ HEADER = """\
 #   bearer token. The API refuses every account API key.
 # Every class but `public` needs credentials, and the SDK signs every one but
 # `session` with its API key.
-# The table is derived from `testdata/public.pb`, the descriptor
-# `manifest.json` pins; `python3 scripts/gen_rpc_auth.py --check` fails when
-# either is stale. After a contract update, rewrite both with
+# The table is written from the contract's descriptor, named by its SHA-256
+# below, which must be the one `manifest.json` pins:
+# `python3 scripts/gen_rpc_auth.py --check` fails when it is not. With a
+# contract update, rewrite it with
 # `python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb`.
 # Guard tests read the generated Connect clients and the service wrappers:
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-procedure\taccess
 """
+SHA_PREFIX = "# descriptor-sha256: "
+COLUMNS = "procedure\taccess\n"
 
 
 class DescriptorError(ValueError):
@@ -201,12 +206,22 @@ def generated_procedures(root: Path) -> set[str]:
     return out
 
 
-def render(access: dict[str, str], procedures: set[str]) -> str:
+def render(access: dict[str, str], procedures: set[str], sha256: str) -> str:
+    """The table of `procedures`, written from the descriptor with SHA-256
+    `sha256`."""
     missing = sorted(procedures - access.keys())
     if missing:
         raise DescriptorError(f"not in the descriptor: {missing}")
     rows = "".join(f"{p}\t{access[p]}\n" for p in sorted(procedures))
-    return HEADER + rows
+    return f"{HEADER}{SHA_PREFIX}{sha256}\n{COLUMNS}{rows}"
+
+
+def table_sha256(table: str) -> str | None:
+    """The SHA-256 of the descriptor a table names, if it names one."""
+    for line in table.splitlines():
+        if line.startswith(SHA_PREFIX):
+            return line[len(SHA_PREFIX) :].strip()
+    return None
 
 
 def pinned_sha256(root: Path) -> str:
@@ -221,22 +236,41 @@ def _rows(table: str) -> dict[str, str]:
     return dict(line.split("\t", 1) for line in table.splitlines() if line.startswith("/"))
 
 
-def check(root: Path) -> list[str]:
-    """What keeps the table from matching the contract manifest.json pins;
-    empty when it matches."""
-    descriptor = root / DESCRIPTOR
-    if not descriptor.is_file():
-        return [f"{DESCRIPTOR} is missing: copy the contract's descriptor/public.pb there"]
-    data = descriptor.read_bytes()
+def _pinned_descriptor(root: Path, source: Path) -> bytes:
+    """The bytes of `source`, refused unless manifest.json pins them."""
+    data = source.read_bytes()
     pinned = pinned_sha256(root)
     actual = hashlib.sha256(data).hexdigest()
     if actual != pinned:
-        return [
-            f"{DESCRIPTOR} has SHA-256 {actual}, but {MANIFEST} pins {pinned}: "
-            "the contract changed; rerun with --descriptor <polyester-proto>/descriptor/public.pb"
-        ]
-    want = render(contract_access(data), generated_procedures(root))
+        raise DescriptorError(
+            f"{source} has SHA-256 {actual}, but {MANIFEST} pins {pinned}: "
+            "pass the descriptor this SDK is generated from"
+        )
+    return data
+
+
+def check(root: Path, source: Path | None = None) -> list[str]:
+    """What keeps the table from matching the contract manifest.json pins;
+    empty when it matches. Without `source`, the descriptor, only the SHA-256
+    the table names is compared."""
     have = (root / TABLE).read_text() if (root / TABLE).is_file() else ""
+    named = table_sha256(have)
+    pinned = pinned_sha256(root)
+    if named is None:
+        return [f"{TABLE} names no descriptor (`{SHA_PREFIX.strip()}`): rewrite it with --descriptor"]
+    if named != pinned:
+        return [
+            f"{TABLE} was written from the descriptor with SHA-256 {named}, but {MANIFEST} "
+            f"pins {pinned}: the contract changed; rerun with "
+            "--descriptor <polyester-proto>/descriptor/public.pb"
+        ]
+    if source is None:
+        return []
+    try:
+        data = _pinned_descriptor(root, source)
+    except DescriptorError as err:
+        return [str(err)]
+    want = render(contract_access(data), generated_procedures(root), pinned)
     if have == want:
         return []
     listed, contract = _rows(have), _rows(want)
@@ -255,33 +289,26 @@ def check(root: Path) -> list[str]:
 
 
 def write(root: Path, source: Path) -> None:
-    """Vendor `source` as the contract's descriptor and rewrite the table from
-    it. Refuses a descriptor manifest.json does not pin."""
-    data = source.read_bytes()
-    pinned = pinned_sha256(root)
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != pinned:
-        raise DescriptorError(
-            f"{source} has SHA-256 {actual}, but {MANIFEST} pins {pinned}: "
-            "pass the descriptor this SDK is generated from"
-        )
-    table = render(contract_access(data), generated_procedures(root))
-    (root / DESCRIPTOR).write_bytes(data)
-    (root / TABLE).write_text(table)
+    """Rewrite the table from `source`, the contract's descriptor. Refuses a
+    descriptor manifest.json does not pin."""
+    data = _pinned_descriptor(root, source)
+    sha = hashlib.sha256(data).hexdigest()
+    (root / TABLE).write_text(render(contract_access(data), generated_procedures(root), sha))
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true", help="compare the table with the vendored contract")
-    mode.add_argument("--descriptor", type=Path, help="vendor this descriptor and rewrite the table")
+    parser.add_argument("--check", action="store_true", help="compare instead of writing")
+    parser.add_argument("--descriptor", type=Path, help="the contract's descriptor/public.pb")
     args = parser.parse_args(argv)
+    if not args.check and args.descriptor is None:
+        parser.error("pass --check, --descriptor, or both")
     try:
-        if args.descriptor is not None:
-            write(ROOT, args.descriptor)
-            print(f"wrote {DESCRIPTOR} and {TABLE}")
+        if not args.check:
+            write(root, args.descriptor)
+            print(f"wrote {TABLE}")
             return 0
-        problems = check(ROOT)
+        problems = check(root, args.descriptor)
     except DescriptorError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
@@ -290,7 +317,8 @@ def main(argv: list[str] | None = None) -> int:
             print(problem, file=sys.stderr)
         print(f"{TABLE} does not match the contract ({len(problems)} differences)", file=sys.stderr)
         return 1
-    print(f"ok: {TABLE} matches the contract {MANIFEST} pins")
+    what = "the contract" if args.descriptor else "the descriptor"
+    print(f"ok: {TABLE} matches {what} {MANIFEST} pins")
     return 0
 
 

@@ -5,9 +5,12 @@ Run with: python3 -m unittest discover -s scripts -p 'test_*.py'
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -60,6 +63,7 @@ def _descriptor(*methods: bytes) -> bytes:
 
 
 S, K, B, A = gra.SESSION_TOKEN, gra.API_KEY, gra.BROKER_API_KEY, gra.ADMIN_API_KEY
+SHA = "ab" * 32
 
 
 class ContractAccessTest(unittest.TestCase):
@@ -100,16 +104,19 @@ class ContractAccessTest(unittest.TestCase):
     def test_a_generated_rpc_missing_from_the_descriptor_is_refused(self) -> None:
         access = gra.contract_access(_descriptor(_method("Default")))
         with self.assertRaises(gra.DescriptorError):
-            gra.render(access, {"/example.v1.ExampleService/Default", "/example.v1.ExampleService/Gone"})
+            gra.render(access, {"/example.v1.ExampleService/Default", "/example.v1.ExampleService/Gone"}, SHA)
 
-    def test_the_table_lists_the_generated_rpcs_sorted_under_its_header(self) -> None:
+    def test_the_table_names_its_descriptor_and_lists_the_rpcs_sorted(self) -> None:
         access = gra.contract_access(_descriptor(_method("B", methods=(S,)), _method("A", public=True)))
-        table = gra.render(access, set(access))
-        self.assertTrue(table.startswith(gra.HEADER))
+        table = gra.render(access, set(access), SHA)
         self.assertEqual(
-            table[len(gra.HEADER) :],
-            "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
+            table,
+            gra.HEADER
+            + f"# descriptor-sha256: {SHA}\n"
+            + "procedure\taccess\n"
+            + "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
         )
+        self.assertEqual(gra.table_sha256(table), SHA)
 
 
 class RepositoryTest(unittest.TestCase):
@@ -134,36 +141,35 @@ class RepositoryTest(unittest.TestCase):
         sha = hashlib.sha256(descriptor).hexdigest()
         (self.root / "manifest.json").write_text(json.dumps({"publicDescriptorSha256": sha}))
 
-    def write(self, descriptor: bytes) -> None:
-        source = self.root / "new.pb"
+    def source(self, descriptor: bytes) -> Path:
+        source = self.root / "public.pb"
         source.write_bytes(descriptor)
-        gra.write(self.root, source)
+        return source
 
-    def test_the_write_mode_vendors_the_descriptor_and_writes_the_table(self) -> None:
+    def write(self, descriptor: bytes) -> None:
+        gra.write(self.root, self.source(descriptor))
+
+    def test_the_write_mode_writes_the_table_with_its_descriptor_and_vendors_nothing(self) -> None:
         self.write(self.contract)
-        self.assertEqual((self.root / gra.DESCRIPTOR).read_bytes(), self.contract)
+        sha = hashlib.sha256(self.contract).hexdigest()
         self.assertEqual(
             (self.root / gra.TABLE).read_text(),
-            gra.HEADER + "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
+            gra.HEADER
+            + f"# descriptor-sha256: {sha}\n"
+            + "procedure\taccess\n"
+            + "/example.v1.ExampleService/A\tpublic\n/example.v1.ExampleService/B\tsession\n",
         )
+        self.assertEqual(sorted(p.name for p in (self.root / "testdata").iterdir()), ["rpc_auth.tsv"])
         self.assertEqual(gra.check(self.root), [])
+        self.assertEqual(gra.check(self.root, self.source(self.contract)), [])
 
     def test_the_write_mode_refuses_a_descriptor_the_sdk_is_not_built_on(self) -> None:
         other = _descriptor(_method("A", public=True), _method("B"))
         with self.assertRaises(gra.DescriptorError):
             self.write(other)
-        self.assertFalse((self.root / gra.DESCRIPTOR).exists())
+        self.assertFalse((self.root / gra.TABLE).exists())
 
-    def test_check_fails_when_a_row_differs_from_the_contract(self) -> None:
-        self.write(self.contract)
-        table = self.root / gra.TABLE
-        table.write_text(table.read_text().replace("B\tsession", "B\tsigned"))
-        self.assertEqual(
-            gra.check(self.root),
-            ["/example.v1.ExampleService/B: listed signed, the contract says session"],
-        )
-
-    def test_check_fails_when_the_contract_changes_until_both_are_refreshed(self) -> None:
+    def test_check_without_a_descriptor_compares_the_header_with_the_manifest(self) -> None:
         self.write(self.contract)
         changed = _descriptor(_method("A", public=True), _method("B", methods=(S, K)))
         self.pin(changed)
@@ -174,15 +180,52 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(gra.check(self.root), [])
         self.assertIn("B\tsigned", (self.root / gra.TABLE).read_text())
 
-    def test_check_fails_without_a_vendored_descriptor(self) -> None:
+    def test_check_fails_on_a_table_that_names_no_descriptor(self) -> None:
+        self.write(self.contract)
+        table = self.root / gra.TABLE
+        table.write_text("".join(l for l in table.read_text().splitlines(True) if "descriptor-sha256" not in l))
         problems = gra.check(self.root)
         self.assertEqual(len(problems), 1)
-        self.assertIn(str(gra.DESCRIPTOR), problems[0])
+        self.assertIn("descriptor-sha256", problems[0])
+
+    def test_check_with_the_descriptor_fails_when_a_row_differs_from_the_contract(self) -> None:
+        self.write(self.contract)
+        table = self.root / gra.TABLE
+        table.write_text(table.read_text().replace("B\tsession", "B\tsigned"))
+        self.assertEqual(gra.check(self.root), [], "the header alone still matches")
+        self.assertEqual(
+            gra.check(self.root, self.source(self.contract)),
+            ["/example.v1.ExampleService/B: listed signed, the contract says session"],
+        )
+
+    def test_check_with_another_descriptor_names_it(self) -> None:
+        self.write(self.contract)
+        other = _descriptor(_method("A", public=True), _method("B"))
+        problems = gra.check(self.root, self.source(other))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("public.pb", problems[0])
+
+    def test_the_command_line_checks_and_writes(self) -> None:
+        self.write(self.contract)
+        source = str(self.source(self.contract))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(gra.main(["--check"], root=self.root), 0)
+            self.assertEqual(gra.main(["--check", "--descriptor", source], root=self.root), 0)
+            self.pin(_descriptor(_method("A", public=True), _method("B")))
+            self.assertEqual(gra.main(["--check"], root=self.root), 1)
+            self.assertEqual(gra.main(["--descriptor", source], root=self.root), 1)
 
 
-class VendoredContractTest(unittest.TestCase):
-    def test_the_table_matches_the_vendored_contract(self) -> None:
+class RepositoryTableTest(unittest.TestCase):
+    def test_the_table_names_the_descriptor_manifest_json_pins(self) -> None:
         self.assertEqual(gra.check(gra.ROOT), [])
+
+    @unittest.skipUnless(
+        os.environ.get("POLYESTER_PUBLIC_DESCRIPTOR"),
+        "set POLYESTER_PUBLIC_DESCRIPTOR to the contract's descriptor/public.pb for the full check",
+    )
+    def test_the_table_matches_the_contract(self) -> None:
+        self.assertEqual(gra.check(gra.ROOT, Path(os.environ["POLYESTER_PUBLIC_DESCRIPTOR"])), [])
 
 
 if __name__ == "__main__":
