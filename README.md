@@ -646,9 +646,14 @@ matches. Only create again with that id if reconciliation shows the first
 attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. On an `orders` call another one fails locally as `Error::Api` with code
-`ERROR_CODE_INVALID_CLIENT_ORDER_ID`: a new order's with the violation
-`order.client_order_id` (rule `format`), a key's or a `new_client_order_id`
-with none, its message naming the field. The API reserves the prefix `trg:` (lowercase, as written) for the orders
+`ERROR_CODE_INVALID_CLIENT_ORDER_ID`, its message naming the field: a new
+order's with the violation `order.client_order_id` (rule `format`), or
+`items[i].client_order_id` in a batch create; a cancel's, modify's, batch
+cancel's or batch replace's key, blank included, with the violation the server
+gives on that path (`client_order_id` or `items[i].client_order_id`, rule
+`string.min_len`, `string.max_len` or `string.pattern`); a
+`new_client_order_id` or an `orders.get` key with none. An order ID key that is
+0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create, preview or batch create, over REST or the trade
 WebSocket, with a client order ID that starts with it fails locally as
 `Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
@@ -806,7 +811,12 @@ unfilled rest is canceled first (fills before stand) and the order ends
 Standalone trailing stops take either side. A SELL trailing stop tracks the
 highest price and fires a market-IOC child; it takes no `limit_price`. A BUY
 trailing stop tracks the lowest price and requires `limit_price`: its maximum
-price, the most its child pays per unit, fixed at create. Attached
+price, the most its child pays per unit, fixed at create. The SDK refuses a
+mistake with it before sending, as an `Error::Api` with the violation
+`trigger.strategy.trailing_stop.limit_price_ticks`: a SELL one with a
+`limit_price`, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` (rule `sell_unset`); a BUY
+one without one or with zero, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` (rule
+`buy_required`). Attached
 trailing-stop risk takes the side opposite the parent. Trigger reads project
 `trigger_type`, `side` and `parent_order_id`. A standalone BUY trailing stop
 reads as an IOC limit child (`order_type` `limit`, `time_in_force` `ioc`) with
@@ -2676,7 +2686,33 @@ Order refusals name the request fields to fix: `Error::violations()` lists the
 `orders.v1.ErrorDetail` violations (`field_path`, `rule_id`, `message`) with
 ConnectRPC field paths, such as `order.base_qty_scaled` for an off-step
 quantity or `order.limit_gtc.price_ticks` for an off-tick price. Branch on the
-code, then on `rule_id`.
+code, then on `field_path`. `rule_id` is advisory: the server names some
+mistakes with one rule on create and batch create (its handler's, such as
+`required` or `positive`) and another on preview, modify and the other calls
+(the contract's validation rule, such as `uint32.gt` or `int64.gt`).
+
+An order or trigger request the SDK refuses before sending reads like the
+server's refusal of the same mistake, and nothing is sent. A mistake a
+specific code names carries that code; a mistake only a validation rule names
+(`symbol_id` 0, no size, a quote size on an order it does not fit, an attached
+OCO's shape, a modify or batch replace item with nothing to change, a zero
+`new_price` or `new_qty`, an empty batch, a `request_id` that breaks its rule,
+a zero market or trigger ID) carries `ERROR_CODE_VALIDATION_ERROR` and the
+server's violation for it. A batch create item's violation is named under the
+item, `items[i].` followed by the field.
+
+A request with several mistakes is refused for the one the server answers
+first, with that mistake's own code. The server runs request validation
+before its handler and takes the code of the first violation only:
+validation checks a message's own rules, then its oneofs, then its fields in
+declaration order, item by item, and the handler then checks in its own
+order. So a create checks the `symbol_id`, the size, the client order ID, the
+execution, the limit price, the peg and the attached risk in that order, a
+batch answers too many items, then its request ID, then its items, and a
+sub-account of 0, the handler's check, answers last. A preview's order can
+differ from a create's, because the API checks a preview against its own
+request validation first. A mistake that cannot be put on the wire, such as a
+label or an ID that does not decode, keeps its own refusal where it is found.
 
 A cancel of an order that has already ended, a repeat of the cancel that ended
 it included, is refused with `ERROR_CODE_ORDER_ALREADY_TERMINAL`

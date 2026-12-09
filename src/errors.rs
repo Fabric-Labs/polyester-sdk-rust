@@ -381,7 +381,9 @@ pub enum Error {
         /// The request fields to fix, from `orders.v1.ErrorDetail.violations`,
         /// with ConnectRPC field paths such as `order.base_qty_scaled` or
         /// `order.attached_risk.trailing_stop.limit_price_ticks`. Empty when
-        /// the refusal names no field. Branch on `code`, then on `rule_id`.
+        /// the refusal names no field. Branch on `code`, then on
+        /// `field_path`; `rule_id` is advisory, as the server names some
+        /// mistakes with one rule on create and another on other calls.
         violations: Vec<OrderFieldViolation>,
     },
     #[error(
