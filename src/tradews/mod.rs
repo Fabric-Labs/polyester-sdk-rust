@@ -1345,6 +1345,30 @@ fn check_correlation(correlation_id: u64) -> Result<()> {
     Ok(())
 }
 
+/// `err`, the refusal of batch item `index`, with the item named before its
+/// message, `items[i]: `, as the Orders API's batch calls name an item a
+/// refusal names no field of. Its kind and code are unchanged. Every item
+/// refusal here names no field; one that did would keep its message.
+fn at_item(index: usize, err: Error) -> Error {
+    match err {
+        Error::Validation(message) => Error::Validation(format!("items[{index}]: {message}")),
+        Error::Api {
+            message,
+            code,
+            metadata,
+            violations,
+            answer,
+        } if violations.is_empty() => Error::Api {
+            message: format!("items[{index}]: {message}"),
+            code,
+            metadata,
+            violations,
+            answer,
+        },
+        other => other,
+    }
+}
+
 fn check_ref(order: &OrderRef) -> Result<()> {
     match order {
         OrderRef::Id(0) => Err(Error::validation("tradews order ID must be nonzero")),
@@ -1490,7 +1514,8 @@ impl BatchCreateOrders {
         }
         self.orders
             .iter()
-            .try_for_each(|o| o.check(pairs).map(drop))
+            .enumerate()
+            .try_for_each(|(index, o)| o.check(pairs).map(drop).map_err(|err| at_item(index, err)))
     }
 }
 
@@ -1503,10 +1528,12 @@ impl BatchReplaceOrders {
                 "tradews batch replace carries 1 to {MAX_BATCH_REPLACE} items"
             )));
         }
+        // The pair is the batch's own: its refusal names no item.
         let pair = Pair::of(pairs, self.symbol_id)?;
-        self.items.iter().try_for_each(|item| {
-            check_ref(&item.order)?;
-            pair.check_replace(item.qty.as_ref(), item.price.as_ref())
+        self.items.iter().enumerate().try_for_each(|(index, item)| {
+            check_ref(&item.order)
+                .and_then(|()| pair.check_replace(item.qty.as_ref(), item.price.as_ref()))
+                .map_err(|err| at_item(index, err))
         })
     }
 }
@@ -1519,9 +1546,10 @@ impl BatchCancelOrders {
                 "tradews batch cancel carries 1 to {MAX_BATCH_CANCEL} items"
             )));
         }
-        self.items.iter().try_for_each(|item| {
-            check_symbol(item.symbol_id)?;
-            check_ref(&item.order)
+        self.items.iter().enumerate().try_for_each(|(index, item)| {
+            check_symbol(item.symbol_id)
+                .and_then(|()| check_ref(&item.order))
+                .map_err(|err| at_item(index, err))
         })
     }
 }

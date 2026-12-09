@@ -3484,6 +3484,12 @@ good-till-cancelled limit orders.
     Orders API.
   - A pair missing from the catalog is refused (`quantity scale for pair 9 is
     unavailable; ...`).
+  - In a batch, the refused item is named before the message, `items[i]: `
+    (from 0), as the Orders API's batch calls name an item:
+    `items[1]: tradews quantity must be positive`. The refusal is otherwise
+    the single command's, with the same kind and code. A refusal of the batch
+    itself (its size, its `correlation_id`, a batch replace's pair) names no
+    item.
 - **Answers.** Each command returns its acknowledgement, or an
   `Error::TradeSession`: `TradeError::Rejected` with a typed `RejectCode`,
   `TradeError::NotSent` when nothing reached the server, or
