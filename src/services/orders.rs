@@ -323,7 +323,8 @@ impl RuleIds {
 /// `err`, the refusal of batch create item `index`, as a refusal of the
 /// whole request: each violation's field, `order.` in a single create, is
 /// named under the item, `items[i].`, as the contract's `FieldViolation`
-/// names a batch item's field. Its code and message are unchanged.
+/// names a batch item's field; a refusal that names no field names the item
+/// before its message ([`at_batch_item`]). Its code is unchanged.
 fn in_batch_item(mut err: Error, index: usize) -> Error {
     if let Error::Api { violations, .. } = &mut err {
         for violation in violations {
@@ -334,7 +335,32 @@ fn in_batch_item(mut err: Error, index: usize) -> Error {
             violation.field_path = format!("items[{index}].{field}");
         }
     }
-    err
+    at_batch_item(err, index)
+}
+
+/// `err`, a refusal of batch item `index` made before sending that names no
+/// field, with the item before its message, `items[i]: `, so it says which
+/// item it refuses. Its variant and code are unchanged, so it is held and
+/// ranked as before. A refusal that names a field (under `items[i].`) and
+/// any other error are returned as they are.
+fn at_batch_item(err: Error, index: usize) -> Error {
+    match err {
+        Error::Validation(message) => Error::Validation(format!("items[{index}]: {message}")),
+        Error::Api {
+            answer,
+            message,
+            code,
+            metadata,
+            violations,
+        } if violations.is_empty() => Error::Api {
+            answer,
+            message: format!("items[{index}]: {message}"),
+            code,
+            metadata,
+            violations,
+        },
+        other => other,
+    }
 }
 
 /// Codes of the order refusals raised before sending
@@ -804,7 +830,7 @@ impl OrdersService {
     ) -> Result<batch_replace_order_item::Key> {
         match key {
             OrderKey::OrderId(oid) => Ok(batch_replace_order_item::Key::OrderId(
-                held_order_key_order_id(oid, held, rank)?,
+                held_batch_order_key_order_id(oid, index, held, rank)?,
             )),
             OrderKey::ClientOrderId(cid) => Ok(batch_replace_order_item::Key::ClientOrderId(
                 held.note(
@@ -2139,12 +2165,15 @@ impl OrdersService {
             "min_items",
             &mut held,
         )?;
-        if items
+        if let Some(index) = items
             .iter()
-            .any(|item| item.subaccount_id != SubAccountScope::Default)
+            .position(|item| item.subaccount_id != SubAccountScope::Default)
         {
-            return Err(Error::validation(
-                "batch_create item scope is unsupported; use the batch-level subaccount_id",
+            return Err(at_batch_item(
+                Error::validation(
+                    "batch_create item scope is unsupported; use the batch-level subaccount_id",
+                ),
+                index,
             ));
         }
         // Batch create checks its own request ID, under `format`.
@@ -2297,7 +2326,7 @@ impl OrdersService {
             let rank = batch_item_rank(index, (0, 0, 0));
             match &item.key {
                 OrderKey::OrderId(oid) => {
-                    proto.order_id = held_order_key_order_id(oid, held, rank)?;
+                    proto.order_id = held_batch_order_key_order_id(oid, index, held, rank)?;
                 }
                 OrderKey::ClientOrderId(cid) => {
                     // The item's ID has no length rule: a blank one breaks
@@ -2461,7 +2490,8 @@ impl OrdersService {
                         price,
                         symbol,
                         &format!("items[{index}].new_price_ticks"),
-                    ),
+                    )
+                    .map_err(|err| at_batch_item(err, index)),
                 )?;
             }
             if let Some(qty) = item.new_qty.as_ref() {
@@ -2473,7 +2503,8 @@ impl OrdersService {
                         symbol,
                         symbol_id,
                         &format!("items[{index}].new_qty_scaled"),
-                    ),
+                    )
+                    .map_err(|err| at_batch_item(err, index)),
                 )?;
             }
             let risk_field = format!("items[{index}].new_attached_risk");
@@ -3438,6 +3469,18 @@ fn order_key_order_id(oid: &str) -> Result<u64> {
 /// is 0 or does not decode, which keeps it off the wire.
 fn held_order_key_order_id(oid: &str, held: &mut HeldRule, rank: Rank) -> Result<u64> {
     let id = order_key_order_id(oid);
+    Ok(held.note(rank, id)?.unwrap_or_default())
+}
+
+/// [`held_order_key_order_id`] of batch item `index`, whose refusal names
+/// the item ([`at_batch_item`]).
+fn held_batch_order_key_order_id(
+    oid: &str,
+    index: usize,
+    held: &mut HeldRule,
+    rank: Rank,
+) -> Result<u64> {
+    let id = order_key_order_id(oid).map_err(|err| at_batch_item(err, index));
     Ok(held.note(rank, id)?.unwrap_or_default())
 }
 
@@ -5450,6 +5493,12 @@ mod tests {
     /// non-positive price refusals (attached legs), with no violation; a
     /// definite refusal that is not retryable.
     fn assert_ref_price_refused(err: &Error) {
+        assert_ref_price_refused_as(err, "market_client_ref_price must be positive");
+    }
+
+    /// [`assert_ref_price_refused`], with the message `message`: a batch
+    /// item's names the item first.
+    fn assert_ref_price_refused_as(err: &Error, message: &str) {
         assert!(
             matches!(
                 err,
@@ -5458,7 +5507,7 @@ mod tests {
             ),
             "{err:?}"
         );
-        assert_eq!(err.to_string(), "market_client_ref_price must be positive");
+        assert_eq!(err.to_string(), message);
         assert!(!err.is_retryable(), "{err:?}");
         assert!(!err.mutation_outcome_unknown(), "{err:?}");
     }
@@ -5538,7 +5587,7 @@ mod tests {
             .batch_create(items, SubAccountScope::Default, Some("batch-ref".into()))
             .await
             .expect_err("an explicit zero reference price must fail before transport");
-        assert_ref_price_refused(&err);
+        assert_ref_price_refused_as(&err, "items[1]: market_client_ref_price must be positive");
 
         let items = vec![
             market_with_ref_price(Some(btc_price(50_000_000_000))),

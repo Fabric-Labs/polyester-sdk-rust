@@ -2829,7 +2829,12 @@ OCO's shape, a modify or batch replace item with nothing to change, a zero
 `new_price` or `new_qty`, an empty batch, a `request_id` that breaks its rule,
 a zero market or trigger ID) carries `ERROR_CODE_VALIDATION_ERROR` and the
 server's violation for it. A batch create item's violation is named under the
-item, `items[i].` followed by the field.
+item, `items[i].` followed by the field. A batch create, batch cancel or batch
+replace item's refusal that names no field names the item before its message
+instead, with its code unchanged: `items[1]: order_id must be a non-zero ID,
+not 0`. A batch replace's market is the whole batch's, so its refusal names
+no item. Nor does a batch replace's `new_client_order_id` that breaks its
+rule.
 
 A request with several mistakes is refused for the one the server answers
 first, with that mistake's own code. The server runs request validation

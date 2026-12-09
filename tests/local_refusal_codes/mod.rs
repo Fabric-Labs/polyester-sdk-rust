@@ -99,10 +99,16 @@ fn want_at(
 /// `want` as batch create reads it for item `index`: the violation's field,
 /// `order.` in a single create, is named under the item, `items[i].`, as the
 /// contract names a batch item's field when the whole request is refused.
+/// A refusal that names no field names the item before its message,
+/// `items[i]: `.
 fn in_item(want: &Want, index: usize) -> Want {
     Want {
         code: want.code,
-        message: want.message.clone(),
+        message: if want.violation.is_none() {
+            format!("items[{index}]: {}", want.message)
+        } else {
+            want.message.clone()
+        },
         violation: want.violation.as_ref().map(|(path, rule)| {
             let field = path.strip_prefix("order.").unwrap_or(path);
             (format!("items[{index}].{field}"), *rule)
@@ -1638,11 +1644,18 @@ async fn an_unlisted_symbol_is_coded_only_once_the_catalog_lists_pairs() {
         let (client, seen, _http) = client_with(listed).await;
         for (name, call) in unlisted_calls(&client) {
             let result = call.await;
+            // A batch create item's market is the item's: its refusal names
+            // the item. A batch replace's market is the whole batch's.
+            let wanted = if name == "orders.batch_create unlisted" {
+                format!("items[0]: {UNKNOWN_SYMBOL_MSG}")
+            } else {
+                UNKNOWN_SYMBOL_MSG.to_owned()
+            };
             let why = if listed {
-                mismatch(result, &want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG))
+                mismatch(result, &want("UNKNOWN_SYMBOL", wanted))
             } else {
                 match result {
-                    Err(Error::Validation(message)) if message == UNKNOWN_SYMBOL_MSG => None,
+                    Err(Error::Validation(message)) if message == wanted => None,
                     other => Some(format!("want the uncoded refusal, got {other:?}")),
                 }
             };
@@ -1697,8 +1710,14 @@ async fn a_market_order_with_a_price_is_refused_before_its_price_is_read() {
                     ),
                 ),
             ] {
+                // A batch create item's refusal names the item.
+                let wanted = if path == "batch_create" {
+                    format!("items[0]: {REFUSAL}")
+                } else {
+                    REFUSAL.to_owned()
+                };
                 match result {
-                    Err(Error::Validation(message)) if message == REFUSAL => {}
+                    Err(Error::Validation(message)) if message == wanted => {}
                     other => failures.push(format!("{path} {side:?} {form}: {other:?}")),
                 }
             }
@@ -1879,7 +1898,7 @@ fn order_key_cases<'a>(
                         .await,
                 )
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
         add(
             &format!("cancel_by_order_id {raw:?}"),
@@ -1918,7 +1937,7 @@ fn order_key_cases<'a>(
                 ];
                 done(o.batch_cancel(items, SubAccountScope::Default, None).await)
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
     }
 
@@ -3597,7 +3616,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             ];
             done(o.batch_cancel(items, SubAccountScope::Default, None).await)
         }),
-        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+        want("INVALID_ORDER_ID", format!("items[0]: {ZERO_ORDER_ID}")),
     );
     add(
         "batch_create item symbol_id 0 and a later item's market FOK",
