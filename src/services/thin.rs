@@ -1999,6 +1999,15 @@ impl TransfersService {
     /// the filters it was returned for: continue with the same subaccount,
     /// `transfer_code`, time bounds and `reversed`. An empty
     /// `next_page_token` ends paging.
+    ///
+    /// One call reads at most 31 days, `ts_min_us` to `ts_max_us`, both
+    /// inclusive microseconds. Without `ts_min_us` (or with 0) it reads the
+    /// 7 days before `ts_max_us`, and without `ts_max_us` it ends at the
+    /// server's clock; an explicit `ts_max_us` of 0 answers an empty page.
+    /// Bounds further apart than 31 days are refused before sending with
+    /// `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a
+    /// `ts_min_us` alone more than 31 days back with the same code. Read
+    /// older transfers by stepping the range back.
     pub async fn list(
         &self,
         mut req: crate::proto::ledger::read::v1::ListTransfersRequest,
@@ -2011,6 +2020,7 @@ impl TransfersService {
         )?;
         super::limits::check_transfer_code("transfers.list", req.transfer_code)?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
+        super::limits::check_transfer_range("transfers.list", req.ts_min_us, req.ts_max_us)?;
         let client = self.connect_client();
         let resp = {
             use super::unary;
@@ -2245,7 +2255,12 @@ impl LifecycleService {
         )?;
         super::limits::check_flow_filter("flow_kinds", &req.flow_kinds)?;
         super::limits::check_flow_filter("flow_states", &req.flow_states)?;
-        super::limits::check_flow_time_range("lifecycle.list_flows", req.start_ms, req.end_ms)?;
+        super::limits::check_time_range(
+            "lifecycle.list_flows",
+            ("start_ms", req.start_ms),
+            ("end_ms", req.end_ms),
+            super::limits::FLOW_LIST_RANGE_MAX_MS,
+        )?;
         let client = self.connect_client();
         // "/chain.lifecycle.v1.LifecycleReadService/ListFlows"
         let resp = super::unary::await_public(client.list_flows(req))
@@ -2310,8 +2325,8 @@ impl LifecycleService {
         mut req: crate::proto::chain::lifecycle::v1::ListAccountFlowsRequest,
     ) -> crate::errors::Result<crate::models::LifecycleFlowsList> {
         use super::limits::{
-            ACCOUNT_FLOWS_ID_FILTER_MAX, LIST_ACCOUNT_FLOWS_LIMIT_MAX, check_flow_filter,
-            check_flow_time_range, check_id_filter, check_limit,
+            ACCOUNT_FLOWS_ID_FILTER_MAX, FLOW_LIST_RANGE_MAX_MS, LIST_ACCOUNT_FLOWS_LIMIT_MAX,
+            check_flow_filter, check_id_filter, check_limit, check_time_range,
         };
         use crate::codecs::decode::account_flows_list_from_proto;
         check_limit(
@@ -2328,7 +2343,12 @@ impl LifecycleService {
         }
         check_flow_filter("flow_kinds", &req.flow_kinds)?;
         check_flow_filter("flow_states", &req.flow_states)?;
-        check_flow_time_range("list_account_flows", req.start_ms, req.end_ms)?;
+        check_time_range(
+            "list_account_flows",
+            ("start_ms", req.start_ms),
+            ("end_ms", req.end_ms),
+            FLOW_LIST_RANGE_MAX_MS,
+        )?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         let client = self.connect_client();
         let resp = super::unary::await_auth(

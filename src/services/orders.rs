@@ -113,7 +113,9 @@ fn validate_market_slippage_bps(value: i32, max: i32) -> Result<()> {
 /// The contract's ordered time range (`orders_history_bin.ordered_time_range`,
 /// `user_trades_bin.ordered_time_range`): when both bounds are set, the start
 /// must not be after the end, except an explicit end of 0, which the server
-/// answers with an empty page.
+/// answers with an empty page. Then the window of at most 31 days: bounds
+/// further apart are refused with `ERROR_CODE_TIME_RANGE_TOO_LONG` naming
+/// `start_ts_ns`, as the order read answers it.
 fn validate_time_range(
     method: &str,
     start_ts_ns: Option<u64>,
@@ -126,6 +128,27 @@ fn validate_time_range(
         return Err(Error::validation(format!(
             "{method} start_ts_ns ({start}) must be <= end_ts_ns ({end}) when both are set"
         )));
+    }
+    use super::limits::{HISTORY_RANGE_MAX_SECS, TIME_RANGE_TOO_LONG, range_too_long};
+    // A bound past `i64::MAX` nanoseconds the API refuses first, with its own
+    // code, before it resolves the range.
+    let past_largest = |bound: Option<u64>| bound.is_some_and(|ns| ns > i64::MAX as u64);
+    if !past_largest(start_ts_ns)
+        && !past_largest(end_ts_ns)
+        && range_too_long(
+            start_ts_ns,
+            end_ts_ns,
+            HISTORY_RANGE_MAX_SECS * 1_000_000_000,
+        )
+    {
+        let detail = "start_ts_ns is more than 31 days before end_ts_ns";
+        return Err(crate::services::violation_text::refusal(
+            TIME_RANGE_TOO_LONG,
+            "start_ts_ns",
+            "TIME_RANGE_TOO_LONG",
+            format!("{method} {detail}; ask for at most 31 days per call"),
+            detail,
+        ));
     }
     Ok(())
 }

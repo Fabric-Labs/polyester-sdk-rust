@@ -2189,11 +2189,13 @@ async fn every_catalog_tuple_reads_as_its_connect_code() {
             .auth_error_code()
             .is_some_and(|got| got == code || got == format!("ERROR_CODE_{code}"));
         match connect {
+            // "": a REST-only code, which no ConnectRPC answer carries.
             "invalid_argument"
             | "failed_precondition"
             | "not_found"
             | "aborted"
-            | "already_exists" => {
+            | "already_exists"
+            | "" => {
                 assert!(matches!(err, Error::Api { .. }), "{case}: {err:?}");
                 assert!(keeps_code, "{case}: {err:?}");
                 assert!(!err.mutation_outcome_unknown(), "{case}: {err:?}");

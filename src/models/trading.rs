@@ -1245,12 +1245,19 @@ pub struct ListOrderHistoryOpts {
     /// When set, only child orders created by this trigger are returned.
     pub trigger_id: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no lower bound.
+    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
+    /// before the end. Every filter reads within the range, and a page token
+    /// keeps its first page's range: send the same bounds with it, and step
+    /// the range back to read older history.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no upper bound; `Some(0)` is sent and the server
-    /// answers an empty page. Any other end earlier than `start_ts_ns` is
-    /// refused with [`crate::Error::Validation`] before sending.
+    /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when
+    /// that is later); `Some(0)` is sent and the server answers an empty page.
+    /// Any other end earlier than `start_ts_ns` is refused with
+    /// [`crate::Error::Validation`] before sending, and one more than 31 days
+    /// after it with `ERROR_CODE_TIME_RANGE_TOO_LONG` (an [`crate::Error::Api`]
+    /// naming `start_ts_ns`), as is, by the server, a start alone more than 31
+    /// days back.
     pub end_ts_ns: Option<u64>,
     /// When set, only the ended generations of this logical order, newest
     /// (highest lineage generation) first: its `Order::lineage` ID. A later
@@ -1296,12 +1303,19 @@ pub struct ListUserTradesOpts {
     pub limit: Option<u32>,
     pub page_token: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no lower bound.
+    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
+    /// before the end. Every filter reads within the range, and a page token
+    /// keeps its first page's range: send the same bounds with it, and step
+    /// the range back to read older history.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no upper bound; `Some(0)` is sent and the server
-    /// answers an empty page. Any other end earlier than `start_ts_ns` is
-    /// refused with [`crate::Error::Validation`] before sending.
+    /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when
+    /// that is later); `Some(0)` is sent and the server answers an empty page.
+    /// Any other end earlier than `start_ts_ns` is refused with
+    /// [`crate::Error::Validation`] before sending, and one more than 31 days
+    /// after it with `ERROR_CODE_TIME_RANGE_TOO_LONG` (an [`crate::Error::Api`]
+    /// naming `start_ts_ns`), as is, by the server, a start alone more than 31
+    /// days back.
     pub end_ts_ns: Option<u64>,
     /// Only the fills on this side, `"buy"` or `"sell"` in any case; `None`
     /// keeps both. Another value is refused before sending with

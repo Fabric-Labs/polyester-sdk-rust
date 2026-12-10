@@ -1226,7 +1226,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 27] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "BATCH_OUTCOME_UNAVAILABLE",
@@ -1239,6 +1239,8 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
     "ORDER_PLACEMENT_PENDING",
     "PAIR_BACKLOGGED",
     "POLICY_UNAVAILABLE",
+    "PRICE_BAND_STALE",
+    "PRICE_BAND_UNKNOWN",
     "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
     "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
     "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
@@ -1253,6 +1255,11 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
     "UPSTREAM_ERROR",
     "WALLET_RESOLUTION_UNAVAILABLE",
 ];
+
+/// The price band read's codes, answered over REST only (no ConnectRPC
+/// detail carries them), whose contract status is `unavailable`: a refusal
+/// to retry later.
+const MARKETDATA_REST_UNAVAILABLE: [&str; 2] = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"];
 
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
 /// refusal to retry later when answered as `unavailable`.
@@ -1302,6 +1309,14 @@ pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<Strin
 /// (`/orders.v1.OrdersService/CreateOrder`), when it is one whose codes this
 /// SDK reads; the triggers service answers with the orders codes.
 pub(crate) fn path_package(path: &str) -> Option<&'static str> {
+    // The price band read's REST route, `/v1/spot/markets/{symbol}/price-band`,
+    // answers market data's REST-only codes.
+    let parts: Vec<&str> = path.trim_end_matches('/').rsplit('/').take(5).collect();
+    if let ["price-band", symbol, "markets", "spot", "v1"] = parts[..]
+        && !symbol.is_empty()
+    {
+        return Some("marketdata.v1");
+    }
     let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
     let (package, _) = service.rsplit_once('.')?;
     [
@@ -1316,6 +1331,7 @@ pub(crate) fn path_package(path: &str) -> Option<&'static str> {
         "strategies.v1",
         "notifications.v1",
         "marketoverview.v1",
+        "marketdata.v1",
         "auth.v1",
     ]
     .into_iter()
@@ -1349,6 +1365,9 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "strategies.v1" => named::<StrategiesErrorCode>(code),
         "notifications.v1" => named::<NotificationErrorCode>(code),
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
+        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
+            .contains(&code)
+            .then(|| code.to_owned()),
         "auth.v1" => named::<AuthErrorCode>(code)
             .or_else(|| named::<crate::proto::auth::v1::ProfileErrorCode>(code))
             .map(|_| code.to_owned()),
@@ -1383,7 +1402,8 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
     path_package(path).is_some_and(|package| {
-        package_defines(package, code) && is_unavailable_refusal(package, code)
+        (package == "marketdata.v1" && MARKETDATA_REST_UNAVAILABLE.contains(&code))
+            || package_defines(package, code) && is_unavailable_refusal(package, code)
     })
 }
 
@@ -1958,7 +1978,9 @@ impl Error {
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     ///   and the alert service's `SERVICE_UNAVAILABLE` answered with HTTP
-    ///   503; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   503, and the price band read's `PRICE_BAND_STALE` and
+    ///   `PRICE_BAND_UNKNOWN` (HTTP 503 only); not
+    ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included) and timestamp skew;
     /// - orders `ERROR_CODE_ACCOUNT_REPAIRING` and
     ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and internal transfer
@@ -4736,6 +4758,25 @@ mod tests {
             assert_eq!(err.auth_error_code(), Some(constant), "{err:?}");
             assert!(!err.is_retryable(), "{err:?}");
         }
+    }
+
+    /// The codes whose own contract status is `unavailable` are the
+    /// contract's: every code the published code table answers
+    /// `unavailable`, and no other.
+    #[test]
+    fn unavailable_status_names_are_the_contracts() {
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/rest_error_codes.json")).unwrap();
+        let contract: std::collections::BTreeSet<&str> = table["codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["connect"] == "unavailable")
+            .map(|row| row["code"].as_str().unwrap())
+            .collect();
+        let listed: std::collections::BTreeSet<&str> =
+            UNAVAILABLE_STATUS_NAMES.into_iter().collect();
+        assert_eq!(listed, contract);
     }
 
     #[test]
