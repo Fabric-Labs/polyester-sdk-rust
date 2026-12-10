@@ -1236,6 +1236,9 @@ fn a_batch_create_sends_an_order_the_server_answers_on_its_own() {
         Quantity::from_scaled(scaled, None, QuantityDomain::OrderBase, None, None).unwrap()
     };
     let sent = [
+        // The client order ID of the order beside it: the server rejects
+        // this one alone with CONFLICT_DUPLICATE_CLIENT_ORDER_ID.
+        (order(Side::Buy, 2, "ok"), (PAIR, 1_000_000, 2, "ok".into())),
         (
             order(Side::Buy, 1, &"x".repeat(37)),
             (PAIR, 1_000_000, 1, "x".repeat(37)),
