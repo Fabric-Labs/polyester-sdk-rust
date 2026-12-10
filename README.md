@@ -1295,6 +1295,39 @@ restart can read the last hour rather than the whole history; an explicit
 `end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
 `Error::Validation` before sending.
 
+They also filter by side and market: `side` (`"buy"` or `"sell"`) on
+`ListOpenOrdersOpts`, `ListOrderHistoryOpts` and `ListUserTradesOpts`,
+`symbols` or `symbol_ids` (several markets, at most 100) on the two order
+reads, and `status` (`"filled"`, `"canceled"` or `"rejected"`) on the history.
+A page token is bound to its filters, so pass the same ones with each
+`next_page_token`. Another side (`ERROR_CODE_INVALID_SIDE`) or status, a blank
+or unknown market name, a market of 0, a 101st market, or the history's single
+`symbol` or `symbol_id` together with a list is refused before sending. An
+empty list sends no filter.
+
+```rust,no_run
+use polyester::models::ListOrderHistoryOpts;
+use polyester::{Client, Result};
+
+async fn sold_and_filled(client: &Client) -> Result<()> {
+    let opts = ListOrderHistoryOpts {
+        side: Some("sell".into()),
+        status: Some("filled".into()),
+        symbols: vec!["BTC-USDT".into(), "ETH-USDT".into()],
+        ..Default::default()
+    };
+    let mut page = client.orders.list_history_with(opts.clone()).await?;
+    while !page.next_page_token.is_empty() {
+        let next = Some(page.next_page_token.clone());
+        page = client
+            .orders
+            .list_history_with(ListOrderHistoryOpts { page_token: next, ..opts.clone() })
+            .await?;
+    }
+    Ok(())
+}
+```
+
 To read every generation of one logical order (an order and the orders that
 replaced it), set `lineage_id` to its lineage ID: `ListOpenOrdersOpts` lists
 the open generation and `ListOrderHistoryOpts` the ended ones, newest
