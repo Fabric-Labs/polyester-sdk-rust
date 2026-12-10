@@ -173,6 +173,9 @@ macro_rules! order_fields {
         $e.display_qty_scaled(0);
         $e.peg_reference(0);
         $e.peg_offset_ticks(0);
+        // No integrator: 0 is both fields' null.
+        $e.integrator_id(0);
+        $e.integrator_fee_rate_tenth_bps(0);
     };
 }
 
