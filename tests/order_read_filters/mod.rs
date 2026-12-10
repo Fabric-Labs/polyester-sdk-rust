@@ -345,3 +345,53 @@ async fn an_empty_name_list_sends_no_filter_without_the_catalog() {
     assert!(client.orders.list_open_with(opts).await.is_err());
     assert_eq!(sent.lock().unwrap().len(), 1);
 }
+
+/// A bad side or status is refused with its own refusal before the catalog
+/// is awaited, so a failed catalog load never hides it.
+#[tokio::test]
+async fn a_bad_side_or_status_is_refused_before_a_failed_catalog_load() {
+    let http = MockHttpServer::spawn(|_| HttpScript::NotFound).await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        hydrate_catalogs: true,
+        ..Default::default()
+    })
+    .expect("client");
+    let btc = || Some("BTC-USDT".to_string());
+    let fills = ListUserTradesOpts {
+        side: side("long"),
+        symbol: btc(),
+        ..Default::default()
+    };
+    assert_invalid_side(client.trades.list_with(fills).await.map(drop), "fills");
+    let open = ListOpenOrdersOpts {
+        side: side("long"),
+        symbols: vec!["BTC-USDT".into()],
+        ..Default::default()
+    };
+    assert_invalid_side(
+        client.orders.list_open_with(open).await.map(drop),
+        "open orders",
+    );
+    let history = ListOrderHistoryOpts {
+        side: side("long"),
+        symbol: btc(),
+        ..Default::default()
+    };
+    assert_invalid_side(
+        client.orders.list_history_with(history).await.map(drop),
+        "history",
+    );
+    let history = ListOrderHistoryOpts {
+        status: Some("working".into()),
+        symbols: vec!["BTC-USDT".into()],
+        ..Default::default()
+    };
+    let err = client.orders.list_history_with(history).await.unwrap_err();
+    assert!(
+        matches!(err, Error::Validation(ref msg) if msg.contains("status")),
+        "{err:?}"
+    );
+}

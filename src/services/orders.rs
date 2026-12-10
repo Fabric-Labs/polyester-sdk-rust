@@ -3524,6 +3524,8 @@ impl TradesService {
                 "trades.list through_generation must be a positive integer",
             ));
         }
+        // Checked before the catalog wait, so a failed load never hides it.
+        let side = side_filter(opts.side.as_deref())?;
         if opts.symbol_id.is_none()
             && opts
                 .symbol
@@ -3564,7 +3566,7 @@ impl TradesService {
             execution_scope,
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
-            side: side_filter(opts.side.as_deref())?,
+            side,
             ..Default::default()
         };
         let client = OrdersReadServiceClient::new(
