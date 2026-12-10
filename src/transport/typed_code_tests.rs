@@ -1201,3 +1201,49 @@ fn rest_create_without_an_order_or_items_reads_as_validation() {
         );
     }
 }
+
+/// The price band read's REST route, `GET /v1/spot/markets/{symbol}/price-band`,
+/// answers its unavailable codes at 503 ("Retry after a second."): through the
+/// transport, as over its ConnectRPC procedure, a refusal that changed
+/// nothing, to retry.
+#[tokio::test]
+async fn rest_price_band_route_unavailable_is_a_refusal_to_retry() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const ROUTE: &str = "/v1/spot/markets/BTC-USDT/price-band";
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = serde_json::json!({"code": code, "status": 503, "detail": "d"}).to_string();
+        tokio::spawn(async move {
+            // Other processes probe local ports: answer only the route's GET.
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut head = vec![0u8; 4096];
+                let n = stream.read(&mut head).await.unwrap_or(0);
+                if !head[..n].starts_with(format!("GET {ROUTE} ").as_bytes()) {
+                    continue;
+                }
+                let answer = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/problem+json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+                return;
+            }
+        });
+        let request = Request::builder()
+            .method("GET")
+            .uri(format!("http://{addr}{ROUTE}"))
+            .body(connectrpc::client::full_body(Bytes::new()))
+            .unwrap();
+        let err = GatewayTransport::new(HttpClient::plaintext())
+            .send(request)
+            .await
+            .expect_err("a 503 is refused");
+        let err = map_connect_error(err);
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}: {err:?}"
+        );
+    }
+}

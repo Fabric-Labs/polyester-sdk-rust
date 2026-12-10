@@ -1309,6 +1309,14 @@ pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<Strin
 /// (`/orders.v1.OrdersService/CreateOrder`), when it is one whose codes this
 /// SDK reads; the triggers service answers with the orders codes.
 pub(crate) fn path_package(path: &str) -> Option<&'static str> {
+    // The price band read's REST route, `/v1/spot/markets/{symbol}/price-band`,
+    // answers market data's REST-only codes.
+    let parts: Vec<&str> = path.trim_end_matches('/').rsplit('/').take(5).collect();
+    if let ["price-band", symbol, "markets", "spot", "v1"] = parts[..]
+        && !symbol.is_empty()
+    {
+        return Some("marketdata.v1");
+    }
     let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
     let (package, _) = service.rsplit_once('.')?;
     [

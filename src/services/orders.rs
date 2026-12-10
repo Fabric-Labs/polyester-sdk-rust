@@ -130,11 +130,17 @@ fn validate_time_range(
         )));
     }
     use super::limits::{HISTORY_RANGE_MAX_SECS, TIME_RANGE_TOO_LONG, range_too_long};
-    if range_too_long(
-        start_ts_ns,
-        end_ts_ns,
-        HISTORY_RANGE_MAX_SECS * 1_000_000_000,
-    ) {
+    // A bound past `i64::MAX` nanoseconds the API refuses first, with its own
+    // code, before it resolves the range.
+    let past_largest = |bound: Option<u64>| bound.is_some_and(|ns| ns > i64::MAX as u64);
+    if !past_largest(start_ts_ns)
+        && !past_largest(end_ts_ns)
+        && range_too_long(
+            start_ts_ns,
+            end_ts_ns,
+            HISTORY_RANGE_MAX_SECS * 1_000_000_000,
+        )
+    {
         let detail = "start_ts_ns is more than 31 days before end_ts_ns";
         return Err(crate::services::violation_text::refusal(
             TIME_RANGE_TOO_LONG,

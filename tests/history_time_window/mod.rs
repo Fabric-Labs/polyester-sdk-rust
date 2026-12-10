@@ -22,8 +22,14 @@ const DAYS_31_NS: u64 = 31 * 24 * 60 * 60 * 1_000_000_000;
 
 /// The bounds a caller passes, as `(start_ts_ns, end_ts_ns)`, each sent as
 /// given.
-const SENT: [(Option<u64>, Option<u64>); 10] = [
+const SENT: [(Option<u64>, Option<u64>); 11] = [
     (None, None),
+    // A bound past the largest the API reads (`i64::MAX` nanoseconds) is the
+    // API's to refuse first, with its own code, before it resolves the range.
+    (
+        Some(9_220_693_636_854_775_807),
+        Some(9_223_372_036_854_775_808),
+    ),
     (Some(1_700_000_000_000_000_000), None),
     // A start alone is never checked against the local clock: the server
     // ends its window at its own.
