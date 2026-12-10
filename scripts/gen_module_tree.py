@@ -74,22 +74,23 @@ SKIP_PACKAGES = {
     "gnostic.openapi.v3.rs",
     "buf.validate.rs",
     "google.api.rs",
-    # Quick Swap is served by the TypeScript SDK only. The contract
-    # publication generates it for every language, but this crate compiles
-    # neither its messages nor its Connect clients.
-    "swap.quickswap.v1.rs",
 }
+
+# Quick Swap is served by the TypeScript SDK only, so this crate compiles no
+# Quick Swap Connect clients. Its message types are compiled, because other
+# packages' messages (notifications) carry them.
+SKIP_CONNECT_PACKAGES = SKIP_PACKAGES | {"swap.quickswap.v1.rs"}
 
 
 def main() -> None:
-    for out, kind in (
-        (ROOT / "src/proto", "buffa"),
-        (ROOT / "src/connect_gen", "connect"),
+    for out, kind, skip in (
+        (ROOT / "src/proto", "buffa", SKIP_PACKAGES),
+        (ROOT / "src/connect_gen", "connect", SKIP_CONNECT_PACKAGES),
     ):
         if out.exists():
             shutil.rmtree(out)
         gen = ROOT / "src/gen" / kind
-        files = [p for p in sorted(gen.glob("*.rs")) if p.name not in SKIP_PACKAGES]
+        files = [p for p in sorted(gen.glob("*.rs")) if p.name not in skip]
         write_tree(out, build_tree(files), 0, kind)
         print(f"wrote {out}")
 

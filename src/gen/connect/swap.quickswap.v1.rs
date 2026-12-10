@@ -194,13 +194,18 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// returned.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
-    /// DECIMALS_MISMATCH, SOURCE_WALLET_INVALID, FEES_INVALID,
-    /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, DECIMALS_MISMATCH,
+    /// REFUND_ADDRESS_INVALID (a supplied
+    /// refund_zipped_asset_id is not a withdraw route, on any route, or on a
+    /// route with an intermediate asset not a route of that asset),
+    /// SOURCE_WALLET_INVALID, FEES_INVALID, REFERRAL_CODE_INVALID or
+    /// REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
     /// PROTECTION_UNACHIEVABLE, AFFILIATE_VAULT_UNKNOWN,
     /// AFFILIATE_VAULT_DISABLED, REFERRAL_CODE_UNKNOWN or
     /// REFERRAL_PARTNER_INACTIVE.
     /// - UNAVAILABLE: QUOTE_UNAVAILABLE; retry later.
+    /// - INTERNAL: an unexpected server error; nothing is bound.
     /// - PERMISSION_DENIED: BROKER_DISABLED, or SOURCE_WALLET_REJECTED when the
     /// source_wallet failed risk screening; nothing is bound.
     /// - RESOURCE_EXHAUSTED: BROKER_LIMIT, the quote request rate of the key.
@@ -236,7 +241,8 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// issued.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
-    /// DECIMALS_MISMATCH, DESTINATION_ADDRESS_INVALID, RETURN_ADDRESS_INVALID,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, DECIMALS_MISMATCH,
+    /// DESTINATION_ADDRESS_INVALID, RETURN_ADDRESS_INVALID,
     /// REFUND_ADDRESS_INVALID, SOURCE_WALLET_INVALID, FEES_INVALID,
     /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
@@ -252,6 +258,9 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// create a new one with a new idempotency key.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: unknown outcome or QUOTE_UNAVAILABLE;
     /// retry the same request.
+    /// - INTERNAL: an unexpected server error. The QuickSwap may already be
+    /// bound to the key: repeat the same request with the same idempotency
+    /// key, or look it up with GetQuickSwap by that key.
     /// - PERMISSION_DENIED: BROKER_DISABLED; nothing is bound to the key.
     /// - PERMISSION_DENIED: SOURCE_WALLET_REJECTED when the source_wallet failed
     /// risk screening; the QuickSwap (swap_id in the error) is REJECTED
@@ -6557,7 +6566,9 @@ pub trait QuickSwapExplorerService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: no window, or an unknown one.
     /// - INTERNAL: STATS_INCOMPLETE when a completed QuickSwap in the window
-    /// lacks its deposited or delivered amount; the error names its swap_id.
+    /// lacks its deposited or delivered amount, or reports an asset's amount
+    /// in decimals other than the window's other QuickSwaps in that asset; the
+    /// error names its swap_id.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

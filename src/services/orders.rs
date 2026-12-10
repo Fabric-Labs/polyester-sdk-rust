@@ -1256,10 +1256,9 @@ impl OrdersService {
                 }
                 let mut market = MarketIoc::default();
                 if let Some(ref_price) = params.market_client_ref_price.as_ref() {
-                    // The wire field has no presence: a 0 would be dropped and
-                    // read as no reference. An explicit value is never omitted:
-                    // one that is not positive is refused before sending, as
-                    // the order check refuses it.
+                    // An explicit value is sent as given, never omitted: one
+                    // that is not positive is refused before sending, as the
+                    // order check refuses it.
                     ref_price.compatible_with(Some(symbol))?;
                     let ticks = ref_price.as_ticks();
                     if ticks <= 0 {
@@ -1273,7 +1272,7 @@ impl OrdersService {
                             ),
                         );
                     }
-                    market.client_ref_price_ticks = ticks;
+                    market.client_ref_price_ticks = Some(ticks);
                 }
                 market.max_slippage = match params.market_max_slippage {
                     Some(MaxSlippage::Ticks(value)) if value > 0 => {
@@ -5644,7 +5643,7 @@ mod tests {
         params
     }
 
-    fn sent_ref_price_ticks(intent: &OrderIntent) -> i64 {
+    fn sent_ref_price_ticks(intent: &OrderIntent) -> Option<i64> {
         match &intent.execution {
             Some(order_intent::Execution::MarketIoc(market)) => market.client_ref_price_ticks,
             other => panic!("expected a market IOC execution, got {other:?}"),
@@ -5711,24 +5710,30 @@ mod tests {
             .orders
             .order_intent_from_params(&market_with_ref_price(None))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(&omitted), 0);
+        assert_eq!(sent_ref_price_ticks(&omitted), None);
         let preview = client
             .orders
             .encode_preview_params(&preview_with_ref_price(None))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 0);
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            None
+        );
 
         let one = btc_price(1);
         let sent = client
             .orders
             .order_intent_from_params(&market_with_ref_price(Some(one.clone())))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(&sent), 1);
+        assert_eq!(sent_ref_price_ticks(&sent), Some(1));
         let preview = client
             .orders
             .encode_preview_params(&preview_with_ref_price(Some(one)))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 1);
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            Some(1)
+        );
     }
 
     /// A batch item with an explicit zero reference price refuses the whole

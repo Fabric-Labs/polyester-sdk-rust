@@ -190,3 +190,91 @@ reason = "The public live price band read is not wrapped in this SDK yet; call i
 [[allowlist]]
 service = "strategies.v1.StrategiesService"
 reason = "Preview; not wrapped in this SDK yet. ReportCommunityStrategy accepts only the user's own session, never an API key."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorApprovalService/ApproveIntegratorFee"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorApprovalService/GetIntegrator"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorApprovalService/ListIntegratorFeeApprovals"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorApprovalService/RevokeIntegratorFee"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorRegistrationService/DeregisterIntegrator"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorRegistrationService/GetIntegratorProfile"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorRegistrationService/RegisterIntegrator"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/integrators.v1.IntegratorRegistrationService/UpdateIntegrator"
+reason = "Integrator registration and integrator fee approvals are managed from the website, mostly with an interactive session; they are outside the API-key SDK surface."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/GetEmergencyFund"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/GetFundLot"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/GetLiquidationReceipt"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/GetPoolLoss"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/ListEmergencyFundEntries"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/ListFundHoldings"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/ListLiquidationReceipts"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingExplorerService/ListPoolLosses"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/GetPool"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/GetPoolRateHistory"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/ListPools"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingSettingsService/GetLendingSettings"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingSettingsService/SetAutoLend"
+reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/lending.v1.LendingSettingsService/UpdateLendingSettings"
+reason = "Lending wrappers arrive in a later release."

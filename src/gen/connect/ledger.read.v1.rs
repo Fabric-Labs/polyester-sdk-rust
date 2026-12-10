@@ -420,6 +420,8 @@ pub trait LedgerReadService: Send + Sync + 'static {
     > + Send;
     /// List finalized transfer history for an account.
     /// Supports optional subaccount, asset, inclusive time-bound, ordering, and cursor filters.
+    /// Each call reads a time range of at most 31 days, the last 7 days when the
+    /// lower bound is omitted; cursors page within it.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1345,6 +1347,18 @@ pub type OwnedListStatementExportsResponseView = ::buffa::view::OwnedView<
         'static,
     >,
 >;
+///Shorthand for `OwnedView<GetStatementHistoryRequestView<'static>>`.
+pub type OwnedGetStatementHistoryRequestView = ::buffa::view::OwnedView<
+    crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetStatementHistoryResponseView<'static>>`.
+pub type OwnedGetStatementHistoryResponseView = ::buffa::view::OwnedView<
+    crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryResponseView<
+        'static,
+    >,
+>;
 impl ::connectrpc::Encodable<
     crate::proto::ledger::read::v1::CreateStatementExportResponse,
 >
@@ -1477,6 +1491,28 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::ledger::read::v1::GetStatementHistoryResponse>
+for crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::ledger::read::v1::GetStatementHistoryResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const STATEMENT_EXPORT_SERVICE_SERVICE_NAME: &str = "ledger.read.v1.StatementExportService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `CreateStatementExport` RPC.
@@ -1521,6 +1557,15 @@ pub const STATEMENT_EXPORT_SERVICE_CANCEL_STATEMENT_EXPORT_SPEC: ::connectrpc::S
 /// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
 pub const STATEMENT_EXPORT_SERVICE_LIST_STATEMENT_EXPORTS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
         "/ledger.read.v1.StatementExportService/ListStatementExports",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetStatementHistory` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const STATEMENT_EXPORT_SERVICE_GET_STATEMENT_HISTORY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/ledger.read.v1.StatementExportService/GetStatementHistory",
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
@@ -1720,7 +1765,9 @@ pub trait StatementExportService: Send + Sync + 'static {
     > + Send;
     /// List one account's statement exports, newest first.
     /// Errors:
-    /// - INVALID_ARGUMENT: the limit or page token is invalid.
+    /// - INVALID_ARGUMENT: the limit is invalid, or PAGE_TOKEN_INVALID: the page
+    /// token cannot continue this request; request the first page again
+    /// without it.
     /// - PERMISSION_DENIED, NOT_FOUND: the account cannot be read.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -1741,6 +1788,34 @@ pub trait StatementExportService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::ledger::read::v1::ListStatementExportsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Get the earliest instant a BALANCES or PDF statement export may start
+    /// at, so a client can offer a period CreateStatementExport accepts. The
+    /// instant is the same for every account and subaccount.
+    /// Errors:
+    /// - PERMISSION_DENIED: the caller may not read statements.
+    /// - UNAVAILABLE: retry the same request.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_statement_history<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::ledger::read::v1::GetStatementHistoryResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -1921,6 +1996,35 @@ impl<S: StatementExportService> StatementExportServiceExt for S {
                 },
             )
             .with_spec(STATEMENT_EXPORT_SERVICE_LIST_STATEMENT_EXPORTS_SPEC)
+            .route_view_idempotent(
+                STATEMENT_EXPORT_SERVICE_SERVICE_NAME,
+                "GetStatementHistory",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_statement_history(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::ledger::read::v1::GetStatementHistoryResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(STATEMENT_EXPORT_SERVICE_GET_STATEMENT_HISTORY_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -2008,6 +2112,12 @@ for StatementExportServiceServer<T> {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
                         .with_spec(STATEMENT_EXPORT_SERVICE_LIST_STATEMENT_EXPORTS_SPEC),
+                )
+            }
+            "GetStatementHistory" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(STATEMENT_EXPORT_SERVICE_GET_STATEMENT_HISTORY_SPEC),
                 )
             }
             _ => None,
@@ -2128,6 +2238,27 @@ for StatementExportServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::ledger::read::v1::ListStatementExportsResponse,
+                        >(format)
+                })
+            }
+            "GetStatementHistory" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_statement_history(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::ledger::read::v1::GetStatementHistoryResponse,
                         >(format)
                 })
             }
@@ -2456,6 +2587,51 @@ where
                 &self.config,
                 STATEMENT_EXPORT_SERVICE_SERVICE_NAME,
                 "ListStatementExports",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetStatementHistory RPC. Sends a request to /ledger.read.v1.StatementExportService/GetStatementHistory.
+    pub async fn get_statement_history(
+        &self,
+        request: crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_statement_history_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetStatementHistory RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_statement_history_with_options(
+        &self,
+        request: crate::proto::ledger::read::v1::GetStatementHistoryRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::ledger::read::v1::__buffa::view::GetStatementHistoryResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                STATEMENT_EXPORT_SERVICE_SERVICE_NAME,
+                "GetStatementHistory",
                 request,
                 options,
             )

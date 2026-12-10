@@ -822,6 +822,7 @@ fn trigger_event_type_label(value: buffa::EnumValue<TriggerEventType>) -> String
         Some(TriggerEventType::EventActivated) => "activated".to_owned(),
         Some(TriggerEventType::EventArmed) => "armed".to_owned(),
         Some(TriggerEventType::EventFireRefused) => "fire_refused".to_owned(),
+        Some(TriggerEventType::EventExitModified) => "exit_modified".to_owned(),
         Some(TriggerEventType::EventUnspecified) => String::new(),
         None => format!("UNKNOWN({})", value.to_i32()),
     }
@@ -848,8 +849,9 @@ pub fn trigger_event_type_from_label(label: &str) -> Result<TriggerEventType, St
         "activated" => Ok(TriggerEventType::EventActivated),
         "armed" => Ok(TriggerEventType::EventArmed),
         "fire_refused" => Ok(TriggerEventType::EventFireRefused),
+        "exit_modified" => Ok(TriggerEventType::EventExitModified),
         other => Err(format!(
-            "invalid trigger event type {other:?}; expected one of: fired, canceled, updated, failed, activated, armed, fire_refused"
+            "invalid trigger event type {other:?}; expected one of: fired, canceled, updated, failed, activated, armed, fire_refused, exit_modified"
         )),
     }
 }
@@ -2349,7 +2351,32 @@ mod tests {
             trigger_event_type_from_label("fire_refused").unwrap(),
             TriggerEventType::EventFireRefused
         );
+        assert_eq!(
+            trigger_event_type_from_label("exit_modified").unwrap(),
+            TriggerEventType::EventExitModified
+        );
         assert!(trigger_event_type_from_label("nope").is_err());
+    }
+
+    /// A leg whose placed order was amended or replaced names the order
+    /// working after the change, with the fire's `child_seq`; it is not
+    /// terminal.
+    #[test]
+    fn trigger_event_decodes_a_modified_exit_leg() {
+        let event = trigger_event_from_proto(&ProtoTriggerEvent {
+            trigger_id: 6,
+            trigger_type: TriggerType::StopLoss.into(),
+            event_type: TriggerEventType::EventExitModified.into(),
+            child_seq: 1,
+            child_order_id: 92,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(event.event_type, "exit_modified");
+        assert_eq!(event.child_seq, 1);
+        assert_eq!(event.child_order_id, format_uint64_id(92));
+        assert!(event.cancel_reason.is_empty() && event.failure_reason.is_empty());
+        assert!(event.fire_refusal_reason.is_empty());
     }
 
     #[test]

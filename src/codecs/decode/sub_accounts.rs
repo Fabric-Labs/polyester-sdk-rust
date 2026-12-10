@@ -295,7 +295,11 @@ fn text_change(
         .map(|c| change(&c.from, &c.to, String::clone))
 }
 
-fn bool_change(msg: &buffa::MessageField<pb::ActivityBoolChange>) -> Option<ActivityChange<bool>> {
+/// A flag change with each side as sent: `None` for a side the event left
+/// unset, never a default.
+fn bool_change(
+    msg: &buffa::MessageField<pb::ActivityBoolChange>,
+) -> Option<ActivityChange<Option<bool>>> {
     msg.as_option().map(|c| change(c.from, c.to, |v| v))
 }
 
@@ -1218,7 +1222,10 @@ mod activity_tests {
         })
     }
 
-    fn bool_change(from: bool, to: bool) -> buffa::MessageField<pb::ActivityBoolChange> {
+    fn bool_change(
+        from: Option<bool>,
+        to: Option<bool>,
+    ) -> buffa::MessageField<pb::ActivityBoolChange> {
         pb::ActivityBoolChange {
             from,
             to,
@@ -1688,11 +1695,11 @@ mod activity_tests {
                         ..Default::default()
                     }
                     .into(),
-                    all_spot_markets: bool_change(false, true),
+                    all_spot_markets: bool_change(None, Some(true)),
                     max_order_notional: uint_change(1_000_000, 0),
                     max_open_orders: uint_change(5, 50),
-                    trading_halted: bool_change(true, false),
-                    locked: bool_change(false, true),
+                    trading_halted: bool_change(Some(true), Some(false)),
+                    locked: bool_change(Some(false), Some(true)),
                     review_at: pb::ActivityTimeChange {
                         from: ts(1_794_700_000, 1),
                         to: ts(1_794_800_000, 999_999_999),
@@ -1725,8 +1732,8 @@ mod activity_tests {
                     removed: vec![pb::PolicyAction::EXTERNAL_WITHDRAW.into()],
                 }),
                 all_spot_markets: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: None,
+                    to: Some(true),
                 }),
                 max_order_notional: Some(ActivityChange {
                     from: 1_000_000,
@@ -1734,12 +1741,12 @@ mod activity_tests {
                 }),
                 max_open_orders: Some(ActivityChange { from: 5, to: 50 }),
                 trading_halted: Some(ActivityChange {
-                    from: true,
-                    to: false,
+                    from: Some(true),
+                    to: Some(false),
                 }),
                 locked: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: Some(false),
+                    to: Some(true),
                 }),
                 review_at: Some(ActivityChange {
                     from: Some(stamp(1_794_700_000, 1)),
@@ -1775,7 +1782,7 @@ mod activity_tests {
                     .into(),
                     icon: text("a", "b"),
                     color: text("c", "d"),
-                    require_member_mfa: bool_change(false, true),
+                    require_member_mfa: bool_change(Some(false), Some(true)),
                     ..Default::default()
                 }
             ))),
@@ -1788,8 +1795,8 @@ mod activity_tests {
                 icon: text_change("a", "b"),
                 color: text_change("c", "d"),
                 require_member_mfa: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: Some(false),
+                    to: Some(true),
                 }),
             })
         );
@@ -2033,14 +2040,14 @@ mod activity_tests {
         assert_eq!(
             details(pb::activity_details::Kind::Whitelist(Box::new(
                 pb::ActivityWhitelistDetails {
-                    required: bool_change(false, true),
+                    required: bool_change(Some(false), Some(true)),
                     ..Default::default()
                 }
             ))),
             ActivityDetails::Whitelist(ActivityWhitelistDetails {
                 required: Some(ActivityChange {
-                    from: false,
-                    to: true
+                    from: Some(false),
+                    to: Some(true)
                 }),
                 ..Default::default()
             })
@@ -2059,7 +2066,7 @@ mod activity_tests {
             details(pb::activity_details::Kind::AutoWithdrawRule(Box::new(
                 pb::ActivityAutoWithdrawRuleDetails {
                     version: uint_change(0, 1),
-                    enabled: bool_change(false, true),
+                    enabled: bool_change(Some(false), Some(true)),
                     destinations_added: vec![
                         destination(2, 1, "0xaaaa"),
                         destination(5, 8453, "0xbbbb")
@@ -2073,8 +2080,8 @@ mod activity_tests {
             ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
                 version: Some(ActivityChange { from: 0, to: 1 }),
                 enabled: Some(ActivityChange {
-                    from: false,
-                    to: true
+                    from: Some(false),
+                    to: Some(true)
                 }),
                 destinations_added: vec![
                     ActivityAutoWithdrawDestination {

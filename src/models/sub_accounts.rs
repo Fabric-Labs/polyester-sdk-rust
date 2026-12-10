@@ -277,7 +277,9 @@ pub struct ActivityItem {
 }
 
 /// A value before and after an activity event. What an unset value reads as
-/// is documented on each field that holds one.
+/// is documented on each field that holds one, except in a flag change
+/// (`ActivityChange<Option<bool>>`), where a side the event left unset is
+/// `None`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ActivityChange<T> {
     pub from: T,
@@ -467,14 +469,14 @@ pub struct ActivityPolicyDetails {
     /// Actions the policy allowed and stopped allowing.
     pub actions: Option<ActivityListChange<EnumValue<pb::PolicyAction>>>,
     /// Whether the policy allows every spot market.
-    pub all_spot_markets: Option<ActivityChange<bool>>,
+    pub all_spot_markets: Option<ActivityChange<Option<bool>>>,
     /// Maximum notional of one order, in canonical quote microunits (one unit
     /// is 0.000001 USDT); 0 is no cap.
     pub max_order_notional: Option<ActivityChange<u64>>,
     /// Maximum number of resting orders; 0 is no cap.
     pub max_open_orders: Option<ActivityChange<u64>>,
-    pub trading_halted: Option<ActivityChange<bool>>,
-    pub locked: Option<ActivityChange<bool>>,
+    pub trading_halted: Option<ActivityChange<Option<bool>>>,
+    pub locked: Option<ActivityChange<Option<bool>>>,
     /// The policy's review time.
     pub review_at: Option<ActivityChange<Option<Timestamp>>>,
     /// The policy's expiry.
@@ -504,7 +506,7 @@ pub struct ActivitySubaccountDetails {
     pub icon: Option<ActivityChange<String>>,
     pub color: Option<ActivityChange<String>>,
     /// Whether the sub-account's members must use MFA.
-    pub require_member_mfa: Option<ActivityChange<bool>>,
+    pub require_member_mfa: Option<ActivityChange<Option<bool>>>,
 }
 
 /// What a membership event changed.
@@ -614,7 +616,7 @@ pub struct ActivityWhitelistDetails {
     pub destination_chain_id: u64,
     /// Whether movements are restricted to the whitelist, before and after;
     /// set on a requirement change only.
-    pub required: Option<ActivityChange<bool>>,
+    pub required: Option<ActivityChange<Option<bool>>>,
     /// The transaction that confirmed the change.
     pub chain: Option<ActivityChainConfirmation>,
 }
@@ -641,7 +643,7 @@ pub struct ActivityAutoWithdrawRuleDetails {
     pub version: Option<ActivityChange<u64>>,
     /// Whether the rule is enabled, before and after; `None` when the rule
     /// paused itself: it stays enabled and carries a pause.
-    pub enabled: Option<ActivityChange<bool>>,
+    pub enabled: Option<ActivityChange<Option<bool>>>,
     /// Destinations the new version pays and the previous one did not. A
     /// changed address is one removed and one added destination.
     pub destinations_added: Vec<ActivityAutoWithdrawDestination>,

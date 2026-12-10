@@ -22,6 +22,9 @@ pub(crate) const ACCOUNT_FLOWS_ID_FILTER_MAX: usize = 100;
 /// `repeated.max_items` rule all four share, with `enum.defined_only` and
 /// `not_in: [0]` on each item. Repeats count and are allowed.
 pub(crate) const FLOW_FILTER_VALUES_MAX: usize = 100;
+/// Longest time range a lifecycle flow list reads, in milliseconds: 31 days
+/// (`ERROR_CODE_TIME_RANGE_TOO_LONG` past it).
+pub(crate) const FLOW_LIST_RANGE_MAX_MS: u64 = 31 * 24 * 60 * 60 * 1000;
 /// Most legs one `BatchCreateInternalTransfers` request takes, as the
 /// generated docs of `BatchCreateInternalTransfersRequest.legs` state it
 /// ("A batch holds at most 500 legs"); the API refuses more with
@@ -179,6 +182,25 @@ pub(crate) fn check_id_filter(field: &str, ids: &[u32], max: usize) -> Result<()
     Ok(())
 }
 
+/// Refuse a flow list's time range longer than [`FLOW_LIST_RANGE_MAX_MS`],
+/// when it names both ends. An omitted or 0 end is resolved by the server, an
+/// end against its own clock, so a range with one end is sent as given.
+pub(crate) fn check_flow_time_range(
+    operation: &str,
+    start_ms: Option<u64>,
+    end_ms: Option<u64>,
+) -> Result<()> {
+    if let (Some(start), Some(end)) = (start_ms, end_ms)
+        && start != 0
+        && end.saturating_sub(start) > FLOW_LIST_RANGE_MAX_MS
+    {
+        return Err(Error::validation(format!(
+            "{operation} start_ms is more than 31 days before end_ms; ask for at most 31 days per call"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse a flow filter that breaks the contract's rule on it: more than
 /// [`FLOW_FILTER_VALUES_MAX`] values (repeats count), an unspecified value or
 /// one this SDK does not know. An empty filter selects every value.
@@ -321,6 +343,17 @@ mod tests {
                 ),
             );
         }
+        // Both flow lists' start_ms.
+        assert_eq!(FLOW_LIST_RANGE_MAX_MS, 31 * 86_400_000);
+        assert_eq!(
+            lifecycle
+                .matches(
+                    "/// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The\n    /// range from start to end is at most 31 days; a longer one is refused with\n"
+                )
+                .count(),
+            2,
+            "generated docs changed: the flow lists' start_ms"
+        );
         assert_docs(
             include_str!("../gen/buffa/marketdata.v1.rs"),
             &format!(

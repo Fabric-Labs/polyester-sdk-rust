@@ -2019,8 +2019,11 @@ levels were all canceled before any filled ends `canceled` with
 `TriggerEvent.event_type` is `fired`, `canceled`, `updated`, `failed`,
 `activated` (a trailing stop started tracking), `armed` (an attached
 take-profit, stop-loss or trailing stop started protecting its parent's filled
-quantity, once) or `fire_refused`. A ladder has no event types of its own: read
-its status, `completed`, `canceled` or `failed`. A completed ladder may not
+quantity, once), `fire_refused` or `exit_modified` (the order a take-profit,
+stop-loss or trailing stop leg placed was amended or replaced and still works:
+`child_order_id` names the order working right after the change, and the leg
+keeps its status). A ladder has no event types of its own: read its status,
+`completed`, `canceled` or `failed`. A completed ladder may not
 have filled: read its executed quantity and levels.
 
 A trigger change that names a listed pair other than the trigger's own is
@@ -2528,6 +2531,10 @@ inside the account history: an earlier start is refused
 `Error::statement_history_available_from` says where to start instead; if the
 history moves later before the file is produced, the export ends `failed` with
 `failure_reason` `history_unavailable` and `history_available_from` set.
+`statements.get_history()` reads that start beforehand, the same for every
+account, so a period can be offered that the create accepts: its
+`history_available_from` is `None` while no balance history is available yet
+(the export is then accepted and waits for it). PDF exports start there too.
 
 `create_export` is idempotent per `idempotency_key`; `get_export` and
 `list_exports` report its status (`queued`, `processing`, `ready`, `failed`,
@@ -4229,6 +4236,13 @@ move between its own Funding and Trading balances) or `recipient`. For a transfe
 counterparty is `destination_address` when the account sent it and `source_address` when it
 received it. `ListFlowsRequest::participation` narrows the list to one side; the server refuses it
 without a smart account address.
+
+Both flow lists read one time range of the flows' ordering time, `start_ms` to `end_ms`
+(inclusive, milliseconds since the epoch, UTC). Without a start they read only the 7 days before
+the end, and without an end up to now on the server's clock. A range is at most 31 days: a start
+and an end further apart are refused before sending, and a longer range the server resolves is
+refused with `ERROR_CODE_TIME_RANGE_TOO_LONG`. Read older flows by stepping the range back, and
+pass the same range with every page token.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

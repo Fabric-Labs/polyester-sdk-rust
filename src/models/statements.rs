@@ -362,6 +362,26 @@ pub struct StatementExportsList {
     pub max_in_progress_exports: u32,
 }
 
+/// Where the balance history behind balances and PDF exports starts, from
+/// [`crate::services::StatementsService::get_history`]. It is the same for
+/// every account and sub-account.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StatementHistory {
+    /// The earliest instant a balances export, or a PDF export, may start
+    /// at: an earlier start is refused with
+    /// [`crate::Error::is_statement_history_unavailable`] and this instant
+    /// as [`crate::Error::statement_history_available_from`]. `None` while
+    /// no balance history is available yet; such an export is then accepted
+    /// and waits for it. Account statement and ledger CSV exports may start
+    /// earlier.
+    ///
+    /// It is the value at the time of the read: the create checks the period
+    /// again, so if the start moved later since, the export is refused, or
+    /// ends `failed` with `history_unavailable` and its own
+    /// [`StatementExport::history_available_from`].
+    pub history_available_from: Option<Timestamp>,
+}
+
 /// A short-lived URL of a `ready` export's file, from
 /// [`crate::services::StatementsService::get_export_download_url`].
 ///

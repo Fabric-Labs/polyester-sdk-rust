@@ -7,11 +7,11 @@ use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
     BalancesRow, LedgerRow, StatementExport, StatementExportDownloadUrl, StatementExportsList,
-    StatementRow,
+    StatementHistory, StatementRow,
 };
 use crate::proto::ledger::read::v1::{
     CancelStatementExportResponse, CreateStatementExportResponse,
-    GetStatementExportDownloadUrlResponse, GetStatementExportResponse,
+    GetStatementExportDownloadUrlResponse, GetStatementExportResponse, GetStatementHistoryResponse,
     ListStatementExportsResponse, StatementExport as ProtoStatementExport,
     StatementExportFailureReason, StatementExportFormat, StatementExportStatus,
     StatementExportType,
@@ -251,6 +251,12 @@ pub fn statement_exports_list_from_proto(
         in_progress_exports: msg.in_progress_exports,
         max_in_progress_exports: msg.max_in_progress_exports,
     })
+}
+
+pub fn statement_history_from_proto(msg: &GetStatementHistoryResponse) -> StatementHistory {
+    StatementHistory {
+        history_available_from: msg.history_available_from.as_option().cloned(),
+    }
 }
 
 /// Read a statement file's rows by header name: the CSV text of a `ready`

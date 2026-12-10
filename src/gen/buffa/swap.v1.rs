@@ -372,7 +372,7 @@ pub enum SwapReason {
     ORDER_SIZE_OUT_OF_RANGE = 4i32,
     /// The account's order rate limit was reached.
     RATE_LIMITED = 5i32,
-    /// The order was refused, for example by the sub-account's trading policy.
+    /// The order was refused for a reason no other value names.
     ORDER_REJECTED = 6i32,
     /// The execution window ended before the order could be placed, or a
     /// TWAP's deadline ended it with slots left untraded.
@@ -391,6 +391,12 @@ pub enum SwapReason {
     /// The Swap's owner canceled it (CancelSwap) before its whole amount
     /// traded.
     USER_CANCELED = 11i32,
+    /// An order was refused because the sub-account's policy does not allow
+    /// spot trading on the order's market: the policy lacks TRADE_SPOT (Spot
+    /// Trading Write), or limits spot trading to an allowlist of markets that
+    /// does not include it. SWAP alone does not allow a Swap's orders: enable
+    /// TRADE_SPOT on the sub-account's policy for every market of the route.
+    SPOT_TRADING_NOT_PERMITTED = 12i32,
 }
 impl SwapReason {
     ///Idiomatic alias for [`Self::REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -429,6 +435,9 @@ impl SwapReason {
     ///Idiomatic alias for [`Self::USER_CANCELED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const UserCanceled: Self = Self::USER_CANCELED;
+    ///Idiomatic alias for [`Self::SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SpotTradingNotPermitted: Self = Self::SPOT_TRADING_NOT_PERMITTED;
 }
 impl ::core::default::Default for SwapReason {
     fn default() -> Self {
@@ -536,6 +545,7 @@ impl ::buffa::Enumeration for SwapReason {
             9i32 => ::core::option::Option::Some(Self::MAX_ORDER_QUANTITY),
             10i32 => ::core::option::Option::Some(Self::INTERMEDIATE_BELOW_MINIMUM),
             11i32 => ::core::option::Option::Some(Self::USER_CANCELED),
+            12i32 => ::core::option::Option::Some(Self::SPOT_TRADING_NOT_PERMITTED),
             _ => ::core::option::Option::None,
         }
     }
@@ -556,6 +566,7 @@ impl ::buffa::Enumeration for SwapReason {
             Self::MAX_ORDER_QUANTITY => "MAX_ORDER_QUANTITY",
             Self::INTERMEDIATE_BELOW_MINIMUM => "INTERMEDIATE_BELOW_MINIMUM",
             Self::USER_CANCELED => "USER_CANCELED",
+            Self::SPOT_TRADING_NOT_PERMITTED => "SPOT_TRADING_NOT_PERMITTED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -584,6 +595,9 @@ impl ::buffa::Enumeration for SwapReason {
                 ::core::option::Option::Some(Self::INTERMEDIATE_BELOW_MINIMUM)
             }
             "USER_CANCELED" => ::core::option::Option::Some(Self::USER_CANCELED),
+            "SPOT_TRADING_NOT_PERMITTED" => {
+                ::core::option::Option::Some(Self::SPOT_TRADING_NOT_PERMITTED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -601,6 +615,7 @@ impl ::buffa::Enumeration for SwapReason {
             Self::MAX_ORDER_QUANTITY,
             Self::INTERMEDIATE_BELOW_MINIMUM,
             Self::USER_CANCELED,
+            Self::SPOT_TRADING_NOT_PERMITTED,
         ]
     }
 }
@@ -793,12 +808,16 @@ pub enum ErrorCode {
     /// directly or through USDT or USDC.
     ROUTE_UNSUPPORTED = 1i32,
     /// The amount is outside the market's current limits. The error carries the
-    /// limits (min_amount_e18, max_amount_e18) when known.
+    /// limits (min_amount_e18, max_amount_e18) when known. A min_amount_out_e18
+    /// below the route's minimum output fails with
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM instead.
     AMOUNT_OUT_OF_RANGE = 2i32,
     /// No price is currently available for the route; retry later.
     QUOTE_UNAVAILABLE = 3i32,
     /// Current order-book depth cannot deliver min_amount_out_e18 (or the
-    /// requested slippage): request a new quote.
+    /// requested slippage): request a new quote. A TWAP is refused with this code
+    /// whenever the same request at market is, since its slices are priced at
+    /// the whole amount's market price.
     PROTECTION_UNACHIEVABLE = 4i32,
     /// quote_expires_at has passed: request a new quote.
     QUOTE_EXPIRED = 5i32,
@@ -830,6 +849,38 @@ pub enum ErrorCode {
     SWAP_NOT_CANCELABLE = 15i32,
     /// The funding account has reached its open Swap limit.
     OPEN_SWAP_LIMIT = 16i32,
+    /// The sub-account's policy does not allow spot trading on a market of the
+    /// route: it lacks TRADE_SPOT (Spot Trading Write), or limits spot trading
+    /// to an allowlist of markets that does not include it. A Swap's orders are
+    /// spot orders, and SWAP alone does not allow them: enable TRADE_SPOT on the
+    /// sub-account's policy for every market of the route. When the calling API
+    /// key's policy refuses any market of the route, the refusal is
+    /// API_KEY_SPOT_TRADING_NOT_PERMITTED instead.
+    SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED = 17i32,
+    /// The calling API key's policy does not allow spot trading on a market of
+    /// the route: it lacks TRADE_SPOT (Spot Trading Write), or limits spot
+    /// trading to an allowlist of markets that does not include it. SWAP alone
+    /// does not allow a Swap's orders: enable TRADE_SPOT on the API key's policy
+    /// for every market of the route. Named whatever the sub-account's policy
+    /// allows.
+    API_KEY_SPOT_TRADING_NOT_PERMITTED = 18i32,
+    /// CreateSwap's min_amount_out_e18 is below the route's minimum output, so
+    /// no amount can be swapped with it. When the minimum is exact, the error
+    /// carries the smallest min_amount_out_e18 the route currently accepts
+    /// (route_minimum_amount_out_e18); repeat the request with at least that
+    /// value. It carries none for a TWAP of more than one slice, whose minimum
+    /// also depends on how its slices split the amount. When the same request at
+    /// market is refused because current depth cannot deliver
+    /// min_amount_out_e18, it fails with PROTECTION_UNACHIEVABLE instead, a TWAP
+    /// included, unless another intermediate asset of the route is refused only
+    /// for this minimum. When an intermediate asset of the route takes the
+    /// min_amount_out_e18, its refusal answers instead: PROTECTION_UNACHIEVABLE,
+    /// or AMOUNT_OUT_OF_RANGE with limits.
+    MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM = 19i32,
+    /// The request failed because of an unexpected server error and changed
+    /// nothing: no Swap was created, reserved or canceled. Unlike
+    /// SERVICE_UNAVAILABLE, it is not an outage that retrying resolves.
+    INTERNAL_ERROR = 20i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -883,6 +934,18 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::OPEN_SWAP_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const OpenSwapLimit: Self = Self::OPEN_SWAP_LIMIT;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SubaccountSpotTradingNotPermitted: Self = Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED;
+    ///Idiomatic alias for [`Self::API_KEY_SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ApiKeySpotTradingNotPermitted: Self = Self::API_KEY_SPOT_TRADING_NOT_PERMITTED;
+    ///Idiomatic alias for [`Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MinAmountOutBelowRouteMinimum: Self = Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM;
+    ///Idiomatic alias for [`Self::INTERNAL_ERROR`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InternalError: Self = Self::INTERNAL_ERROR;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -995,6 +1058,16 @@ impl ::buffa::Enumeration for ErrorCode {
             14i32 => ::core::option::Option::Some(Self::SWAP_ALREADY_FINAL),
             15i32 => ::core::option::Option::Some(Self::SWAP_NOT_CANCELABLE),
             16i32 => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
+            17i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED)
+            }
+            18i32 => {
+                ::core::option::Option::Some(Self::API_KEY_SPOT_TRADING_NOT_PERMITTED)
+            }
+            19i32 => {
+                ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
+            }
+            20i32 => ::core::option::Option::Some(Self::INTERNAL_ERROR),
             _ => ::core::option::Option::None,
         }
     }
@@ -1020,6 +1093,16 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SWAP_ALREADY_FINAL => "SWAP_ALREADY_FINAL",
             Self::SWAP_NOT_CANCELABLE => "SWAP_NOT_CANCELABLE",
             Self::OPEN_SWAP_LIMIT => "OPEN_SWAP_LIMIT",
+            Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED => {
+                "SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED"
+            }
+            Self::API_KEY_SPOT_TRADING_NOT_PERMITTED => {
+                "API_KEY_SPOT_TRADING_NOT_PERMITTED"
+            }
+            Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM => {
+                "MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM"
+            }
+            Self::INTERNAL_ERROR => "INTERNAL_ERROR",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1063,6 +1146,16 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::SWAP_NOT_CANCELABLE)
             }
             "OPEN_SWAP_LIMIT" => ::core::option::Option::Some(Self::OPEN_SWAP_LIMIT),
+            "SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED)
+            }
+            "API_KEY_SPOT_TRADING_NOT_PERMITTED" => {
+                ::core::option::Option::Some(Self::API_KEY_SPOT_TRADING_NOT_PERMITTED)
+            }
+            "MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM" => {
+                ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
+            }
+            "INTERNAL_ERROR" => ::core::option::Option::Some(Self::INTERNAL_ERROR),
             _ => ::core::option::Option::None,
         }
     }
@@ -1085,6 +1178,10 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SWAP_ALREADY_FINAL,
             Self::SWAP_NOT_CANCELABLE,
             Self::OPEN_SWAP_LIMIT,
+            Self::SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED,
+            Self::API_KEY_SPOT_TRADING_NOT_PERMITTED,
+            Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM,
+            Self::INTERNAL_ERROR,
         ]
     }
 }
@@ -2793,7 +2890,8 @@ pub const __SWAP_QUOTE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct SwapOrder {
-    /// Spot order ID, once the market accepted the order; 0 before.
+    /// Spot order ID, once the market accepted the order; 0 before, and 0 when
+    /// order_unavailable is true.
     ///
     /// Field 1: `order_id`
     #[serde(
@@ -2891,6 +2989,18 @@ pub struct SwapOrder {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub slice: u32,
+    /// The order's record is no longer available, so the order cannot be
+    /// looked up and order_id is 0. The order's status and amounts above still
+    /// stand.
+    ///
+    /// Field 11: `order_unavailable`
+    #[serde(
+        rename = "orderUnavailable",
+        alias = "order_unavailable",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub order_unavailable: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2908,6 +3018,7 @@ impl ::core::fmt::Debug for SwapOrder {
             .field("received_e18", &self.received_e18)
             .field("fee_e18", &self.fee_e18)
             .field("slice", &self.slice)
+            .field("order_unavailable", &self.order_unavailable)
             .finish()
     }
 }
@@ -2989,6 +3100,9 @@ impl ::buffa::Message for SwapOrder {
         if self.slice != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.slice) as u32;
         }
+        if self.order_unavailable {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3037,6 +3151,9 @@ impl ::buffa::Message for SwapOrder {
         }
         if self.slice != 0u32 {
             ::buffa::types::put_uint32_field(10u32, self.slice, buf);
+        }
+        if self.order_unavailable {
+            ::buffa::types::put_bool_field(11u32, self.order_unavailable, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3135,6 +3252,13 @@ impl ::buffa::Message for SwapOrder {
                 )?;
                 self.slice = ::buffa::types::decode_uint32(buf)?;
             }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.order_unavailable = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3153,6 +3277,7 @@ impl ::buffa::Message for SwapOrder {
         self.received_e18 = ::buffa::MessageField::none();
         self.fee_e18 = ::buffa::MessageField::none();
         self.slice = 0u32;
+        self.order_unavailable = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -5908,6 +6033,11 @@ pub struct CreateSwapRequest {
     /// on the account. An order the exchange first accepts after its window
     /// (only under severe delay) may pay a later scheduled fee; if that takes a
     /// fill below the minimum rate, the Swap fails closed with MINIMUM_NOT_MET.
+    /// It must be at least the route's minimum output: what fills the smallest
+    /// order each market of the route accepts, at least one unit. The minimum
+    /// can move with prices. A smaller value fails with
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, which carries the minimum when it is
+    /// exact (ErrorDetail.route_minimum_amount_out_e18).
     ///
     /// Field 3: `min_amount_out_e18`
     #[serde(
@@ -7666,6 +7796,58 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub max_open_swaps: u32,
+    /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
+    /// amount each slice takes on the route that set min_amount_e18, under this
+    /// request's terms, in 18-decimal units of the source asset. Set only when
+    /// the amount is below min_amount_e18 and that route's slices set that
+    /// minimum: min_amount_e18 is then the slice count times this amount, more
+    /// than a Swap of the whole amount at market needs on that route. Unset for
+    /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
+    /// amount needs at market, or the amount is above max_amount_e18.
+    ///
+    /// The amount divided by this amount, rounded down, is a slice count to try
+    /// in a new quote, not a ceiling. It describes the route that set
+    /// min_amount_e18 only: a Swap without a direct market can route through
+    /// other assets, and another route may accept more slices of the same
+    /// amount. It also applies to schedules of two or more slices only. A
+    /// one-slice TWAP or a market Swap is priced as one order against the
+    /// market's own minimum, not this one: when the division gives fewer than
+    /// two, quote a one-slice TWAP or a market Swap before concluding that a
+    /// larger amount is needed.
+    ///
+    /// The value holds for this request's terms only. With min_amount_out_e18
+    /// (CreateSwap), the protection each slice is held to is derived from the
+    /// requested amount and that minimum output, so another amount or minimum
+    /// output can move the slice minimum either way. Quote again after changing
+    /// the amount, the schedule or the protection; never treat the value as
+    /// exact for another request.
+    ///
+    /// Field 6: `min_slice_amount_e18`
+    #[serde(
+        rename = "minSliceAmountE18",
+        alias = "min_slice_amount_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub min_slice_amount_e18: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest min_amount_out_e18
+    /// the route currently accepts, in 18-decimal units of the destination
+    /// asset: what fills the smallest order each market of the route accepts,
+    /// at least one unit. It can move with prices; show it as guidance, not a
+    /// guarantee. The amount can still be outside the market's limits at this
+    /// value (AMOUNT_OUT_OF_RANGE). Unset for other codes and for a TWAP of
+    /// more than one slice.
+    ///
+    /// Field 7: `route_minimum_amount_out_e18`
+    #[serde(
+        rename = "routeMinimumAmountOutE18",
+        alias = "route_minimum_amount_out_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub route_minimum_amount_out_e18: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7678,6 +7860,8 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("min_amount_e18", &self.min_amount_e18)
             .field("max_amount_e18", &self.max_amount_e18)
             .field("max_open_swaps", &self.max_open_swaps)
+            .field("min_slice_amount_e18", &self.min_slice_amount_e18)
+            .field("route_minimum_amount_out_e18", &self.route_minimum_amount_out_e18)
             .finish()
     }
 }
@@ -7735,6 +7919,22 @@ impl ::buffa::Message for ErrorDetail {
             size
                 += 1u32 + ::buffa::types::uint32_encoded_len(self.max_open_swaps) as u32;
         }
+        if self.min_slice_amount_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.min_slice_amount_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.route_minimum_amount_out_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.route_minimum_amount_out_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7764,6 +7964,14 @@ impl ::buffa::Message for ErrorDetail {
         }
         if self.max_open_swaps != 0u32 {
             ::buffa::types::put_uint32_field(5u32, self.max_open_swaps, buf);
+        }
+        if self.min_slice_amount_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.min_slice_amount_e18.write_to(__cache, buf);
+        }
+        if self.route_minimum_amount_out_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.route_minimum_amount_out_e18.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7821,6 +8029,28 @@ impl ::buffa::Message for ErrorDetail {
                 )?;
                 self.max_open_swaps = ::buffa::types::decode_uint32(buf)?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.min_slice_amount_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.route_minimum_amount_out_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7834,6 +8064,8 @@ impl ::buffa::Message for ErrorDetail {
         self.min_amount_e18 = ::buffa::MessageField::none();
         self.max_amount_e18 = ::buffa::MessageField::none();
         self.max_open_swaps = 0u32;
+        self.min_slice_amount_e18 = ::buffa::MessageField::none();
+        self.route_minimum_amount_out_e18 = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -10751,7 +10983,8 @@ pub mod __buffa {
         /// at the Swap's protection price, on one leg of one slice.
         #[derive(Clone, Debug, Default)]
         pub struct SwapOrderView<'a> {
-            /// Spot order ID, once the market accepted the order; 0 before.
+            /// Spot order ID, once the market accepted the order; 0 before, and 0 when
+            /// order_unavailable is true.
             ///
             /// Field 1: `order_id`
             pub order_id: u64,
@@ -10808,6 +11041,12 @@ pub mod __buffa {
             ///
             /// Field 10: `slice`
             pub slice: u32,
+            /// The order's record is no longer available, so the order cannot be
+            /// looked up and order_id is 0. The order's status and amounts above still
+            /// stand.
+            ///
+            /// Field 11: `order_unavailable`
+            pub order_unavailable: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SwapOrderView<'a> {
@@ -10969,6 +11208,13 @@ pub mod __buffa {
                         )?;
                         view.slice = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.order_unavailable = ::buffa::types::decode_bool(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -11023,6 +11269,7 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     slice: self.slice,
+                    order_unavailable: self.order_unavailable,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -11093,6 +11340,9 @@ pub mod __buffa {
                 if self.slice != 0u32 {
                     size += 1u32 + ::buffa::types::uint32_encoded_len(self.slice) as u32;
                 }
+                if self.order_unavailable {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -11154,6 +11404,9 @@ pub mod __buffa {
                 }
                 if self.slice != 0u32 {
                     ::buffa::types::put_uint32_field(10u32, self.slice, buf);
+                }
+                if self.order_unavailable {
+                    ::buffa::types::put_bool_field(11u32, self.order_unavailable, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -11237,6 +11490,9 @@ pub mod __buffa {
                             "slice",
                             &::buffa::json_helpers::ProtoJson(&self.slice),
                         )?;
+                }
+                if self.order_unavailable {
+                    __map.serialize_entry("orderUnavailable", &self.order_unavailable)?;
                 }
                 __map.end()
             }
@@ -11329,7 +11585,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Spot order ID, once the market accepted the order; 0 before.
+            /// Spot order ID, once the market accepted the order; 0 before, and 0 when
+            /// order_unavailable is true.
             ///
             /// Field 1: `order_id`
             #[must_use]
@@ -11421,6 +11678,15 @@ pub mod __buffa {
             #[must_use]
             pub fn slice(&self) -> u32 {
                 self.0.reborrow().slice
+            }
+            /// The order's record is no longer available, so the order cannot be
+            /// looked up and order_id is 0. The order's status and amounts above still
+            /// stand.
+            ///
+            /// Field 11: `order_unavailable`
+            #[must_use]
+            pub fn order_unavailable(&self) -> bool {
+                self.0.reborrow().order_unavailable
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<SwapOrderView<'static>>>
@@ -15816,6 +16082,11 @@ pub mod __buffa {
             /// on the account. An order the exchange first accepts after its window
             /// (only under severe delay) may pay a later scheduled fee; if that takes a
             /// fill below the minimum rate, the Swap fails closed with MINIMUM_NOT_MET.
+            /// It must be at least the route's minimum output: what fills the smallest
+            /// order each market of the route accepts, at least one unit. The minimum
+            /// can move with prices. A smaller value fails with
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, which carries the minimum when it is
+            /// exact (ErrorDetail.route_minimum_amount_out_e18).
             ///
             /// Field 3: `min_amount_out_e18`
             pub min_amount_out_e18: ::buffa::MessageFieldView<
@@ -16250,6 +16521,11 @@ pub mod __buffa {
             /// on the account. An order the exchange first accepts after its window
             /// (only under severe delay) may pay a later scheduled fee; if that takes a
             /// fill below the minimum rate, the Swap fails closed with MINIMUM_NOT_MET.
+            /// It must be at least the route's minimum output: what fills the smallest
+            /// order each market of the route accepts, at least one unit. The minimum
+            /// can move with prices. A smaller value fails with
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, which carries the minimum when it is
+            /// exact (ErrorDetail.route_minimum_amount_out_e18).
             ///
             /// Field 3: `min_amount_out_e18`
             #[must_use]
@@ -19253,6 +19529,52 @@ pub mod __buffa {
             ///
             /// Field 5: `max_open_swaps`
             pub max_open_swaps: u32,
+            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
+            /// amount each slice takes on the route that set min_amount_e18, under this
+            /// request's terms, in 18-decimal units of the source asset. Set only when
+            /// the amount is below min_amount_e18 and that route's slices set that
+            /// minimum: min_amount_e18 is then the slice count times this amount, more
+            /// than a Swap of the whole amount at market needs on that route. Unset for
+            /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
+            /// amount needs at market, or the amount is above max_amount_e18.
+            ///
+            /// The amount divided by this amount, rounded down, is a slice count to try
+            /// in a new quote, not a ceiling. It describes the route that set
+            /// min_amount_e18 only: a Swap without a direct market can route through
+            /// other assets, and another route may accept more slices of the same
+            /// amount. It also applies to schedules of two or more slices only. A
+            /// one-slice TWAP or a market Swap is priced as one order against the
+            /// market's own minimum, not this one: when the division gives fewer than
+            /// two, quote a one-slice TWAP or a market Swap before concluding that a
+            /// larger amount is needed.
+            ///
+            /// The value holds for this request's terms only. With min_amount_out_e18
+            /// (CreateSwap), the protection each slice is held to is derived from the
+            /// requested amount and that minimum output, so another amount or minimum
+            /// output can move the slice minimum either way. Quote again after changing
+            /// the amount, the schedule or the protection; never treat the value as
+            /// exact for another request.
+            ///
+            /// Field 6: `min_slice_amount_e18`
+            pub min_slice_amount_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest min_amount_out_e18
+            /// the route currently accepts, in 18-decimal units of the destination
+            /// asset: what fills the smallest order each market of the route accepts,
+            /// at least one unit. It can move with prices; show it as guidance, not a
+            /// guarantee. The amount can still be outside the market's limits at this
+            /// value (AMOUNT_OUT_OF_RANGE). Unset for other codes and for a TWAP of
+            /// more than one slice.
+            ///
+            /// Field 7: `route_minimum_amount_out_e18`
+            pub route_minimum_amount_out_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -19359,6 +19681,56 @@ pub mod __buffa {
                         )?;
                         view.max_open_swaps = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.min_slice_amount_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.min_slice_amount_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.route_minimum_amount_out_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.route_minimum_amount_out_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -19407,6 +19779,25 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     max_open_swaps: self.max_open_swaps,
+                    min_slice_amount_e18: match self.min_slice_amount_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    route_minimum_amount_out_e18: match self
+                        .route_minimum_amount_out_e18
+                        .as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -19452,6 +19843,24 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.max_open_swaps)
                                 as u32;
                 }
+                if self.min_slice_amount_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.min_slice_amount_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.route_minimum_amount_out_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self
+                        .route_minimum_amount_out_e18
+                        .compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -19490,6 +19899,22 @@ pub mod __buffa {
                 }
                 if self.max_open_swaps != 0u32 {
                     ::buffa::types::put_uint32_field(5u32, self.max_open_swaps, buf);
+                }
+                if self.min_slice_amount_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.min_slice_amount_e18.write_to(__cache, buf);
+                }
+                if self.route_minimum_amount_out_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.route_minimum_amount_out_e18.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -19544,6 +19969,22 @@ pub mod __buffa {
                             "maxOpenSwaps",
                             &::buffa::json_helpers::ProtoJson(&self.max_open_swaps),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .min_slice_amount_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("minSliceAmountE18", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .route_minimum_amount_out_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("routeMinimumAmountOutE18", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -19690,6 +20131,62 @@ pub mod __buffa {
             #[must_use]
             pub fn max_open_swaps(&self) -> u32 {
                 self.0.reborrow().max_open_swaps
+            }
+            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
+            /// amount each slice takes on the route that set min_amount_e18, under this
+            /// request's terms, in 18-decimal units of the source asset. Set only when
+            /// the amount is below min_amount_e18 and that route's slices set that
+            /// minimum: min_amount_e18 is then the slice count times this amount, more
+            /// than a Swap of the whole amount at market needs on that route. Unset for
+            /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
+            /// amount needs at market, or the amount is above max_amount_e18.
+            ///
+            /// The amount divided by this amount, rounded down, is a slice count to try
+            /// in a new quote, not a ceiling. It describes the route that set
+            /// min_amount_e18 only: a Swap without a direct market can route through
+            /// other assets, and another route may accept more slices of the same
+            /// amount. It also applies to schedules of two or more slices only. A
+            /// one-slice TWAP or a market Swap is priced as one order against the
+            /// market's own minimum, not this one: when the division gives fewer than
+            /// two, quote a one-slice TWAP or a market Swap before concluding that a
+            /// larger amount is needed.
+            ///
+            /// The value holds for this request's terms only. With min_amount_out_e18
+            /// (CreateSwap), the protection each slice is held to is derived from the
+            /// requested amount and that minimum output, so another amount or minimum
+            /// output can move the slice minimum either way. Quote again after changing
+            /// the amount, the schedule or the protection; never treat the value as
+            /// exact for another request.
+            ///
+            /// Field 6: `min_slice_amount_e18`
+            #[must_use]
+            pub fn min_slice_amount_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().min_slice_amount_e18
+            }
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest min_amount_out_e18
+            /// the route currently accepts, in 18-decimal units of the destination
+            /// asset: what fills the smallest order each market of the route accepts,
+            /// at least one unit. It can move with prices; show it as guidance, not a
+            /// guarantee. The amount can still be outside the market's limits at this
+            /// value (AMOUNT_OUT_OF_RANGE). Unset for other codes and for a TWAP of
+            /// more than one slice.
+            ///
+            /// Field 7: `route_minimum_amount_out_e18`
+            #[must_use]
+            pub fn route_minimum_amount_out_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().route_minimum_amount_out_e18
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
