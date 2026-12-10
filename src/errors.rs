@@ -1050,6 +1050,8 @@ fn timestamp_metadata(at: &buffa_types::google::protobuf::Timestamp) -> Option<S
 }
 /// [`Error::Api`] metadata key holding [`Error::withdraw_field_path`].
 const WITHDRAW_FIELD_PATH_METADATA: &str = "withdraw_field_path";
+/// [`Error::Api`] metadata key holding [`Error::market_data_reason`].
+const MARKET_DATA_REASON_METADATA: &str = "market_data_reason";
 /// [`Error::Api`] metadata key holding [`Error::withdraw_min_floor_e18`].
 const WITHDRAW_MIN_FLOOR_METADATA: &str = "withdraw_min_floor_e18";
 /// [`Error::Api`] metadata key holding [`Error::withdraw_payable_from`], as
@@ -2495,6 +2497,16 @@ impl Error {
         }
     }
 
+    /// Why a market data request the caller can correct was refused (a bad
+    /// page token, an unknown symbol, a timeframe a series lacks), from its
+    /// `marketdata.v1.ErrorDetail`: for display, never to branch on, since
+    /// its wording can change. Branch on the stable code in the message (for
+    /// example `PAGE_TOKEN_INVALID`). `None` for every other error, and over
+    /// REST, whose problem `detail` carries the same text.
+    pub fn market_data_reason(&self) -> Option<&str> {
+        self.api_metadata(MARKET_DATA_REASON_METADATA)
+    }
+
     /// The request field a withdraw-service refusal is about, from
     /// `chain.withdraw.v1.ErrorDetail.field_path`, such as
     /// `destinations[0].min_amount_e18`; `None` when it names none.
@@ -3010,6 +3022,19 @@ fn decode_request_error_detail(detail: &ErrorDetail) -> Option<RequestErrorDetai
     RequestErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+/// The non-empty reason of a `marketdata.v1.ErrorDetail`.
+fn decode_market_data_reason(detail: &ErrorDetail) -> Option<String> {
+    const NAME: &str = "marketdata.v1.ErrorDetail";
+    let url = detail.type_url.as_str();
+    if url != NAME && url.strip_prefix("type.googleapis.com/") != Some(NAME) {
+        return None;
+    }
+    crate::proto::marketdata::v1::ErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?)
+        .ok()
+        .map(|detail| detail.reason)
+        .filter(|reason| !reason.is_empty())
+}
+
 fn decode_rate_limit_detail(detail: &ErrorDetail) -> Option<ProtoRateLimitDetail> {
     if !detail
         .type_url
@@ -3294,7 +3319,13 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .as_str()
                 .map(str::to_owned)
         });
+    let market_data_reason = err.details.iter().find_map(decode_market_data_reason);
     let mut mapped = map_connect_error_inner(err, retry_after);
+    if let Error::Api { metadata, .. } = &mut mapped
+        && let Some(reason) = market_data_reason
+    {
+        metadata.push((MARKET_DATA_REASON_METADATA.to_owned(), reason));
+    }
     if let Error::TimestampSkew { window, .. } = &mut mapped
         && window.is_none()
     {
@@ -4777,6 +4808,41 @@ mod tests {
         let listed: std::collections::BTreeSet<&str> =
             UNAVAILABLE_STATUS_NAMES.into_iter().collect();
         assert_eq!(listed, contract);
+    }
+
+    /// Each code the market data service attaches a
+    /// `marketdata.v1.ErrorDetail` to keeps its reading; the detail's reason
+    /// is exposed, and an error without it, or with an empty one, has none.
+    #[test]
+    fn market_data_refusal_exposes_its_reason() {
+        let with = |code: ErrorCode, stable: &str, reason: &str| {
+            let detail = crate::proto::marketdata::v1::ErrorDetail {
+                reason: reason.into(),
+                ..Default::default()
+            };
+            map_connect_error(ConnectError::new(code, stable).with_detail(
+                ErrorDetail::from_message("marketdata.v1.ErrorDetail", &detail),
+            ))
+        };
+        for (code, stable) in [
+            (ErrorCode::InvalidArgument, "PAGE_TOKEN_INVALID"),
+            (ErrorCode::InvalidArgument, "INVALID_ARGUMENT"),
+            (ErrorCode::InvalidArgument, "BAD_REQUEST"),
+            (ErrorCode::NotFound, "UNKNOWN_SYMBOL"),
+            (ErrorCode::NotFound, "NOT_FOUND"),
+        ] {
+            let err = with(code, stable, "bad page_token");
+            assert_eq!(err.market_data_reason(), Some("bad page_token"), "{stable}");
+            let plain = map_connect_error(ConnectError::new(code, stable));
+            assert_eq!(err.to_string(), plain.to_string(), "{stable}");
+            assert_eq!(err.auth_error_code(), plain.auth_error_code(), "{stable}");
+            assert_eq!(plain.market_data_reason(), None, "{stable}");
+            assert_eq!(
+                with(code, stable, "").market_data_reason(),
+                None,
+                "{stable}"
+            );
+        }
     }
 
     #[test]

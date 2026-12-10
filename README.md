@@ -3069,6 +3069,14 @@ returns the limit it names (`None` on REST, which names none). Only that typed d
 message says. A typed refusal that names no limit breaks the contract and is an
 `Error::ResponseContract`.
 
+A market data request the caller can correct (candles, trades and the other `client.market_data`
+reads) is refused with its stable code in the error's message: `BAD_REQUEST`, `INVALID_ARGUMENT`,
+`UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on that.
+`Error::market_data_reason()` returns the server's text for it, from its
+`marketdata.v1.ErrorDetail`, for display: for example `bad page_token` against `page_token does
+not match request`; either way, request the first page again. Its wording can change. It is
+`None` on any other error, and over REST, whose problem `detail` carries the same text.
+
 Preview and batch rejections expose the same
 payload on `OrderErrorDetail.rate_limit` / batch item `rate_limit`. That error payload is
 distinct from `client.rate_limits` (`ratelimit.v1.RateLimitService`), which returns the

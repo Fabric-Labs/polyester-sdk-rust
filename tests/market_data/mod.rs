@@ -1076,3 +1076,62 @@ async fn index_price_candles_refuse_misaligned_columns() {
         "{err}"
     );
 }
+
+const TRADES: &str = "/marketdata.v1.MarketDataService/GetTrades";
+
+/// A market data refusal the caller can correct carries a
+/// `marketdata.v1.ErrorDetail`: over the wire, its reason reaches the error,
+/// for display, while the error reads as it did (the stable code in its
+/// message, its ConnectRPC code as its code).
+#[tokio::test]
+async fn a_market_data_refusal_exposes_its_reason() {
+    use base64::Engine as _;
+    const REASON: &str = "page_token does not match request";
+    let detail = polyester::proto::marketdata::v1::ErrorDetail {
+        reason: REASON.into(),
+        ..Default::default()
+    };
+    let body = serde_json::json!({
+        "code": "invalid_argument",
+        "message": "PAGE_TOKEN_INVALID",
+        "details": [{
+            "type": "marketdata.v1.ErrorDetail",
+            "value": base64::engine::general_purpose::STANDARD_NO_PAD.encode(detail.encode_to_vec()),
+        }],
+    })
+    .to_string();
+    let http = MockHttpServer::spawn(move |request| match request.path.as_str() {
+        SPOT_CONFIG => connect_proto_ok(&spot_config()),
+        ZIPPER_CONFIG => connect_proto_ok(&zipper_config()),
+        TRADES => HttpScript::Raw {
+            status: 400,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.clone().into_bytes(),
+        },
+        _ => HttpScript::NotFound,
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        hydrate_catalogs: true,
+        timeout: Duration::from_secs(2),
+        ..Default::default()
+    })
+    .unwrap();
+    client.wait_for_catalogs().await.unwrap();
+    let err = client
+        .market_data
+        .get_trades_with(polyester::models::GetTradesOpts {
+            symbol: Some("BTC-USDT".into()),
+            page_token: Some("stale".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.market_data_reason(), Some(REASON), "{err:?}");
+    assert!(err.to_string().contains("PAGE_TOKEN_INVALID"), "{err}");
+    assert!(
+        !err.is_retryable() && !err.mutation_outcome_unknown(),
+        "{err:?}"
+    );
+}
