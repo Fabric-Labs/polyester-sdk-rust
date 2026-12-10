@@ -2019,8 +2019,11 @@ levels were all canceled before any filled ends `canceled` with
 `TriggerEvent.event_type` is `fired`, `canceled`, `updated`, `failed`,
 `activated` (a trailing stop started tracking), `armed` (an attached
 take-profit, stop-loss or trailing stop started protecting its parent's filled
-quantity, once) or `fire_refused`. A ladder has no event types of its own: read
-its status, `completed`, `canceled` or `failed`. A completed ladder may not
+quantity, once), `fire_refused` or `exit_modified` (the order a take-profit,
+stop-loss or trailing stop leg placed was amended or replaced and still works:
+`child_order_id` names the order working right after the change, and the leg
+keeps its status). A ladder has no event types of its own: read its status,
+`completed`, `canceled` or `failed`. A completed ladder may not
 have filled: read its executed quantity and levels.
 
 A trigger change that names a listed pair other than the trigger's own is
