@@ -41,11 +41,11 @@ use crate::proto::orders::v1::{
     FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetModifyOrderResultRequest,
     GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
     LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
-    PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
-    RiskPolicy, Side, StaticPeg, StopLossPolicy, TrailingStopPolicy, TriggerPriceSource,
-    batch_replace_order_item, cancel_order_request, get_order_request, get_user_trades_request,
-    market_ioc, modify_order_request, order_intent, risk_execution, risk_policy,
-    trailing_stop_policy,
+    OrderStatus, PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution,
+    RiskLimitGtc, RiskPolicy, Side, StaticPeg, StopLossPolicy, TrailingStopPolicy,
+    TriggerPriceSource, batch_replace_order_item, cancel_order_request, get_order_request,
+    get_user_trades_request, market_ioc, modify_order_request, order_intent, risk_execution,
+    risk_policy, trailing_stop_policy,
 };
 use crate::types::{
     Price, Quantity, resolve_price_ticks, resolve_qty_scaled, resolve_quote_qty_scaled,
@@ -113,7 +113,9 @@ fn validate_market_slippage_bps(value: i32, max: i32) -> Result<()> {
 /// The contract's ordered time range (`orders_history_bin.ordered_time_range`,
 /// `user_trades_bin.ordered_time_range`): when both bounds are set, the start
 /// must not be after the end, except an explicit end of 0, which the server
-/// answers with an empty page.
+/// answers with an empty page. Then the window of at most 31 days: bounds
+/// further apart are refused with `ERROR_CODE_TIME_RANGE_TOO_LONG` naming
+/// `start_ts_ns`, as the order read answers it.
 fn validate_time_range(
     method: &str,
     start_ts_ns: Option<u64>,
@@ -126,6 +128,27 @@ fn validate_time_range(
         return Err(Error::validation(format!(
             "{method} start_ts_ns ({start}) must be <= end_ts_ns ({end}) when both are set"
         )));
+    }
+    use super::limits::{HISTORY_RANGE_MAX_SECS, TIME_RANGE_TOO_LONG, range_too_long};
+    // A bound past `i64::MAX` nanoseconds the API refuses first, with its own
+    // code, before it resolves the range.
+    let past_largest = |bound: Option<u64>| bound.is_some_and(|ns| ns > i64::MAX as u64);
+    if !past_largest(start_ts_ns)
+        && !past_largest(end_ts_ns)
+        && range_too_long(
+            start_ts_ns,
+            end_ts_ns,
+            HISTORY_RANGE_MAX_SECS * 1_000_000_000,
+        )
+    {
+        let detail = "start_ts_ns is more than 31 days before end_ts_ns";
+        return Err(crate::services::violation_text::refusal(
+            TIME_RANGE_TOO_LONG,
+            "start_ts_ns",
+            "TIME_RANGE_TOO_LONG",
+            format!("{method} {detail}; ask for at most 31 days per call"),
+            detail,
+        ));
     }
     Ok(())
 }
@@ -470,6 +493,49 @@ fn batch_replace_status_of(
     Ok(status)
 }
 
+/// The most markets one order read filters by.
+const MAX_READ_MARKETS: usize = 100;
+
+/// An order read's distinct markets, in the order first given.
+#[derive(Default)]
+struct ReadMarkets {
+    ids: Vec<u32>,
+    seen: std::collections::HashSet<u32>,
+}
+
+impl ReadMarkets {
+    /// Adds one market, dropping a repeat; a market of 0, or a 101st
+    /// distinct one, is refused.
+    fn add(&mut self, id: u32, label: &str) -> Result<()> {
+        if id == 0 {
+            return Err(Error::validation(format!(
+                "{label} symbol_ids must be positive"
+            )));
+        }
+        if self.seen.contains(&id) {
+            return Ok(());
+        }
+        if self.ids.len() == MAX_READ_MARKETS {
+            return Err(Error::validation(format!(
+                "{label} accepts at most {MAX_READ_MARKETS} markets"
+            )));
+        }
+        self.seen.insert(id);
+        self.ids.push(id);
+        Ok(())
+    }
+}
+
+/// An order or fill read's side filter: `"buy"` or `"sell"` in any case;
+/// `None` is no filter. Another value is refused with
+/// `ERROR_CODE_INVALID_SIDE`.
+fn side_filter(side: Option<&str>) -> Result<buffa::EnumValue<Side>> {
+    Ok(match side {
+        None => Side::SideUnspecified.into(),
+        Some(side) => OrdersService::parse_side(side)?.into(),
+    })
+}
+
 #[derive(Clone)]
 pub struct OrdersService {
     ctx: ServiceContext,
@@ -527,6 +593,10 @@ impl OrdersService {
             .transpose()?;
         let limit = check_optional_limit("list_open_orders", opts.limit, ORDER_READ_LIMIT_MAX)?;
         let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let side = side_filter(opts.side.as_deref())?;
+        let symbol_id = self
+            .read_markets(&opts.symbols, &opts.symbol_ids, "orders.list_open")
+            .await?;
         let req = GetOpenOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             page_token: opts.page_token.unwrap_or_default(),
@@ -535,6 +605,8 @@ impl OrdersService {
             include_attached_risk_state: Some(opts.include_attached_risk_state),
             trigger_id,
             lineage_id,
+            side,
+            symbol_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -570,6 +642,33 @@ impl OrdersService {
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
         let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let side = side_filter(opts.side.as_deref())?;
+        let status = match opts
+            .status
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None => OrderStatus::OrderStatusUnspecified,
+            Some("filled") => OrderStatus::Filled,
+            Some("canceled") => OrderStatus::Canceled,
+            Some("rejected") => OrderStatus::Rejected,
+            Some(_) => {
+                return Err(Error::validation(
+                    "status must be filled, canceled or rejected",
+                ));
+            }
+        };
+        if (opts.symbol.is_some() || opts.symbol_id.is_some())
+            && !(opts.symbols.is_empty() && opts.symbol_ids.is_empty())
+        {
+            return Err(Error::validation(
+                "orders.list_history accepts symbol or symbol_id, or symbols or symbol_ids, not both",
+            ));
+        }
+        let mut symbol_ids = self
+            .read_markets(&opts.symbols, &opts.symbol_ids, "orders.list_history")
+            .await?;
         // A market name is resolved, or checked against the ID given with it,
         // through the catalog.
         if opts
@@ -579,7 +678,6 @@ impl OrdersService {
         {
             self.ctx.wait_for_catalogs().await?;
         }
-        let mut symbol_ids = Vec::new();
         if let Some(sid) = opts.symbol_id {
             if sid == 0 {
                 return Err(Error::validation(
@@ -620,6 +718,8 @@ impl OrdersService {
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
             lineage_id,
+            side,
+            status: status.into(),
             ..Default::default()
         };
         let client = self.read_client();
@@ -634,6 +734,41 @@ impl OrdersService {
         let list = orders_list_from_history(&resp)?;
         self.ctx.settle_catalogs().await;
         Ok(scale_orders(&self.ctx, list))
+    }
+
+    /// An order read's markets, by name or by ID (not both), each read once:
+    /// repeats are dropped, and reading stops at a blank name, a name the
+    /// catalog does not list, a market of 0 or the 101st distinct market.
+    /// The catalog is awaited at the first name: an empty list sends no
+    /// filter and waits for nothing.
+    async fn read_markets(
+        &self,
+        symbols: &[String],
+        symbol_ids: &[u32],
+        label: &str,
+    ) -> Result<Vec<u32>> {
+        if !symbols.is_empty() && !symbol_ids.is_empty() {
+            return Err(Error::validation(format!(
+                "{label} accepts symbols or symbol_ids, not both"
+            )));
+        }
+        let mut markets = ReadMarkets::default();
+        for id in symbol_ids {
+            markets.add(*id, label)?;
+        }
+        for (index, name) in symbols.iter().enumerate() {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(Error::validation(format!(
+                    "{label} symbols[{index}] must not be blank; leave symbols out to match every market"
+                )));
+            }
+            if index == 0 {
+                self.ctx.wait_for_catalogs().await?;
+            }
+            markets.add(self.ctx.catalogs.require_order_symbol_id(name)?, label)?;
+        }
+        Ok(markets.ids)
     }
 
     pub async fn get(
@@ -3412,6 +3547,8 @@ impl TradesService {
                 "trades.list through_generation must be a positive integer",
             ));
         }
+        // Checked before the catalog wait, so a failed load never hides it.
+        let side = side_filter(opts.side.as_deref())?;
         if opts.symbol_id.is_none()
             && opts
                 .symbol
@@ -3452,6 +3589,7 @@ impl TradesService {
             execution_scope,
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
+            side,
             ..Default::default()
         };
         let client = OrdersReadServiceClient::new(
@@ -3805,6 +3943,25 @@ fn lineage_filter(lineage_id: Option<&str>) -> Result<Option<u64>> {
 
 #[cfg(test)]
 mod tests {
+    /// Markets are added one at a time and refused at the 101st distinct
+    /// one, however many more there are; repeats are not counted.
+    #[test]
+    fn read_markets_stop_at_the_101st_distinct_market() {
+        let mut markets = super::ReadMarkets::default();
+        let mut read = 0;
+        let err = (1u32..)
+            .inspect(|_| read += 1)
+            .flat_map(|id| [id, id])
+            .try_for_each(|id| markets.add(id, "orders.list_history"))
+            .unwrap_err();
+        assert_eq!(read, 101);
+        assert_eq!(markets.ids.len(), 100);
+        assert!(
+            err.to_string().contains("accepts at most 100 markets"),
+            "{err}"
+        );
+    }
+
     use super::*;
     use crate::codecs::scalars::format_id;
     use crate::models::Order;

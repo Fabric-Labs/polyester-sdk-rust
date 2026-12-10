@@ -30,7 +30,7 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
 | Address book (list/view/subscribe/create/update) | Yes |
-| Policies (realtime subscribe) | Yes |
+| Policies (list/get/subscribe) | Yes |
 | Guard signer | Yes |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
@@ -1290,10 +1290,48 @@ and `after_match_id`. When `after_match_id` is set, a resolved non-zero
 `symbol_id` is required (display `symbol` or numeric id).
 
 `ListOrderHistoryOpts` and `ListUserTradesOpts` take an inclusive time window,
-`start_ts_ns` and `end_ts_ns` (Unix nanoseconds), sent only when set, so a
-restart can read the last hour rather than the whole history; an explicit
-`end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
-`Error::Validation` before sending.
+`start_ts_ns` and `end_ts_ns` (Unix nanoseconds), sent only when set. One call
+reads at most 31 days: without a start it reads only the 7 days before the end
+(the server's clock without an end), so a catch-up after more than 7 days must
+pass a start, and older history is read by stepping 31-day windows back. Bounds
+further apart than 31 days are refused before sending with
+`ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns: Some(0)` returns an
+empty page, and a start after any other end is `Error::Validation` before
+sending. `balances.list_transfers` and `transfers.list` read their
+`ts_min_us` / `ts_max_us` the same way.
+
+They also filter by side and market: `side` (`"buy"` or `"sell"`) on
+`ListOpenOrdersOpts`, `ListOrderHistoryOpts` and `ListUserTradesOpts`,
+`symbols` or `symbol_ids` (several markets, at most 100) on the two order
+reads, and `status` (`"filled"`, `"canceled"` or `"rejected"`) on the history.
+A page token is bound to its filters, so pass the same ones with each
+`next_page_token`. Another side (`ERROR_CODE_INVALID_SIDE`) or status, a blank
+or unknown market name, a market of 0, a 101st market, or the history's single
+`symbol` or `symbol_id` together with a list is refused before sending. An
+empty list sends no filter.
+
+```rust,no_run
+use polyester::models::ListOrderHistoryOpts;
+use polyester::{Client, Result};
+
+async fn sold_and_filled(client: &Client) -> Result<()> {
+    let opts = ListOrderHistoryOpts {
+        side: Some("sell".into()),
+        status: Some("filled".into()),
+        symbols: vec!["BTC-USDT".into(), "ETH-USDT".into()],
+        ..Default::default()
+    };
+    let mut page = client.orders.list_history_with(opts.clone()).await?;
+    while !page.next_page_token.is_empty() {
+        let next = Some(page.next_page_token.clone());
+        page = client
+            .orders
+            .list_history_with(ListOrderHistoryOpts { page_token: next, ..opts.clone() })
+            .await?;
+    }
+    Ok(())
+}
+```
 
 To read every generation of one logical order (an order and the orders that
 replaced it), set `lineage_id` to its lineage ID: `ListOpenOrdersOpts` lists
@@ -3031,6 +3069,14 @@ returns the limit it names (`None` on REST, which names none). Only that typed d
 message says. A typed refusal that names no limit breaks the contract and is an
 `Error::ResponseContract`.
 
+A market data request the caller can correct (candles, trades and the other `client.market_data`
+reads) is refused with its stable code in the error's message: `BAD_REQUEST`, `INVALID_ARGUMENT`,
+`UNKNOWN_SYMBOL`, `NOT_FOUND` or `PAGE_TOKEN_INVALID`. Branch on that.
+`Error::market_data_reason()` returns the server's text for it, from its
+`marketdata.v1.ErrorDetail`, for display: for example `bad page_token` against `page_token does
+not match request`; either way, request the first page again. Its wording can change. It is
+`None` on any other error, and over REST, whose problem `detail` carries the same text.
+
 Preview and batch rejections expose the same
 payload on `OrderErrorDetail.rate_limit` / batch item `rate_limit`. That error payload is
 distinct from `client.rate_limits` (`ratelimit.v1.RateLimitService`), which returns the
@@ -4007,6 +4053,36 @@ book.set_on_error(|error| eprintln!("managed order book failed: {error}"));
 if let Some(snapshot) = book.updates().recv().await {
     println!("{} {}", snapshot.book_seq, snapshot.bids.len());
 }
+# Ok(())
+# }
+```
+
+To load the policies at start-up, or again after a gap in a policy stream,
+read them, with an API key or a session: `policies.list_subaccount_policies`
+and `get_subaccount_policy` (`READ_SUBACCOUNT_POLICIES`) take a
+`SubAccountScope` as the other account reads do (without a sub-account, the
+policies the main account owns; with one, a member reads the policy attached
+to that sub-account), and `policies.list_api_policies` and `get_api_policy`
+(`READ_API_POLICIES`) take an optional API key ID (`ak_...`) for delegated
+administration, sent as given. The lists are not paged, and each spot market
+is named from the client's catalog. A get refuses a policy ID that is no
+public ID with `Error::Validation` before sending, and a reply naming another
+policy is an `Error::ResponseContract`. A key without the permission gets
+`Error::Api` with `AUTH_API_KEY_ACCESS_DENIED`.
+
+```rust,no_run
+# async fn _policies(client: polyester::Client) -> polyester::Result<()> {
+use polyester::models::SubAccountScope;
+
+let policies = client
+    .policies
+    .list_subaccount_policies(SubAccountScope::Default)
+    .await?;
+for policy in &policies.policies {
+    println!("{} {} r{}", policy.policy_id, policy.name, policy.revision);
+}
+let api = client.policies.list_api_policies(None).await?;
+println!("{} API-key policies", api.policies.len());
 # Ok(())
 # }
 ```

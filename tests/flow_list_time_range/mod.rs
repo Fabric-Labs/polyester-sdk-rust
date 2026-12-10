@@ -96,7 +96,8 @@ async fn flow_lists_send_a_range_of_at_most_31_days_as_given() {
 }
 
 /// A start and an end more than 31 days apart, by a millisecond or more, are
-/// refused with `Error::Validation` before anything is sent.
+/// refused with the contract's `ERROR_CODE_TIME_RANGE_TOO_LONG` before
+/// anything is sent.
 #[tokio::test]
 async fn flow_lists_refuse_a_range_over_31_days_before_sending() {
     let (_server, client, seen) = flows_server().await;
@@ -110,7 +111,10 @@ async fn flow_lists_refuse_a_range_over_31_days_before_sending() {
             })
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+        assert!(
+            matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_TIME_RANGE_TOO_LONG"),
+            "{err:?}"
+        );
         assert!(
             err.to_string()
                 .contains("lifecycle.list_flows start_ms is more than 31 days before end_ms"),
@@ -125,7 +129,10 @@ async fn flow_lists_refuse_a_range_over_31_days_before_sending() {
             })
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Validation(_)), "{err:?}");
+        assert!(
+            matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_TIME_RANGE_TOO_LONG"),
+            "{err:?}"
+        );
         assert!(
             err.to_string()
                 .contains("list_account_flows start_ms is more than 31 days before end_ms"),

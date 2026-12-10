@@ -1050,6 +1050,8 @@ fn timestamp_metadata(at: &buffa_types::google::protobuf::Timestamp) -> Option<S
 }
 /// [`Error::Api`] metadata key holding [`Error::withdraw_field_path`].
 const WITHDRAW_FIELD_PATH_METADATA: &str = "withdraw_field_path";
+/// [`Error::Api`] metadata key holding [`Error::market_data_reason`].
+const MARKET_DATA_REASON_METADATA: &str = "market_data_reason";
 /// [`Error::Api`] metadata key holding [`Error::withdraw_min_floor_e18`].
 const WITHDRAW_MIN_FLOOR_METADATA: &str = "withdraw_min_floor_e18";
 /// [`Error::Api`] metadata key holding [`Error::withdraw_payable_from`], as
@@ -1226,7 +1228,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 27] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "BATCH_OUTCOME_UNAVAILABLE",
@@ -1239,6 +1241,8 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
     "ORDER_PLACEMENT_PENDING",
     "PAIR_BACKLOGGED",
     "POLICY_UNAVAILABLE",
+    "PRICE_BAND_STALE",
+    "PRICE_BAND_UNKNOWN",
     "QUICKSWAP_ACCOUNT_OWNER_UNKNOWN",
     "QUICKSWAP_BROKER_ACCOUNT_UNAVAILABLE",
     "QUICKSWAP_BROKER_FEE_TERMS_UNAVAILABLE",
@@ -1253,6 +1257,11 @@ const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
     "UPSTREAM_ERROR",
     "WALLET_RESOLUTION_UNAVAILABLE",
 ];
+
+/// The price band read's codes, answered over REST only (no ConnectRPC
+/// detail carries them), whose contract status is `unavailable`: a refusal
+/// to retry later.
+const MARKETDATA_REST_UNAVAILABLE: [&str; 2] = ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"];
 
 /// The services whose codes of [`UNAVAILABLE_STATUS_NAMES`] read as a
 /// refusal to retry later when answered as `unavailable`.
@@ -1302,6 +1311,14 @@ pub(crate) fn generic_outcome_unknown_code(detail: &ErrorDetail) -> Option<Strin
 /// (`/orders.v1.OrdersService/CreateOrder`), when it is one whose codes this
 /// SDK reads; the triggers service answers with the orders codes.
 pub(crate) fn path_package(path: &str) -> Option<&'static str> {
+    // The price band read's REST route, `/v1/spot/markets/{symbol}/price-band`,
+    // answers market data's REST-only codes.
+    let parts: Vec<&str> = path.trim_end_matches('/').rsplit('/').take(5).collect();
+    if let ["price-band", symbol, "markets", "spot", "v1"] = parts[..]
+        && !symbol.is_empty()
+    {
+        return Some("marketdata.v1");
+    }
     let service = path.trim_end_matches('/').rsplit('/').nth(1)?;
     let (package, _) = service.rsplit_once('.')?;
     [
@@ -1316,6 +1333,7 @@ pub(crate) fn path_package(path: &str) -> Option<&'static str> {
         "strategies.v1",
         "notifications.v1",
         "marketoverview.v1",
+        "marketdata.v1",
         "auth.v1",
     ]
     .into_iter()
@@ -1349,6 +1367,9 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         "strategies.v1" => named::<StrategiesErrorCode>(code),
         "notifications.v1" => named::<NotificationErrorCode>(code),
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
+        "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
+            .contains(&code)
+            .then(|| code.to_owned()),
         "auth.v1" => named::<AuthErrorCode>(code)
             .or_else(|| named::<crate::proto::auth::v1::ProfileErrorCode>(code))
             .map(|_| code.to_owned()),
@@ -1383,7 +1404,8 @@ pub(crate) fn rest_generic_code(path: &str, code: &str) -> bool {
 /// request `path` calls, is a refusal to retry later.
 pub(crate) fn rest_unavailable_refusal(path: &str, code: &str) -> bool {
     path_package(path).is_some_and(|package| {
-        package_defines(package, code) && is_unavailable_refusal(package, code)
+        (package == "marketdata.v1" && MARKETDATA_REST_UNAVAILABLE.contains(&code))
+            || package_defines(package, code) && is_unavailable_refusal(package, code)
     })
 }
 
@@ -1958,7 +1980,9 @@ impl Error {
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
     ///   and the alert service's `SERVICE_UNAVAILABLE` answered with HTTP
-    ///   503; not `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
+    ///   503, and the price band read's `PRICE_BAND_STALE` and
+    ///   `PRICE_BAND_UNKNOWN` (HTTP 503 only); not
+    ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included) and timestamp skew;
     /// - orders `ERROR_CODE_ACCOUNT_REPAIRING` and
     ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and internal transfer
@@ -2471,6 +2495,16 @@ impl Error {
                 .map(|(_, value)| value.as_str()),
             _ => None,
         }
+    }
+
+    /// Why a market data request the caller can correct was refused (a bad
+    /// page token, an unknown symbol, a timeframe a series lacks), from its
+    /// `marketdata.v1.ErrorDetail`: for display, never to branch on, since
+    /// its wording can change. Branch on the stable code in the message (for
+    /// example `PAGE_TOKEN_INVALID`). `None` for every other error, and over
+    /// REST, whose problem `detail` carries the same text.
+    pub fn market_data_reason(&self) -> Option<&str> {
+        self.api_metadata(MARKET_DATA_REASON_METADATA)
     }
 
     /// The request field a withdraw-service refusal is about, from
@@ -2988,6 +3022,19 @@ fn decode_request_error_detail(detail: &ErrorDetail) -> Option<RequestErrorDetai
     RequestErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+/// The non-empty reason of a `marketdata.v1.ErrorDetail`.
+fn decode_market_data_reason(detail: &ErrorDetail) -> Option<String> {
+    const NAME: &str = "marketdata.v1.ErrorDetail";
+    let url = detail.type_url.as_str();
+    if url != NAME && url.strip_prefix("type.googleapis.com/") != Some(NAME) {
+        return None;
+    }
+    crate::proto::marketdata::v1::ErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?)
+        .ok()
+        .map(|detail| detail.reason)
+        .filter(|reason| !reason.is_empty())
+}
+
 fn decode_rate_limit_detail(detail: &ErrorDetail) -> Option<ProtoRateLimitDetail> {
     if !detail
         .type_url
@@ -3272,7 +3319,13 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .as_str()
                 .map(str::to_owned)
         });
+    let market_data_reason = err.details.iter().find_map(decode_market_data_reason);
     let mut mapped = map_connect_error_inner(err, retry_after);
+    if let Error::Api { metadata, .. } = &mut mapped
+        && let Some(reason) = market_data_reason
+    {
+        metadata.push((MARKET_DATA_REASON_METADATA.to_owned(), reason));
+    }
     if let Error::TimestampSkew { window, .. } = &mut mapped
         && window.is_none()
     {
@@ -4735,6 +4788,60 @@ mod tests {
             let err = map_auth(code, "refused");
             assert_eq!(err.auth_error_code(), Some(constant), "{err:?}");
             assert!(!err.is_retryable(), "{err:?}");
+        }
+    }
+
+    /// The codes whose own contract status is `unavailable` are the
+    /// contract's: every code the published code table answers
+    /// `unavailable`, and no other.
+    #[test]
+    fn unavailable_status_names_are_the_contracts() {
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/rest_error_codes.json")).unwrap();
+        let contract: std::collections::BTreeSet<&str> = table["codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["connect"] == "unavailable")
+            .map(|row| row["code"].as_str().unwrap())
+            .collect();
+        let listed: std::collections::BTreeSet<&str> =
+            UNAVAILABLE_STATUS_NAMES.into_iter().collect();
+        assert_eq!(listed, contract);
+    }
+
+    /// Each code the market data service attaches a
+    /// `marketdata.v1.ErrorDetail` to keeps its reading; the detail's reason
+    /// is exposed, and an error without it, or with an empty one, has none.
+    #[test]
+    fn market_data_refusal_exposes_its_reason() {
+        let with = |code: ErrorCode, stable: &str, reason: &str| {
+            let detail = crate::proto::marketdata::v1::ErrorDetail {
+                reason: reason.into(),
+                ..Default::default()
+            };
+            map_connect_error(ConnectError::new(code, stable).with_detail(
+                ErrorDetail::from_message("marketdata.v1.ErrorDetail", &detail),
+            ))
+        };
+        for (code, stable) in [
+            (ErrorCode::InvalidArgument, "PAGE_TOKEN_INVALID"),
+            (ErrorCode::InvalidArgument, "INVALID_ARGUMENT"),
+            (ErrorCode::InvalidArgument, "BAD_REQUEST"),
+            (ErrorCode::NotFound, "UNKNOWN_SYMBOL"),
+            (ErrorCode::NotFound, "NOT_FOUND"),
+        ] {
+            let err = with(code, stable, "bad page_token");
+            assert_eq!(err.market_data_reason(), Some("bad page_token"), "{stable}");
+            let plain = map_connect_error(ConnectError::new(code, stable));
+            assert_eq!(err.to_string(), plain.to_string(), "{stable}");
+            assert_eq!(err.auth_error_code(), plain.auth_error_code(), "{stable}");
+            assert_eq!(plain.market_data_reason(), None, "{stable}");
+            assert_eq!(
+                with(code, stable, "").market_data_reason(),
+                None,
+                "{stable}"
+            );
         }
     }
 

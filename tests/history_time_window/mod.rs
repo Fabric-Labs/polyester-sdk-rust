@@ -1,7 +1,8 @@
 //! The contract's time-window filters on `orders.list_history_with` and
 //! `trades.list_with`, against a local server in binary and JSON: each bound
 //! reaches the request with its presence kept (unset stays unset, an explicit
-//! 0 is sent), and a start after a non-zero end is refused before sending.
+//! 0 is sent), and a start after a non-zero end, or a range of more than 31
+//! days, is refused before sending.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{ListOrderHistoryOpts, ListUserTradesOpts};
@@ -17,12 +18,27 @@ const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 const HISTORY: &str = "/orders.v1.OrdersReadService/GetOrderHistory";
 const TRADES: &str = "/orders.v1.OrdersReadService/GetUserTrades";
 const WIRES: [WireFormat; 2] = [WireFormat::Binary, WireFormat::Json];
+const DAYS_31_NS: u64 = 31 * 24 * 60 * 60 * 1_000_000_000;
 
 /// The bounds a caller passes, as `(start_ts_ns, end_ts_ns)`, each sent as
 /// given.
-const SENT: [(Option<u64>, Option<u64>); 8] = [
+const SENT: [(Option<u64>, Option<u64>); 11] = [
     (None, None),
+    // A bound past the largest the API reads (`i64::MAX` nanoseconds) is the
+    // API's to refuse first, with its own code, before it resolves the range.
+    (
+        Some(9_220_693_636_854_775_807),
+        Some(9_223_372_036_854_775_808),
+    ),
     (Some(1_700_000_000_000_000_000), None),
+    // A start alone is never checked against the local clock: the server
+    // ends its window at its own.
+    (Some(1), None),
+    // Exactly 31 days, both bounds inclusive.
+    (
+        Some(1_700_000_000_000_000_000),
+        Some(1_700_000_000_000_000_000 + DAYS_31_NS),
+    ),
     (None, Some(1_700_000_003_600_000_000)),
     (
         Some(1_700_000_000_000_000_000),
@@ -191,6 +207,65 @@ async fn a_start_after_a_non_zero_end_is_refused_before_sending() {
                 .await
                 .expect_err("unordered trades range");
             assert_range_refusal(&err, "trades.list");
+        }
+        assert_eq!(
+            s.http.requests.load(Ordering::SeqCst),
+            0,
+            "{wire:?}: a refused range must send nothing"
+        );
+    }
+}
+
+fn assert_too_long(err: &Error, method: &str) {
+    match err {
+        Error::Api {
+            code, violations, ..
+        } => {
+            assert_eq!(code, "ERROR_CODE_TIME_RANGE_TOO_LONG", "{method}");
+            assert_eq!(violations.len(), 1, "{method}: {violations:?}");
+            assert_eq!(violations[0].field_path, "start_ts_ns", "{method}");
+            assert_eq!(violations[0].rule_id, "TIME_RANGE_TOO_LONG", "{method}");
+        }
+        other => panic!("{method}: {other:?}"),
+    }
+    assert!(
+        !err.is_retryable() && !err.mutation_outcome_unknown(),
+        "{method}"
+    );
+    assert!(err.to_string().contains(method), "{err}");
+}
+
+/// Both bounds set and more than 31 days apart, by one nanosecond or more:
+/// the contract's `ERROR_CODE_TIME_RANGE_TOO_LONG`, naming `start_ts_ns`, as
+/// the API answers it, before anything is sent.
+#[tokio::test]
+async fn a_range_over_31_days_is_refused_before_sending() {
+    let end = 1_700_000_000_000_000_000;
+    for wire in WIRES {
+        let s = server(wire).await;
+        for start in [end - DAYS_31_NS - 1, 1] {
+            let err = s
+                .client
+                .orders
+                .list_history_with(ListOrderHistoryOpts {
+                    start_ts_ns: Some(start),
+                    end_ts_ns: Some(end),
+                    ..Default::default()
+                })
+                .await
+                .expect_err("history range over 31 days");
+            assert_too_long(&err, "orders.list_history");
+            let err = s
+                .client
+                .trades
+                .list_with(ListUserTradesOpts {
+                    start_ts_ns: Some(start),
+                    end_ts_ns: Some(end),
+                    ..Default::default()
+                })
+                .await
+                .expect_err("trades range over 31 days");
+            assert_too_long(&err, "trades.list");
         }
         assert_eq!(
             s.http.requests.load(Ordering::SeqCst),
