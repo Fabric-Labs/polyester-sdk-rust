@@ -1147,3 +1147,57 @@ fn undecodable_408_reads_as_unknown() {
     let err = read_answer(408, BodyType::ConnectJson, &body, CREATE_ORDER);
     assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
 }
+
+/// A REST create without an order, and a REST batch create without items,
+/// answer 400 `VALIDATION_ERROR` naming the field and rule: they read as
+/// ConnectRPC answers them, and as the SDK's own refusal of an empty batch
+/// names it, `ERROR_CODE_VALIDATION_ERROR` with that one violation.
+#[test]
+fn rest_create_without_an_order_or_items_reads_as_validation() {
+    for (path, field, rule) in [
+        (CREATE_ORDER, "order", "required"),
+        (
+            "/orders.v1.OrdersService/BatchCreateOrders",
+            "items",
+            "min_items",
+        ),
+    ] {
+        let body = serde_json::json!({
+            "code": "VALIDATION_ERROR",
+            "status": 400,
+            "detail": "d",
+            "violations": [{"fieldPath": field, "ruleId": rule, "message": "m"}],
+        })
+        .to_string();
+        let err = map_connect_error(answered(
+            classify_failed_response(
+                StatusCode::BAD_REQUEST,
+                BodyType::Json,
+                body.as_bytes(),
+                path,
+            )
+            .expect("classified"),
+            400,
+        ));
+        match &err {
+            Error::Api {
+                code, violations, ..
+            } => {
+                assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR", "{path}");
+                assert_eq!(
+                    violations
+                        .iter()
+                        .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+                        .collect::<Vec<_>>(),
+                    [(field, rule)],
+                    "{path}"
+                );
+            }
+            other => panic!("{path}: {other:?}"),
+        }
+        assert!(
+            !err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{path}"
+        );
+    }
+}
