@@ -658,8 +658,9 @@ CAPABILITY_DEFS: list[dict[str, Any]] = [
     },
     {
         "id": "policies",
-        "label": "Policies (realtime subscribe)",
+        "label": "Policies (list/get/subscribe)",
         "kind": "policies_subscribe",
+        "any_services": ["auth.v1.PolicyService"],
     },
     {
         "id": "guard_signer",

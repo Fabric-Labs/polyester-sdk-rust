@@ -61,7 +61,7 @@
     },
     {
       "id": "policies",
-      "label": "Policies (realtime subscribe)",
+      "label": "Policies (list/get/subscribe)",
       "supported": true
     },
     {
