@@ -91,6 +91,7 @@ pub(crate) const SESSION_ONLY_PROCEDURES: &[&str] = &[
     "/chain.guard.v1.GuardSignerService/ExportGuardSignerWallet",
     "/chain.guard.v1.GuardSignerService/RotateGuardSignerWallet",
     "/chain.guard.v1.GuardSignerService/SignProtectedAction",
+    "/chain.withdraw.v1.AutoWithdrawService/DeleteAutoWithdrawRule",
     "/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRule",
     "/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRuleEnabled",
     "/chain.withdraw.v1.WithdrawService/CreateWalletTradingToFundingBatch",

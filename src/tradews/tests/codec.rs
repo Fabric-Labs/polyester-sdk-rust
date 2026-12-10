@@ -1518,3 +1518,19 @@ fn integrator_fee_refusals_are_named() {
     }
     assert_eq!(RejectCode::from_raw(329).to_string(), "UNKNOWN(329)");
 }
+
+/// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order
+/// with quantity left and ended there: a trigger's failure reason, a
+/// definite outcome, numbered as the orders error code.
+#[test]
+fn leg_child_limit_is_named() {
+    let reject = RejectCode::from_raw(331);
+    assert_eq!(reject.name().as_deref(), Some("LEG_CHILD_LIMIT"));
+    assert_eq!(reject.to_string(), "LEG_CHILD_LIMIT");
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        crate::proto::orders::v1::ErrorCode::ERROR_CODE_LEG_CHILD_LIMIT as i32,
+        331
+    );
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.2.0");
+}

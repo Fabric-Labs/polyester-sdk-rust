@@ -1659,6 +1659,10 @@ pub enum ErrorCode {
     /// An order that names an integrator can't carry take-profit or stop legs.
     /// Nothing changed.
     ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 328i32,
+    /// One leg of an OCO placed its fourth order and quantity was still left, so
+    /// that leg ended instead of placing another. The other leg keeps protecting
+    /// the rest. Only a trigger's failure reason.
+    ERROR_CODE_LEG_CHILD_LIMIT = 331i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2330,6 +2334,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IntegratorAttachedRiskNotAllowed: Self = Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LegChildLimit: Self = Self::ERROR_CODE_LEG_CHILD_LIMIT;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3020,6 +3027,7 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
                 )
             }
+            331i32 => ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT),
             _ => ::core::option::Option::None,
         }
     }
@@ -3493,6 +3501,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
                 "ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED"
             }
+            Self::ERROR_CODE_LEG_CHILD_LIMIT => "ERROR_CODE_LEG_CHILD_LIMIT",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4278,6 +4287,9 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
                 )
             }
+            "ERROR_CODE_LEG_CHILD_LIMIT" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -4506,6 +4518,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH,
             Self::ERROR_CODE_INTEGRATOR_FEE_INVALID,
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+            Self::ERROR_CODE_LEG_CHILD_LIMIT,
         ]
     }
 }

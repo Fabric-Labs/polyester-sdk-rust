@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: 4f64aaa7f37c07d923c294ff7defc46a77722ccdbed2c3262ff51570cd036f81
+# descriptor-sha256: 4b13d9981d2777076cd58c46354e0802a5937402f01cc6bf52802e04cb00ed8d
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -153,9 +153,11 @@ procedure	access
 /chain.lifecycle.v1.LifecycleReadService/ListAccountFlows	signed
 /chain.lifecycle.v1.LifecycleReadService/ListFlows	public
 /chain.lifecycle.v1.LifecycleReadService/ListFlowsByTx	public
+/chain.withdraw.v1.AutoWithdrawService/DeleteAutoWithdrawRule	session
 /chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRule	signed
+/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRules	signed
 /chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRuns	signed
-/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRun	signed
+/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRuns	signed
 /chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRule	session
 /chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRuleEnabled	session
 /chain.withdraw.v1.WithdrawService/CreateTradingWithdraw	signed

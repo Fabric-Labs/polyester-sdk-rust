@@ -139,8 +139,16 @@ procedure = "/chain.withdraw.v1.AutoWithdrawService/SetAutoWithdrawRuleEnabled"
 reason = "Pausing and resuming an auto-withdraw rule requires an interactive session (resuming also a fresh MFA step-up); API keys are not accepted."
 
 [[allowlist]]
-procedure = "/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRun"
+procedure = "/chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRuns"
 reason = "The auto-withdraw run preview accepts API keys with READ_AUTO_WITHDRAW but is not wrapped in this SDK, like the other auto-withdraw reads."
+
+[[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRules"
+reason = "Auto-withdraw rule reads are not wrapped in the API-key SDK."
+
+[[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/DeleteAutoWithdrawRule"
+reason = "Deleting an auto-withdraw rule requires an interactive session; API keys are not accepted."
 
 [[allowlist]]
 service = "ai.v1.AssistantService"

@@ -12,7 +12,8 @@ use crate::models::{
     ActivityActorKind, ActivityAllowlistAction, ActivityApiKeyDetails, ActivityApiKeyKind,
     ActivityAutoWithdrawDestination, ActivityAutoWithdrawRuleDetails,
     ActivityBridgeDepositsDetails, ActivityBrokerAllowlistDetails, ActivityBrokerRole,
-    ActivityChainConfirmation, ActivityChange, ActivityDestinationDetails, ActivityDetails,
+    ActivityChainConfirmation, ActivityChange, ActivityDepositDestination,
+    ActivityDepositDestinationDetails, ActivityDestinationDetails, ActivityDetails,
     ActivityElevatedAction, ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem,
     ActivityItemId, ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails,
     ActivitySecurityDetails, ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
@@ -622,11 +623,33 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
                 limits_changed: d.limits_changed,
                 pause_asset_id: d.pause_asset_id,
                 pause_reason: d.pause_reason.clone(),
+                rule_id: optional_id(d.rule_id),
+                name: d.name.clone(),
             })
         }
         Kind::BridgeDeposits(d) => ActivityDetails::BridgeDeposits(ActivityBridgeDepositsDetails {
             chain: chain_confirmation(&d.chain),
         }),
+        Kind::DepositDestination(d) => {
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: deposit_destination(&d.previous_destination),
+                destination: deposit_destination(&d.destination),
+                chain: chain_confirmation(&d.chain),
+            })
+        }
+    })
+}
+
+/// A default deposit destination; `None` when unspecified.
+fn deposit_destination(
+    value: &buffa::EnumValue<pb::ActivityDepositDestination>,
+) -> Option<ActivityDepositDestination> {
+    use pb::ActivityDepositDestination as P;
+    Some(match value.as_known() {
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED) => return None,
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_FUNDING) => ActivityDepositDestination::Funding,
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_TRADING) => ActivityDepositDestination::Trading,
+        None => ActivityDepositDestination::Unknown(value.to_i32()),
     })
 }
 
@@ -970,6 +993,11 @@ mod tests {
                 ActivityEventAction::ACTIVITY_ACTION_ENABLED,
                 "bridge_deposits:enabled",
             ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_DEPOSIT_DESTINATION,
+                ActivityEventAction::ACTIVITY_ACTION_UPDATED,
+                "deposit_destination:updated",
+            ),
         ];
         let proto = |kind: ActivityEntityKind, action: ActivityEventAction| ActivityEvent {
             created_at: Timestamp {
@@ -1136,7 +1164,8 @@ mod activity_tests {
         ActivityApiKeyDetails, ActivityApiKeyKind, ActivityAutoWithdrawDestination,
         ActivityAutoWithdrawRuleDetails, ActivityBridgeDepositsDetails,
         ActivityBrokerAllowlistDetails, ActivityBrokerRole, ActivityChainConfirmation,
-        ActivityChange, ActivityDestinationDetails, ActivityDetails, ActivityElevatedAction,
+        ActivityChange, ActivityDepositDestination, ActivityDepositDestinationDetails,
+        ActivityDestinationDetails, ActivityDetails, ActivityElevatedAction,
         ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem, ActivityItemId,
         ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails, ActivitySecurityDetails,
         ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
@@ -2104,6 +2133,8 @@ mod activity_tests {
                 limits_changed: true,
                 pause_asset_id: 0,
                 pause_reason: String::new(),
+                rule_id: None,
+                name: String::new(),
             })
         );
         // A rule that paused itself keeps its version and enabled state, and
@@ -2113,13 +2144,56 @@ mod activity_tests {
                 pb::ActivityAutoWithdrawRuleDetails {
                     pause_asset_id: 2,
                     pause_reason: "destination_not_whitelisted".into(),
+                    rule_id: 41,
+                    name: "weekly sweep".into(),
                     ..Default::default()
                 }
             ))),
             ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
                 pause_asset_id: 2,
                 pause_reason: "destination_not_whitelisted".into(),
+                rule_id: Some(format_uint64_id(41)),
+                name: "weekly sweep".into(),
                 ..Default::default()
+            })
+        );
+    }
+
+    /// A default deposit destination change reads both sides and the
+    /// confirmation; an unrecorded previous side reads as `None`, and a
+    /// destination newer than this SDK as `Unknown` with its number.
+    #[test]
+    fn deposit_destination_details_read_each_side() {
+        use pb::ActivityDepositDestination as P;
+        assert_eq!(
+            details(pb::activity_details::Kind::DepositDestination(Box::new(
+                pb::ActivityDepositDestinationDetails {
+                    previous_destination: P::ACTIVITY_DEPOSIT_DESTINATION_TRADING.into(),
+                    destination: P::ACTIVITY_DEPOSIT_DESTINATION_FUNDING.into(),
+                    chain: chain(TX, 1_796_000_300, 7),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: Some(ActivityDepositDestination::Trading),
+                destination: Some(ActivityDepositDestination::Funding),
+                chain: Some(ActivityChainConfirmation {
+                    transaction_hash: TX.into(),
+                    block_time: Some(stamp(1_796_000_300, 7)),
+                }),
+            })
+        );
+        assert_eq!(
+            details(pb::activity_details::Kind::DepositDestination(Box::new(
+                pb::ActivityDepositDestinationDetails {
+                    destination: buffa::EnumValue::from(9),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: None,
+                destination: Some(ActivityDepositDestination::Unknown(9)),
+                chain: None,
             })
         );
     }

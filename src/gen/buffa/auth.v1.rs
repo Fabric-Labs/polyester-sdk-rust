@@ -19084,6 +19084,9 @@ pub enum ActivityEntityKind {
     /// Crediting of bridge deposits to an account, which the account can pause
     /// and resume.
     ACTIVITY_ENTITY_BRIDGE_DEPOSITS = 14i32,
+    /// Default deposit destination of an account: the account, Funding or
+    /// Trading, that its bridge deposits are credited to.
+    ACTIVITY_ENTITY_DEPOSIT_DESTINATION = 15i32,
 }
 impl ActivityEntityKind {
     ///Idiomatic alias for [`Self::ACTIVITY_ENTITY_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19131,6 +19134,9 @@ impl ActivityEntityKind {
     ///Idiomatic alias for [`Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ActivityEntityBridgeDeposits: Self = Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS;
+    ///Idiomatic alias for [`Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ActivityEntityDepositDestination: Self = Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION;
 }
 impl ::core::default::Default for ActivityEntityKind {
     fn default() -> Self {
@@ -19251,6 +19257,9 @@ impl ::buffa::Enumeration for ActivityEntityKind {
                 ::core::option::Option::Some(Self::ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE)
             }
             14i32 => ::core::option::Option::Some(Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS),
+            15i32 => {
+                ::core::option::Option::Some(Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -19280,6 +19289,9 @@ impl ::buffa::Enumeration for ActivityEntityKind {
                 "ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE"
             }
             Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS => "ACTIVITY_ENTITY_BRIDGE_DEPOSITS",
+            Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION => {
+                "ACTIVITY_ENTITY_DEPOSIT_DESTINATION"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19331,6 +19343,9 @@ impl ::buffa::Enumeration for ActivityEntityKind {
             "ACTIVITY_ENTITY_BRIDGE_DEPOSITS" => {
                 ::core::option::Option::Some(Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS)
             }
+            "ACTIVITY_ENTITY_DEPOSIT_DESTINATION" => {
+                ::core::option::Option::Some(Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -19351,6 +19366,7 @@ impl ::buffa::Enumeration for ActivityEntityKind {
             Self::ACTIVITY_ENTITY_INTERNAL_TRANSFER_WHITELIST,
             Self::ACTIVITY_ENTITY_AUTO_WITHDRAW_RULE,
             Self::ACTIVITY_ENTITY_BRIDGE_DEPOSITS,
+            Self::ACTIVITY_ENTITY_DEPOSIT_DESTINATION,
         ]
     }
 }
@@ -21439,6 +21455,180 @@ impl ::buffa::Enumeration for ActivityAllowlistAction {
             Self::ACTIVITY_ALLOWLIST_UNSPECIFIED,
             Self::ACTIVITY_ALLOWLIST_ADD,
             Self::ACTIVITY_ALLOWLIST_REMOVE,
+        ]
+    }
+}
+/// Account that an account's bridge deposits are credited to.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum ActivityDepositDestination {
+    /// Not known: Polyester had not recorded the account's destination before
+    /// this change, or the destination is neither Funding nor Trading.
+    ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED = 0i32,
+    /// Deposits are credited to the Funding account.
+    ACTIVITY_DEPOSIT_DESTINATION_FUNDING = 1i32,
+    /// Deposits are credited to the Trading account.
+    ACTIVITY_DEPOSIT_DESTINATION_TRADING = 2i32,
+}
+impl ActivityDepositDestination {
+    ///Idiomatic alias for [`Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unspecified: Self = Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Funding: Self = Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING;
+    ///Idiomatic alias for [`Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Trading: Self = Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING;
+}
+impl ::core::default::Default for ActivityDepositDestination {
+    fn default() -> Self {
+        Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for ActivityDepositDestination {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ActivityDepositDestination {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = ActivityDepositDestination;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(ActivityDepositDestination)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<ActivityDepositDestination, E> {
+                <ActivityDepositDestination as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<ActivityDepositDestination, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ActivityDepositDestination as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<ActivityDepositDestination, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ActivityDepositDestination as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<ActivityDepositDestination, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ActivityDepositDestination {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for ActivityDepositDestination {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => {
+                ::core::option::Option::Some(
+                    Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED,
+                )
+            }
+            1i32 => {
+                ::core::option::Option::Some(Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING)
+            }
+            2i32 => {
+                ::core::option::Option::Some(Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED => {
+                "ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED"
+            }
+            Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING => {
+                "ACTIVITY_DEPOSIT_DESTINATION_FUNDING"
+            }
+            Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING => {
+                "ACTIVITY_DEPOSIT_DESTINATION_TRADING"
+            }
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED" => {
+                ::core::option::Option::Some(
+                    Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED,
+                )
+            }
+            "ACTIVITY_DEPOSIT_DESTINATION_FUNDING" => {
+                ::core::option::Option::Some(Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING)
+            }
+            "ACTIVITY_DEPOSIT_DESTINATION_TRADING" => {
+                ::core::option::Option::Some(Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED,
+            Self::ACTIVITY_DEPOSIT_DESTINATION_FUNDING,
+            Self::ACTIVITY_DEPOSIT_DESTINATION_TRADING,
         ]
     }
 }
@@ -35622,14 +35812,15 @@ pub const __ACTIVITY_AUTO_WITHDRAW_DESTINATION_JSON_ANY: ::buffa::type_registry:
     is_wkt: false,
 };
 /// What an auto-withdraw rule event changed. The rule belongs to the event's
-/// item, the account. Each change, pause or resume creates the rule's next
-/// version; GetAutoWithdrawRule returns the current one in full.
+/// item, the account. Each change, pause, resume or deletion creates the
+/// rule's next version; GetAutoWithdrawRule returns the current one in full.
+/// A deletion is action DELETED.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ActivityAutoWithdrawRuleDetails {
-    /// The rule's version: before and after. From 0 on the account's first
-    /// rule. Absent when the rule paused itself: its version does not change.
+    /// The rule's version: before and after. From 0 on the rule's first
+    /// version. Absent when the rule paused itself: its version does not change.
     ///
     /// Field 1: `version`
     #[serde(
@@ -35677,8 +35868,8 @@ pub struct ActivityAutoWithdrawRuleDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub schedule_changed: bool,
-    /// Whether an amount limit, the USD minimum or the payout asset changed.
-    /// The values themselves are not shown.
+    /// Whether an amount limit, the amount a destination keeps, the USD
+    /// minimum or the conversion changed. The values themselves are not shown.
     ///
     /// Field 6: `limits_changed`
     #[serde(
@@ -35709,6 +35900,25 @@ pub struct ActivityAutoWithdrawRuleDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub pause_reason: ::buffa::alloc::string::String,
+    /// Public ID of the rule, as AutoWithdrawRule.rule_id.
+    ///
+    /// Field 9: `rule_id`
+    #[serde(
+        rename = "ruleId",
+        alias = "rule_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub rule_id: u64,
+    /// The rule's label after the event; empty when it has none.
+    ///
+    /// Field 10: `name`
+    #[serde(
+        rename = "name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub name: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -35724,6 +35934,8 @@ impl ::core::fmt::Debug for ActivityAutoWithdrawRuleDetails {
             .field("limits_changed", &self.limits_changed)
             .field("pause_asset_id", &self.pause_asset_id)
             .field("pause_reason", &self.pause_reason)
+            .field("rule_id", &self.rule_id)
+            .field("name", &self.name)
             .finish()
     }
 }
@@ -35797,6 +36009,12 @@ impl ::buffa::Message for ActivityAutoWithdrawRuleDetails {
         if !self.pause_reason.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.pause_reason) as u32;
         }
+        if self.rule_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -35834,6 +36052,12 @@ impl ::buffa::Message for ActivityAutoWithdrawRuleDetails {
         }
         if !self.pause_reason.is_empty() {
             ::buffa::types::put_string_field(8u32, &self.pause_reason, buf);
+        }
+        if self.rule_id != 0u64 {
+            ::buffa::types::put_fixed64_field(9u32, self.rule_id, buf);
+        }
+        if !self.name.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.name, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -35916,6 +36140,20 @@ impl ::buffa::Message for ActivityAutoWithdrawRuleDetails {
                 )?;
                 ::buffa::types::merge_string(&mut self.pause_reason, buf)?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.rule_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.name, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -35932,6 +36170,8 @@ impl ::buffa::Message for ActivityAutoWithdrawRuleDetails {
         self.limits_changed = false;
         self.pause_asset_id = 0u32;
         self.pause_reason.clear();
+        self.rule_id = 0u64;
+        self.name.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -36102,6 +36342,212 @@ pub const __ACTIVITY_BRIDGE_DEPOSITS_DETAILS_JSON_ANY: ::buffa::type_registry::J
     from_json: ::buffa::type_registry::any_from_json::<ActivityBridgeDepositsDetails>,
     is_wkt: false,
 };
+/// What a default deposit destination change recorded. The account is the
+/// event's item. Only the account itself can change its destination; the
+/// event is recorded once the chain confirms the change.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ActivityDepositDestinationDetails {
+    /// Destination before the change. Unspecified when Polyester had not
+    /// recorded the account's destination before.
+    ///
+    /// Field 1: `previous_destination`
+    #[serde(
+        rename = "previousDestination",
+        alias = "previous_destination",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub previous_destination: ::buffa::EnumValue<ActivityDepositDestination>,
+    /// Destination after the change.
+    ///
+    /// Field 2: `destination`
+    #[serde(
+        rename = "destination",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub destination: ::buffa::EnumValue<ActivityDepositDestination>,
+    /// The transaction that confirmed the change.
+    ///
+    /// Field 3: `chain`
+    #[serde(
+        rename = "chain",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub chain: ::buffa::MessageField<ActivityChainConfirmation>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ActivityDepositDestinationDetails {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ActivityDepositDestinationDetails")
+            .field("previous_destination", &self.previous_destination)
+            .field("destination", &self.destination)
+            .field("chain", &self.chain)
+            .finish()
+    }
+}
+impl ActivityDepositDestinationDetails {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivityDepositDestinationDetails";
+}
+::buffa::impl_default_instance!(ActivityDepositDestinationDetails);
+impl ::buffa::MessageName for ActivityDepositDestinationDetails {
+    const PACKAGE: &'static str = "auth.v1";
+    const NAME: &'static str = "ActivityDepositDestinationDetails";
+    const FULL_NAME: &'static str = "auth.v1.ActivityDepositDestinationDetails";
+    const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivityDepositDestinationDetails";
+}
+impl ::buffa::Message for ActivityDepositDestinationDetails {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.previous_destination.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.destination.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.chain.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.chain.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.previous_destination.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        {
+            let val = self.destination.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if self.chain.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.chain.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.previous_destination = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.destination = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.chain.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.previous_destination = ::buffa::EnumValue::from(0);
+        self.destination = ::buffa::EnumValue::from(0);
+        self.chain = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ActivityDepositDestinationDetails {
+    const PROTO_FQN: &'static str = "auth.v1.ActivityDepositDestinationDetails";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ActivityDepositDestinationDetails {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ACTIVITY_DEPOSIT_DESTINATION_DETAILS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/auth.v1.ActivityDepositDestinationDetails",
+    to_json: ::buffa::type_registry::any_to_json::<ActivityDepositDestinationDetails>,
+    from_json: ::buffa::type_registry::any_from_json::<
+        ActivityDepositDestinationDetails,
+    >,
+    is_wkt: false,
+};
 /// What an activity event changed, by the kind of item it affected.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
@@ -36257,6 +36703,14 @@ impl ::buffa::Message for ActivityDetails {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::activity_details::Kind::DepositDestination(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -36378,6 +36832,14 @@ impl ::buffa::Message for ActivityDetails {
                 __buffa::oneof::activity_details::Kind::BridgeDeposits(x) => {
                     ::buffa::types::put_len_delimited_header(
                         14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::activity_details::Kind::DepositDestination(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -36679,6 +37141,28 @@ impl ::buffa::Message for ActivityDetails {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::activity_details::Kind::BridgeDeposits(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::activity_details::Kind::DepositDestination(
+                        ref mut existing,
+                    ),
+                ) = self.kind
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.kind = ::core::option::Option::Some(
+                        __buffa::oneof::activity_details::Kind::DepositDestination(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -37062,6 +37546,32 @@ impl<'de> serde::Deserialize<'de> for ActivityDetails {
                                 }
                                 __oneof_kind = Some(
                                     __buffa::oneof::activity_details::Kind::BridgeDeposits(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "depositDestination" | "deposit_destination" => {
+                            let v: ::core::option::Option<
+                                ActivityDepositDestinationDetails,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            ActivityDepositDestinationDetails,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_kind.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'kind'",
+                                        ),
+                                    );
+                                }
+                                __oneof_kind = Some(
+                                    __buffa::oneof::activity_details::Kind::DepositDestination(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -120295,12 +120805,13 @@ pub mod __buffa {
             }
         }
         /// What an auto-withdraw rule event changed. The rule belongs to the event's
-        /// item, the account. Each change, pause or resume creates the rule's next
-        /// version; GetAutoWithdrawRule returns the current one in full.
+        /// item, the account. Each change, pause, resume or deletion creates the
+        /// rule's next version; GetAutoWithdrawRule returns the current one in full.
+        /// A deletion is action DELETED.
         #[derive(Clone, Debug, Default)]
         pub struct ActivityAutoWithdrawRuleDetailsView<'a> {
-            /// The rule's version: before and after. From 0 on the account's first
-            /// rule. Absent when the rule paused itself: its version does not change.
+            /// The rule's version: before and after. From 0 on the rule's first
+            /// version. Absent when the rule paused itself: its version does not change.
             ///
             /// Field 1: `version`
             pub version: ::buffa::MessageFieldView<
@@ -120332,8 +120843,8 @@ pub mod __buffa {
             ///
             /// Field 5: `schedule_changed`
             pub schedule_changed: bool,
-            /// Whether an amount limit, the USD minimum or the payout asset changed.
-            /// The values themselves are not shown.
+            /// Whether an amount limit, the amount a destination keeps, the USD
+            /// minimum or the conversion changed. The values themselves are not shown.
             ///
             /// Field 6: `limits_changed`
             pub limits_changed: bool,
@@ -120346,6 +120857,14 @@ pub mod __buffa {
             ///
             /// Field 8: `pause_reason`
             pub pause_reason: &'a str,
+            /// Public ID of the rule, as AutoWithdrawRule.rule_id.
+            ///
+            /// Field 9: `rule_id`
+            pub rule_id: u64,
+            /// The rule's label after the event; empty when it has none.
+            ///
+            /// Field 10: `name`
+            pub name: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ActivityAutoWithdrawRuleDetailsView<'a> {
@@ -120457,6 +120976,20 @@ pub mod __buffa {
                         )?;
                         view.pause_reason = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.rule_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -120546,6 +121079,8 @@ pub mod __buffa {
                     limits_changed: self.limits_changed,
                     pause_asset_id: self.pause_asset_id,
                     pause_reason: self.pause_reason.to_string(),
+                    rule_id: self.rule_id,
+                    name: self.name.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -120610,6 +121145,12 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.pause_reason)
                                 as u32;
                 }
+                if self.rule_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.name.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -120664,6 +121205,12 @@ pub mod __buffa {
                 }
                 if !self.pause_reason.is_empty() {
                     ::buffa::types::put_string_field(8u32, &self.pause_reason, buf);
+                }
+                if self.rule_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(9u32, self.rule_id, buf);
+                }
+                if !self.name.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.name, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -120725,6 +121272,16 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.pause_reason) {
                     __map.serialize_entry("pauseReason", self.pause_reason)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.rule_id) {
+                    __map
+                        .serialize_entry(
+                            "ruleId",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+                    __map.serialize_entry("name", self.name)?;
                 }
                 __map.end()
             }
@@ -120826,8 +121383,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The rule's version: before and after. From 0 on the account's first
-            /// rule. Absent when the rule paused itself: its version does not change.
+            /// The rule's version: before and after. From 0 on the rule's first
+            /// version. Absent when the rule paused itself: its version does not change.
             ///
             /// Field 1: `version`
             #[must_use]
@@ -120882,8 +121439,8 @@ pub mod __buffa {
             pub fn schedule_changed(&self) -> bool {
                 self.0.reborrow().schedule_changed
             }
-            /// Whether an amount limit, the USD minimum or the payout asset changed.
-            /// The values themselves are not shown.
+            /// Whether an amount limit, the amount a destination keeps, the USD
+            /// minimum or the conversion changed. The values themselves are not shown.
             ///
             /// Field 6: `limits_changed`
             #[must_use]
@@ -120904,6 +121461,20 @@ pub mod __buffa {
             #[must_use]
             pub fn pause_reason(&self) -> &'_ str {
                 self.0.reborrow().pause_reason
+            }
+            /// Public ID of the rule, as AutoWithdrawRule.rule_id.
+            ///
+            /// Field 9: `rule_id`
+            #[must_use]
+            pub fn rule_id(&self) -> u64 {
+                self.0.reborrow().rule_id
+            }
+            /// The rule's label after the event; empty when it has none.
+            ///
+            /// Field 10: `name`
+            #[must_use]
+            pub fn name(&self) -> &'_ str {
+                self.0.reborrow().name
             }
         }
         impl ::core::convert::From<
@@ -121256,6 +121827,418 @@ pub mod __buffa {
             type ViewHandle = ActivityBridgeDepositsDetailsOwnedView;
         }
         impl ::serde::Serialize for ActivityBridgeDepositsDetailsOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// What a default deposit destination change recorded. The account is the
+        /// event's item. Only the account itself can change its destination; the
+        /// event is recorded once the chain confirms the change.
+        #[derive(Clone, Debug, Default)]
+        pub struct ActivityDepositDestinationDetailsView<'a> {
+            /// Destination before the change. Unspecified when Polyester had not
+            /// recorded the account's destination before.
+            ///
+            /// Field 1: `previous_destination`
+            pub previous_destination: ::buffa::EnumValue<
+                super::super::ActivityDepositDestination,
+            >,
+            /// Destination after the change.
+            ///
+            /// Field 2: `destination`
+            pub destination: ::buffa::EnumValue<
+                super::super::ActivityDepositDestination,
+            >,
+            /// The transaction that confirmed the change.
+            ///
+            /// Field 3: `chain`
+            pub chain: ::buffa::MessageFieldView<
+                super::super::__buffa::view::ActivityChainConfirmationView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ActivityDepositDestinationDetailsView<'a> {
+            type Owned = super::super::ActivityDepositDestinationDetails;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.previous_destination = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.destination = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.chain.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.chain = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::ActivityChainConfirmationView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ActivityDepositDestinationDetails,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ActivityDepositDestinationDetails,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ActivityDepositDestinationDetails {
+                    previous_destination: self.previous_destination,
+                    destination: self.destination,
+                    chain: match self.chain.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::ActivityChainConfirmation,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ActivityDepositDestinationDetailsView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.previous_destination.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.destination.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.chain.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.chain.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.previous_destination.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.destination.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if self.chain.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.chain.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ActivityDepositDestinationDetailsView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.previous_destination,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "previousDestination",
+                            &self.previous_destination,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.destination,
+                ) {
+                    __map.serialize_entry("destination", &self.destination)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.chain.as_option() {
+                        __map.serialize_entry("chain", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ActivityDepositDestinationDetailsView<'a> {
+            const PACKAGE: &'static str = "auth.v1";
+            const NAME: &'static str = "ActivityDepositDestinationDetails";
+            const FULL_NAME: &'static str = "auth.v1.ActivityDepositDestinationDetails";
+            const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivityDepositDestinationDetails";
+        }
+        ::buffa::impl_default_view_instance!(ActivityDepositDestinationDetailsView);
+        ::buffa::impl_view_reborrow!(ActivityDepositDestinationDetailsView);
+        /** Self-contained, `'static` owned view of a `ActivityDepositDestinationDetails` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ActivityDepositDestinationDetailsView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ActivityDepositDestinationDetailsView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ActivityDepositDestinationDetailsOwnedView(
+            ::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>>,
+        );
+        impl ActivityDepositDestinationDetailsOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivityDepositDestinationDetailsOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivityDepositDestinationDetailsOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ActivityDepositDestinationDetails,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivityDepositDestinationDetailsOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ActivityDepositDestinationDetailsView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ActivityDepositDestinationDetailsView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ActivityDepositDestinationDetails,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Destination before the change. Unspecified when Polyester had not
+            /// recorded the account's destination before.
+            ///
+            /// Field 1: `previous_destination`
+            #[must_use]
+            pub fn previous_destination(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::ActivityDepositDestination> {
+                self.0.reborrow().previous_destination
+            }
+            /// Destination after the change.
+            ///
+            /// Field 2: `destination`
+            #[must_use]
+            pub fn destination(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::ActivityDepositDestination> {
+                self.0.reborrow().destination
+            }
+            /// The transaction that confirmed the change.
+            ///
+            /// Field 3: `chain`
+            #[must_use]
+            pub fn chain(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::ActivityChainConfirmationView<'_>,
+            > {
+                &self.0.reborrow().chain
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>>,
+        > for ActivityDepositDestinationDetailsOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>>,
+            ) -> Self {
+                ActivityDepositDestinationDetailsOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ActivityDepositDestinationDetailsOwnedView>
+        for ::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>> {
+            fn from(wrapper: ActivityDepositDestinationDetailsOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>>,
+        > for ActivityDepositDestinationDetailsOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ActivityDepositDestinationDetailsView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView
+        for super::super::ActivityDepositDestinationDetails {
+            type View<'a> = ActivityDepositDestinationDetailsView<'a>;
+            type ViewHandle = ActivityDepositDestinationDetailsOwnedView;
+        }
+        impl ::serde::Serialize for ActivityDepositDestinationDetailsOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -121736,6 +122719,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                                ref mut existing,
+                            ),
+                        ) = view.kind
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.kind = Some(
+                                super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::ActivityDepositDestinationDetailsView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -121890,6 +122904,15 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::activity_details::Kind::BridgeDeposits(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::activity_details::Kind::DepositDestination(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -122056,6 +123079,16 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -122211,6 +123244,16 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                15u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -122305,6 +123348,11 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("bridgeDeposits", v)?;
+                        }
+                        super::super::__buffa::view::oneof::activity_details::Kind::DepositDestination(
+                            v,
+                        ) => {
+                            __map.serialize_entry("depositDestination", v)?;
                         }
                     }
                 }
@@ -164223,6 +165271,13 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    DepositDestination(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::ActivityDepositDestinationDetailsView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
             pub mod address_book_entry {
@@ -164475,6 +165530,11 @@ pub mod __buffa {
                         super::super::super::ActivityBridgeDepositsDetails,
                     >,
                 ),
+                DepositDestination(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::ActivityDepositDestinationDetails,
+                    >,
+                ),
             }
             impl ::buffa::Oneof for Kind {}
             impl From<super::super::super::ActivityAccountDetails> for Kind {
@@ -164635,6 +165695,21 @@ pub mod __buffa {
                     Self::Some(Kind::from(v))
                 }
             }
+            impl From<super::super::super::ActivityDepositDestinationDetails> for Kind {
+                fn from(
+                    v: super::super::super::ActivityDepositDestinationDetails,
+                ) -> Self {
+                    Self::DepositDestination(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::ActivityDepositDestinationDetails>
+            for ::core::option::Option<Kind> {
+                fn from(
+                    v: super::super::super::ActivityDepositDestinationDetails,
+                ) -> Self {
+                    Self::Some(Kind::from(v))
+                }
+            }
             impl serde::Serialize for Kind {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -164684,6 +165759,9 @@ pub mod __buffa {
                         }
                         Self::BridgeDeposits(v) => {
                             map.serialize_entry("bridgeDeposits", v)?;
+                        }
+                        Self::DepositDestination(v) => {
+                            map.serialize_entry("depositDestination", v)?;
                         }
                     }
                     map.end()
@@ -165090,6 +166168,7 @@ pub mod __buffa {
         reg.register_json_any(super::__ACTIVITY_AUTO_WITHDRAW_DESTINATION_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_AUTO_WITHDRAW_RULE_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_BRIDGE_DEPOSITS_DETAILS_JSON_ANY);
+        reg.register_json_any(super::__ACTIVITY_DEPOSIT_DESTINATION_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_EVENT_JSON_ANY);
         reg.register_json_any(super::__LIST_SUBACCOUNT_EVENTS_REQUEST_JSON_ANY);
@@ -165812,6 +166891,10 @@ pub use self::__buffa::view::ActivityAutoWithdrawRuleDetailsOwnedView;
 pub use self::__buffa::view::ActivityBridgeDepositsDetailsView;
 #[doc(inline)]
 pub use self::__buffa::view::ActivityBridgeDepositsDetailsOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ActivityDepositDestinationDetailsView;
+#[doc(inline)]
+pub use self::__buffa::view::ActivityDepositDestinationDetailsOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ActivityDetailsView;
 #[doc(inline)]
