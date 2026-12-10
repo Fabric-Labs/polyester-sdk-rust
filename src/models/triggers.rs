@@ -235,6 +235,13 @@ impl OcoLegParams {
     }
 }
 
+/// The most orders one leg of an OCO places. When a leg's fourth order ends
+/// with quantity still left, that leg ends FAILED with reason
+/// `LEG_CHILD_LIMIT` instead of placing another, and the other leg keeps
+/// protecting the rest. A fire the exchange refused placed no order and does
+/// not count.
+pub const OCO_LEG_MAX_ORDERS: u32 = 4;
+
 /// Typed create-OCO params: a one-cancels-the-other pair of a take-profit and
 /// a stop-loss over a quantity the account already holds.
 ///

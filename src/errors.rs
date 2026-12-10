@@ -953,6 +953,11 @@ pub mod order_codes {
     /// seconds after a trigger ended, a cancel, pause, resume or modify of it
     /// may answer this too.
     pub const TRIGGER_NOT_FOUND: &str = "ERROR_CODE_TRIGGER_NOT_FOUND";
+    /// One leg of an OCO placed its fourth order
+    /// ([`crate::models::OCO_LEG_MAX_ORDERS`]) and quantity was still left,
+    /// so that leg ended FAILED instead of placing another; the other leg keeps
+    /// protecting the rest. Only a trigger's failure reason.
+    pub const LEG_CHILD_LIMIT: &str = "ERROR_CODE_LEG_CHILD_LIMIT";
     /// The order is unknown, or a cancel named another market than the
     /// order's. A cancel by client order ID more than a minute after the
     /// order ended can answer this once the ID no longer names the order.
@@ -5162,6 +5167,23 @@ mod tests {
                 "{want} has a known outcome"
             );
         }
+    }
+
+    /// `LEG_CHILD_LIMIT` is the contract's code, and the leg limit the one
+    /// `OcoIntent` states.
+    #[test]
+    fn leg_child_limit_names_the_contracts_code_and_limit() {
+        assert_eq!(
+            super::order_codes::LEG_CHILD_LIMIT,
+            crate::codecs::decode::enum_proto_name(&buffa::EnumValue::from(
+                OrderErrorCode::ERROR_CODE_LEG_CHILD_LIMIT
+            ))
+        );
+        let docs = include_str!("gen/buffa/triggers.v1.rs");
+        assert!(docs.contains(&format!(
+            "Each leg places at most {} orders.",
+            crate::models::OCO_LEG_MAX_ORDERS
+        )));
     }
 
     #[test]

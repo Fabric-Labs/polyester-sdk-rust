@@ -2174,6 +2174,11 @@ mod tests {
                 TriggerFailureReason::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 "pov_duration_invalid",
             ),
+            // An OCO leg that placed its fourth order with quantity left.
+            (
+                TriggerFailureReason::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+                "leg_child_limit",
+            ),
         ];
         assert_eq!(
             (
