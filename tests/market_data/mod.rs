@@ -424,6 +424,67 @@ async fn volume_history_reads_an_empty_selector_as_absent() {
     assert!(api.volume_history.lock().unwrap().is_empty());
 }
 
+/// A blank market name never reads as every market: the volume history, the
+/// overview list and the managed overview refuse a blank entry, by its
+/// index, before anything is sent.
+#[tokio::test]
+async fn overview_reads_refuse_a_blank_market_name_before_sending() {
+    let api = Api::spawn(overview_snapshot()).await;
+    let client = api.client("ws://127.0.0.1:9".into()).await;
+    for names in [vec![""], vec!["   "], vec!["BTC-USDT", " \t"]] {
+        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        let index = names.len() - 1;
+        let want = |op: &str| {
+            format!(
+                "{op} symbols[{index}] must not be blank; leave symbols empty to match every market"
+            )
+        };
+        for ids in [None, Some(&[][..])] {
+            let err = client
+                .market_overview
+                .get_spot_volume_history(Some(&names), ids)
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+            assert!(
+                err.to_string()
+                    .contains(&want("market_overview.get_spot_volume_history")),
+                "{err}"
+            );
+        }
+        let err = client
+            .market_overview
+            .list(ListMarketOverviewOptions {
+                symbols: Some(names.clone()),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+        assert!(
+            err.to_string().contains(&want("market_overview.list")),
+            "{err}"
+        );
+        let err = client
+            .market_overview
+            .create_subscription(MarketOverviewCreateSubscriptionOptions {
+                symbols: Some(names.clone()),
+                ..Default::default()
+            })
+            .await
+            .err()
+            .expect("a blank name is refused");
+        assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+        assert!(
+            err.to_string()
+                .contains(&want("market_overview.create_subscription")),
+            "{err}"
+        );
+    }
+    assert!(api.volume_history.lock().unwrap().is_empty());
+    assert!(api.overview.lock().unwrap().is_empty());
+}
+
 // A live update keeps the symbol and the formatted base volume, and the
 // snapshot's sparklines, which live publications never carry.
 #[tokio::test]
