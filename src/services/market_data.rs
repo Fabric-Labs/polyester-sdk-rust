@@ -918,17 +918,23 @@ impl MarketOverviewService {
 
     /// Trailing 24-hour USD volume samples for configured spot pairs.
     ///
-    /// Omit both filters to select every configured pair. Send at most 2,000
-    /// distinct positive pair IDs. Do not sum the overlapping samples.
+    /// Select pairs by name (`symbols`) or by ID (`symbol_ids`), not both: an
+    /// empty slice is the same as `None`, so names beside an empty ID slice
+    /// are resolved, and a name the catalog does not list is refused before
+    /// sending. Omit both filters to select every configured pair. Send at
+    /// most 2,000 distinct positive pair IDs. Do not sum the overlapping
+    /// samples.
     pub async fn get_spot_volume_history(
         &self,
         symbols: Option<&[String]>,
         symbol_ids: Option<&[u32]>,
     ) -> Result<SpotVolumeHistory> {
         const MAX_SYMBOL_IDS: usize = 2000;
-        if symbols.is_some_and(|items| !items.is_empty())
-            && symbol_ids.is_some_and(|items| !items.is_empty())
-        {
+        // An empty slice selects nothing: it is no selector, so the other one
+        // still applies.
+        let symbols = symbols.filter(|items| !items.is_empty());
+        let symbol_ids = symbol_ids.filter(|items| !items.is_empty());
+        if symbols.is_some() && symbol_ids.is_some() {
             return Err(Error::validation(
                 "market_overview.get_spot_volume_history accepts only one of symbols or symbol_ids",
             ));
@@ -947,9 +953,7 @@ impl MarketOverviewService {
                 }
             }
         } else if let Some(symbols) = symbols {
-            if !symbols.is_empty() {
-                self.ctx.wait_for_catalogs().await?;
-            }
+            self.ctx.wait_for_catalogs().await?;
             for id in self.ctx.catalogs.resolve_symbol_ids(Some(symbols))? {
                 if seen.insert(id) {
                     resolved.push(id);
