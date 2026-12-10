@@ -12,7 +12,7 @@ use super::{ServiceContext, scope, unary};
 use crate::codecs::decode::{
     statement_export_download_url_from_proto, statement_export_from_cancel_response,
     statement_export_from_create_response, statement_export_from_get_response,
-    statement_exports_list_from_proto,
+    statement_exports_list_from_proto, statement_history_from_proto,
 };
 use crate::codecs::scalars::parse_account_id;
 use crate::connect::ledger::read::v1::StatementExportServiceClient;
@@ -20,11 +20,12 @@ use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
 use crate::models::{
     StatementExport, StatementExportDownloadUrl, StatementExportFormat, StatementExportType,
-    StatementExportsList,
+    StatementExportsList, StatementHistory,
 };
 use crate::proto::ledger::read::v1::{
     CancelStatementExportRequest, CreateStatementExportRequest,
-    GetStatementExportDownloadUrlRequest, GetStatementExportRequest, ListStatementExportsRequest,
+    GetStatementExportDownloadUrlRequest, GetStatementExportRequest, GetStatementHistoryRequest,
+    ListStatementExportsRequest,
     StatementExportFormat as ProtoStatementExportFormat,
     StatementExportType as ProtoStatementExportType,
 };
@@ -39,6 +40,7 @@ const GET_STATEMENT_EXPORT_DOWNLOAD_URL: &str =
 const CANCEL_STATEMENT_EXPORT: &str =
     "/ledger.read.v1.StatementExportService/CancelStatementExport";
 const LIST_STATEMENT_EXPORTS: &str = "/ledger.read.v1.StatementExportService/ListStatementExports";
+const GET_STATEMENT_HISTORY: &str = "/ledger.read.v1.StatementExportService/GetStatementHistory";
 
 /// What [`StatementsService::create_export`] asks for: a whole-period
 /// statement, ledger or balances file of one account, optionally one asset.
@@ -305,6 +307,23 @@ impl StatementsService {
             export_id,
         )?;
         Ok(export)
+    }
+
+    /// Where the balance history behind balances and PDF exports starts:
+    /// the earliest start [`Self::create_export`] takes for them (see
+    /// [`StatementHistory`]). It names no account, since the start is the
+    /// same for every account. Signed: an API key needs `READ_STATEMENTS`.
+    pub async fn get_history(&self) -> Result<StatementHistory> {
+        let client = self.export_client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            GET_STATEMENT_HISTORY,
+            GetStatementHistoryRequest::default(),
+            |req, opts| client.get_statement_history_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        Ok(statement_history_from_proto(&resp))
     }
 
     /// One page of an account's statement exports, newest first, with the

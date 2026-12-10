@@ -2531,6 +2531,10 @@ inside the account history: an earlier start is refused
 `Error::statement_history_available_from` says where to start instead; if the
 history moves later before the file is produced, the export ends `failed` with
 `failure_reason` `history_unavailable` and `history_available_from` set.
+`statements.get_history()` reads that start beforehand, the same for every
+account, so a period can be offered that the create accepts: its
+`history_available_from` is `None` while no balance history is available yet
+(the export is then accepted and waits for it). PDF exports start there too.
 
 `create_export` is idempotent per `idempotency_key`; `get_export` and
 `list_exports` report its status (`queued`, `processing`, `ready`, `failed`,
