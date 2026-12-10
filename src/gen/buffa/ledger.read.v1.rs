@@ -564,6 +564,14 @@ pub enum ErrorCode {
     /// balances the account history holds; ErrorDetail.history_available_from
     /// is that instant.
     ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE = 19i32,
+    /// The time range of a list request is longer than 31 days. Nothing was
+    /// read. Ask for at most 31 days per call, and step the range back to read
+    /// older history.
+    ERROR_CODE_TIME_RANGE_TOO_LONG = 20i32,
+    /// The page_token cannot continue this request: it is malformed, or was
+    /// issued for another account scope. Request the first page again without
+    /// a page_token.
+    ERROR_CODE_PAGE_TOKEN_INVALID = 21i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -626,6 +634,12 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const StatementHistoryUnavailable: Self = Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TIME_RANGE_TOO_LONG`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TimeRangeTooLong: Self = Self::ERROR_CODE_TIME_RANGE_TOO_LONG;
+    ///Idiomatic alias for [`Self::ERROR_CODE_PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::ERROR_CODE_PAGE_TOKEN_INVALID;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -767,6 +781,8 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE,
                 )
             }
+            20i32 => ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG),
+            21i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
             _ => ::core::option::Option::None,
         }
     }
@@ -813,6 +829,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE => {
                 "ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE"
             }
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG => "ERROR_CODE_TIME_RANGE_TOO_LONG",
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -885,6 +903,12 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE,
                 )
             }
+            "ERROR_CODE_TIME_RANGE_TOO_LONG" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG)
+            }
+            "ERROR_CODE_PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -910,6 +934,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_STATEMENT_EXPORT_NOT_CANCELABLE,
             Self::ERROR_CODE_STATEMENT_EXPORT_CANCELED,
             Self::ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE,
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG,
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID,
         ]
     }
 }
@@ -5541,7 +5567,9 @@ pub struct ListTransfersRequest {
     )]
     pub reversed: bool,
     /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-    /// inclusive.
+    /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
+    /// lower to upper bound is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG.
     ///
     /// Field 4: `ts_min_us`
     #[serde(
@@ -5552,7 +5580,9 @@ pub struct ListTransfersRequest {
     )]
     pub ts_min_us: u64,
     /// Optional upper transfer timestamp bound in microseconds since epoch (UTC),
-    /// inclusive. Omit for no upper bound; an explicit zero returns an empty page.
+    /// inclusive. Omit for now, or for ts_min_us when it is later than the
+    /// server's clock, which may run behind yours; an explicit zero returns an
+    /// empty page.
     ///
     /// Field 5: `ts_max_us`
     #[serde(
@@ -5583,7 +5613,13 @@ pub struct ListTransfersRequest {
     pub ledger: u32,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, timestamp
-    /// bounds, and sort direction.
+    /// bounds, and sort direction. It keeps the time range of the first page, so
+    /// its pages stay in that range even when the bounds were omitted. Cursors
+    /// page within the range; to read further back, call again with an older
+    /// range. Omit it, or send it empty, for the first page. A token that
+    /// cannot continue this request, a blank one or one longer than 512
+    /// characters included, fails with invalid_argument
+    /// (ERROR_CODE_PAGE_TOKEN_INVALID).
     ///
     /// Field 9: `page_token`
     #[serde(
@@ -10406,6 +10442,258 @@ pub const __LIST_STATEMENT_EXPORTS_RESPONSE_JSON_ANY: ::buffa::type_registry::Js
     type_url: "type.googleapis.com/ledger.read.v1.ListStatementExportsResponse",
     to_json: ::buffa::type_registry::any_to_json::<ListStatementExportsResponse>,
     from_json: ::buffa::type_registry::any_from_json::<ListStatementExportsResponse>,
+    is_wkt: false,
+};
+/// GetStatementHistoryRequest asks where the balance history behind BALANCES
+/// and PDF statements starts. It names no account: that start is the same for
+/// every account and subaccount.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetStatementHistoryRequest {
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetStatementHistoryRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetStatementHistoryRequest").finish()
+    }
+}
+impl GetStatementHistoryRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryRequest";
+}
+::buffa::impl_default_instance!(GetStatementHistoryRequest);
+impl ::buffa::MessageName for GetStatementHistoryRequest {
+    const PACKAGE: &'static str = "ledger.read.v1";
+    const NAME: &'static str = "GetStatementHistoryRequest";
+    const FULL_NAME: &'static str = "ledger.read.v1.GetStatementHistoryRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryRequest";
+}
+impl ::buffa::Message for GetStatementHistoryRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetStatementHistoryRequest {
+    const PROTO_FQN: &'static str = "ledger.read.v1.GetStatementHistoryRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetStatementHistoryRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_STATEMENT_HISTORY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/ledger.read.v1.GetStatementHistoryRequest",
+    to_json: ::buffa::type_registry::any_to_json::<GetStatementHistoryRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<GetStatementHistoryRequest>,
+    is_wkt: false,
+};
+/// GetStatementHistoryResponse is where the balance history starts.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetStatementHistoryResponse {
+    /// Earliest instant a BALANCES export, or a PDF export, may start at: the
+    /// same instant CreateStatementExport refuses an earlier start with, as
+    /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
+    /// balance history is available yet; such an export is then accepted and
+    /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+    ///
+    /// This is the value at the time of the read. CreateStatementExport checks
+    /// the period again, and stays the authority: if the start moves later
+    /// after this read, the export is refused, or ends FAILED with
+    /// HISTORY_UNAVAILABLE and its own history_available_from.
+    ///
+    /// Field 1: `history_available_from`
+    #[serde(
+        rename = "historyAvailableFrom",
+        alias = "history_available_from",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub history_available_from: ::buffa::MessageField<
+        ::buffa_types::google::protobuf::Timestamp,
+    >,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetStatementHistoryResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetStatementHistoryResponse")
+            .field("history_available_from", &self.history_available_from)
+            .finish()
+    }
+}
+impl GetStatementHistoryResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryResponse";
+}
+::buffa::impl_default_instance!(GetStatementHistoryResponse);
+impl ::buffa::MessageName for GetStatementHistoryResponse {
+    const PACKAGE: &'static str = "ledger.read.v1";
+    const NAME: &'static str = "GetStatementHistoryResponse";
+    const FULL_NAME: &'static str = "ledger.read.v1.GetStatementHistoryResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryResponse";
+}
+impl ::buffa::Message for GetStatementHistoryResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.history_available_from.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.history_available_from.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.history_available_from.is_set() {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            self.history_available_from.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.history_available_from.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.history_available_from = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetStatementHistoryResponse {
+    const PROTO_FQN: &'static str = "ledger.read.v1.GetStatementHistoryResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetStatementHistoryResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_STATEMENT_HISTORY_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/ledger.read.v1.GetStatementHistoryResponse",
+    to_json: ::buffa::type_registry::any_to_json::<GetStatementHistoryResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<GetStatementHistoryResponse>,
     is_wkt: false,
 };
 #[allow(
@@ -18535,12 +18823,16 @@ pub mod __buffa {
             /// Field 3: `reversed`
             pub reversed: bool,
             /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive.
+            /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
+            /// lower to upper bound is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG.
             ///
             /// Field 4: `ts_min_us`
             pub ts_min_us: u64,
             /// Optional upper transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive. Omit for no upper bound; an explicit zero returns an empty page.
+            /// inclusive. Omit for now, or for ts_min_us when it is later than the
+            /// server's clock, which may run behind yours; an explicit zero returns an
+            /// empty page.
             ///
             /// Field 5: `ts_max_us`
             pub ts_max_us: ::core::option::Option<u64>,
@@ -18556,7 +18848,13 @@ pub mod __buffa {
             pub ledger: u32,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, timestamp
-            /// bounds, and sort direction.
+            /// bounds, and sort direction. It keeps the time range of the first page, so
+            /// its pages stay in that range even when the bounds were omitted. Cursors
+            /// page within the range; to read further back, call again with an older
+            /// range. Omit it, or send it empty, for the first page. A token that
+            /// cannot continue this request, a blank one or one longer than 512
+            /// characters included, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 9: `page_token`
             pub page_token: &'a str,
@@ -18964,7 +19262,9 @@ pub mod __buffa {
                 self.0.reborrow().reversed
             }
             /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive.
+            /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
+            /// lower to upper bound is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG.
             ///
             /// Field 4: `ts_min_us`
             #[must_use]
@@ -18972,7 +19272,9 @@ pub mod __buffa {
                 self.0.reborrow().ts_min_us
             }
             /// Optional upper transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive. Omit for no upper bound; an explicit zero returns an empty page.
+            /// inclusive. Omit for now, or for ts_min_us when it is later than the
+            /// server's clock, which may run behind yours; an explicit zero returns an
+            /// empty page.
             ///
             /// Field 5: `ts_max_us`
             #[must_use]
@@ -18997,7 +19299,13 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, timestamp
-            /// bounds, and sort direction.
+            /// bounds, and sort direction. It keeps the time range of the first page, so
+            /// its pages stay in that range even when the bounds were omitted. Cursors
+            /// page within the range; to read further back, call again with an older
+            /// range. Omit it, or send it empty, for the first page. A token that
+            /// cannot continue this request, a blank one or one longer than 512
+            /// characters included, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 9: `page_token`
             #[must_use]
@@ -26232,6 +26540,597 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// GetStatementHistoryRequest asks where the balance history behind BALANCES
+        /// and PDF statements starts. It names no account: that start is the same for
+        /// every account and subaccount.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetStatementHistoryRequestView<'a> {
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetStatementHistoryRequestView<'a> {
+            type Owned = super::super::GetStatementHistoryRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetStatementHistoryRequest {
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetStatementHistoryRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetStatementHistoryRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetStatementHistoryRequestView<'a> {
+            const PACKAGE: &'static str = "ledger.read.v1";
+            const NAME: &'static str = "GetStatementHistoryRequest";
+            const FULL_NAME: &'static str = "ledger.read.v1.GetStatementHistoryRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryRequest";
+        }
+        ::buffa::impl_default_view_instance!(GetStatementHistoryRequestView);
+        ::buffa::impl_view_reborrow!(GetStatementHistoryRequestView);
+        /** Self-contained, `'static` owned view of a `GetStatementHistoryRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetStatementHistoryRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetStatementHistoryRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetStatementHistoryRequestOwnedView(
+            ::buffa::OwnedView<GetStatementHistoryRequestView<'static>>,
+        );
+        impl GetStatementHistoryRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetStatementHistoryRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetStatementHistoryRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetStatementHistoryRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetStatementHistoryRequestView<'static>>,
+        > for GetStatementHistoryRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetStatementHistoryRequestView<'static>>,
+            ) -> Self {
+                GetStatementHistoryRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetStatementHistoryRequestOwnedView>
+        for ::buffa::OwnedView<GetStatementHistoryRequestView<'static>> {
+            fn from(wrapper: GetStatementHistoryRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetStatementHistoryRequestView<'static>>,
+        > for GetStatementHistoryRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetStatementHistoryRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetStatementHistoryRequest {
+            type View<'a> = GetStatementHistoryRequestView<'a>;
+            type ViewHandle = GetStatementHistoryRequestOwnedView;
+        }
+        impl ::serde::Serialize for GetStatementHistoryRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetStatementHistoryResponse is where the balance history starts.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetStatementHistoryResponseView<'a> {
+            /// Earliest instant a BALANCES export, or a PDF export, may start at: the
+            /// same instant CreateStatementExport refuses an earlier start with, as
+            /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
+            /// balance history is available yet; such an export is then accepted and
+            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+            ///
+            /// This is the value at the time of the read. CreateStatementExport checks
+            /// the period again, and stays the authority: if the start moves later
+            /// after this read, the export is refused, or ends FAILED with
+            /// HISTORY_UNAVAILABLE and its own history_available_from.
+            ///
+            /// Field 1: `history_available_from`
+            pub history_available_from: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetStatementHistoryResponseView<'a> {
+            type Owned = super::super::GetStatementHistoryResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.history_available_from.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.history_available_from = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetStatementHistoryResponse {
+                    history_available_from: match self.history_available_from.as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetStatementHistoryResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.history_available_from.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.history_available_from.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.history_available_from.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.history_available_from.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetStatementHistoryResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .history_available_from
+                        .as_option()
+                    {
+                        __map.serialize_entry("historyAvailableFrom", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetStatementHistoryResponseView<'a> {
+            const PACKAGE: &'static str = "ledger.read.v1";
+            const NAME: &'static str = "GetStatementHistoryResponse";
+            const FULL_NAME: &'static str = "ledger.read.v1.GetStatementHistoryResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/ledger.read.v1.GetStatementHistoryResponse";
+        }
+        ::buffa::impl_default_view_instance!(GetStatementHistoryResponseView);
+        ::buffa::impl_view_reborrow!(GetStatementHistoryResponseView);
+        /** Self-contained, `'static` owned view of a `GetStatementHistoryResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetStatementHistoryResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetStatementHistoryResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetStatementHistoryResponseOwnedView(
+            ::buffa::OwnedView<GetStatementHistoryResponseView<'static>>,
+        );
+        impl GetStatementHistoryResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetStatementHistoryResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetStatementHistoryResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetStatementHistoryResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetStatementHistoryResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetStatementHistoryResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Earliest instant a BALANCES export, or a PDF export, may start at: the
+            /// same instant CreateStatementExport refuses an earlier start with, as
+            /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
+            /// balance history is available yet; such an export is then accepted and
+            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+            ///
+            /// This is the value at the time of the read. CreateStatementExport checks
+            /// the period again, and stays the authority: if the start moves later
+            /// after this read, the export is refused, or ends FAILED with
+            /// HISTORY_UNAVAILABLE and its own history_available_from.
+            ///
+            /// Field 1: `history_available_from`
+            #[must_use]
+            pub fn history_available_from(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().history_available_from
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetStatementHistoryResponseView<'static>>,
+        > for GetStatementHistoryResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetStatementHistoryResponseView<'static>>,
+            ) -> Self {
+                GetStatementHistoryResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetStatementHistoryResponseOwnedView>
+        for ::buffa::OwnedView<GetStatementHistoryResponseView<'static>> {
+            fn from(wrapper: GetStatementHistoryResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetStatementHistoryResponseView<'static>>,
+        > for GetStatementHistoryResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetStatementHistoryResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetStatementHistoryResponse {
+            type View<'a> = GetStatementHistoryResponseView<'a>;
+            type ViewHandle = GetStatementHistoryResponseOwnedView;
+        }
+        impl ::serde::Serialize for GetStatementHistoryResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         pub mod oneof {
             #[allow(unused_imports)]
             use super::*;
@@ -26387,6 +27286,8 @@ pub mod __buffa {
         reg.register_json_any(super::__CANCEL_STATEMENT_EXPORT_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LIST_STATEMENT_EXPORTS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_STATEMENT_EXPORTS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__GET_STATEMENT_HISTORY_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_STATEMENT_HISTORY_RESPONSE_JSON_ANY);
     }
 }
 #[doc(inline)]
@@ -26533,5 +27434,13 @@ pub use self::__buffa::view::ListStatementExportsRequestOwnedView;
 pub use self::__buffa::view::ListStatementExportsResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::ListStatementExportsResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetStatementHistoryRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::GetStatementHistoryRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetStatementHistoryResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::GetStatementHistoryResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::register_types;

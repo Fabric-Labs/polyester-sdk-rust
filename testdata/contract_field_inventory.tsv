@@ -138,6 +138,8 @@ chain.lifecycle.v1.ListAccountFlowsRequest.subaccount_id	covered	ListAccountFlow
 chain.lifecycle.v1.ListAccountFlowsRequest.tx_ref	covered	ListAccountFlowsRequest.tx_ref (lifecycle.list_account_flows takes the request)
 chain.lifecycle.v1.ListAccountFlowsRequest.unified_asset_ids	covered	ListAccountFlowsRequest.unified_asset_ids (lifecycle.list_account_flows takes the request)
 chain.lifecycle.v1.ListAccountFlowsRequest.zipped_asset_ids	covered	ListAccountFlowsRequest.zipped_asset_ids (lifecycle.list_account_flows takes the request)
+chain.lifecycle.v1.ListAccountFlowsRequest.end_ms	covered	ListAccountFlowsRequest.end_ms (lifecycle.list_account_flows takes the request; a range over 31 days is refused before sending)
+chain.lifecycle.v1.ListAccountFlowsRequest.start_ms	covered	ListAccountFlowsRequest.start_ms (lifecycle.list_account_flows takes the request; a range over 31 days is refused before sending)
 chain.lifecycle.v1.ListAccountFlowsResponse.flows	covered	LifecycleFlowsList.flows
 chain.lifecycle.v1.ListAccountFlowsResponse.next_page_token	covered	LifecycleFlowsList.next_page_token
 chain.lifecycle.v1.ListFlowsRequest.flow_kinds	covered	ListFlowsRequest.flow_kinds (lifecycle.list_flows takes the request; checked before sending)
@@ -153,6 +155,8 @@ chain.lifecycle.v1.ListFlowsRequest.sort	covered	ListFlowsRequest.sort (lifecycl
 chain.lifecycle.v1.ListFlowsRequest.tx_ref	covered	ListFlowsRequest.tx_ref (lifecycle.list_flows takes the request)
 chain.lifecycle.v1.ListFlowsRequest.unified_asset_ids	covered	ListFlowsRequest.unified_asset_ids (lifecycle.list_flows takes the request)
 chain.lifecycle.v1.ListFlowsRequest.zipped_asset_ids	covered	ListFlowsRequest.zipped_asset_ids (lifecycle.list_flows takes the request)
+chain.lifecycle.v1.ListFlowsRequest.end_ms	covered	ListFlowsRequest.end_ms (lifecycle.list_flows takes the request; a range over 31 days is refused before sending)
+chain.lifecycle.v1.ListFlowsRequest.start_ms	covered	ListFlowsRequest.start_ms (lifecycle.list_flows takes the request; a range over 31 days is refused before sending)
 chain.lifecycle.v1.RequestFee.amount_e18	covered	LifecycleRequestFee.amount
 chain.lifecycle.v1.RequestFee.asset_ids	covered	LifecycleRequestFee.zipped_asset_id, unified_asset_id
 chain.lifecycle.v1.RequestFee.recipient_address	covered	LifecycleRequestFee.recipient_address
@@ -184,6 +188,7 @@ ledger.read.v1.BalanceSeries.asset_id	covered	BalanceHistorySeries.asset_id
 ledger.read.v1.BalanceSeries.balance	covered	BalanceHistorySeries.balance
 ledger.read.v1.CancelStatementExportRequest.export_id	covered	cancel_export(export_id)
 ledger.read.v1.CancelStatementExportResponse.export	covered	StatementExport (cancel_export result)
+ledger.read.v1.GetStatementHistoryResponse.history_available_from	covered	StatementHistory.history_available_from (statements.get_history)
 ledger.read.v1.CreateStatementExportRequest.asset_id	covered	CreateStatementExportOptions.asset_id
 ledger.read.v1.CreateStatementExportRequest.end_time	covered	CreateStatementExportOptions.end_time
 ledger.read.v1.CreateStatementExportRequest.format	covered	CreateStatementExportOptions.format

@@ -345,6 +345,7 @@ pub trait MarketDataService: Send + Sync + 'static {
     /// inclusive time-range, and opaque keyset pagination filters. With
     /// after_trade_id, it walks the symbol's trades by trade identifier,
     /// oldest first and gap-free, to backfill trades missed on a live stream.
+    /// A bad page_token fails with invalid_argument (PAGE_TOKEN_INVALID).
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

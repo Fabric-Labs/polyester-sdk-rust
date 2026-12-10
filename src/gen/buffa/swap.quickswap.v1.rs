@@ -188,6 +188,10 @@ pub enum FeeKind {
     REFERRAL = 6i32,
     /// Estimated network fee withheld from a RETURN of untraded source funds
     /// on the source route. Contingent: charged only if funds are returned.
+    /// It does not price the direct return (Deposit.direct_return) of a
+    /// RETURN_ONLY deposit that was never credited, with reason
+    /// DEPOSIT_ADDRESS_ALREADY_USED, DEPOSIT_ADDRESS_RETIRED or LATE_DEPOSIT;
+    /// see QuickSwapQuote.contingent_fees.
     RETURN_NETWORK = 7i32,
     /// Estimated network fee withheld from a REFUND of unconverted intermediate
     /// asset on the refund route (refund_zipped_asset_id). Contingent: charged
@@ -745,7 +749,11 @@ pub enum QuickSwapReason {
     /// are refunded or returned. Shown while EXECUTING once the deadline ended
     /// trading, and on the payout statuses that follow.
     EXECUTION_DEADLINE_REACHED = 8i32,
-    /// The deposit was first seen after funding_expires_at.
+    /// The deposit arrived after its funding window, as the platform
+    /// determines it. A RETURN_ONLY deposit with this reason that was never
+    /// credited (credited_at unset) is returned directly to return_address
+    /// (Deposit.direct_return); a credited one is returned through a RETURN
+    /// withdrawal.
     LATE_DEPOSIT = 9i32,
     /// The deposit is below the published min_deposit_amount, or its credit after
     /// the deposit network fee is below the smallest order the route's market
@@ -1501,10 +1509,14 @@ impl ::buffa::Enumeration for WithdrawalRole {
     }
 }
 /// WithdrawalState is the progress of one withdrawal. FINALIZED and NOT_SENT
-/// are final: they never change. A FAILED withdrawal never changes either, but
-/// it does not end the QuickSwap: while any withdrawal is FAILED, the
-/// QuickSwap is HELD with reason WITHDRAWAL_FAILED and the funds stay
-/// attributed to it until support resolves it.
+/// are final: they never change. FAILED is not final. While a withdrawal of
+/// the consuming deposit's funds (a DESTINATION or REFUND, or a RETURN whose
+/// deposit_index is the consuming deposit's) is FAILED, the QuickSwap is HELD
+/// with reason WITHDRAWAL_FAILED and the funds stay attributed to it until
+/// support resolves it; when support sends it again, it moves back to QUEUED
+/// and progresses from there, or becomes NOT_SENT when what is left to pay is
+/// below the withdrawal minimum. A FAILED RETURN of another deposit leaves
+/// the status as it is, COMPLETED for example, until support resolves it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum WithdrawalState {
@@ -1516,8 +1528,9 @@ pub enum WithdrawalState {
     SUBMITTED = 2i32,
     /// Final on the recipient's network.
     FINALIZED = 3i32,
-    /// Definitively failed. The QuickSwap is HELD (WITHDRAWAL_FAILED); the
-    /// broker contacts Polyester broker support with the swap_id.
+    /// Failed, or held for review; the broker contacts Polyester broker support
+    /// with the swap_id. For a withdrawal of the consuming deposit's funds, the
+    /// QuickSwap is HELD (WITHDRAWAL_FAILED).
     FAILED = 4i32,
     /// Final: no transaction was or will be made for this withdrawal, because
     /// its amount was below the withdrawal minimum of its asset and network
@@ -2036,7 +2049,9 @@ pub enum ErrorCode {
     /// requested with TWAP execution.
     ROUTE_UNSUPPORTED = 1i32,
     /// The amount is outside the route's current limits. The error carries the
-    /// limits (min_deposit_amount, max_deposit_amount) when known.
+    /// limits (min_deposit_amount, max_deposit_amount) when known. A
+    /// min_amount_out below the route's minimum output fails with
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM instead.
     AMOUNT_OUT_OF_RANGE = 2i32,
     /// An amount's decimals do not match its route's token decimals.
     DECIMALS_MISMATCH = 3i32,
@@ -2054,8 +2069,9 @@ pub enum ErrorCode {
     RETURN_ADDRESS_INVALID = 5i32,
     /// The route has an intermediate asset and no refund address was supplied.
     REFUND_ADDRESS_REQUIRED = 6i32,
-    /// refund_zipped_asset_id is not a withdraw route of the intermediate asset,
-    /// or refund_address or refund_memo is not valid on its network, or names a
+    /// A supplied refund_zipped_asset_id is not a withdraw route, or, on a route
+    /// with an intermediate asset, not a route of that asset; or refund_address
+    /// or refund_memo is not valid on its network, or names a
     /// deposit address on Polyester (a QuickSwap deposit address or an
     /// account's own deposit address), which never receives a refund. A known
     /// non-wallet target or a Polyester XRP deposit account without a tag in
@@ -2134,9 +2150,11 @@ pub enum ErrorCode {
     /// 300, no affiliates with a referral_code) fail with INVALID_ARGUMENT
     /// before this check.
     FEES_INVALID = 32i32,
-    /// The broker stats, or the public QuickSwap statistics, cannot be read: a
-    /// QuickSwap in the window, named by ErrorDetail.swap_id, is missing a
-    /// record they need. Contact Polyester support with the swap_id.
+    /// The public QuickSwap statistics (GetQuickSwapStats) cannot be read: a
+    /// completed QuickSwap in the window, named by ErrorDetail.swap_id, lacks
+    /// its deposited or delivered amount, or reports an asset's amount in
+    /// decimals other than those of the window's other QuickSwaps in that
+    /// asset. Contact Polyester support with the swap_id.
     STATS_INCOMPLETE = 33i32,
     /// The QuickSwap (swap_id in the error) cannot be issued a deposit address
     /// and never gets one, so nothing can be deposited to it; it is EXPIRED with
@@ -2224,6 +2242,20 @@ pub enum ErrorCode {
     /// vault receives this code. Nothing is bound to the key; enable the vault,
     /// or remove the affiliate, and repeat the request.
     AFFILIATE_VAULT_DISABLED = 59i32,
+    /// Protection.min_amount_out is below the route's minimum output, so no
+    /// deposit can be paid out with it. The error names the field and, when
+    /// the minimum is exact, carries the smallest min_amount_out the route
+    /// currently accepts (route_minimum_amount_out); repeat the request with at
+    /// least that value. It carries none for a TWAP of more than one slice,
+    /// whose minimum also depends on how its slices split the deposit, or for a
+    /// route that trades into a destination token of more than 18 decimals,
+    /// where it also depends on the deposit. A min_amount_out also above the
+    /// expected output fails with PROTECTION_UNACHIEVABLE instead, unless
+    /// another intermediate asset of the route is refused only for this
+    /// minimum. When an intermediate asset of the route takes the
+    /// min_amount_out, its refusal answers instead: AMOUNT_OUT_OF_RANGE with
+    /// deposit limits, or PROTECTION_UNACHIEVABLE.
+    MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM = 60i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2394,6 +2426,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::AFFILIATE_VAULT_DISABLED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AffiliateVaultDisabled: Self = Self::AFFILIATE_VAULT_DISABLED;
+    ///Idiomatic alias for [`Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MinAmountOutBelowRouteMinimum: Self = Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -2545,6 +2580,9 @@ impl ::buffa::Enumeration for ErrorCode {
             57i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
             58i32 => ::core::option::Option::Some(Self::PARTNER_APPLICATION_EXISTS),
             59i32 => ::core::option::Option::Some(Self::AFFILIATE_VAULT_DISABLED),
+            60i32 => {
+                ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2609,6 +2647,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
             Self::PARTNER_APPLICATION_EXISTS => "PARTNER_APPLICATION_EXISTS",
             Self::AFFILIATE_VAULT_DISABLED => "AFFILIATE_VAULT_DISABLED",
+            Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM => {
+                "MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -2731,6 +2772,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "AFFILIATE_VAULT_DISABLED" => {
                 ::core::option::Option::Some(Self::AFFILIATE_VAULT_DISABLED)
             }
+            "MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM" => {
+                ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -2792,6 +2836,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::PAGE_TOKEN_INVALID,
             Self::PARTNER_APPLICATION_EXISTS,
             Self::AFFILIATE_VAULT_DISABLED,
+            Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM,
         ]
     }
 }
@@ -4726,7 +4771,26 @@ pub struct QuickSwapQuote {
     /// part of fees or expected_amount_out. A partly traded two-leg QuickSwap can
     /// be charged both. The fee withheld is the network's fee at payout time.
     /// Unlike fees, an entry is never omitted: a known fee of zero is listed
-    /// with amount "0".
+    /// with amount "0". RETURN_NETWORK is the fee of a RETURN payout of
+    /// credited funds, which includes a credited LATE_DEPOSIT deposit. It does
+    /// not price the direct return (Deposit.direct_return) of a RETURN_ONLY
+    /// deposit that was never credited, with reason
+    /// DEPOSIT_ADDRESS_ALREADY_USED, DEPOSIT_ADDRESS_RETIRED or LATE_DEPOSIT.
+    /// When such a return of a token deposit is paid, the source route's base network fee is deducted twice from the
+    /// deposit's amount: once as the return fee and once as network gas
+    /// compensation, both in the deposit's token units. That fee is fixed when
+    /// the return is made, so it can differ from the quoted RETURN_NETWORK, and
+    /// a return computed from a quote is an estimate. With a fee of 0.72 USDT,
+    /// a 10 USDT deposit returns 10 - 2 x 0.72 = 8.56 USDT. When such a return
+    /// of a network's native coin is paid, the source route's base network fee
+    /// is deducted once, plus the network cost of the return transaction, both
+    /// in the coin's smallest unit; Deposit.direct_return gives that network
+    /// cost for each network. For a token, RETURN_NETWORK estimates one of the
+    /// two base network fee deductions. For a native coin, it estimates the
+    /// base network fee, deducted once, but not the network cost, which is
+    /// known only when the return is signed. That base network fee is fixed
+    /// when the return is first verified, so it too can differ from the quoted
+    /// RETURN_NETWORK.
     ///
     /// Field 12: `contingent_fees`
     #[serde(
@@ -5701,7 +5765,13 @@ pub struct Deposit {
     )]
     pub reason: ::buffa::EnumValue<QuickSwapReason>,
     /// Current source-network confirmations; zero until the source network
-    /// reports any. Never decreases.
+    /// reports any. Never decreases. For the consuming deposit, they and
+    /// required_confirmations are updated for 24 hours after the completion of
+    /// the QuickSwap was recorded, never less than 24 hours after terminal_at,
+    /// and not after that. A deposit other than the consuming one keeps
+    /// following its source network's reports, as its direct_return already
+    /// does after terminal_at: its confirmations can rise in a later version
+    /// even after those 24 hours.
     ///
     /// Field 10: `confirmations`
     #[serde(
@@ -5754,11 +5824,40 @@ pub struct Deposit {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub flow_id: ::buffa::alloc::string::String,
-    /// Direct return to return_address of a deposit that was never credited: a
-    /// RETURN_ONLY deposit that reached the address after its one eligible
-    /// deposit, after its funding window or after the address retired. Unset
-    /// until a direct return is recorded, and on every other deposit, which is
-    /// returned through withdrawals.
+    /// Direct return to return_address of a deposit that was never credited
+    /// (credited_at unset): a RETURN_ONLY deposit with reason
+    /// DEPOSIT_ADDRESS_ALREADY_USED (it reached the address after its one
+    /// eligible deposit), DEPOSIT_ADDRESS_RETIRED (after the address retired)
+    /// or LATE_DEPOSIT (after its funding window, as the platform determines
+    /// it). Unset until a direct return is recorded, and on every other
+    /// deposit, which is returned through withdrawals: a credited LATE_DEPOSIT
+    /// deposit has a RETURN withdrawal instead. A direct return is not
+    /// guaranteed: it needs a return address, a verified receipt, funds still
+    /// held at the deposit address and a usable signing key for that address,
+    /// and otherwise stays RETURN_HELD. When the direct return of a token deposit
+    /// is paid, the source route's base network fee is deducted twice from
+    /// amount: once as the return fee and once as network gas compensation,
+    /// both in the deposit's token units. That fee is fixed when the return is
+    /// made, so it can differ from the quote's RETURN_NETWORK, which prices a
+    /// RETURN payout of credited funds. When the direct return of a network's
+    /// native coin is paid, the source route's base network fee is deducted
+    /// once, fixed when the return is first verified, plus the network cost of
+    /// the return transaction, fixed when the return is signed, both in the
+    /// coin's smallest unit (wei, drops, sun, lamports or satoshis): the amount
+    /// returned is amount - base network fee - network cost. The network cost
+    /// is: on EVM networks, twice the quoted gas cost of the return
+    /// transaction (gas limit x max fee per gas, plus the L1 fee on rollups);
+    /// on the XRP Ledger, the transaction fee (at most 200 drops) plus the
+    /// deposit address's account reserve (the base reserve plus the owner
+    /// reserve for each object the account owns), read when the return is
+    /// signed and deducted on every XRP direct return; on TRON, the bandwidth
+    /// cost, plus the account activation fees when return_address is not
+    /// activated yet; on Solana, the fee quoted for the return transaction; on
+    /// UTXO networks such as Bitcoin, the fee estimated for the return
+    /// transaction. Nothing is deducted for dust: a UTXO return below the
+    /// network's dust limit fails and is not sent. The amount returned and its
+    /// deductions are not reported yet; the return transaction (tx_hash) shows
+    /// the amount returned.
     ///
     /// Field 15: `direct_return`
     #[serde(
@@ -5771,7 +5870,8 @@ pub struct Deposit {
     /// took the deposit in, in zipped_asset_id's token units; zero when it
     /// charged none. Unset until Zipper has taken the deposit in, and on a
     /// deposit it never takes in: a deposit returned or transferred out
-    /// without being credited, whose deductions are not reported.
+    /// without being credited. A direct return's deduction is not this fee:
+    /// direct_return describes it, and its amounts are not reported.
     ///
     /// Field 16: `network_fee`
     #[serde(
@@ -6165,6 +6265,25 @@ pub const __DEPOSIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
 /// DepositReturn is a deposit's direct return to return_address. It pays the
 /// return address only, never the deposit's sender, in the asset and on the
 /// network the deposit was received in.
+///
+/// A direct return is not guaranteed: it needs a return address, a verified
+/// receipt, funds still held at the deposit address and a usable signing key
+/// for that address, and otherwise stays RETURN_HELD. When the direct return
+/// of a token deposit is paid, the source route's base network fee is
+/// deducted twice from the deposit's amount: once as the return fee and once
+/// as network gas compensation, both in the deposit's token units. That fee
+/// is fixed when the return is made, so it can differ from a quote's
+/// RETURN_NETWORK, which prices a RETURN payout of credited funds. With a fee
+/// of 0.72 USDT, a 10 USDT deposit returns 10 - 2 x 0.72 = 8.56 USDT. When
+/// the direct return of a network's native coin is paid, the source route's
+/// base network fee is deducted once, fixed when the return is first
+/// verified, plus the network cost of the return transaction, fixed when the
+/// return is signed, both in the coin's smallest unit; Deposit.direct_return
+/// gives that network cost for each network. On the XRP Ledger it includes
+/// the deposit address's account reserve, deducted on every XRP direct
+/// return. Neither the amount returned nor the deductions are reported yet;
+/// tx_hash identifies the return transaction, which shows the amount
+/// returned.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -8262,8 +8381,9 @@ pub struct Withdrawal {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub role: ::buffa::EnumValue<WithdrawalRole>,
-    /// Index (Deposit.index), in the same response, of the deposit whose funds
-    /// this withdrawal moves. Not stable across reads, like Deposit.index.
+    /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
+    /// When deposits_truncated is true it can be 50 or more, a deposit not
+    /// listed. Not stable across reads, like Deposit.index.
     ///
     /// Field 3: `deposit_index`
     #[serde(
@@ -8306,8 +8426,9 @@ pub struct Withdrawal {
     /// Amount delivered to address after the network fee (network_fee), in
     /// zipped_asset_id's token units, rounded down to the token's smallest
     /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
-    /// this withdrawal and can be corrected for up to 24 hours after the
-    /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
+    /// this withdrawal and can be corrected for 24 hours after the completion
+    /// of the QuickSwap was recorded, never less than 24 hours after
+    /// terminal_at. Unset on the RETURN of a deposit returned
     /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
     /// sent from the deposit address and reports no delivered amount. Unset on
     /// a COMPLIANCE_TRANSFER too.
@@ -8320,8 +8441,8 @@ pub struct Withdrawal {
     pub amount: ::buffa::MessageField<TokenAmount>,
     /// Actual network fee withheld from this withdrawal, in the same units,
     /// rounded down like amount; set once FINALIZED, and unset or zero when
-    /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
-    /// ends, like amount. Unset on the RETURN of a deposit returned because its
+    /// none was withheld. Can be corrected for the same 24 hours as amount.
+    /// Unset on the RETURN of a deposit returned because its
     /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
     ///
     /// Field 8: `network_fee`
@@ -8342,9 +8463,14 @@ pub struct Withdrawal {
     pub state: ::buffa::EnumValue<WithdrawalState>,
     /// Recipient-network transaction recorded for this withdrawal; empty until
     /// the transaction is committed on the recipient network. It can be
-    /// corrected for up to 24 hours after the QuickSwap ends (terminal_at) and is
-    /// not updated after that. For the authoritative, latest state of the
-    /// transfer, read flow_id.
+    /// corrected for 24 hours after the completion of the QuickSwap was
+    /// recorded, never less than 24 hours after terminal_at, and is not updated
+    /// after that. The RETURN of a deposit other than the one that
+    /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+    /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
+    /// and can be corrected only until that return is settled, shortly after it
+    /// becomes final. For the authoritative, latest state of the transfer, read
+    /// flow_id.
     ///
     /// Field 10: `tx_hash`
     #[serde(
@@ -8816,8 +8942,9 @@ pub struct QuickSwap {
     /// destination output); REASON_UNSPECIFIED otherwise. When a payout
     /// completes but a refund or return was NOT_SENT, the status follows the
     /// paid withdrawals (for example COMPLETED) and the reason is
-    /// REFUND_BELOW_MINIMUM. A FAILED withdrawal takes precedence: the status is
-    /// HELD and the reason WITHDRAWAL_FAILED.
+    /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+    /// funds takes precedence: the status is HELD and the reason
+    /// WITHDRAWAL_FAILED (see WithdrawalState).
     ///
     /// Field 4: `reason`
     #[serde(
@@ -8986,7 +9113,9 @@ pub struct QuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub execution: ::buffa::MessageField<ExecutionProgress>,
-    /// Withdrawals, oldest first, at most 50.
+    /// Withdrawals, at most 50, oldest first by when each was created.
+    /// Withdrawals created at the same time are ordered by role (WithdrawalRole
+    /// value), then by deposit_index.
     ///
     /// Field 21: `withdrawals`
     #[serde(
@@ -8995,7 +9124,8 @@ pub struct QuickSwap {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub withdrawals: ::buffa::alloc::vec::Vec<Withdrawal>,
-    /// True when more than 50 withdrawals exist; only the first 50 are listed.
+    /// True when more than 50 withdrawals exist; only the 50 oldest, in that
+    /// order, are listed.
     ///
     /// Field 22: `withdrawals_truncated`
     #[serde(
@@ -9023,7 +9153,19 @@ pub struct QuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub updated_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When status became terminal; unset while not terminal.
+    /// When the QuickSwap ended; unset while not terminal. It is when the last
+    /// decision that made status terminal was taken, never when that decision
+    /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
+    /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+    /// (execution.finished_at, when execution is present), when each of those
+    /// withdrawals became final (finalized_at), and when a queued withdrawal
+    /// was decided without being sent: left unsent (NOT_SENT), or removed from
+    /// withdrawals because nothing remained to send. That decision can come
+    /// after the others were paid. So a QuickSwap that ends with nothing sent
+    /// ends when its execution finished, or at that later decision. The RETURN
+    /// of a deposit other than the one that funded the QuickSwap
+    /// (deposit_index) does not end it and can become final after terminal_at.
+    /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
     ///
     /// Field 25: `terminal_at`
     #[serde(
@@ -11869,9 +12011,10 @@ pub const __GET_QUICK_SWAP_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
 /// ErrorDetail is attached to QuickSwap errors. ConnectRPC clients receive it
 /// as an error detail of type swap.quickswap.v1.ErrorDetail. REST clients
 /// receive an application/problem+json body {type, title, status, detail,
-/// code, swapId, minDepositAmount, maxDepositAmount} whose code is the
+/// code, swapId, minDepositAmount, maxDepositAmount, field,
+/// routeMinimumAmountOut, destinationZippedAssetId} whose code is the
 /// ErrorCode name, or the status name (for example INVALID_ARGUMENT) when no
-/// ErrorCode applies; swapId and the limits appear only when set.
+/// ErrorCode applies; the members after code appear only when set.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -11922,6 +12065,46 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub max_deposit_amount: ::buffa::MessageField<TokenAmount>,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the request field to correct, as
+    /// its JSON path, terms.protection.minAmountOut. Unset for other codes.
+    ///
+    /// Field 5: `field`
+    #[serde(
+        rename = "field",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub field: ::buffa::alloc::string::String,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest
+    /// Protection.min_amount_out the route currently accepts, in destination
+    /// token units: the destination network's minimum withdrawal less its
+    /// withdrawal network fee, at least one unit, raised on a route that trades
+    /// to what fills the smallest order each of its markets accepts. It moves
+    /// with network fees and prices; show it as guidance, not a guarantee. A
+    /// deposit can still be outside the route's limits at this value
+    /// (AMOUNT_OUT_OF_RANGE). Unset for other codes, for a TWAP of more than
+    /// one slice and for a route that trades into a destination token of more
+    /// than 18 decimals.
+    ///
+    /// Field 6: `route_minimum_amount_out`
+    #[serde(
+        rename = "routeMinimumAmountOut",
+        alias = "route_minimum_amount_out",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub route_minimum_amount_out: ::buffa::MessageField<TokenAmount>,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the destination asset and
+    /// network of route_minimum_amount_out, the request's
+    /// destination_zipped_asset_id. Unset when route_minimum_amount_out is.
+    ///
+    /// Field 7: `destination_zipped_asset_id`
+    #[serde(
+        rename = "destinationZippedAssetId",
+        alias = "destination_zipped_asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub destination_zipped_asset_id: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -11933,6 +12116,9 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("swap_id", &self.swap_id)
             .field("min_deposit_amount", &self.min_deposit_amount)
             .field("max_deposit_amount", &self.max_deposit_amount)
+            .field("field", &self.field)
+            .field("route_minimum_amount_out", &self.route_minimum_amount_out)
+            .field("destination_zipped_asset_id", &self.destination_zipped_asset_id)
             .finish()
     }
 }
@@ -11986,6 +12172,24 @@ impl ::buffa::Message for ErrorDetail {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.field.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.field) as u32;
+        }
+        if self.route_minimum_amount_out.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.route_minimum_amount_out.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.destination_zipped_asset_id != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(
+                        self.destination_zipped_asset_id,
+                    ) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -12012,6 +12216,20 @@ impl ::buffa::Message for ErrorDetail {
         if self.max_deposit_amount.is_set() {
             ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
             self.max_deposit_amount.write_to(__cache, buf);
+        }
+        if !self.field.is_empty() {
+            ::buffa::types::put_string_field(5u32, &self.field, buf);
+        }
+        if self.route_minimum_amount_out.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.route_minimum_amount_out.write_to(__cache, buf);
+        }
+        if self.destination_zipped_asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(
+                7u32,
+                self.destination_zipped_asset_id,
+                buf,
+            );
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12062,6 +12280,31 @@ impl ::buffa::Message for ErrorDetail {
                     ctx,
                 )?;
             }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.field, buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.route_minimum_amount_out.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.destination_zipped_asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -12074,6 +12317,9 @@ impl ::buffa::Message for ErrorDetail {
         self.swap_id = 0u64;
         self.min_deposit_amount = ::buffa::MessageField::none();
         self.max_deposit_amount = ::buffa::MessageField::none();
+        self.field.clear();
+        self.route_minimum_amount_out = ::buffa::MessageField::none();
+        self.destination_zipped_asset_id = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -12946,8 +13192,9 @@ pub enum PayoutStatus {
     /// valued an asset), destination_cooling_down (the destination was added
     /// to the vault's external withdraw whitelist less than 24 hours ago),
     /// route_suspended (withdrawals to the destination's network were
-    /// suspended) or supply_unavailable (the destination route's zToken supply
-    /// was not known or not current). Each
+    /// suspended), supply_unavailable (the destination route's zToken supply
+    /// was not known or not current) or withdrawals_paused (withdrawals were
+    /// paused for scheduled maintenance). Each
     /// step carries the balance evaluated, its value and the minimum it was
     /// held to.
     PAYOUT_ROLLED_OVER = 4i32,
@@ -15285,7 +15532,8 @@ pub struct BrokerKey {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub key_id: ::buffa::alloc::string::String,
-    /// Label given at creation; empty for a key created by rotation.
+    /// Label given at creation. A key created by rotation keeps the label of the
+    /// key it replaced.
     ///
     /// Field 2: `label`
     #[serde(
@@ -15303,8 +15551,8 @@ pub struct BrokerKey {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Public account ID of the member who created the key; 0 for a key that a
-    /// key created by rotating itself.
+    /// Public account ID of the member who created the key; 0 for a key created
+    /// when a broker API key rotated itself.
     ///
     /// Field 4: `created_by_account_id`
     #[serde(
@@ -19394,7 +19642,8 @@ pub struct RotateKeyResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub token: ::buffa::alloc::string::String,
-    /// The old key, with the end of its overlap.
+    /// The old key: expires_at is the end of its overlap, or, when
+    /// overlap_seconds was 0, revoked_at is set and active is false.
     ///
     /// Field 3: `previous_key`
     #[serde(
@@ -21245,7 +21494,7 @@ pub struct QuickSwapSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub delivered_value_usd: ::buffa::MessageField<TokenAmount>,
-    /// When status became terminal; unset while not terminal. As
+    /// When the QuickSwap ended; unset while not terminal. As
     /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
     /// QuickSwap, such as its USD values being set, never moves it.
     ///
@@ -28329,8 +28578,9 @@ pub struct PayoutStep {
     /// for a later run), route_suspended (withdrawals to the destination's
     /// network were suspended; the balance stays for a later run),
     /// supply_unavailable (the destination route's zToken supply was not known
-    /// or not current; the balance stays for a later run),
-    /// destination_invalid, authority_revoked,
+    /// or not current; the balance stays for a later run), withdrawals_paused
+    /// (withdrawals were paused for scheduled maintenance; the balance stays
+    /// for a later run), destination_invalid, authority_revoked,
     /// withdrawal_refused,
     /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
     /// released before it was sent; nothing left the vault) or
@@ -38669,7 +38919,8 @@ pub const __EXPLORER_DEPOSIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
 pub struct ExplorerWithdrawal {
     /// Destination-network transaction that paid the output, in the network's
     /// canonical text form, as GetQuickSwap reports it in Withdrawal.tx_hash.
-    /// Like there, it can be corrected for up to 24 hours after completed_at.
+    /// Like there, it can be corrected for 24 hours after the completion was
+    /// recorded, never less than 24 hours after completed_at.
     ///
     /// Field 1: `tx_hash`
     #[serde(
@@ -46058,8 +46309,8 @@ pub struct ReferredQuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When status became terminal, rounded down to the minute; unset while
-    /// not terminal.
+    /// When the QuickSwap ended (QuickSwap.terminal_at), rounded down to the
+    /// minute; unset while not terminal.
     ///
     /// Field 5: `terminal_at`
     #[serde(
@@ -52249,7 +52500,26 @@ pub mod __buffa {
             /// part of fees or expected_amount_out. A partly traded two-leg QuickSwap can
             /// be charged both. The fee withheld is the network's fee at payout time.
             /// Unlike fees, an entry is never omitted: a known fee of zero is listed
-            /// with amount "0".
+            /// with amount "0". RETURN_NETWORK is the fee of a RETURN payout of
+            /// credited funds, which includes a credited LATE_DEPOSIT deposit. It does
+            /// not price the direct return (Deposit.direct_return) of a RETURN_ONLY
+            /// deposit that was never credited, with reason
+            /// DEPOSIT_ADDRESS_ALREADY_USED, DEPOSIT_ADDRESS_RETIRED or LATE_DEPOSIT.
+            /// When such a return of a token deposit is paid, the source route's base network fee is deducted twice from the
+            /// deposit's amount: once as the return fee and once as network gas
+            /// compensation, both in the deposit's token units. That fee is fixed when
+            /// the return is made, so it can differ from the quoted RETURN_NETWORK, and
+            /// a return computed from a quote is an estimate. With a fee of 0.72 USDT,
+            /// a 10 USDT deposit returns 10 - 2 x 0.72 = 8.56 USDT. When such a return
+            /// of a network's native coin is paid, the source route's base network fee
+            /// is deducted once, plus the network cost of the return transaction, both
+            /// in the coin's smallest unit; Deposit.direct_return gives that network
+            /// cost for each network. For a token, RETURN_NETWORK estimates one of the
+            /// two base network fee deductions. For a native coin, it estimates the
+            /// base network fee, deducted once, but not the network cost, which is
+            /// known only when the return is signed. That base network fee is fixed
+            /// when the return is first verified, so it too can differ from the quoted
+            /// RETURN_NETWORK.
             ///
             /// Field 12: `contingent_fees`
             pub contingent_fees: ::buffa::RepeatedView<
@@ -53222,7 +53492,26 @@ pub mod __buffa {
             /// part of fees or expected_amount_out. A partly traded two-leg QuickSwap can
             /// be charged both. The fee withheld is the network's fee at payout time.
             /// Unlike fees, an entry is never omitted: a known fee of zero is listed
-            /// with amount "0".
+            /// with amount "0". RETURN_NETWORK is the fee of a RETURN payout of
+            /// credited funds, which includes a credited LATE_DEPOSIT deposit. It does
+            /// not price the direct return (Deposit.direct_return) of a RETURN_ONLY
+            /// deposit that was never credited, with reason
+            /// DEPOSIT_ADDRESS_ALREADY_USED, DEPOSIT_ADDRESS_RETIRED or LATE_DEPOSIT.
+            /// When such a return of a token deposit is paid, the source route's base network fee is deducted twice from the
+            /// deposit's amount: once as the return fee and once as network gas
+            /// compensation, both in the deposit's token units. That fee is fixed when
+            /// the return is made, so it can differ from the quoted RETURN_NETWORK, and
+            /// a return computed from a quote is an estimate. With a fee of 0.72 USDT,
+            /// a 10 USDT deposit returns 10 - 2 x 0.72 = 8.56 USDT. When such a return
+            /// of a network's native coin is paid, the source route's base network fee
+            /// is deducted once, plus the network cost of the return transaction, both
+            /// in the coin's smallest unit; Deposit.direct_return gives that network
+            /// cost for each network. For a token, RETURN_NETWORK estimates one of the
+            /// two base network fee deductions. For a native coin, it estimates the
+            /// base network fee, deducted once, but not the network cost, which is
+            /// known only when the return is signed. That base network fee is fixed
+            /// when the return is first verified, so it too can differ from the quoted
+            /// RETURN_NETWORK.
             ///
             /// Field 12: `contingent_fees`
             #[must_use]
@@ -54270,7 +54559,13 @@ pub mod __buffa {
             /// Field 9: `reason`
             pub reason: ::buffa::EnumValue<super::super::QuickSwapReason>,
             /// Current source-network confirmations; zero until the source network
-            /// reports any. Never decreases.
+            /// reports any. Never decreases. For the consuming deposit, they and
+            /// required_confirmations are updated for 24 hours after the completion of
+            /// the QuickSwap was recorded, never less than 24 hours after terminal_at,
+            /// and not after that. A deposit other than the consuming one keeps
+            /// following its source network's reports, as its direct_return already
+            /// does after terminal_at: its confirmations can rise in a later version
+            /// even after those 24 hours.
             ///
             /// Field 10: `confirmations`
             pub confirmations: u32,
@@ -54300,11 +54595,40 @@ pub mod __buffa {
             ///
             /// Field 14: `flow_id`
             pub flow_id: &'a str,
-            /// Direct return to return_address of a deposit that was never credited: a
-            /// RETURN_ONLY deposit that reached the address after its one eligible
-            /// deposit, after its funding window or after the address retired. Unset
-            /// until a direct return is recorded, and on every other deposit, which is
-            /// returned through withdrawals.
+            /// Direct return to return_address of a deposit that was never credited
+            /// (credited_at unset): a RETURN_ONLY deposit with reason
+            /// DEPOSIT_ADDRESS_ALREADY_USED (it reached the address after its one
+            /// eligible deposit), DEPOSIT_ADDRESS_RETIRED (after the address retired)
+            /// or LATE_DEPOSIT (after its funding window, as the platform determines
+            /// it). Unset until a direct return is recorded, and on every other
+            /// deposit, which is returned through withdrawals: a credited LATE_DEPOSIT
+            /// deposit has a RETURN withdrawal instead. A direct return is not
+            /// guaranteed: it needs a return address, a verified receipt, funds still
+            /// held at the deposit address and a usable signing key for that address,
+            /// and otherwise stays RETURN_HELD. When the direct return of a token deposit
+            /// is paid, the source route's base network fee is deducted twice from
+            /// amount: once as the return fee and once as network gas compensation,
+            /// both in the deposit's token units. That fee is fixed when the return is
+            /// made, so it can differ from the quote's RETURN_NETWORK, which prices a
+            /// RETURN payout of credited funds. When the direct return of a network's
+            /// native coin is paid, the source route's base network fee is deducted
+            /// once, fixed when the return is first verified, plus the network cost of
+            /// the return transaction, fixed when the return is signed, both in the
+            /// coin's smallest unit (wei, drops, sun, lamports or satoshis): the amount
+            /// returned is amount - base network fee - network cost. The network cost
+            /// is: on EVM networks, twice the quoted gas cost of the return
+            /// transaction (gas limit x max fee per gas, plus the L1 fee on rollups);
+            /// on the XRP Ledger, the transaction fee (at most 200 drops) plus the
+            /// deposit address's account reserve (the base reserve plus the owner
+            /// reserve for each object the account owns), read when the return is
+            /// signed and deducted on every XRP direct return; on TRON, the bandwidth
+            /// cost, plus the account activation fees when return_address is not
+            /// activated yet; on Solana, the fee quoted for the return transaction; on
+            /// UTXO networks such as Bitcoin, the fee estimated for the return
+            /// transaction. Nothing is deducted for dust: a UTXO return below the
+            /// network's dust limit fails and is not sent. The amount returned and its
+            /// deductions are not reported yet; the return transaction (tx_hash) shows
+            /// the amount returned.
             ///
             /// Field 15: `direct_return`
             pub direct_return: ::buffa::MessageFieldView<
@@ -54314,7 +54638,8 @@ pub mod __buffa {
             /// took the deposit in, in zipped_asset_id's token units; zero when it
             /// charged none. Unset until Zipper has taken the deposit in, and on a
             /// deposit it never takes in: a deposit returned or transferred out
-            /// without being credited, whose deductions are not reported.
+            /// without being credited. A direct return's deduction is not this fee:
+            /// direct_return describes it, and its amounts are not reported.
             ///
             /// Field 16: `network_fee`
             pub network_fee: ::buffa::MessageFieldView<
@@ -55087,7 +55412,13 @@ pub mod __buffa {
                 self.0.reborrow().reason
             }
             /// Current source-network confirmations; zero until the source network
-            /// reports any. Never decreases.
+            /// reports any. Never decreases. For the consuming deposit, they and
+            /// required_confirmations are updated for 24 hours after the completion of
+            /// the QuickSwap was recorded, never less than 24 hours after terminal_at,
+            /// and not after that. A deposit other than the consuming one keeps
+            /// following its source network's reports, as its direct_return already
+            /// does after terminal_at: its confirmations can rise in a later version
+            /// even after those 24 hours.
             ///
             /// Field 10: `confirmations`
             #[must_use]
@@ -55136,11 +55467,40 @@ pub mod __buffa {
             pub fn flow_id(&self) -> &'_ str {
                 self.0.reborrow().flow_id
             }
-            /// Direct return to return_address of a deposit that was never credited: a
-            /// RETURN_ONLY deposit that reached the address after its one eligible
-            /// deposit, after its funding window or after the address retired. Unset
-            /// until a direct return is recorded, and on every other deposit, which is
-            /// returned through withdrawals.
+            /// Direct return to return_address of a deposit that was never credited
+            /// (credited_at unset): a RETURN_ONLY deposit with reason
+            /// DEPOSIT_ADDRESS_ALREADY_USED (it reached the address after its one
+            /// eligible deposit), DEPOSIT_ADDRESS_RETIRED (after the address retired)
+            /// or LATE_DEPOSIT (after its funding window, as the platform determines
+            /// it). Unset until a direct return is recorded, and on every other
+            /// deposit, which is returned through withdrawals: a credited LATE_DEPOSIT
+            /// deposit has a RETURN withdrawal instead. A direct return is not
+            /// guaranteed: it needs a return address, a verified receipt, funds still
+            /// held at the deposit address and a usable signing key for that address,
+            /// and otherwise stays RETURN_HELD. When the direct return of a token deposit
+            /// is paid, the source route's base network fee is deducted twice from
+            /// amount: once as the return fee and once as network gas compensation,
+            /// both in the deposit's token units. That fee is fixed when the return is
+            /// made, so it can differ from the quote's RETURN_NETWORK, which prices a
+            /// RETURN payout of credited funds. When the direct return of a network's
+            /// native coin is paid, the source route's base network fee is deducted
+            /// once, fixed when the return is first verified, plus the network cost of
+            /// the return transaction, fixed when the return is signed, both in the
+            /// coin's smallest unit (wei, drops, sun, lamports or satoshis): the amount
+            /// returned is amount - base network fee - network cost. The network cost
+            /// is: on EVM networks, twice the quoted gas cost of the return
+            /// transaction (gas limit x max fee per gas, plus the L1 fee on rollups);
+            /// on the XRP Ledger, the transaction fee (at most 200 drops) plus the
+            /// deposit address's account reserve (the base reserve plus the owner
+            /// reserve for each object the account owns), read when the return is
+            /// signed and deducted on every XRP direct return; on TRON, the bandwidth
+            /// cost, plus the account activation fees when return_address is not
+            /// activated yet; on Solana, the fee quoted for the return transaction; on
+            /// UTXO networks such as Bitcoin, the fee estimated for the return
+            /// transaction. Nothing is deducted for dust: a UTXO return below the
+            /// network's dust limit fails and is not sent. The amount returned and its
+            /// deductions are not reported yet; the return transaction (tx_hash) shows
+            /// the amount returned.
             ///
             /// Field 15: `direct_return`
             #[must_use]
@@ -55155,7 +55515,8 @@ pub mod __buffa {
             /// took the deposit in, in zipped_asset_id's token units; zero when it
             /// charged none. Unset until Zipper has taken the deposit in, and on a
             /// deposit it never takes in: a deposit returned or transferred out
-            /// without being credited, whose deductions are not reported.
+            /// without being credited. A direct return's deduction is not this fee:
+            /// direct_return describes it, and its amounts are not reported.
             ///
             /// Field 16: `network_fee`
             #[must_use]
@@ -55200,6 +55561,25 @@ pub mod __buffa {
         /// DepositReturn is a deposit's direct return to return_address. It pays the
         /// return address only, never the deposit's sender, in the asset and on the
         /// network the deposit was received in.
+        ///
+        /// A direct return is not guaranteed: it needs a return address, a verified
+        /// receipt, funds still held at the deposit address and a usable signing key
+        /// for that address, and otherwise stays RETURN_HELD. When the direct return
+        /// of a token deposit is paid, the source route's base network fee is
+        /// deducted twice from the deposit's amount: once as the return fee and once
+        /// as network gas compensation, both in the deposit's token units. That fee
+        /// is fixed when the return is made, so it can differ from a quote's
+        /// RETURN_NETWORK, which prices a RETURN payout of credited funds. With a fee
+        /// of 0.72 USDT, a 10 USDT deposit returns 10 - 2 x 0.72 = 8.56 USDT. When
+        /// the direct return of a network's native coin is paid, the source route's
+        /// base network fee is deducted once, fixed when the return is first
+        /// verified, plus the network cost of the return transaction, fixed when the
+        /// return is signed, both in the coin's smallest unit; Deposit.direct_return
+        /// gives that network cost for each network. On the XRP Ledger it includes
+        /// the deposit address's account reserve, deducted on every XRP direct
+        /// return. Neither the amount returned nor the deductions are reported yet;
+        /// tx_hash identifies the return transaction, which shows the amount
+        /// returned.
         #[derive(Clone, Debug, Default)]
         pub struct DepositReturnView<'a> {
             /// Return progress. Accept state values added later.
@@ -58075,8 +58455,9 @@ pub mod __buffa {
             ///
             /// Field 2: `role`
             pub role: ::buffa::EnumValue<super::super::WithdrawalRole>,
-            /// Index (Deposit.index), in the same response, of the deposit whose funds
-            /// this withdrawal moves. Not stable across reads, like Deposit.index.
+            /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
+            /// When deposits_truncated is true it can be 50 or more, a deposit not
+            /// listed. Not stable across reads, like Deposit.index.
             ///
             /// Field 3: `deposit_index`
             pub deposit_index: u32,
@@ -58097,8 +58478,9 @@ pub mod __buffa {
             /// Amount delivered to address after the network fee (network_fee), in
             /// zipped_asset_id's token units, rounded down to the token's smallest
             /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
-            /// this withdrawal and can be corrected for up to 24 hours after the
-            /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
+            /// this withdrawal and can be corrected for 24 hours after the completion
+            /// of the QuickSwap was recorded, never less than 24 hours after
+            /// terminal_at. Unset on the RETURN of a deposit returned
             /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
             /// sent from the deposit address and reports no delivered amount. Unset on
             /// a COMPLIANCE_TRANSFER too.
@@ -58109,8 +58491,8 @@ pub mod __buffa {
             >,
             /// Actual network fee withheld from this withdrawal, in the same units,
             /// rounded down like amount; set once FINALIZED, and unset or zero when
-            /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
-            /// ends, like amount. Unset on the RETURN of a deposit returned because its
+            /// none was withheld. Can be corrected for the same 24 hours as amount.
+            /// Unset on the RETURN of a deposit returned because its
             /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
             ///
             /// Field 8: `network_fee`
@@ -58123,9 +58505,14 @@ pub mod __buffa {
             pub state: ::buffa::EnumValue<super::super::WithdrawalState>,
             /// Recipient-network transaction recorded for this withdrawal; empty until
             /// the transaction is committed on the recipient network. It can be
-            /// corrected for up to 24 hours after the QuickSwap ends (terminal_at) and is
-            /// not updated after that. For the authoritative, latest state of the
-            /// transfer, read flow_id.
+            /// corrected for 24 hours after the completion of the QuickSwap was
+            /// recorded, never less than 24 hours after terminal_at, and is not updated
+            /// after that. The RETURN of a deposit other than the one that
+            /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+            /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
+            /// and can be corrected only until that return is settled, shortly after it
+            /// becomes final. For the authoritative, latest state of the transfer, read
+            /// flow_id.
             ///
             /// Field 10: `tx_hash`
             pub tx_hash: &'a str,
@@ -58846,8 +59233,9 @@ pub mod __buffa {
             pub fn role(&self) -> ::buffa::EnumValue<super::super::WithdrawalRole> {
                 self.0.reborrow().role
             }
-            /// Index (Deposit.index), in the same response, of the deposit whose funds
-            /// this withdrawal moves. Not stable across reads, like Deposit.index.
+            /// Index (Deposit.index) of the deposit whose funds this withdrawal moves.
+            /// When deposits_truncated is true it can be 50 or more, a deposit not
+            /// listed. Not stable across reads, like Deposit.index.
             ///
             /// Field 3: `deposit_index`
             #[must_use]
@@ -58880,8 +59268,9 @@ pub mod __buffa {
             /// Amount delivered to address after the network fee (network_fee), in
             /// zipped_asset_id's token units, rounded down to the token's smallest
             /// unit; set once FINALIZED. Like tx_hash, it is the amount recorded for
-            /// this withdrawal and can be corrected for up to 24 hours after the
-            /// QuickSwap ends (terminal_at). Unset on the RETURN of a deposit returned
+            /// this withdrawal and can be corrected for 24 hours after the completion
+            /// of the QuickSwap was recorded, never less than 24 hours after
+            /// terminal_at. Unset on the RETURN of a deposit returned
             /// because its risk screen failed (SOURCE_SCREENING_FAILED): that return is
             /// sent from the deposit address and reports no delivered amount. Unset on
             /// a COMPLIANCE_TRANSFER too.
@@ -58897,8 +59286,8 @@ pub mod __buffa {
             }
             /// Actual network fee withheld from this withdrawal, in the same units,
             /// rounded down like amount; set once FINALIZED, and unset or zero when
-            /// none was withheld. Can be corrected for up to 24 hours after the QuickSwap
-            /// ends, like amount. Unset on the RETURN of a deposit returned because its
+            /// none was withheld. Can be corrected for the same 24 hours as amount.
+            /// Unset on the RETURN of a deposit returned because its
             /// risk screen failed, and on a COMPLIANCE_TRANSFER, like amount.
             ///
             /// Field 8: `network_fee`
@@ -58919,9 +59308,14 @@ pub mod __buffa {
             }
             /// Recipient-network transaction recorded for this withdrawal; empty until
             /// the transaction is committed on the recipient network. It can be
-            /// corrected for up to 24 hours after the QuickSwap ends (terminal_at) and is
-            /// not updated after that. For the authoritative, latest state of the
-            /// transfer, read flow_id.
+            /// corrected for 24 hours after the completion of the QuickSwap was
+            /// recorded, never less than 24 hours after terminal_at, and is not updated
+            /// after that. The RETURN of a deposit other than the one that
+            /// funded the QuickSwap (deposit_index) can become final after the QuickSwap
+            /// ended: its tx_hash, amount and network_fee are not tied to terminal_at
+            /// and can be corrected only until that return is settled, shortly after it
+            /// becomes final. For the authoritative, latest state of the transfer, read
+            /// flow_id.
             ///
             /// Field 10: `tx_hash`
             #[must_use]
@@ -59031,8 +59425,9 @@ pub mod __buffa {
             /// destination output); REASON_UNSPECIFIED otherwise. When a payout
             /// completes but a refund or return was NOT_SENT, the status follows the
             /// paid withdrawals (for example COMPLETED) and the reason is
-            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal takes precedence: the status is
-            /// HELD and the reason WITHDRAWAL_FAILED.
+            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+            /// funds takes precedence: the status is HELD and the reason
+            /// WITHDRAWAL_FAILED (see WithdrawalState).
             ///
             /// Field 4: `reason`
             pub reason: ::buffa::EnumValue<super::super::QuickSwapReason>,
@@ -59129,14 +59524,17 @@ pub mod __buffa {
             pub execution: ::buffa::MessageFieldView<
                 super::super::__buffa::view::ExecutionProgressView<'a>,
             >,
-            /// Withdrawals, oldest first, at most 50.
+            /// Withdrawals, at most 50, oldest first by when each was created.
+            /// Withdrawals created at the same time are ordered by role (WithdrawalRole
+            /// value), then by deposit_index.
             ///
             /// Field 21: `withdrawals`
             pub withdrawals: ::buffa::RepeatedView<
                 'a,
                 super::super::__buffa::view::WithdrawalView<'a>,
             >,
-            /// True when more than 50 withdrawals exist; only the first 50 are listed.
+            /// True when more than 50 withdrawals exist; only the 50 oldest, in that
+            /// order, are listed.
             ///
             /// Field 22: `withdrawals_truncated`
             pub withdrawals_truncated: bool,
@@ -59152,7 +59550,19 @@ pub mod __buffa {
             pub updated_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When status became terminal; unset while not terminal.
+            /// When the QuickSwap ended; unset while not terminal. It is when the last
+            /// decision that made status terminal was taken, never when that decision
+            /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
+            /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+            /// (execution.finished_at, when execution is present), when each of those
+            /// withdrawals became final (finalized_at), and when a queued withdrawal
+            /// was decided without being sent: left unsent (NOT_SENT), or removed from
+            /// withdrawals because nothing remained to send. That decision can come
+            /// after the others were paid. So a QuickSwap that ends with nothing sent
+            /// ends when its execution finished, or at that later decision. The RETURN
+            /// of a deposit other than the one that funded the QuickSwap
+            /// (deposit_index) does not end it and can become final after terminal_at.
+            /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
             ///
             /// Field 25: `terminal_at`
             pub terminal_at: ::buffa::MessageFieldView<
@@ -60550,8 +60960,9 @@ pub mod __buffa {
             /// destination output); REASON_UNSPECIFIED otherwise. When a payout
             /// completes but a refund or return was NOT_SENT, the status follows the
             /// paid withdrawals (for example COMPLETED) and the reason is
-            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal takes precedence: the status is
-            /// HELD and the reason WITHDRAWAL_FAILED.
+            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+            /// funds takes precedence: the status is HELD and the reason
+            /// WITHDRAWAL_FAILED (see WithdrawalState).
             ///
             /// Field 4: `reason`
             #[must_use]
@@ -60708,7 +61119,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().execution
             }
-            /// Withdrawals, oldest first, at most 50.
+            /// Withdrawals, at most 50, oldest first by when each was created.
+            /// Withdrawals created at the same time are ordered by role (WithdrawalRole
+            /// value), then by deposit_index.
             ///
             /// Field 21: `withdrawals`
             #[must_use]
@@ -60720,7 +61133,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().withdrawals
             }
-            /// True when more than 50 withdrawals exist; only the first 50 are listed.
+            /// True when more than 50 withdrawals exist; only the 50 oldest, in that
+            /// order, are listed.
             ///
             /// Field 22: `withdrawals_truncated`
             #[must_use]
@@ -60749,7 +61163,19 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().updated_at
             }
-            /// When status became terminal; unset while not terminal.
+            /// When the QuickSwap ended; unset while not terminal. It is when the last
+            /// decision that made status terminal was taken, never when that decision
+            /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
+            /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+            /// (execution.finished_at, when execution is present), when each of those
+            /// withdrawals became final (finalized_at), and when a queued withdrawal
+            /// was decided without being sent: left unsent (NOT_SENT), or removed from
+            /// withdrawals because nothing remained to send. That decision can come
+            /// after the others were paid. So a QuickSwap that ends with nothing sent
+            /// ends when its execution finished, or at that later decision. The RETURN
+            /// of a deposit other than the one that funded the QuickSwap
+            /// (deposit_index) does not end it and can become final after terminal_at.
+            /// With FUNDING_WINDOW_ENDED it is funding_expires_at (see EXPIRED).
             ///
             /// Field 25: `terminal_at`
             #[must_use]
@@ -64698,9 +65124,10 @@ pub mod __buffa {
         /// ErrorDetail is attached to QuickSwap errors. ConnectRPC clients receive it
         /// as an error detail of type swap.quickswap.v1.ErrorDetail. REST clients
         /// receive an application/problem+json body {type, title, status, detail,
-        /// code, swapId, minDepositAmount, maxDepositAmount} whose code is the
+        /// code, swapId, minDepositAmount, maxDepositAmount, field,
+        /// routeMinimumAmountOut, destinationZippedAssetId} whose code is the
         /// ErrorCode name, or the status name (for example INVALID_ARGUMENT) when no
-        /// ErrorCode applies; swapId and the limits appear only when set.
+        /// ErrorCode applies; the members after code appear only when set.
         #[derive(Clone, Debug, Default)]
         pub struct ErrorDetailView<'a> {
             /// Stable error code.
@@ -64732,6 +65159,32 @@ pub mod __buffa {
             pub max_deposit_amount: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the request field to correct, as
+            /// its JSON path, terms.protection.minAmountOut. Unset for other codes.
+            ///
+            /// Field 5: `field`
+            pub field: &'a str,
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest
+            /// Protection.min_amount_out the route currently accepts, in destination
+            /// token units: the destination network's minimum withdrawal less its
+            /// withdrawal network fee, at least one unit, raised on a route that trades
+            /// to what fills the smallest order each of its markets accepts. It moves
+            /// with network fees and prices; show it as guidance, not a guarantee. A
+            /// deposit can still be outside the route's limits at this value
+            /// (AMOUNT_OUT_OF_RANGE). Unset for other codes, for a TWAP of more than
+            /// one slice and for a route that trades into a destination token of more
+            /// than 18 decimals.
+            ///
+            /// Field 6: `route_minimum_amount_out`
+            pub route_minimum_amount_out: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the destination asset and
+            /// network of route_minimum_amount_out, the request's
+            /// destination_zipped_asset_id. Unset when route_minimum_amount_out is.
+            ///
+            /// Field 7: `destination_zipped_asset_id`
+            pub destination_zipped_asset_id: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -64831,6 +65284,47 @@ pub mod __buffa {
                             }
                         }
                     }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.field = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.route_minimum_amount_out.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.route_minimum_amount_out = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.destination_zipped_asset_id = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -64878,6 +65372,19 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    field: self.field.to_string(),
+                    route_minimum_amount_out: match self
+                        .route_minimum_amount_out
+                        .as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    destination_zipped_asset_id: self.destination_zipped_asset_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -64917,6 +65424,25 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.field.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.field) as u32;
+                }
+                if self.route_minimum_amount_out.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.route_minimum_amount_out.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.destination_zipped_asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(
+                                self.destination_zipped_asset_id,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -64952,6 +65478,24 @@ pub mod __buffa {
                         buf,
                     );
                     self.max_deposit_amount.write_to(__cache, buf);
+                }
+                if !self.field.is_empty() {
+                    ::buffa::types::put_string_field(5u32, &self.field, buf);
+                }
+                if self.route_minimum_amount_out.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.route_minimum_amount_out.write_to(__cache, buf);
+                }
+                if self.destination_zipped_asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        7u32,
+                        self.destination_zipped_asset_id,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -64999,6 +65543,28 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("maxDepositAmount", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.field) {
+                    __map.serialize_entry("field", self.field)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .route_minimum_amount_out
+                        .as_option()
+                    {
+                        __map.serialize_entry("routeMinimumAmountOut", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.destination_zipped_asset_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "destinationZippedAssetId",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.destination_zipped_asset_id,
+                            ),
+                        )?;
                 }
                 __map.end()
             }
@@ -65138,6 +65704,43 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'_>,
             > {
                 &self.0.reborrow().max_deposit_amount
+            }
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the request field to correct, as
+            /// its JSON path, terms.protection.minAmountOut. Unset for other codes.
+            ///
+            /// Field 5: `field`
+            #[must_use]
+            pub fn field(&self) -> &'_ str {
+                self.0.reborrow().field
+            }
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the smallest
+            /// Protection.min_amount_out the route currently accepts, in destination
+            /// token units: the destination network's minimum withdrawal less its
+            /// withdrawal network fee, at least one unit, raised on a route that trades
+            /// to what fills the smallest order each of its markets accepts. It moves
+            /// with network fees and prices; show it as guidance, not a guarantee. A
+            /// deposit can still be outside the route's limits at this value
+            /// (AMOUNT_OUT_OF_RANGE). Unset for other codes, for a TWAP of more than
+            /// one slice and for a route that trades into a destination token of more
+            /// than 18 decimals.
+            ///
+            /// Field 6: `route_minimum_amount_out`
+            #[must_use]
+            pub fn route_minimum_amount_out(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().route_minimum_amount_out
+            }
+            /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM only: the destination asset and
+            /// network of route_minimum_amount_out, the request's
+            /// destination_zipped_asset_id. Unset when route_minimum_amount_out is.
+            ///
+            /// Field 7: `destination_zipped_asset_id`
+            #[must_use]
+            pub fn destination_zipped_asset_id(&self) -> u32 {
+                self.0.reborrow().destination_zipped_asset_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
@@ -66715,7 +67318,8 @@ pub mod __buffa {
             ///
             /// Field 1: `key_id`
             pub key_id: &'a str,
-            /// Label given at creation; empty for a key created by rotation.
+            /// Label given at creation. A key created by rotation keeps the label of the
+            /// key it replaced.
             ///
             /// Field 2: `label`
             pub label: &'a str,
@@ -66725,8 +67329,8 @@ pub mod __buffa {
             pub created_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Public account ID of the member who created the key; 0 for a key that a
-            /// key created by rotating itself.
+            /// Public account ID of the member who created the key; 0 for a key created
+            /// when a broker API key rotated itself.
             ///
             /// Field 4: `created_by_account_id`
             pub created_by_account_id: u64,
@@ -67227,7 +67831,8 @@ pub mod __buffa {
             pub fn key_id(&self) -> &'_ str {
                 self.0.reborrow().key_id
             }
-            /// Label given at creation; empty for a key created by rotation.
+            /// Label given at creation. A key created by rotation keeps the label of the
+            /// key it replaced.
             ///
             /// Field 2: `label`
             #[must_use]
@@ -67245,8 +67850,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().created_at
             }
-            /// Public account ID of the member who created the key; 0 for a key that a
-            /// key created by rotating itself.
+            /// Public account ID of the member who created the key; 0 for a key created
+            /// when a broker API key rotated itself.
             ///
             /// Field 4: `created_by_account_id`
             #[must_use]
@@ -75012,7 +75617,8 @@ pub mod __buffa {
             ///
             /// Field 2: `token`
             pub token: &'a str,
-            /// The old key, with the end of its overlap.
+            /// The old key: expires_at is the end of its overlap, or, when
+            /// overlap_seconds was 0, revoked_at is set and active is false.
             ///
             /// Field 3: `previous_key`
             pub previous_key: ::buffa::MessageFieldView<
@@ -75369,7 +75975,8 @@ pub mod __buffa {
             pub fn token(&self) -> &'_ str {
                 self.0.reborrow().token
             }
-            /// The old key, with the end of its overlap.
+            /// The old key: expires_at is the end of its overlap, or, when
+            /// overlap_seconds was 0, revoked_at is set and active is false.
             ///
             /// Field 3: `previous_key`
             #[must_use]
@@ -78687,7 +79294,7 @@ pub mod __buffa {
             pub delivered_value_usd: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// When status became terminal; unset while not terminal. As
+            /// When the QuickSwap ended; unset while not terminal. As
             /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
             /// QuickSwap, such as its USD values being set, never moves it.
             ///
@@ -79750,7 +80357,7 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().delivered_value_usd
             }
-            /// When status became terminal; unset while not terminal. As
+            /// When the QuickSwap ended; unset while not terminal. As
             /// QuickSwap.terminal_at: unlike updated_at, a later change to a terminal
             /// QuickSwap, such as its USD values being set, never moves it.
             ///
@@ -89513,8 +90120,9 @@ pub mod __buffa {
             /// for a later run), route_suspended (withdrawals to the destination's
             /// network were suspended; the balance stays for a later run),
             /// supply_unavailable (the destination route's zToken supply was not known
-            /// or not current; the balance stays for a later run),
-            /// destination_invalid, authority_revoked,
+            /// or not current; the balance stays for a later run), withdrawals_paused
+            /// (withdrawals were paused for scheduled maintenance; the balance stays
+            /// for a later run), destination_invalid, authority_revoked,
             /// withdrawal_refused,
             /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
             /// released before it was sent; nothing left the vault) or
@@ -90323,8 +90931,9 @@ pub mod __buffa {
             /// for a later run), route_suspended (withdrawals to the destination's
             /// network were suspended; the balance stays for a later run),
             /// supply_unavailable (the destination route's zToken supply was not known
-            /// or not current; the balance stays for a later run),
-            /// destination_invalid, authority_revoked,
+            /// or not current; the balance stays for a later run), withdrawals_paused
+            /// (withdrawals were paused for scheduled maintenance; the balance stays
+            /// for a later run), destination_invalid, authority_revoked,
             /// withdrawal_refused,
             /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
             /// released before it was sent; nothing left the vault) or
@@ -108261,7 +108870,8 @@ pub mod __buffa {
         pub struct ExplorerWithdrawalView<'a> {
             /// Destination-network transaction that paid the output, in the network's
             /// canonical text form, as GetQuickSwap reports it in Withdrawal.tx_hash.
-            /// Like there, it can be corrected for up to 24 hours after completed_at.
+            /// Like there, it can be corrected for 24 hours after the completion was
+            /// recorded, never less than 24 hours after completed_at.
             ///
             /// Field 1: `tx_hash`
             pub tx_hash: &'a str,
@@ -108515,7 +109125,8 @@ pub mod __buffa {
             }
             /// Destination-network transaction that paid the output, in the network's
             /// canonical text form, as GetQuickSwap reports it in Withdrawal.tx_hash.
-            /// Like there, it can be corrected for up to 24 hours after completed_at.
+            /// Like there, it can be corrected for 24 hours after the completion was
+            /// recorded, never less than 24 hours after completed_at.
             ///
             /// Field 1: `tx_hash`
             #[must_use]
@@ -120882,8 +121493,8 @@ pub mod __buffa {
             pub created_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When status became terminal, rounded down to the minute; unset while
-            /// not terminal.
+            /// When the QuickSwap ended (QuickSwap.terminal_at), rounded down to the
+            /// minute; unset while not terminal.
             ///
             /// Field 5: `terminal_at`
             pub terminal_at: ::buffa::MessageFieldView<
@@ -121782,8 +122393,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().created_at
             }
-            /// When status became terminal, rounded down to the minute; unset while
-            /// not terminal.
+            /// When the QuickSwap ended (QuickSwap.terminal_at), rounded down to the
+            /// minute; unset while not terminal.
             ///
             /// Field 5: `terminal_at`
             #[must_use]

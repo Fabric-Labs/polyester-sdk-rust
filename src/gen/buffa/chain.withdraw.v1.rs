@@ -402,7 +402,9 @@ pub enum AutoWithdrawRunState {
     /// (STEP_FAILED).
     RUN_PARTIALLY_FAILED = 4i32,
     /// Every attempted payout failed. Each failed step says where its funds are
-    /// (STEP_FAILED).
+    /// (STEP_FAILED). With reason conversion_failed, nothing was paid because a
+    /// conversion into the payout asset failed: the conversion's status and
+    /// reason say why, and its amount stays on the account.
     RUN_FAILED = 5i32,
     /// Nothing was paid: every asset was below its minimum, no current price
     /// valued it, or the rule was no longer current.
@@ -942,7 +944,8 @@ pub enum AutoWithdrawPreviewStatus {
     WILL_PAY = 1i32,
     /// Nothing would pay: every asset with a destination is below its minimum
     /// or the rule's USD minimum, has no current price for that minimum, or
-    /// pays a broker vault's destination that is still cooling down. The
+    /// pays a broker vault's destination that is still cooling down, or lacks
+    /// sufficient current supply on its destination route. The
     /// balance stays on the account for a later run.
     ROLLS_OVER = 2i32,
     /// Nothing would pay, and every positive balance is in an asset the rule
@@ -3465,11 +3468,12 @@ pub struct AutoWithdrawStep {
     /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
     /// the funds stay for a later run), supply_unavailable (the destination
     /// route's supply_status in the deposit and withdraw config is MISSING or
-    /// STALE; the funds stay for a later run), authority_revoked,
-    /// gateway_capacity_insufficient (the funds stay for a later run),
-    /// withdrawals_disabled (the environment does not allow withdrawals; the
-    /// funds stay on the account), withdrawal_released or withdrawal_failed;
-    /// empty otherwise.
+    /// STALE; the funds stay for a later run), withdrawals_paused
+    /// (withdrawals are paused for scheduled maintenance; the funds stay for a
+    /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+    /// stay for a later run), withdrawals_disabled (the environment does not
+    /// allow withdrawals; the funds stay on the account), withdrawal_released
+    /// or withdrawal_failed; empty otherwise.
     ///
     /// Field 7: `reason`
     #[serde(
@@ -3895,7 +3899,8 @@ pub struct AutoWithdrawRun {
     pub state: ::buffa::EnumValue<AutoWithdrawRunState>,
     /// Machine-readable reason for a skipped run: nothing_to_pay,
     /// price_unavailable (an asset was not paid because no current price valued
-    /// it) or rule_superseded; empty otherwise.
+    /// it) or rule_superseded; for a failed run that paid nothing because a
+    /// conversion failed, conversion_failed; empty otherwise.
     ///
     /// Field 5: `reason`
     #[serde(
@@ -5299,7 +5304,11 @@ pub struct AutoWithdrawPreviewAsset {
     /// dust (less than one whole on-chain unit stays) or, on a rule with a
     /// payout asset, converts (the asset is converted into the payout asset
     /// instead; see conversion) or why it would not be converted (see
-    /// conversion.skip_reason); empty when the whole balance pays.
+    /// conversion.skip_reason). An otherwise payable destination holds its
+    /// full balance for supply_missing (no supply sample for its route),
+    /// supply_stale (the last sample is too old), or amount_exceeds_supply
+    /// (the proposed payout exceeds current route supply). Empty when the
+    /// whole balance pays. Execution checks supply again.
     ///
     /// Field 7: `hold_reason`
     #[serde(
@@ -6571,6 +6580,17 @@ pub enum ErrorCode {
     /// deposit address is not affected. On an auto-withdraw destination,
     /// ErrorDetail.field_path names the destination.
     ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS = 51i32,
+    /// Withdrawals from Trading are paused for scheduled maintenance. Nothing
+    /// was reserved and no withdrawal was created. Retry once maintenance has
+    /// ended, with the same idempotency key. A retry of a withdrawal that
+    /// already exists is not refused: it returns that withdrawal.
+    ERROR_CODE_WITHDRAWALS_PAUSED = 52i32,
+    /// An auto-withdraw rule with a payout asset converts the account's other
+    /// assets through Swaps, whose orders are spot orders, and the
+    /// sub-account's policy does not allow spot trading: enable TRADE_SPOT
+    /// (Spot Trading Write) on it, for the markets the conversions trade. SWAP
+    /// alone does not allow a Swap's orders.
+    ERROR_CODE_SPOT_TRADING_NOT_PERMITTED = 53i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -6729,6 +6749,12 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const DestinationSwapDepositAddress: Self = Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS;
+    ///Idiomatic alias for [`Self::ERROR_CODE_WITHDRAWALS_PAUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalsPaused: Self = Self::ERROR_CODE_WITHDRAWALS_PAUSED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SpotTradingNotPermitted: Self = Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -6946,6 +6972,10 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
                 )
             }
+            52i32 => ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWALS_PAUSED),
+            53i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -7047,6 +7077,10 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ROUTE_SUSPENDED => "ERROR_CODE_ROUTE_SUSPENDED",
             Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS => {
                 "ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS"
+            }
+            Self::ERROR_CODE_WITHDRAWALS_PAUSED => "ERROR_CODE_WITHDRAWALS_PAUSED",
+            Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED => {
+                "ERROR_CODE_SPOT_TRADING_NOT_PERMITTED"
             }
         }
     }
@@ -7236,6 +7270,12 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
                 )
             }
+            "ERROR_CODE_WITHDRAWALS_PAUSED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWALS_PAUSED)
+            }
+            "ERROR_CODE_SPOT_TRADING_NOT_PERMITTED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -7293,6 +7333,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_EXTERNAL_DESTINATION_COOLING_DOWN,
             Self::ERROR_CODE_ROUTE_SUSPENDED,
             Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
+            Self::ERROR_CODE_WITHDRAWALS_PAUSED,
+            Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED,
         ]
     }
 }
@@ -15841,11 +15883,12 @@ pub mod __buffa {
             /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
             /// the funds stay for a later run), supply_unavailable (the destination
             /// route's supply_status in the deposit and withdraw config is MISSING or
-            /// STALE; the funds stay for a later run), authority_revoked,
-            /// gateway_capacity_insufficient (the funds stay for a later run),
-            /// withdrawals_disabled (the environment does not allow withdrawals; the
-            /// funds stay on the account), withdrawal_released or withdrawal_failed;
-            /// empty otherwise.
+            /// STALE; the funds stay for a later run), withdrawals_paused
+            /// (withdrawals are paused for scheduled maintenance; the funds stay for a
+            /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+            /// stay for a later run), withdrawals_disabled (the environment does not
+            /// allow withdrawals; the funds stay on the account), withdrawal_released
+            /// or withdrawal_failed; empty otherwise.
             ///
             /// Field 7: `reason`
             pub reason: &'a str,
@@ -16556,11 +16599,12 @@ pub mod __buffa {
             /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
             /// the funds stay for a later run), supply_unavailable (the destination
             /// route's supply_status in the deposit and withdraw config is MISSING or
-            /// STALE; the funds stay for a later run), authority_revoked,
-            /// gateway_capacity_insufficient (the funds stay for a later run),
-            /// withdrawals_disabled (the environment does not allow withdrawals; the
-            /// funds stay on the account), withdrawal_released or withdrawal_failed;
-            /// empty otherwise.
+            /// STALE; the funds stay for a later run), withdrawals_paused
+            /// (withdrawals are paused for scheduled maintenance; the funds stay for a
+            /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+            /// stay for a later run), withdrawals_disabled (the environment does not
+            /// allow withdrawals; the funds stay on the account), withdrawal_released
+            /// or withdrawal_failed; empty otherwise.
             ///
             /// Field 7: `reason`
             #[must_use]
@@ -16674,7 +16718,8 @@ pub mod __buffa {
             pub state: ::buffa::EnumValue<super::super::AutoWithdrawRunState>,
             /// Machine-readable reason for a skipped run: nothing_to_pay,
             /// price_unavailable (an asset was not paid because no current price valued
-            /// it) or rule_superseded; empty otherwise.
+            /// it) or rule_superseded; for a failed run that paid nothing because a
+            /// conversion failed, conversion_failed; empty otherwise.
             ///
             /// Field 5: `reason`
             pub reason: &'a str,
@@ -17285,7 +17330,8 @@ pub mod __buffa {
             }
             /// Machine-readable reason for a skipped run: nothing_to_pay,
             /// price_unavailable (an asset was not paid because no current price valued
-            /// it) or rule_superseded; empty otherwise.
+            /// it) or rule_superseded; for a failed run that paid nothing because a
+            /// conversion failed, conversion_failed; empty otherwise.
             ///
             /// Field 5: `reason`
             #[must_use]
@@ -19346,7 +19392,11 @@ pub mod __buffa {
             /// dust (less than one whole on-chain unit stays) or, on a rule with a
             /// payout asset, converts (the asset is converted into the payout asset
             /// instead; see conversion) or why it would not be converted (see
-            /// conversion.skip_reason); empty when the whole balance pays.
+            /// conversion.skip_reason). An otherwise payable destination holds its
+            /// full balance for supply_missing (no supply sample for its route),
+            /// supply_stale (the last sample is too old), or amount_exceeds_supply
+            /// (the proposed payout exceeds current route supply). Empty when the
+            /// whole balance pays. Execution checks supply again.
             ///
             /// Field 7: `hold_reason`
             pub hold_reason: &'a str,
@@ -20373,7 +20423,11 @@ pub mod __buffa {
             /// dust (less than one whole on-chain unit stays) or, on a rule with a
             /// payout asset, converts (the asset is converted into the payout asset
             /// instead; see conversion) or why it would not be converted (see
-            /// conversion.skip_reason); empty when the whole balance pays.
+            /// conversion.skip_reason). An otherwise payable destination holds its
+            /// full balance for supply_missing (no supply sample for its route),
+            /// supply_stale (the last sample is too old), or amount_exceeds_supply
+            /// (the proposed payout exceeds current route supply). Empty when the
+            /// whole balance pays. Execution checks supply again.
             ///
             /// Field 7: `hold_reason`
             #[must_use]

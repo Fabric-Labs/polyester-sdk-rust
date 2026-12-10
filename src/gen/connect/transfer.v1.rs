@@ -344,7 +344,9 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// AUTH_STEP_UP_REQUIRED; REST answers HTTP 403 with that auth code. A batch
     /// whose outcome is not known within the request answers BATCH_PROCESSING
     /// and completes on its own; a retry with the same idempotency key returns
-    /// its current state.
+    /// its current state. If that key already holds a batch whose outcome cannot
+    /// be returned, the retry returns BATCH_OUTCOME_UNAVAILABLE. Retry the same
+    /// request later or read the batch with GetInternalTransferBatch using that key.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -379,6 +381,8 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// Either selector can return UNAVAILABLE when permission checks are
     /// temporarily unavailable. Retry an UNAVAILABLE response. An API key
     /// without READ_INTERNAL_TRANSFERS receives PERMISSION_DENIED before lookup.
+    /// If the batch exists but its outcome cannot be returned, either selector
+    /// returns BATCH_OUTCOME_UNAVAILABLE. Retry the read with the same selector.
     /// An unknown request ID or unused key returns NOT_FOUND. An abandoned key
     /// returns BATCH_ABANDONED. This read requires neither permission to move
     /// funds nor fresh MFA and does not submit or retry the batch.
@@ -413,6 +417,9 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// FAILED_PRECONDITION with ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED, and every
     /// later read or abandon under it answers BATCH_ABANDONED. A create and an
     /// abandon racing on one key end in exactly one of the two outcomes.
+    /// If the key already holds a batch whose outcome cannot be returned, this
+    /// returns BATCH_OUTCOME_UNAVAILABLE. Retry later with the same key or use
+    /// GetInternalTransferBatch to read its outcome.
     /// The key is scoped to the caller as BatchCreateInternalTransfers scopes
     /// it: the session's account, or the API key. The caller needs the
     /// INTERNAL_TRANSFER permission, and to answer an existing batch also the
@@ -1550,7 +1557,8 @@ pub trait DustConversionService: Send + Sync + 'static {
     > + Send;
     /// List the account's conversions, newest first.
     /// Errors:
-    /// - INVALID_ARGUMENT: INVALID_REQUEST (malformed page_token).
+    /// - INVALID_ARGUMENT: PAGE_TOKEN_INVALID (the page_token cannot continue
+    /// this request; request the first page again without it).
     /// - PERMISSION_DENIED: PERMISSION_DENIED or POLICY_DENIED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     ///

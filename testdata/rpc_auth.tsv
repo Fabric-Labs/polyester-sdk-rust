@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: 831c0565feb5290f4e21a90328cb075ea634888fe6f773029d275a61c43e64f7
+# descriptor-sha256: 4f64aaa7f37c07d923c294ff7defc46a77722ccdbed2c3262ff51570cd036f81
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -173,6 +173,14 @@ procedure	access
 /claims.v1.ClaimsService/ClaimDailyReward	signed
 /claims.v1.ClaimsService/GetDailyClaimStatus	signed
 /fees.v1.FeeService/GetSpotFeeRates	signed
+/integrators.v1.IntegratorApprovalService/ApproveIntegratorFee	session
+/integrators.v1.IntegratorApprovalService/GetIntegrator	session
+/integrators.v1.IntegratorApprovalService/ListIntegratorFeeApprovals	signed
+/integrators.v1.IntegratorApprovalService/RevokeIntegratorFee	session
+/integrators.v1.IntegratorRegistrationService/DeregisterIntegrator	session
+/integrators.v1.IntegratorRegistrationService/GetIntegratorProfile	session
+/integrators.v1.IntegratorRegistrationService/RegisterIntegrator	session
+/integrators.v1.IntegratorRegistrationService/UpdateIntegrator	session
 /ledger.read.v1.LedgerReadService/GetBalanceHistory	signed
 /ledger.read.v1.LedgerReadService/GetBalances	signed
 /ledger.read.v1.LedgerReadService/GetEquityHistorySeries	signed
@@ -183,7 +191,22 @@ procedure	access
 /ledger.read.v1.StatementExportService/CreateStatementExport	signed
 /ledger.read.v1.StatementExportService/GetStatementExport	signed
 /ledger.read.v1.StatementExportService/GetStatementExportDownloadUrl	signed
+/ledger.read.v1.StatementExportService/GetStatementHistory	signed
 /ledger.read.v1.StatementExportService/ListStatementExports	signed
+/lending.v1.LendingExplorerService/GetEmergencyFund	public
+/lending.v1.LendingExplorerService/GetFundLot	public
+/lending.v1.LendingExplorerService/GetLiquidationReceipt	public
+/lending.v1.LendingExplorerService/GetPoolLoss	public
+/lending.v1.LendingExplorerService/ListEmergencyFundEntries	public
+/lending.v1.LendingExplorerService/ListFundHoldings	public
+/lending.v1.LendingExplorerService/ListLiquidationReceipts	public
+/lending.v1.LendingExplorerService/ListPoolLosses	public
+/lending.v1.LendingReadService/GetPool	public
+/lending.v1.LendingReadService/GetPoolRateHistory	public
+/lending.v1.LendingReadService/ListPools	public
+/lending.v1.LendingSettingsService/GetLendingSettings	signed
+/lending.v1.LendingSettingsService/SetAutoLend	signed
+/lending.v1.LendingSettingsService/UpdateLendingSettings	signed
 /marketdata.v1.HeatmapService/GetOrderbookHeatmap	public
 /marketdata.v1.MarketDataService/GetCandles	public
 /marketdata.v1.MarketDataService/GetCandlesColumns	public

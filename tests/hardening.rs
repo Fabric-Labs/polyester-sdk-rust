@@ -52,6 +52,8 @@ mod daily_claims;
 mod enum_input_validation;
 #[path = "error_chain_redaction/mod.rs"]
 mod error_chain_redaction;
+#[path = "flow_list_time_range/mod.rs"]
+mod flow_list_time_range;
 mod hardening_support;
 #[path = "history_time_window/mod.rs"]
 mod history_time_window;
@@ -144,6 +146,8 @@ mod send_calls_outcome;
 mod session_only_refusal;
 #[path = "signed_redirects/mod.rs"]
 mod signed_redirects;
+#[path = "statement_history/mod.rs"]
+mod statement_history;
 #[path = "stream_recovery/mod.rs"]
 mod stream_recovery;
 #[path = "subaccount_get_expansions/mod.rs"]

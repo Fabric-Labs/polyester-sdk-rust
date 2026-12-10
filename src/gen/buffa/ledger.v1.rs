@@ -257,6 +257,9 @@ pub enum TransferCode {
     LENDING_YIELD_RESERVE_RETURN = 1116i32,
     /// Collateral moved from the Trading account when a lending position is taken over.
     LENDING_TAKEOVER_COLLATERAL = 1118i32,
+    /// Integrator fee charged for a trade, paid from the Trading account to the
+    /// integrator that placed the order, on top of the trading fee.
+    INTEGRATOR_FEE = 1121i32,
 }
 impl TransferCode {
     ///Idiomatic alias for [`Self::TRANSFER_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -379,6 +382,9 @@ impl TransferCode {
     ///Idiomatic alias for [`Self::LENDING_TAKEOVER_COLLATERAL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LendingTakeoverCollateral: Self = Self::LENDING_TAKEOVER_COLLATERAL;
+    ///Idiomatic alias for [`Self::INTEGRATOR_FEE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFee: Self = Self::INTEGRATOR_FEE;
 }
 impl ::core::default::Default for TransferCode {
     fn default() -> Self {
@@ -516,6 +522,7 @@ impl ::buffa::Enumeration for TransferCode {
             1114i32 => ::core::option::Option::Some(Self::LENDING_CREDIT_LINE_RECOVERY),
             1116i32 => ::core::option::Option::Some(Self::LENDING_YIELD_RESERVE_RETURN),
             1118i32 => ::core::option::Option::Some(Self::LENDING_TAKEOVER_COLLATERAL),
+            1121i32 => ::core::option::Option::Some(Self::INTEGRATOR_FEE),
             _ => ::core::option::Option::None,
         }
     }
@@ -564,6 +571,7 @@ impl ::buffa::Enumeration for TransferCode {
             Self::LENDING_CREDIT_LINE_RECOVERY => "LENDING_CREDIT_LINE_RECOVERY",
             Self::LENDING_YIELD_RESERVE_RETURN => "LENDING_YIELD_RESERVE_RETURN",
             Self::LENDING_TAKEOVER_COLLATERAL => "LENDING_TAKEOVER_COLLATERAL",
+            Self::INTEGRATOR_FEE => "INTEGRATOR_FEE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -652,6 +660,7 @@ impl ::buffa::Enumeration for TransferCode {
             "LENDING_TAKEOVER_COLLATERAL" => {
                 ::core::option::Option::Some(Self::LENDING_TAKEOVER_COLLATERAL)
             }
+            "INTEGRATOR_FEE" => ::core::option::Option::Some(Self::INTEGRATOR_FEE),
             _ => ::core::option::Option::None,
         }
     }
@@ -697,6 +706,7 @@ impl ::buffa::Enumeration for TransferCode {
             Self::LENDING_CREDIT_LINE_RECOVERY,
             Self::LENDING_YIELD_RESERVE_RETURN,
             Self::LENDING_TAKEOVER_COLLATERAL,
+            Self::INTEGRATOR_FEE,
         ]
     }
 }

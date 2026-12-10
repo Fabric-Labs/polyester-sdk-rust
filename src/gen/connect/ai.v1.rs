@@ -939,7 +939,8 @@ pub trait AssistantService: Send + Sync + 'static {
     /// ListConversations lists the caller's conversations, most recently updated
     /// first.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request or page token.
+    /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
+    /// no previous page returned.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
@@ -967,7 +968,8 @@ pub trait AssistantService: Send + Sync + 'static {
     /// ListMessages lists the messages of one of the caller's conversations,
     /// newest first.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request or page token.
+    /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
+    /// no previous page returned.
     /// - NOT_FOUND: CONVERSATION_NOT_FOUND.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -1026,7 +1028,8 @@ pub trait AssistantService: Send + Sync + 'static {
     /// first. Each memory carries its kind: a PROFILE memory applies to every
     /// answer, the others are used when relevant to a message.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request or page token.
+    /// - INVALID_ARGUMENT: malformed request; PAGE_TOKEN_INVALID for a page_token
+    /// no previous page returned.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///

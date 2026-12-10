@@ -1288,7 +1288,9 @@ pub struct PriceAlert {
     )]
     pub channels: ::buffa::alloc::vec::Vec<::buffa::EnumValue<AlertChannel>>,
     /// Revision of the alert, starting at 1. It increases with every change the
-    /// caller makes; pass it as expected_revision to UpdateAlert.
+    /// caller makes and when the alert fires, so an update decided before a fire
+    /// is refused with REVISION_CONFLICT; pass it as expected_revision to
+    /// UpdateAlert.
     ///
     /// Field 10: `revision`
     #[serde(
@@ -3872,7 +3874,9 @@ pub mod __buffa {
                 ::buffa::EnumValue<super::super::AlertChannel>,
             >,
             /// Revision of the alert, starting at 1. It increases with every change the
-            /// caller makes; pass it as expected_revision to UpdateAlert.
+            /// caller makes and when the alert fires, so an update decided before a fire
+            /// is refused with REVISION_CONFLICT; pass it as expected_revision to
+            /// UpdateAlert.
             ///
             /// Field 10: `revision`
             pub revision: u64,
@@ -4655,7 +4659,9 @@ pub mod __buffa {
                 &self.0.reborrow().channels
             }
             /// Revision of the alert, starting at 1. It increases with every change the
-            /// caller makes; pass it as expected_revision to UpdateAlert.
+            /// caller makes and when the alert fires, so an update decided before a fire
+            /// is refused with REVISION_CONFLICT; pass it as expected_revision to
+            /// UpdateAlert.
             ///
             /// Field 10: `revision`
             #[must_use]

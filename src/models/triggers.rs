@@ -376,8 +376,9 @@ pub struct ListTriggerEventsOpts {
     /// Omitted or `Some(0)` uses the server default; at most 1000.
     pub limit: Option<u32>,
     /// Only events of this type: `fired`, `canceled`, `updated`, `failed`,
-    /// `activated`, `armed` or `fire_refused`. Another label is refused with
-    /// [`crate::Error::Validation`] before sending. `None` lists every type.
+    /// `activated`, `armed`, `fire_refused` or `exit_modified`. Another label
+    /// is refused with [`crate::Error::Validation`] before sending. `None`
+    /// lists every type.
     pub event_type: Option<String>,
     pub page_token: Option<String>,
 }
@@ -720,9 +721,12 @@ pub struct TriggerEvent {
     pub trigger_type: String,
     /// `fired`, `canceled`, `updated`, `failed`, `activated` (a trailing stop
     /// started tracking), `armed` (an attached take-profit, stop-loss or
-    /// trailing stop started protecting its parent's filled quantity, once) or
-    /// `fire_refused`. A ladder has no event types of its own: read its
-    /// status, `completed`, `canceled` or `failed`.
+    /// trailing stop started protecting its parent's filled quantity, once),
+    /// `fire_refused` or `exit_modified` (the order a take-profit, stop-loss
+    /// or trailing stop leg placed was amended or replaced and still works;
+    /// `child_order_id` names the order working right after the change, and
+    /// the leg keeps its status). A ladder has no event types of its own: read
+    /// its status, `completed`, `canceled` or `failed`.
     pub event_type: String,
     pub ts_ns: String,
     /// The fire attempt the event names. A `fire_refused` event uses a

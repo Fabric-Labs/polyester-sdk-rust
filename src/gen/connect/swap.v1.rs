@@ -239,8 +239,10 @@ pub const SWAP_SERVICE_LIST_SWAP_ORDERS_SPEC: ::connectrpc::Spec = ::connectrpc:
 /// Requests are authenticated with a session token or a signed API key. The
 /// caller needs the SWAP permission on the account: the trading roles grant it
 /// on sub-accounts, and API keys and sub-account policies must include the SWAP
-/// action. A Swap's orders also remain subject to the sub-account's spot
-/// trading policy.
+/// action. A Swap's orders are spot orders, so they also need spot trading:
+/// the sub-account's policy and a calling API key's policy must include
+/// TRADE_SPOT for every market of the route; SWAP alone does not allow them.
+/// QuoteSwap and CreateSwap refuse a Swap either policy would refuse.
 /// Follow a Swap with GetSwap until is_terminal is true; a market Swap usually
 /// completes within seconds, a TWAP by its deadline. CancelSwap stops a Swap
 /// that has not ended: no further slice starts, and what already traded
@@ -306,8 +308,12 @@ pub trait SwapService: Send + Sync + 'static {
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, DIRECTION_UNSUPPORTED,
     /// PROTECTION_UNACHIEVABLE or SUBACCOUNT_INACTIVE.
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
-    /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
+    /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED; or, when the route's markets
+    /// are not all allowed spot trading (TRADE_SPOT), API_KEY_SPOT_TRADING_NOT_PERMITTED
+    /// (the calling API key's policy, named first) or
+    /// SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED (the sub-account's policy).
     /// - UNAVAILABLE: QUOTE_UNAVAILABLE or SERVICE_UNAVAILABLE; retry later.
+    /// - INTERNAL: INTERNAL_ERROR.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -338,8 +344,8 @@ pub trait SwapService: Send + Sync + 'static {
     /// the same body returns the same Swap, so every unknown outcome is resolved
     /// by repeating the request unchanged.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE or
-    /// INVALID_SUBACCOUNT_ID.
+    /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM or INVALID_SUBACCOUNT_ID.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, DIRECTION_UNSUPPORTED,
     /// PROTECTION_UNACHIEVABLE, QUOTE_EXPIRED or SUBACCOUNT_INACTIVE; nothing is
     /// created.
@@ -349,9 +355,14 @@ pub trait SwapService: Send + Sync + 'static {
     /// conversions. Retry the same key once a Swap ends, refreshing an
     /// expired quote. A previously accepted key still returns its Swap.
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
-    /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
+    /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED; or, when the route's markets
+    /// are not all allowed spot trading (TRADE_SPOT), API_KEY_SPOT_TRADING_NOT_PERMITTED
+    /// (the calling API key's policy, named first) or
+    /// SUBACCOUNT_SPOT_TRADING_NOT_PERMITTED (the sub-account's policy);
+    /// nothing is created.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: QUOTE_UNAVAILABLE, SERVICE_UNAVAILABLE
     /// or an unknown outcome; retry the same request.
+    /// - INTERNAL: INTERNAL_ERROR; nothing is created.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -383,6 +394,7 @@ pub trait SwapService: Send + Sync + 'static {
     /// - NOT_FOUND: SWAP_NOT_FOUND.
     /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - INTERNAL: INTERNAL_ERROR.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -439,6 +451,7 @@ pub trait SwapService: Send + Sync + 'static {
     /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: SERVICE_UNAVAILABLE or an unknown
     /// outcome; retry the same request.
+    /// - INTERNAL: INTERNAL_ERROR; nothing is canceled.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -481,6 +494,7 @@ pub trait SwapService: Send + Sync + 'static {
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
     /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - INTERNAL: INTERNAL_ERROR.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -518,6 +532,7 @@ pub trait SwapService: Send + Sync + 'static {
     /// - NOT_FOUND: SWAP_NOT_FOUND.
     /// - PERMISSION_DENIED: SWAP_NOT_PERMITTED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry later.
+    /// - INTERNAL: INTERNAL_ERROR.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).

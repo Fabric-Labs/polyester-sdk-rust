@@ -1544,6 +1544,9 @@ pub enum ErrorCode {
     /// attached leg was refused. Legs being cancelled count until they end:
     /// retry once they have ended.
     ERROR_CODE_ATTACHED_LEGS_EXCEEDED = 86i32,
+    /// The order's fee asset is not a known fee asset. A trigger's unknown fee
+    /// asset answers ERROR_CODE_FEE_ASSET_INVALID.
+    ERROR_CODE_INVALID_FEE_ASSET = 83i32,
     /// The trigger's fee asset was not valid.
     ERROR_CODE_FEE_ASSET_INVALID = 87i32,
     /// The trigger's maximum fee rate was not valid.
@@ -1564,6 +1567,21 @@ pub enum ErrorCode {
     /// A non-empty resource ID in the REST request body differs from the path ID.
     /// Nothing changed. Use the same ID in both places, or omit the body ID.
     ERROR_CODE_PATH_BODY_ID_MISMATCH = 95i32,
+    /// The order named no trading pair. A pair that is named but not listed is
+    /// ERROR_CODE_UNKNOWN_SYMBOL.
+    ERROR_CODE_SYMBOL_REQUIRED = 96i32,
+    /// The page_token of a paged read cannot continue the request: it is
+    /// malformed or longer than 512 characters, or it was issued for a request
+    /// that pages other rows, such as one of another account or sub-account,
+    /// with other filters or another time range. Tokens have no time limit, but
+    /// a token of an earlier token format is refused. Nothing was read. Request
+    /// the first page again without page_token. The error's violation names
+    /// page_token. Only paged reads answer it.
+    ERROR_CODE_PAGE_TOKEN_INVALID = 97i32,
+    /// The time range of a list request is longer than 31 days. Nothing was
+    /// read. Ask for at most 31 days per call, and step the range back to read
+    /// older history.
+    ERROR_CODE_TIME_RANGE_TOO_LONG = 98i32,
     /// The request's receive window ended before it was sent on for admission:
     /// the request was not processed and changed nothing. The window is the
     /// request's timestamp plus its receive window: the X-API-RECV-WINDOW header
@@ -1614,6 +1632,33 @@ pub enum ErrorCode {
     /// A POV trigger has no positive limit price; both a BUY and a SELL POV
     /// need one. Nothing changed.
     ERROR_CODE_POV_LIMIT_PRICE_REQUIRED = 320i32,
+    /// The live trigger's write version differs from the one supplied with the
+    /// conditional change. The trigger was left unchanged. Review it again
+    /// before submitting another change.
+    ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH = 321i32,
+    /// Orders that name an integrator can't be placed now: integrator fees are
+    /// switched off, or the integrator is suspended. Nothing changed.
+    ERROR_CODE_INTEGRATOR_DISABLED = 322i32,
+    /// The integrator is the order's own main account, so the account would pay its
+    /// own integrator fee. Nothing changed.
+    ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER = 323i32,
+    /// The account hasn't approved this integrator, or revoked its approval.
+    /// Nothing changed; an approval applies to orders placed after it takes effect.
+    ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED = 324i32,
+    /// The integrator fee rate is above the maximum the account approved for this
+    /// integrator. Nothing changed.
+    ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH = 325i32,
+    /// The trading fee and the integrator fee together would exceed the order's
+    /// value. Nothing changed; a refused replacement leaves the order as it was.
+    ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH = 326i32,
+    /// The integrator fee is incomplete or out of range: an integrator and a fee
+    /// rate must be set together, the rate must be 1 to 500 tenths of a basis
+    /// point, and the integrator must be a main account's public ID. Nothing
+    /// changed.
+    ERROR_CODE_INTEGRATOR_FEE_INVALID = 327i32,
+    /// An order that names an integrator can't carry take-profit or stop legs.
+    /// Nothing changed.
+    ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 328i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2183,6 +2228,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AttachedLegsExceeded: Self = Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INVALID_FEE_ASSET`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InvalidFeeAsset: Self = Self::ERROR_CODE_INVALID_FEE_ASSET;
     ///Idiomatic alias for [`Self::ERROR_CODE_FEE_ASSET_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FeeAssetInvalid: Self = Self::ERROR_CODE_FEE_ASSET_INVALID;
@@ -2210,6 +2258,15 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_PATH_BODY_ID_MISMATCH`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PathBodyIdMismatch: Self = Self::ERROR_CODE_PATH_BODY_ID_MISMATCH;
+    ///Idiomatic alias for [`Self::ERROR_CODE_SYMBOL_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SymbolRequired: Self = Self::ERROR_CODE_SYMBOL_REQUIRED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::ERROR_CODE_PAGE_TOKEN_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TIME_RANGE_TOO_LONG`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TimeRangeTooLong: Self = Self::ERROR_CODE_TIME_RANGE_TOO_LONG;
     ///Idiomatic alias for [`Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const RequestDeadlineExceeded: Self = Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED;
@@ -2249,6 +2306,30 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PovLimitPriceRequired: Self = Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TriggerWriteVersionMismatch: Self = Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_DISABLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorDisabled: Self = Self::ERROR_CODE_INTEGRATOR_DISABLED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFeeRecipientIsPayer: Self = Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFeeNotApproved: Self = Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFeeTooHigh: Self = Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFeeTotalTooHigh: Self = Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_FEE_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorFeeInvalid: Self = Self::ERROR_CODE_INTEGRATOR_FEE_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IntegratorAttachedRiskNotAllowed: Self = Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -2857,6 +2938,7 @@ impl ::buffa::Enumeration for ErrorCode {
             86i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED)
             }
+            83i32 => ::core::option::Option::Some(Self::ERROR_CODE_INVALID_FEE_ASSET),
             87i32 => ::core::option::Option::Some(Self::ERROR_CODE_FEE_ASSET_INVALID),
             88i32 => ::core::option::Option::Some(Self::ERROR_CODE_FEE_CEILING_INVALID),
             89i32 => ::core::option::Option::Some(Self::ERROR_CODE_UNSUPPORTED_FIELD_SET),
@@ -2874,6 +2956,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::ERROR_CODE_CHILD_ORDER_INCONSISTENT)
             }
             95i32 => ::core::option::Option::Some(Self::ERROR_CODE_PATH_BODY_ID_MISMATCH),
+            96i32 => ::core::option::Option::Some(Self::ERROR_CODE_SYMBOL_REQUIRED),
+            97i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
+            98i32 => ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG),
             308i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
             }
@@ -2902,6 +2987,38 @@ impl ::buffa::Enumeration for ErrorCode {
             317i32 => ::core::option::Option::Some(Self::ERROR_CODE_POV_DURATION_INVALID),
             320i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED)
+            }
+            321i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH,
+                )
+            }
+            322i32 => ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_DISABLED),
+            323i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER,
+                )
+            }
+            324i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED,
+                )
+            }
+            325i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH)
+            }
+            326i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH,
+                )
+            }
+            327i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_FEE_INVALID)
+            }
+            328i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+                )
             }
             _ => ::core::option::Option::None,
         }
@@ -3306,6 +3423,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED => {
                 "ERROR_CODE_ATTACHED_LEGS_EXCEEDED"
             }
+            Self::ERROR_CODE_INVALID_FEE_ASSET => "ERROR_CODE_INVALID_FEE_ASSET",
             Self::ERROR_CODE_FEE_ASSET_INVALID => "ERROR_CODE_FEE_ASSET_INVALID",
             Self::ERROR_CODE_FEE_CEILING_INVALID => "ERROR_CODE_FEE_CEILING_INVALID",
             Self::ERROR_CODE_UNSUPPORTED_FIELD_SET => "ERROR_CODE_UNSUPPORTED_FIELD_SET",
@@ -3323,6 +3441,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_CHILD_ORDER_INCONSISTENT"
             }
             Self::ERROR_CODE_PATH_BODY_ID_MISMATCH => "ERROR_CODE_PATH_BODY_ID_MISMATCH",
+            Self::ERROR_CODE_SYMBOL_REQUIRED => "ERROR_CODE_SYMBOL_REQUIRED",
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG => "ERROR_CODE_TIME_RANGE_TOO_LONG",
             Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED => {
                 "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED"
             }
@@ -3349,6 +3470,28 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_POV_DURATION_INVALID => "ERROR_CODE_POV_DURATION_INVALID",
             Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED => {
                 "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED"
+            }
+            Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH => {
+                "ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH"
+            }
+            Self::ERROR_CODE_INTEGRATOR_DISABLED => "ERROR_CODE_INTEGRATOR_DISABLED",
+            Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER => {
+                "ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER"
+            }
+            Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED => {
+                "ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED"
+            }
+            Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH => {
+                "ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH"
+            }
+            Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH => {
+                "ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH"
+            }
+            Self::ERROR_CODE_INTEGRATOR_FEE_INVALID => {
+                "ERROR_CODE_INTEGRATOR_FEE_INVALID"
+            }
+            Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
+                "ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED"
             }
         }
     }
@@ -4021,6 +4164,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_ATTACHED_LEGS_EXCEEDED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED)
             }
+            "ERROR_CODE_INVALID_FEE_ASSET" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INVALID_FEE_ASSET)
+            }
             "ERROR_CODE_FEE_ASSET_INVALID" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_FEE_ASSET_INVALID)
             }
@@ -4047,6 +4193,15 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "ERROR_CODE_PATH_BODY_ID_MISMATCH" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_PATH_BODY_ID_MISMATCH)
+            }
+            "ERROR_CODE_SYMBOL_REQUIRED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_SYMBOL_REQUIRED)
+            }
+            "ERROR_CODE_PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID)
+            }
+            "ERROR_CODE_TIME_RANGE_TOO_LONG" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG)
             }
             "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED)
@@ -4088,6 +4243,40 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             "ERROR_CODE_POV_LIMIT_PRICE_REQUIRED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED)
+            }
+            "ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH,
+                )
+            }
+            "ERROR_CODE_INTEGRATOR_DISABLED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_DISABLED)
+            }
+            "ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER,
+                )
+            }
+            "ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED,
+                )
+            }
+            "ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH)
+            }
+            "ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH,
+                )
+            }
+            "ERROR_CODE_INTEGRATOR_FEE_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_INTEGRATOR_FEE_INVALID)
+            }
+            "ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+                )
             }
             _ => ::core::option::Option::None,
         }
@@ -4283,6 +4472,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_MAX_OPEN_ORDERS_PER_PAIR,
             Self::ERROR_CODE_SELF_TRADE_PREVENTED,
             Self::ERROR_CODE_ATTACHED_LEGS_EXCEEDED,
+            Self::ERROR_CODE_INVALID_FEE_ASSET,
             Self::ERROR_CODE_FEE_ASSET_INVALID,
             Self::ERROR_CODE_FEE_CEILING_INVALID,
             Self::ERROR_CODE_UNSUPPORTED_FIELD_SET,
@@ -4292,6 +4482,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_TWAP_CAPACITY_REACHED,
             Self::ERROR_CODE_CHILD_ORDER_INCONSISTENT,
             Self::ERROR_CODE_PATH_BODY_ID_MISMATCH,
+            Self::ERROR_CODE_SYMBOL_REQUIRED,
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID,
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG,
             Self::ERROR_CODE_REQUEST_DEADLINE_EXCEEDED,
             Self::ERROR_CODE_ICEBERG_NOT_ALLOWED,
             Self::ERROR_CODE_ICEBERG_DISPLAY_TOO_SMALL,
@@ -4305,6 +4498,14 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_POV_RATE_INVALID,
             Self::ERROR_CODE_POV_DURATION_INVALID,
             Self::ERROR_CODE_POV_LIMIT_PRICE_REQUIRED,
+            Self::ERROR_CODE_TRIGGER_WRITE_VERSION_MISMATCH,
+            Self::ERROR_CODE_INTEGRATOR_DISABLED,
+            Self::ERROR_CODE_INTEGRATOR_FEE_RECIPIENT_IS_PAYER,
+            Self::ERROR_CODE_INTEGRATOR_FEE_NOT_APPROVED,
+            Self::ERROR_CODE_INTEGRATOR_FEE_TOO_HIGH,
+            Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH,
+            Self::ERROR_CODE_INTEGRATOR_FEE_INVALID,
+            Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
         ]
     }
 }
@@ -5371,17 +5572,18 @@ pub struct MarketIoc {
     /// (1e-9 quote units, not the pair's tick size). It need not be on the
     /// pair's tick grid; only the protection price derived from it is, as
     /// MarketIoc describes. When omitted, admission uses server-side reference
-    /// pricing. A reference too far from the server's is refused with
+    /// pricing. An explicit zero or negative reference is refused with
+    /// ERROR_CODE_BAD_PRICE. A reference too far from the server's is refused with
     /// ERROR_CODE_STALE_QUOTE.
     ///
     /// Field 3: `client_ref_price_ticks`
     #[serde(
         rename = "clientRefPriceTicks",
         alias = "client_ref_price_ticks",
-        with = "::buffa::json_helpers::int64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+        with = "::buffa::json_helpers::opt_int64",
+        skip_serializing_if = "::core::option::Option::is_none"
     )]
-    pub client_ref_price_ticks: i64,
+    pub client_ref_price_ticks: ::core::option::Option<i64>,
     #[serde(flatten)]
     pub max_slippage: ::core::option::Option<__buffa::oneof::market_ioc::MaxSlippage>,
     #[serde(skip)]
@@ -5402,6 +5604,15 @@ impl MarketIoc {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.MarketIoc";
+}
+impl MarketIoc {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::client_ref_price_ticks`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_client_ref_price_ticks(mut self, value: i64) -> Self {
+        self.client_ref_price_ticks = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(MarketIoc);
 impl ::buffa::MessageName for MarketIoc {
@@ -5431,11 +5642,8 @@ impl ::buffa::Message for MarketIoc {
                 }
             }
         }
-        if self.client_ref_price_ticks != 0i64 {
-            size
-                += 1u32
-                    + ::buffa::types::int64_encoded_len(self.client_ref_price_ticks)
-                        as u32;
+        if let Some(v) = self.client_ref_price_ticks {
+            size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -5457,8 +5665,8 @@ impl ::buffa::Message for MarketIoc {
                 }
             }
         }
-        if self.client_ref_price_ticks != 0i64 {
-            ::buffa::types::put_int64_field(3u32, self.client_ref_price_ticks, buf);
+        if let Some(v) = self.client_ref_price_ticks {
+            ::buffa::types::put_int64_field(3u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -5500,7 +5708,9 @@ impl ::buffa::Message for MarketIoc {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.client_ref_price_ticks = ::buffa::types::decode_int64(buf)?;
+                self.client_ref_price_ticks = ::core::option::Option::Some(
+                    ::buffa::types::decode_int64(buf)?,
+                );
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -5511,7 +5721,7 @@ impl ::buffa::Message for MarketIoc {
     }
     fn clear(&mut self) {
         self.max_slippage = ::core::option::Option::None;
-        self.client_ref_price_ticks = 0i64;
+        self.client_ref_price_ticks = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -5539,7 +5749,9 @@ impl<'de> serde::Deserialize<'de> for MarketIoc {
                 self,
                 mut map: A,
             ) -> ::core::result::Result<MarketIoc, A::Error> {
-                let mut __f_client_ref_price_ticks: ::core::option::Option<i64> = None;
+                let mut __f_client_ref_price_ticks: ::core::option::Option<
+                    ::core::option::Option<i64>,
+                > = None;
                 let mut __oneof_max_slippage: ::core::option::Option<
                     __buffa::oneof::market_ioc::MaxSlippage,
                 > = None;
@@ -5549,12 +5761,15 @@ impl<'de> serde::Deserialize<'de> for MarketIoc {
                             __f_client_ref_price_ticks = Some({
                                 struct _S;
                                 impl<'de> serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = i64;
+                                    type Value = ::core::option::Option<i64>;
                                     fn deserialize<D: serde::Deserializer<'de>>(
                                         self,
                                         d: D,
-                                    ) -> ::core::result::Result<i64, D::Error> {
-                                        ::buffa::json_helpers::int64::deserialize(d)
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<i64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_int64::deserialize(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -6511,7 +6726,8 @@ pub const __STATIC_PEG_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
 #[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct OrderIntent {
-    /// Stable numeric pair ID from GetSpotConfig.
+    /// Stable numeric pair ID from GetSpotConfig. An order naming no pair is
+    /// refused with ERROR_CODE_SYMBOL_REQUIRED.
     ///
     /// Field 1: `symbol_id`
     #[serde(
@@ -6550,7 +6766,8 @@ pub struct OrderIntent {
     /// Asset charged for fees. Defaults to QUOTE. BASE is available only for BUY
     /// orders on a pair whose allow_buy_fee_from_base is true in GetSpotConfig;
     /// SELL orders must use QUOTE. Otherwise the order is refused with
-    /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED.
+    /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED. A value that names no fee asset is
+    /// refused with ERROR_CODE_INVALID_FEE_ASSET.
     ///
     /// Field 21: `fee_asset`
     #[serde(
@@ -6589,6 +6806,20 @@ pub struct OrderIntent {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub peg: ::buffa::MessageField<StaticPeg>,
+    /// Optional integrator that places this order for the account and charges
+    /// its own fee on each of the order's fills, on top of the trading fee.
+    /// Requires the account's approval of the integrator
+    /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
+    /// rate. Not allowed with attached_risk. Kept by a replacement and never
+    /// changed by a modify.
+    ///
+    /// Field 32: `integrator_fee`
+    #[serde(
+        rename = "integratorFee",
+        alias = "integrator_fee",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub integrator_fee: ::buffa::MessageField<IntegratorFee>,
     #[serde(flatten)]
     pub sizing: ::core::option::Option<__buffa::oneof::order_intent::Sizing>,
     #[serde(flatten)]
@@ -6607,6 +6838,7 @@ impl ::core::fmt::Debug for OrderIntent {
             .field("self_trade_prevention_mode", &self.self_trade_prevention_mode)
             .field("attached_risk", &self.attached_risk)
             .field("peg", &self.peg)
+            .field("integrator_fee", &self.integrator_fee)
             .field("sizing", &self.sizing)
             .field("execution", &self.execution)
             .finish()
@@ -6736,6 +6968,14 @@ impl ::buffa::Message for OrderIntent {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.integrator_fee.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.integrator_fee.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6834,6 +7074,10 @@ impl ::buffa::Message for OrderIntent {
         if self.peg.is_set() {
             ::buffa::types::put_len_delimited_header(31u32, __cache.consume_next(), buf);
             self.peg.write_to(__cache, buf);
+        }
+        if self.integrator_fee.is_set() {
+            ::buffa::types::put_len_delimited_header(32u32, __cache.consume_next(), buf);
+            self.integrator_fee.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7042,6 +7286,17 @@ impl ::buffa::Message for OrderIntent {
                     ctx,
                 )?;
             }
+            32u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.integrator_fee.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7059,6 +7314,7 @@ impl ::buffa::Message for OrderIntent {
         self.self_trade_prevention_mode = ::buffa::EnumValue::from(0);
         self.attached_risk = ::buffa::MessageField::none();
         self.peg = ::buffa::MessageField::none();
+        self.integrator_fee = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7102,6 +7358,9 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                 > = None;
                 let mut __f_peg: ::core::option::Option<
                     ::buffa::MessageField<StaticPeg>,
+                > = None;
+                let mut __f_integrator_fee: ::core::option::Option<
+                    ::buffa::MessageField<IntegratorFee>,
                 > = None;
                 let mut __oneof_sizing: ::core::option::Option<
                     __buffa::oneof::order_intent::Sizing,
@@ -7206,6 +7465,11 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                         "peg" => {
                             __f_peg = Some(
                                 map.next_value::<::buffa::MessageField<StaticPeg>>()?,
+                            );
+                        }
+                        "integratorFee" | "integrator_fee" => {
+                            __f_integrator_fee = Some(
+                                map.next_value::<::buffa::MessageField<IntegratorFee>>()?,
                             );
                         }
                         "baseQtyScaled" | "base_qty_scaled" => {
@@ -7439,6 +7703,9 @@ impl<'de> serde::Deserialize<'de> for OrderIntent {
                 if let ::core::option::Option::Some(v) = __f_peg {
                     __r.peg = v;
                 }
+                if let ::core::option::Option::Some(v) = __f_integrator_fee {
+                    __r.integrator_fee = v;
+                }
                 __r.sizing = __oneof_sizing;
                 __r.execution = __oneof_execution;
                 Ok(__r)
@@ -7479,6 +7746,165 @@ pub mod order_intent {
     #[doc(inline)]
     pub use super::__buffa::view::oneof::order_intent::Execution as ExecutionView;
 }
+/// IntegratorFee names the integrator of an order and the fee it charges on
+/// each of the order's fills, in the order's fee asset, on top of the trading
+/// fee. Both fields are required: an incomplete or out-of-range value is
+/// refused with ERROR_CODE_INTEGRATOR_FEE_INVALID.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct IntegratorFee {
+    /// Public account ID of the integrator's main account.
+    ///
+    /// Field 1: `integrator_id`
+    #[serde(
+        rename = "integratorId",
+        alias = "integrator_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub integrator_id: u64,
+    /// Fee in tenths of a basis point of each fill's fee basis, 1 to 500
+    /// (0.001% to 0.5%).
+    ///
+    /// Field 2: `fee_rate_tenth_bps`
+    #[serde(
+        rename = "feeRateTenthBps",
+        alias = "fee_rate_tenth_bps",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub fee_rate_tenth_bps: u32,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for IntegratorFee {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("IntegratorFee")
+            .field("integrator_id", &self.integrator_id)
+            .field("fee_rate_tenth_bps", &self.fee_rate_tenth_bps)
+            .finish()
+    }
+}
+impl IntegratorFee {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.IntegratorFee";
+}
+::buffa::impl_default_instance!(IntegratorFee);
+impl ::buffa::MessageName for IntegratorFee {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "IntegratorFee";
+    const FULL_NAME: &'static str = "orders.v1.IntegratorFee";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.IntegratorFee";
+}
+impl ::buffa::Message for IntegratorFee {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.integrator_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.fee_rate_tenth_bps != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.fee_rate_tenth_bps) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.integrator_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.integrator_id, buf);
+        }
+        if self.fee_rate_tenth_bps != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.fee_rate_tenth_bps, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.integrator_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.fee_rate_tenth_bps = ::buffa::types::decode_uint32(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.integrator_id = 0u64;
+        self.fee_rate_tenth_bps = 0u32;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for IntegratorFee {
+    const PROTO_FQN: &'static str = "orders.v1.IntegratorFee";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for IntegratorFee {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __INTEGRATOR_FEE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.IntegratorFee",
+    to_json: ::buffa::type_registry::any_to_json::<IntegratorFee>,
+    from_json: ::buffa::type_registry::any_from_json::<IntegratorFee>,
+    is_wkt: false,
+};
 /// CreateOrderRequest submits one independent order intent for admission.
 /// Single creates do not provide exact replay and are not automatically retried
 /// after an ambiguous transport timeout. Supply client_order_id to reconcile
@@ -9285,21 +9711,21 @@ pub mod cancel_order_response {
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct FieldViolation {
-    /// Protobuf field path, using canonical field names, relative to the message
-    /// the error answers. An error that refuses a whole request names the field
-    /// in that request, a batch item's field under its index (items\[i\]). A batch
-    /// item's own result answers that item alone and names the field in the
-    /// item, without its index. A BatchCreateOrders item's rejection
-    /// (BatchCreateRejected) names it as a CreateOrderRequest carrying the item
-    /// would, under order, for example
-    /// order.attached_risk.take_profit.trigger_price_ticks; the item is the
-    /// result's position in the response. A BatchReplaceOrders item's error
-    /// (BatchReplaceAdmissionItem) names it as the request item does, for
-    /// example new_attached_risk.stop_loss or order_id; the item is the result's
-    /// item_index. REST names the same fields by REST field names: a
-    /// BatchCreateOrders item's as a REST create carrying it would, for example
-    /// order.attachedRisk.takeProfit.triggerPrice, and a BatchReplaceOrders
-    /// item's as the REST request item does, for example newPrice.
+    /// Protobuf field path, using canonical field names, of the field the client
+    /// set wrong in the request it sent, never a message that holds it: a field
+    /// of a one-of names the member the request sets (trigger.stop_loss.side), a
+    /// missing one-of names its group (trigger.trailing_stop.trailing_distance),
+    /// and a batch item's field is under its index (items\[i\]). A batch item's
+    /// result names it the same way: a BatchCreateOrders item's rejection
+    /// (BatchCreateRejected), for example
+    /// items\[1\].attached_risk.take_profit.trigger_price_ticks, where i is the
+    /// result's position in the response, and a BatchReplaceOrders item's error
+    /// (BatchReplaceAdmissionItem), for example items\[1\].new_price_ticks, where i
+    /// is the result's item_index. A ladder refused for one of its orders names
+    /// that order by its index among the ladder's levels
+    /// (trigger.ladder.levels\[i\]). REST names the same fields by REST field
+    /// names, for example items\[1\].attachedRisk.takeProfit.triggerPrice and
+    /// items\[1\].newPrice.
     ///
     /// Field 1: `field_path`
     #[serde(
@@ -9534,7 +9960,7 @@ pub struct ErrorDetail {
     pub cause_code: ::buffa::EnumValue<ErrorCode>,
     /// The refused order of a ladder, when a trigger create is rejected with
     /// LADDER_LEVEL_REJECTED: its zero-based index among the ladder's orders, the
-    /// i of the violation's trigger.strategy.ladder.levels\[i\], so 0 is the first
+    /// i of the violation's trigger.ladder.levels\[i\], so 0 is the first
     /// order. Omitted for every other error.
     ///
     /// Field 9: `level_index`
@@ -14265,11 +14691,11 @@ pub const __BATCH_CREATE_ACCEPTED_JSON_ANY: ::buffa::type_registry::JsonAnyEntry
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct BatchCreateRejected {
-    /// Structured rejection detail. Its violations name the item's fields as a
-    /// CreateOrderRequest carrying the item would, under order (for example
-    /// order.limit_gtc.price_ticks), not under items; the item is this result's
-    /// position in the response. REST names them as a REST create carrying the
-    /// item would (for example order.limitGtc.price).
+    /// Structured rejection detail. Its violations name the item's fields in the
+    /// request, under the item's index in items (for example
+    /// items\[1\].limit_gtc.price_ticks); the item is this result's position in
+    /// the response. REST names them by the REST request's field names (for
+    /// example items\[1\].limitGtc.price).
     ///
     /// Field 1: `error`
     #[serde(
@@ -16812,10 +17238,10 @@ pub struct BatchReplaceAdmissionItem {
     )]
     pub code: ::buffa::alloc::string::String,
     /// Structured rejection details. Present for rate-limit guidance and other typed failures.
-    /// Its violations name this item's own fields, as the request item names
-    /// them, without its index (for example new_attached_risk.stop_loss or
-    /// order_id); the item is item_index. REST names them by the REST request
-    /// item's field names (for example newAttachedRisk.stopLoss).
+    /// Its violations name the item's fields in the request, under item_index in
+    /// items (for example items\[1\].new_attached_risk.stop_loss or
+    /// items\[1\].order_id). REST names them by the REST request's field names
+    /// (for example items\[1\].newAttachedRisk.stopLoss).
     ///
     /// Field 7: `error`
     #[serde(
@@ -20383,7 +20809,11 @@ pub struct AttachedRiskLegState {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub trigger_id: ::core::option::Option<u64>,
-    /// Child order ID created by this leg after it fires.
+    /// The leg's latest order: the one its latest fire created, or, after that
+    /// order was amended or replaced with ModifyOrder, the order working right
+    /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
+    /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
+    /// order working now, if any.
     ///
     /// Field 5: `child_order_id`
     #[serde(
@@ -23401,6 +23831,30 @@ pub struct UserTrade {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub lineage: ::buffa::MessageField<OrderLineage>,
+    /// Public account ID of the main account of the integrator the order was
+    /// placed for; absent when the order names no integrator.
+    ///
+    /// Field 18: `integrator_id`
+    #[serde(
+        rename = "integratorId",
+        alias = "integrator_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub integrator_id: ::core::option::Option<u64>,
+    /// Exact integrator fee magnitude in fixed 18-decimal units of fee_asset,
+    /// charged on top of fee_amount_e18 and never part of it; zero when the
+    /// order names no integrator.
+    ///
+    /// Field 19: `integrator_fee_amount_e18`
+    #[serde(
+        rename = "integratorFeeAmountE18",
+        alias = "integrator_fee_amount_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub integrator_fee_amount_e18: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -23421,6 +23875,8 @@ impl ::core::fmt::Debug for UserTrade {
             .field("ts_ns", &self.ts_ns)
             .field("fee_is_rebate", &self.fee_is_rebate)
             .field("lineage", &self.lineage)
+            .field("integrator_id", &self.integrator_id)
+            .field("integrator_fee_amount_e18", &self.integrator_fee_amount_e18)
             .finish()
     }
 }
@@ -23430,6 +23886,15 @@ impl UserTrade {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.UserTrade";
+}
+impl UserTrade {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::integrator_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_integrator_id(mut self, value: u64) -> Self {
+        self.integrator_id = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(UserTrade);
 impl ::buffa::MessageName for UserTrade {
@@ -23509,6 +23974,17 @@ impl ::buffa::Message for UserTrade {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.integrator_id.is_some() {
+            size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.integrator_fee_amount_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.integrator_fee_amount_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -23566,6 +24042,13 @@ impl ::buffa::Message for UserTrade {
         if self.lineage.is_set() {
             ::buffa::types::put_len_delimited_header(17u32, __cache.consume_next(), buf);
             self.lineage.write_to(__cache, buf);
+        }
+        if let Some(v) = self.integrator_id {
+            ::buffa::types::put_fixed64_field(18u32, v, buf);
+        }
+        if self.integrator_fee_amount_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(19u32, __cache.consume_next(), buf);
+            self.integrator_fee_amount_e18.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -23685,6 +24168,26 @@ impl ::buffa::Message for UserTrade {
                     ctx,
                 )?;
             }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.integrator_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.integrator_fee_amount_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -23706,6 +24209,8 @@ impl ::buffa::Message for UserTrade {
         self.ts_ns = 0u64;
         self.fee_is_rebate = false;
         self.lineage = ::buffa::MessageField::none();
+        self.integrator_id = ::core::option::Option::None;
+        self.integrator_fee_amount_e18 = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -24284,6 +24789,8 @@ pub struct GetOpenOrdersRequest {
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, and sort
     /// order. At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 11: `page_token`
     #[serde(
@@ -24881,7 +25388,10 @@ pub struct GetOrderHistoryRequest {
     )]
     pub status: ::buffa::EnumValue<OrderStatus>,
     /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-    /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
+    /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
+    /// the end. The range from start to end is at most 31 days; a longer one is
+    /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
+    /// trigger_id and lineage_id, reads within this range.
     ///
     /// Field 10: `start_ts_ns`
     #[serde(
@@ -24892,8 +25402,9 @@ pub struct GetOrderHistoryRequest {
     )]
     pub start_ts_ns: ::core::option::Option<u64>,
     /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
-    /// Omit for no upper bound; an explicit zero returns an empty page. Any
-    /// other value must not be earlier than start_ts_ns when both are set.
+    /// Omit for now, or for start_ts_ns when it is later than the server's
+    /// clock, which may run behind yours; an explicit zero returns an empty page.
+    /// Any other value must not be earlier than start_ts_ns when both are set.
     ///
     /// Field 11: `end_ts_ns`
     #[serde(
@@ -24914,7 +25425,11 @@ pub struct GetOrderHistoryRequest {
     pub limit: ::core::option::Option<u32>,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, time range,
-    /// and sort order. At most 512 characters.
+    /// and sort order. It keeps the time range of the first page, so its pages
+    /// stay in that range even when the range was omitted. Cursors page within
+    /// the range; to read further back, call again with an older range.
+    /// At most 512 characters. A token that cannot continue this request fails
+    /// with invalid_argument (PAGE_TOKEN_INVALID).
     ///
     /// Field 13: `page_token`
     #[serde(
@@ -25575,6 +26090,10 @@ pub struct GetUserTradesRequest {
     )]
     pub side: ::buffa::EnumValue<Side>,
     /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+    /// Omit or 0 for 7 days before the end. The range from start to end is at
+    /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
+    /// Every filter, including order_id, lineage_id and after_match_id, reads
+    /// within this range: a catch-up after more than 7 days must pass a start.
     ///
     /// Field 10: `start_ts_ns`
     #[serde(
@@ -25585,8 +26104,9 @@ pub struct GetUserTradesRequest {
     )]
     pub start_ts_ns: ::core::option::Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
-    /// Omit for no upper bound; an explicit zero returns an empty page. Any
-    /// other value must not be earlier than start_ts_ns when both are set.
+    /// Omit for now, or for start_ts_ns when it is later than the server's
+    /// clock, which may run behind yours; an explicit zero returns an empty page.
+    /// Any other value must not be earlier than start_ts_ns when both are set.
     ///
     /// Field 11: `end_ts_ns`
     #[serde(
@@ -25607,7 +26127,11 @@ pub struct GetUserTradesRequest {
     pub limit: ::core::option::Option<u32>,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, time range,
-    /// and sort order. At most 512 characters.
+    /// and sort order. It keeps the time range of the first page, so its pages
+    /// stay in that range even when the range was omitted. Cursors page within
+    /// the range; to read further back, call again with an older range.
+    /// At most 512 characters. A token that cannot continue this request fails
+    /// with invalid_argument (PAGE_TOKEN_INVALID).
     ///
     /// Field 13: `page_token`
     #[serde(
@@ -26593,7 +27117,14 @@ pub struct GetOrderRequest {
     pub limit: ::core::option::Option<u32>,
     /// Execution cursor from this order's previous response. Use order_id rather
     /// than a reused client_order_id to keep the requested generation stable.
+    /// It continues GetOrder only: GetUserTrades refuses it with
+    /// PAGE_TOKEN_INVALID. To list the same executions with GetUserTrades
+    /// instead, start a fresh listing there without this token, with lineage_id
+    /// = order.lineage.id, through_generation = order.lineage.generation,
+    /// include_transfers for the settlement legs, and a time range.
     /// At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 14: `page_token`
     #[serde(
@@ -28575,11 +29106,12 @@ pub mod __buffa {
             /// (1e-9 quote units, not the pair's tick size). It need not be on the
             /// pair's tick grid; only the protection price derived from it is, as
             /// MarketIoc describes. When omitted, admission uses server-side reference
-            /// pricing. A reference too far from the server's is refused with
+            /// pricing. An explicit zero or negative reference is refused with
+            /// ERROR_CODE_BAD_PRICE. A reference too far from the server's is refused with
             /// ERROR_CODE_STALE_QUOTE.
             ///
             /// Field 3: `client_ref_price_ticks`
-            pub client_ref_price_ticks: i64,
+            pub client_ref_price_ticks: ::core::option::Option<i64>,
             pub max_slippage: ::core::option::Option<
                 super::super::__buffa::view::oneof::market_ioc::MaxSlippage,
             >,
@@ -28621,9 +29153,9 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.client_ref_price_ticks = ::buffa::types::decode_int64(
-                            &mut cur,
-                        )?;
+                        view.client_ref_price_ticks = Some(
+                            ::buffa::types::decode_int64(&mut cur)?,
+                        );
                     }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -28718,12 +29250,8 @@ pub mod __buffa {
                         }
                     }
                 }
-                if self.client_ref_price_ticks != 0i64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::int64_encoded_len(
-                                self.client_ref_price_ticks,
-                            ) as u32;
+                if let Some(v) = self.client_ref_price_ticks {
+                    size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -28750,12 +29278,8 @@ pub mod __buffa {
                         }
                     }
                 }
-                if self.client_ref_price_ticks != 0i64 {
-                    ::buffa::types::put_int64_field(
-                        3u32,
-                        self.client_ref_price_ticks,
-                        buf,
-                    );
+                if let Some(v) = self.client_ref_price_ticks {
+                    ::buffa::types::put_int64_field(3u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -28778,15 +29302,11 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_zero_i64(
-                    &self.client_ref_price_ticks,
-                ) {
+                if let ::core::option::Option::Some(__v) = self.client_ref_price_ticks {
                     __map
                         .serialize_entry(
                             "clientRefPriceTicks",
-                            &::buffa::json_helpers::ProtoJson(
-                                &self.client_ref_price_ticks,
-                            ),
+                            &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.max_slippage {
@@ -28906,12 +29426,13 @@ pub mod __buffa {
             /// (1e-9 quote units, not the pair's tick size). It need not be on the
             /// pair's tick grid; only the protection price derived from it is, as
             /// MarketIoc describes. When omitted, admission uses server-side reference
-            /// pricing. A reference too far from the server's is refused with
+            /// pricing. An explicit zero or negative reference is refused with
+            /// ERROR_CODE_BAD_PRICE. A reference too far from the server's is refused with
             /// ERROR_CODE_STALE_QUOTE.
             ///
             /// Field 3: `client_ref_price_ticks`
             #[must_use]
-            pub fn client_ref_price_ticks(&self) -> i64 {
+            pub fn client_ref_price_ticks(&self) -> ::core::option::Option<i64> {
                 self.0.reborrow().client_ref_price_ticks
             }
             /// Oneof `max_slippage`.
@@ -30580,7 +31101,8 @@ pub mod __buffa {
         /// intent. Single and batch create use this same message.
         #[derive(Clone, Debug, Default)]
         pub struct OrderIntentView<'a> {
-            /// Stable numeric pair ID from GetSpotConfig.
+            /// Stable numeric pair ID from GetSpotConfig. An order naming no pair is
+            /// refused with ERROR_CODE_SYMBOL_REQUIRED.
             ///
             /// Field 1: `symbol_id`
             pub symbol_id: u32,
@@ -30602,7 +31124,8 @@ pub mod __buffa {
             /// Asset charged for fees. Defaults to QUOTE. BASE is available only for BUY
             /// orders on a pair whose allow_buy_fee_from_base is true in GetSpotConfig;
             /// SELL orders must use QUOTE. Otherwise the order is refused with
-            /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED.
+            /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED. A value that names no fee asset is
+            /// refused with ERROR_CODE_INVALID_FEE_ASSET.
             ///
             /// Field 21: `fee_asset`
             pub fee_asset: ::buffa::EnumValue<super::super::FeeAsset>,
@@ -30625,6 +31148,17 @@ pub mod __buffa {
             /// Field 31: `peg`
             pub peg: ::buffa::MessageFieldView<
                 super::super::__buffa::view::StaticPegView<'a>,
+            >,
+            /// Optional integrator that places this order for the account and charges
+            /// its own fee on each of the order's fills, on top of the trading fee.
+            /// Requires the account's approval of the integrator
+            /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
+            /// rate. Not allowed with attached_risk. Kept by a replacement and never
+            /// changed by a modify.
+            ///
+            /// Field 32: `integrator_fee`
+            pub integrator_fee: ::buffa::MessageFieldView<
+                super::super::__buffa::view::IntegratorFeeView<'a>,
             >,
             pub sizing: ::core::option::Option<
                 super::super::__buffa::view::oneof::order_intent::Sizing,
@@ -30749,6 +31283,31 @@ pub mod __buffa {
                             None => {
                                 view.peg = ::buffa::MessageFieldView::set(
                                     <super::super::__buffa::view::StaticPegView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    32u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.integrator_fee.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.integrator_fee = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::IntegratorFeeView as ::buffa::MessageView>::decode_view_ctx(
                                         sub,
                                         __sub_ctx,
                                     )?,
@@ -30994,6 +31553,14 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    integrator_fee: match self.integrator_fee.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::IntegratorFee,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     sizing: self
                         .sizing
                         .as_ref()
@@ -31206,6 +31773,14 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.integrator_fee.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.integrator_fee.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -31330,6 +31905,14 @@ pub mod __buffa {
                     );
                     self.peg.write_to(__cache, buf);
                 }
+                if self.integrator_fee.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        32u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.integrator_fee.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -31389,6 +31972,14 @@ pub mod __buffa {
                 {
                     if let ::core::option::Option::Some(__v) = self.peg.as_option() {
                         __map.serialize_entry("peg", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .integrator_fee
+                        .as_option()
+                    {
+                        __map.serialize_entry("integratorFee", __v)?;
                     }
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.sizing {
@@ -31545,7 +32136,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Stable numeric pair ID from GetSpotConfig.
+            /// Stable numeric pair ID from GetSpotConfig. An order naming no pair is
+            /// refused with ERROR_CODE_SYMBOL_REQUIRED.
             ///
             /// Field 1: `symbol_id`
             #[must_use]
@@ -31576,7 +32168,8 @@ pub mod __buffa {
             /// Asset charged for fees. Defaults to QUOTE. BASE is available only for BUY
             /// orders on a pair whose allow_buy_fee_from_base is true in GetSpotConfig;
             /// SELL orders must use QUOTE. Otherwise the order is refused with
-            /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED.
+            /// ERROR_CODE_FEE_ASSET_NOT_ALLOWED. A value that names no fee asset is
+            /// refused with ERROR_CODE_INVALID_FEE_ASSET.
             ///
             /// Field 21: `fee_asset`
             #[must_use]
@@ -31615,6 +32208,22 @@ pub mod __buffa {
                 super::super::__buffa::view::StaticPegView<'_>,
             > {
                 &self.0.reborrow().peg
+            }
+            /// Optional integrator that places this order for the account and charges
+            /// its own fee on each of the order's fills, on top of the trading fee.
+            /// Requires the account's approval of the integrator
+            /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
+            /// rate. Not allowed with attached_risk. Kept by a replacement and never
+            /// changed by a modify.
+            ///
+            /// Field 32: `integrator_fee`
+            #[must_use]
+            pub fn integrator_fee(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::IntegratorFeeView<'_>,
+            > {
+                &self.0.reborrow().integrator_fee
             }
             /// Oneof `sizing`.
             #[must_use]
@@ -31658,6 +32267,320 @@ pub mod __buffa {
             type ViewHandle = OrderIntentOwnedView;
         }
         impl ::serde::Serialize for OrderIntentOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// IntegratorFee names the integrator of an order and the fee it charges on
+        /// each of the order's fills, in the order's fee asset, on top of the trading
+        /// fee. Both fields are required: an incomplete or out-of-range value is
+        /// refused with ERROR_CODE_INTEGRATOR_FEE_INVALID.
+        #[derive(Clone, Debug, Default)]
+        pub struct IntegratorFeeView<'a> {
+            /// Public account ID of the integrator's main account.
+            ///
+            /// Field 1: `integrator_id`
+            pub integrator_id: u64,
+            /// Fee in tenths of a basis point of each fill's fee basis, 1 to 500
+            /// (0.001% to 0.5%).
+            ///
+            /// Field 2: `fee_rate_tenth_bps`
+            pub fee_rate_tenth_bps: u32,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for IntegratorFeeView<'a> {
+            type Owned = super::super::IntegratorFee;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.integrator_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.fee_rate_tenth_bps = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::IntegratorFee,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::IntegratorFee,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::IntegratorFee {
+                    integrator_id: self.integrator_id,
+                    fee_rate_tenth_bps: self.fee_rate_tenth_bps,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for IntegratorFeeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.integrator_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.fee_rate_tenth_bps != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.fee_rate_tenth_bps)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.integrator_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.integrator_id, buf);
+                }
+                if self.fee_rate_tenth_bps != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.fee_rate_tenth_bps, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for IntegratorFeeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.integrator_id) {
+                    __map
+                        .serialize_entry(
+                            "integratorId",
+                            &::buffa::json_helpers::ProtoJson(&self.integrator_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.fee_rate_tenth_bps,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "feeRateTenthBps",
+                            &::buffa::json_helpers::ProtoJson(&self.fee_rate_tenth_bps),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for IntegratorFeeView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "IntegratorFee";
+            const FULL_NAME: &'static str = "orders.v1.IntegratorFee";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.IntegratorFee";
+        }
+        ::buffa::impl_default_view_instance!(IntegratorFeeView);
+        ::buffa::impl_view_reborrow!(IntegratorFeeView);
+        /** Self-contained, `'static` owned view of a `IntegratorFee` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`IntegratorFeeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`IntegratorFeeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct IntegratorFeeOwnedView(
+            ::buffa::OwnedView<IntegratorFeeView<'static>>,
+        );
+        impl IntegratorFeeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    IntegratorFeeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    IntegratorFeeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::IntegratorFee,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    IntegratorFeeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`IntegratorFeeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &IntegratorFeeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::IntegratorFee,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public account ID of the integrator's main account.
+            ///
+            /// Field 1: `integrator_id`
+            #[must_use]
+            pub fn integrator_id(&self) -> u64 {
+                self.0.reborrow().integrator_id
+            }
+            /// Fee in tenths of a basis point of each fill's fee basis, 1 to 500
+            /// (0.001% to 0.5%).
+            ///
+            /// Field 2: `fee_rate_tenth_bps`
+            #[must_use]
+            pub fn fee_rate_tenth_bps(&self) -> u32 {
+                self.0.reborrow().fee_rate_tenth_bps
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<IntegratorFeeView<'static>>>
+        for IntegratorFeeOwnedView {
+            fn from(inner: ::buffa::OwnedView<IntegratorFeeView<'static>>) -> Self {
+                IntegratorFeeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<IntegratorFeeOwnedView>
+        for ::buffa::OwnedView<IntegratorFeeView<'static>> {
+            fn from(wrapper: IntegratorFeeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<IntegratorFeeView<'static>>>
+        for IntegratorFeeOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<IntegratorFeeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::IntegratorFee {
+            type View<'a> = IntegratorFeeView<'a>;
+            type ViewHandle = IntegratorFeeOwnedView;
+        }
+        impl ::serde::Serialize for IntegratorFeeOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -34402,21 +35325,21 @@ pub mod __buffa {
         /// FieldViolation describes one actionable request validation failure.
         #[derive(Clone, Debug, Default)]
         pub struct FieldViolationView<'a> {
-            /// Protobuf field path, using canonical field names, relative to the message
-            /// the error answers. An error that refuses a whole request names the field
-            /// in that request, a batch item's field under its index (items\[i\]). A batch
-            /// item's own result answers that item alone and names the field in the
-            /// item, without its index. A BatchCreateOrders item's rejection
-            /// (BatchCreateRejected) names it as a CreateOrderRequest carrying the item
-            /// would, under order, for example
-            /// order.attached_risk.take_profit.trigger_price_ticks; the item is the
-            /// result's position in the response. A BatchReplaceOrders item's error
-            /// (BatchReplaceAdmissionItem) names it as the request item does, for
-            /// example new_attached_risk.stop_loss or order_id; the item is the result's
-            /// item_index. REST names the same fields by REST field names: a
-            /// BatchCreateOrders item's as a REST create carrying it would, for example
-            /// order.attachedRisk.takeProfit.triggerPrice, and a BatchReplaceOrders
-            /// item's as the REST request item does, for example newPrice.
+            /// Protobuf field path, using canonical field names, of the field the client
+            /// set wrong in the request it sent, never a message that holds it: a field
+            /// of a one-of names the member the request sets (trigger.stop_loss.side), a
+            /// missing one-of names its group (trigger.trailing_stop.trailing_distance),
+            /// and a batch item's field is under its index (items\[i\]). A batch item's
+            /// result names it the same way: a BatchCreateOrders item's rejection
+            /// (BatchCreateRejected), for example
+            /// items\[1\].attached_risk.take_profit.trigger_price_ticks, where i is the
+            /// result's position in the response, and a BatchReplaceOrders item's error
+            /// (BatchReplaceAdmissionItem), for example items\[1\].new_price_ticks, where i
+            /// is the result's item_index. A ladder refused for one of its orders names
+            /// that order by its index among the ladder's levels
+            /// (trigger.ladder.levels\[i\]). REST names the same fields by REST field
+            /// names, for example items\[1\].attachedRisk.takeProfit.triggerPrice and
+            /// items\[1\].newPrice.
             ///
             /// Field 1: `field_path`
             pub field_path: &'a str,
@@ -34690,21 +35613,21 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Protobuf field path, using canonical field names, relative to the message
-            /// the error answers. An error that refuses a whole request names the field
-            /// in that request, a batch item's field under its index (items\[i\]). A batch
-            /// item's own result answers that item alone and names the field in the
-            /// item, without its index. A BatchCreateOrders item's rejection
-            /// (BatchCreateRejected) names it as a CreateOrderRequest carrying the item
-            /// would, under order, for example
-            /// order.attached_risk.take_profit.trigger_price_ticks; the item is the
-            /// result's position in the response. A BatchReplaceOrders item's error
-            /// (BatchReplaceAdmissionItem) names it as the request item does, for
-            /// example new_attached_risk.stop_loss or order_id; the item is the result's
-            /// item_index. REST names the same fields by REST field names: a
-            /// BatchCreateOrders item's as a REST create carrying it would, for example
-            /// order.attachedRisk.takeProfit.triggerPrice, and a BatchReplaceOrders
-            /// item's as the REST request item does, for example newPrice.
+            /// Protobuf field path, using canonical field names, of the field the client
+            /// set wrong in the request it sent, never a message that holds it: a field
+            /// of a one-of names the member the request sets (trigger.stop_loss.side), a
+            /// missing one-of names its group (trigger.trailing_stop.trailing_distance),
+            /// and a batch item's field is under its index (items\[i\]). A batch item's
+            /// result names it the same way: a BatchCreateOrders item's rejection
+            /// (BatchCreateRejected), for example
+            /// items\[1\].attached_risk.take_profit.trigger_price_ticks, where i is the
+            /// result's position in the response, and a BatchReplaceOrders item's error
+            /// (BatchReplaceAdmissionItem), for example items\[1\].new_price_ticks, where i
+            /// is the result's item_index. A ladder refused for one of its orders names
+            /// that order by its index among the ladder's levels
+            /// (trigger.ladder.levels\[i\]). REST names the same fields by REST field
+            /// names, for example items\[1\].attachedRisk.takeProfit.triggerPrice and
+            /// items\[1\].newPrice.
             ///
             /// Field 1: `field_path`
             #[must_use]
@@ -34795,7 +35718,7 @@ pub mod __buffa {
             pub cause_code: ::buffa::EnumValue<super::super::ErrorCode>,
             /// The refused order of a ladder, when a trigger create is rejected with
             /// LADDER_LEVEL_REJECTED: its zero-based index among the ladder's orders, the
-            /// i of the violation's trigger.strategy.ladder.levels\[i\], so 0 is the first
+            /// i of the violation's trigger.ladder.levels\[i\], so 0 is the first
             /// order. Omitted for every other error.
             ///
             /// Field 9: `level_index`
@@ -35282,7 +36205,7 @@ pub mod __buffa {
             }
             /// The refused order of a ladder, when a trigger create is rejected with
             /// LADDER_LEVEL_REJECTED: its zero-based index among the ladder's orders, the
-            /// i of the violation's trigger.strategy.ladder.levels\[i\], so 0 is the first
+            /// i of the violation's trigger.ladder.levels\[i\], so 0 is the first
             /// order. Omitted for every other error.
             ///
             /// Field 9: `level_index`
@@ -41730,11 +42653,11 @@ pub mod __buffa {
         /// BatchCreateRejected contains the typed reason an item was not admitted.
         #[derive(Clone, Debug, Default)]
         pub struct BatchCreateRejectedView<'a> {
-            /// Structured rejection detail. Its violations name the item's fields as a
-            /// CreateOrderRequest carrying the item would, under order (for example
-            /// order.limit_gtc.price_ticks), not under items; the item is this result's
-            /// position in the response. REST names them as a REST create carrying the
-            /// item would (for example order.limitGtc.price).
+            /// Structured rejection detail. Its violations name the item's fields in the
+            /// request, under the item's index in items (for example
+            /// items\[1\].limit_gtc.price_ticks); the item is this result's position in
+            /// the response. REST names them by the REST request's field names (for
+            /// example items\[1\].limitGtc.price).
             ///
             /// Field 1: `error`
             pub error: ::buffa::MessageFieldView<
@@ -41998,11 +42921,11 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Structured rejection detail. Its violations name the item's fields as a
-            /// CreateOrderRequest carrying the item would, under order (for example
-            /// order.limit_gtc.price_ticks), not under items; the item is this result's
-            /// position in the response. REST names them as a REST create carrying the
-            /// item would (for example order.limitGtc.price).
+            /// Structured rejection detail. Its violations name the item's fields in the
+            /// request, under the item's index in items (for example
+            /// items\[1\].limit_gtc.price_ticks); the item is this result's position in
+            /// the response. REST names them by the REST request's field names (for
+            /// example items\[1\].limitGtc.price).
             ///
             /// Field 1: `error`
             #[must_use]
@@ -45253,10 +46176,10 @@ pub mod __buffa {
             /// Field 6: `code`
             pub code: &'a str,
             /// Structured rejection details. Present for rate-limit guidance and other typed failures.
-            /// Its violations name this item's own fields, as the request item names
-            /// them, without its index (for example new_attached_risk.stop_loss or
-            /// order_id); the item is item_index. REST names them by the REST request
-            /// item's field names (for example newAttachedRisk.stopLoss).
+            /// Its violations name the item's fields in the request, under item_index in
+            /// items (for example items\[1\].new_attached_risk.stop_loss or
+            /// items\[1\].order_id). REST names them by the REST request's field names
+            /// (for example items\[1\].newAttachedRisk.stopLoss).
             ///
             /// Field 7: `error`
             pub error: ::buffa::MessageFieldView<
@@ -45744,10 +46667,10 @@ pub mod __buffa {
                 self.0.reborrow().code
             }
             /// Structured rejection details. Present for rate-limit guidance and other typed failures.
-            /// Its violations name this item's own fields, as the request item names
-            /// them, without its index (for example new_attached_risk.stop_loss or
-            /// order_id); the item is item_index. REST names them by the REST request
-            /// item's field names (for example newAttachedRisk.stopLoss).
+            /// Its violations name the item's fields in the request, under item_index in
+            /// items (for example items\[1\].new_attached_risk.stop_loss or
+            /// items\[1\].order_id). REST names them by the REST request's field names
+            /// (for example items\[1\].newAttachedRisk.stopLoss).
             ///
             /// Field 7: `error`
             #[must_use]
@@ -48974,7 +49897,11 @@ pub mod __buffa {
             ///
             /// Field 4: `trigger_id`
             pub trigger_id: ::core::option::Option<u64>,
-            /// Child order ID created by this leg after it fires.
+            /// The leg's latest order: the one its latest fire created, or, after that
+            /// order was amended or replaced with ModifyOrder, the order working right
+            /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
+            /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
+            /// order working now, if any.
             ///
             /// Field 5: `child_order_id`
             pub child_order_id: ::core::option::Option<u64>,
@@ -49331,7 +50258,11 @@ pub mod __buffa {
             pub fn trigger_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().trigger_id
             }
-            /// Child order ID created by this leg after it fires.
+            /// The leg's latest order: the one its latest fire created, or, after that
+            /// order was amended or replaced with ModifyOrder, the order working right
+            /// after the change (triggers.v1 EVENT_EXIT_MODIFIED). It keeps naming that
+            /// order once it ends; GetOpenOrders with the leg's trigger_id returns the
+            /// order working now, if any.
             ///
             /// Field 5: `child_order_id`
             #[must_use]
@@ -53966,6 +54897,21 @@ pub mod __buffa {
             pub lineage: ::buffa::MessageFieldView<
                 super::super::__buffa::view::OrderLineageView<'a>,
             >,
+            /// Public account ID of the main account of the integrator the order was
+            /// placed for; absent when the order names no integrator.
+            ///
+            /// Field 18: `integrator_id`
+            pub integrator_id: ::core::option::Option<u64>,
+            /// Exact integrator fee magnitude in fixed 18-decimal units of fee_asset,
+            /// charged on top of fee_amount_e18 and never part of it; zero when the
+            /// order names no integrator.
+            ///
+            /// Field 19: `integrator_fee_amount_e18`
+            pub integrator_fee_amount_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for UserTradeView<'a> {
@@ -54148,6 +55094,40 @@ pub mod __buffa {
                             }
                         }
                     }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.integrator_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.integrator_fee_amount_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.integrator_fee_amount_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -54204,6 +55184,18 @@ pub mod __buffa {
                         Some(v) => {
                             ::buffa::MessageField::<
                                 super::super::OrderLineage,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    integrator_id: self.integrator_id,
+                    integrator_fee_amount_e18: match self
+                        .integrator_fee_amount_e18
+                        .as_option()
+                    {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
@@ -54292,6 +55284,19 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.integrator_id.is_some() {
+                    size += 2u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.integrator_fee_amount_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self
+                        .integrator_fee_amount_e18
+                        .compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -54362,6 +55367,17 @@ pub mod __buffa {
                         buf,
                     );
                     self.lineage.write_to(__cache, buf);
+                }
+                if let Some(v) = self.integrator_id {
+                    ::buffa::types::put_fixed64_field(18u32, v, buf);
+                }
+                if self.integrator_fee_amount_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        19u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.integrator_fee_amount_e18.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -54459,6 +55475,21 @@ pub mod __buffa {
                 {
                     if let ::core::option::Option::Some(__v) = self.lineage.as_option() {
                         __map.serialize_entry("lineage", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self.integrator_id {
+                    __map
+                        .serialize_entry(
+                            "integratorId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .integrator_fee_amount_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("integratorFeeAmountE18", __v)?;
                     }
                 }
                 __map.end()
@@ -54660,6 +55691,29 @@ pub mod __buffa {
                 super::super::__buffa::view::OrderLineageView<'_>,
             > {
                 &self.0.reborrow().lineage
+            }
+            /// Public account ID of the main account of the integrator the order was
+            /// placed for; absent when the order names no integrator.
+            ///
+            /// Field 18: `integrator_id`
+            #[must_use]
+            pub fn integrator_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().integrator_id
+            }
+            /// Exact integrator fee magnitude in fixed 18-decimal units of fee_asset,
+            /// charged on top of fee_amount_e18 and never part of it; zero when the
+            /// order names no integrator.
+            ///
+            /// Field 19: `integrator_fee_amount_e18`
+            #[must_use]
+            pub fn integrator_fee_amount_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().integrator_fee_amount_e18
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<UserTradeView<'static>>>
@@ -55621,6 +56675,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and sort
             /// order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 11: `page_token`
             pub page_token: &'a str,
@@ -56115,6 +57171,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and sort
             /// order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 11: `page_token`
             #[must_use]
@@ -56542,13 +57600,17 @@ pub mod __buffa {
             /// Field 4: `status`
             pub status: ::buffa::EnumValue<super::super::OrderStatus>,
             /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
+            /// the end. The range from start to end is at most 31 days; a longer one is
+            /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
+            /// trigger_id and lineage_id, reads within this range.
             ///
             /// Field 10: `start_ts_ns`
             pub start_ts_ns: ::core::option::Option<u64>,
             /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
-            /// Omit for no upper bound; an explicit zero returns an empty page. Any
-            /// other value must not be earlier than start_ts_ns when both are set.
+            /// Omit for now, or for start_ts_ns when it is later than the server's
+            /// clock, which may run behind yours; an explicit zero returns an empty page.
+            /// Any other value must not be earlier than start_ts_ns when both are set.
             ///
             /// Field 11: `end_ts_ns`
             pub end_ts_ns: ::core::option::Option<u64>,
@@ -56558,7 +57620,11 @@ pub mod __buffa {
             pub limit: ::core::option::Option<u32>,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. At most 512 characters.
+            /// and sort order. It keeps the time range of the first page, so its pages
+            /// stay in that range even when the range was omitted. Cursors page within
+            /// the range; to read further back, call again with an older range.
+            /// At most 512 characters. A token that cannot continue this request fails
+            /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 13: `page_token`
             pub page_token: &'a str,
@@ -57119,7 +58185,10 @@ pub mod __buffa {
                 self.0.reborrow().status
             }
             /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower bound.
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
+            /// the end. The range from start to end is at most 31 days; a longer one is
+            /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
+            /// trigger_id and lineage_id, reads within this range.
             ///
             /// Field 10: `start_ts_ns`
             #[must_use]
@@ -57127,8 +58196,9 @@ pub mod __buffa {
                 self.0.reborrow().start_ts_ns
             }
             /// Inclusive upper bound on terminal_ts_ns, in nanoseconds since epoch (UTC).
-            /// Omit for no upper bound; an explicit zero returns an empty page. Any
-            /// other value must not be earlier than start_ts_ns when both are set.
+            /// Omit for now, or for start_ts_ns when it is later than the server's
+            /// clock, which may run behind yours; an explicit zero returns an empty page.
+            /// Any other value must not be earlier than start_ts_ns when both are set.
             ///
             /// Field 11: `end_ts_ns`
             #[must_use]
@@ -57144,7 +58214,11 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. At most 512 characters.
+            /// and sort order. It keeps the time range of the first page, so its pages
+            /// stay in that range even when the range was omitted. Cursors page within
+            /// the range; to read further back, call again with an older range.
+            /// At most 512 characters. A token that cannot continue this request fails
+            /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 13: `page_token`
             #[must_use]
@@ -57579,12 +58653,17 @@ pub mod __buffa {
             /// Field 3: `side`
             pub side: ::buffa::EnumValue<super::super::Side>,
             /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+            /// Omit or 0 for 7 days before the end. The range from start to end is at
+            /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
+            /// Every filter, including order_id, lineage_id and after_match_id, reads
+            /// within this range: a catch-up after more than 7 days must pass a start.
             ///
             /// Field 10: `start_ts_ns`
             pub start_ts_ns: ::core::option::Option<u64>,
             /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
-            /// Omit for no upper bound; an explicit zero returns an empty page. Any
-            /// other value must not be earlier than start_ts_ns when both are set.
+            /// Omit for now, or for start_ts_ns when it is later than the server's
+            /// clock, which may run behind yours; an explicit zero returns an empty page.
+            /// Any other value must not be earlier than start_ts_ns when both are set.
             ///
             /// Field 11: `end_ts_ns`
             pub end_ts_ns: ::core::option::Option<u64>,
@@ -57594,7 +58673,11 @@ pub mod __buffa {
             pub limit: ::core::option::Option<u32>,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. At most 512 characters.
+            /// and sort order. It keeps the time range of the first page, so its pages
+            /// stay in that range even when the range was omitted. Cursors page within
+            /// the range; to read further back, call again with an older range.
+            /// At most 512 characters. A token that cannot continue this request fails
+            /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 13: `page_token`
             pub page_token: &'a str,
@@ -58157,6 +59240,10 @@ pub mod __buffa {
                 self.0.reborrow().side
             }
             /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
+            /// Omit or 0 for 7 days before the end. The range from start to end is at
+            /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
+            /// Every filter, including order_id, lineage_id and after_match_id, reads
+            /// within this range: a catch-up after more than 7 days must pass a start.
             ///
             /// Field 10: `start_ts_ns`
             #[must_use]
@@ -58164,8 +59251,9 @@ pub mod __buffa {
                 self.0.reborrow().start_ts_ns
             }
             /// Inclusive end of the time range, in nanoseconds since epoch (UTC).
-            /// Omit for no upper bound; an explicit zero returns an empty page. Any
-            /// other value must not be earlier than start_ts_ns when both are set.
+            /// Omit for now, or for start_ts_ns when it is later than the server's
+            /// clock, which may run behind yours; an explicit zero returns an empty page.
+            /// Any other value must not be earlier than start_ts_ns when both are set.
             ///
             /// Field 11: `end_ts_ns`
             #[must_use]
@@ -58181,7 +59269,11 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. At most 512 characters.
+            /// and sort order. It keeps the time range of the first page, so its pages
+            /// stay in that range even when the range was omitted. Cursors page within
+            /// the range; to read further back, call again with an older range.
+            /// At most 512 characters. A token that cannot continue this request fails
+            /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
             /// Field 13: `page_token`
             #[must_use]
@@ -58677,7 +59769,14 @@ pub mod __buffa {
             pub limit: ::core::option::Option<u32>,
             /// Execution cursor from this order's previous response. Use order_id rather
             /// than a reused client_order_id to keep the requested generation stable.
+            /// It continues GetOrder only: GetUserTrades refuses it with
+            /// PAGE_TOKEN_INVALID. To list the same executions with GetUserTrades
+            /// instead, start a fresh listing there without this token, with lineage_id
+            /// = order.lineage.id, through_generation = order.lineage.generation,
+            /// include_transfers for the settlement legs, and a time range.
             /// At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 14: `page_token`
             pub page_token: &'a str,
@@ -59139,7 +60238,14 @@ pub mod __buffa {
             }
             /// Execution cursor from this order's previous response. Use order_id rather
             /// than a reused client_order_id to keep the requested generation stable.
+            /// It continues GetOrder only: GetUserTrades refuses it with
+            /// PAGE_TOKEN_INVALID. To list the same executions with GetUserTrades
+            /// instead, start a fresh listing there without this token, with lineage_id
+            /// = order.lineage.id, through_generation = order.lineage.generation,
+            /// include_transfers for the settlement legs, and a time range.
             /// At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 14: `page_token`
             #[must_use]
@@ -62577,6 +63683,7 @@ pub mod __buffa {
         reg.register_json_any(super::__LIMIT_FOK_JSON_ANY);
         reg.register_json_any(super::__STATIC_PEG_JSON_ANY);
         reg.register_json_any(super::__ORDER_INTENT_JSON_ANY);
+        reg.register_json_any(super::__INTEGRATOR_FEE_JSON_ANY);
         reg.register_json_any(super::__CREATE_ORDER_REQUEST_JSON_ANY);
         reg.register_json_any(super::__CREATE_ORDER_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__PREVIEW_ORDER_REQUEST_JSON_ANY);
@@ -62668,6 +63775,10 @@ pub use self::__buffa::view::StaticPegOwnedView;
 pub use self::__buffa::view::OrderIntentView;
 #[doc(inline)]
 pub use self::__buffa::view::OrderIntentOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::IntegratorFeeView;
+#[doc(inline)]
+pub use self::__buffa::view::IntegratorFeeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::CreateOrderRequestView;
 #[doc(inline)]
