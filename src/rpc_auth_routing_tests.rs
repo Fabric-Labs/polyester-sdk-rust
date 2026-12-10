@@ -2,15 +2,22 @@
 //!
 //! `testdata/rpc_auth.tsv` lists every RPC of the public contract as `public`
 //! (marked `polyester.api.public`: sent unsigned, callable without an API
-//! key) or `signed`. This test reads the generated Connect clients under
+//! key), `signed` (an account API key is accepted), `session` (a session
+//! only), `admin` (a session or an admin API key) or `broker` (a QuickSwap
+//! broker key), from the contract's `polyester.api.authentication_methods`.
+//! `scripts/gen_rpc_auth.py` writes it from the descriptor `manifest.json`
+//! pins, and its `--check`, which CI runs, fails when the table names another
+//! descriptor. Every class but `public` needs
+//! credentials. This test reads the generated Connect clients under
 //! `src/gen/connect` and the handwritten wrappers under `src`: a wrapper
 //! signs a call by sending it through a generated `*_with_options` method
 //! with the options [`crate::services::unary::await_auth`] and its siblings
 //! sign, and sends a public call through the plain generated method inside
 //! `await_public` or `await_public_connect`. It fails when the inventory and
 //! the generated clients disagree on the set of RPCs, when a `public` RPC is
-//! signed (a client without a key could not send it), or when a `signed` RPC
-//! is sent unsigned.
+//! signed (a client without a key could not send it), when any other RPC is
+//! sent unsigned, or when the procedures the SDK refuses as session-only
+//! (`crate::transport::session_only`) differ from the `session` rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,6 +26,16 @@ use std::path::{Path, PathBuf};
 enum Access {
     Public,
     Signed,
+    Admin,
+    Broker,
+    Session,
+}
+
+impl Access {
+    /// Whether a call needs credentials: every class but `public`.
+    fn credentialed(self) -> bool {
+        self != Access::Public
+    }
 }
 
 fn inventory() -> BTreeMap<String, Access> {
@@ -31,6 +48,9 @@ fn inventory() -> BTreeMap<String, Access> {
         let access = match access {
             "public" => Access::Public,
             "signed" => Access::Signed,
+            "admin" => Access::Admin,
+            "broker" => Access::Broker,
+            "session" => Access::Session,
             other => panic!("{procedure}: unknown access {other:?}"),
         };
         assert!(
@@ -138,11 +158,14 @@ fn wrappers_sign_exactly_the_signed_rpcs() {
     let methods = generated_methods();
     let access_of = |name: &str| -> Option<(String, Access)> {
         let procedures = methods.get(name)?;
-        let kinds: BTreeSet<_> = procedures.iter().map(|p| access[p] as u8).collect();
+        let kinds: BTreeSet<_> = procedures
+            .iter()
+            .map(|p| access[p].credentialed())
+            .collect();
         assert_eq!(
             kinds.len(),
             1,
-            "generated method {name} sends {procedures:?} with different access; \
+            "generated method {name} sends {procedures:?} both public and credentialed; \
              tell them apart here"
         );
         let first = procedures.iter().next().unwrap().clone();
@@ -191,7 +214,7 @@ fn wrappers_sign_exactly_the_signed_rpcs() {
                     ));
                 }
                 for (procedure, kind) in sent {
-                    if kind == Access::Signed {
+                    if kind.credentialed() {
                         failures.push(format!(
                             "{file}: {procedure} needs a signature in the contract but is sent unsigned"
                         ));
@@ -225,4 +248,80 @@ fn public_lifecycle_flow_reads_are_public() {
     ] {
         assert_eq!(access[procedure], Access::Signed, "{procedure}");
     }
+}
+
+/// The contract's `authentication_methods` decide the class: an RPC that
+/// refuses every account API key is not `signed`.
+#[test]
+fn access_follows_the_contracts_authentication_methods() {
+    let access = inventory();
+    for (procedure, want) in [
+        // Session only.
+        (
+            "/auth.v1.SubaccountService/CreateSubaccount",
+            Access::Session,
+        ),
+        (
+            "/auth.v1.SubaccountService/CreateSubaccountChallenge",
+            Access::Session,
+        ),
+        (
+            "/auth.v1.AddressBookService/CreateAddressBookEntry",
+            Access::Session,
+        ),
+        (
+            "/transfer.v1.InternalTransferService/GetInternalTransfer",
+            Access::Session,
+        ),
+        (
+            "/chain.withdraw.v1.WithdrawService/CreateWalletTradingWithdraw",
+            Access::Session,
+        ),
+        // A session or an admin API key.
+        ("/auth.v1.ApiKeyService/CreateApiKey", Access::Admin),
+        ("/auth.v1.PolicyService/SetApiKeyPolicy", Access::Admin),
+        // A broker key, alone or beside a session.
+        (
+            "/swap.quickswap.v1.QuickSwapService/QuoteQuickSwap",
+            Access::Broker,
+        ),
+        (
+            "/swap.quickswap.v1.QuickSwapBrokerService/GetBroker",
+            Access::Broker,
+        ),
+        // A session or an account API key.
+        ("/auth.v1.SubaccountService/ListSubaccounts", Access::Signed),
+        (
+            "/auth.v1.SubaccountService/ListSubaccountMembers",
+            Access::Signed,
+        ),
+        (
+            "/transfer.v1.InternalTransferService/GetInternalTransferBatch",
+            Access::Signed,
+        ),
+        ("/orders.v1.OrdersService/CreateOrder", Access::Signed),
+    ] {
+        assert_eq!(access[procedure], want, "{procedure}");
+    }
+}
+
+#[test]
+fn session_rows_are_the_procedures_the_sdk_refuses_as_session_only() {
+    let session: Vec<String> = inventory()
+        .into_iter()
+        .filter(|(_, access)| *access == Access::Session)
+        .map(|(procedure, _)| procedure)
+        .collect();
+    let refused: Vec<String> = crate::transport::session_only::SESSION_ONLY_PROCEDURES
+        .iter()
+        .map(|procedure| (*procedure).to_owned())
+        .collect();
+    assert!(
+        refused.windows(2).all(|pair| pair[0] < pair[1]),
+        "SESSION_ONLY_PROCEDURES must be sorted, without repeats"
+    );
+    assert_eq!(
+        refused, session,
+        "the SDK's session-only list and the `session` rows of testdata/rpc_auth.tsv differ"
+    );
 }

@@ -1242,7 +1242,7 @@ fn upgrade_error(e: tungstenite::Error) -> Error {
 fn fatal(e: &Error) -> bool {
     match e {
         Error::ApiKeyRejected { .. } | Error::Auth { .. } | Error::Validation(_) => true,
-        Error::QueueOverflow(_) => true,
+        Error::QueueOverflow { .. } => true,
         Error::TradeSession(t) => match t {
             TradeError::NotProtected | TradeError::Schema { .. } => true,
             TradeError::Upgrade { status, .. } => matches!(status, 400 | 404),

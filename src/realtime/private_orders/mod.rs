@@ -479,6 +479,9 @@ struct Actor {
     next_conn: u64,
     next_subscription: u64,
     next_request: u64,
+    /// The reconnect backoff's step, and the earliest the next connect may
+    /// start. Both outlive a run: a subscribe after every consumer left waits
+    /// out the rest of the last delay, and the backoff goes on from its step.
     reconnect_attempt: u32,
     reconnect_at: Option<Instant>,
     heartbeat_at: Option<Instant>,
@@ -1416,13 +1419,21 @@ impl Actor {
         }
     }
 
+    /// Ends the run once every consumer has left. The reconnect pacing
+    /// stays: a connection up for the stable period resets the backoff, as
+    /// its close would, and any pending reconnect delay is kept.
     fn shutdown(&mut self) {
+        if self
+            .conn
+            .as_ref()
+            .is_some_and(|conn| conn.opened_at.elapsed() >= STABLE_CONNECTION)
+        {
+            self.reconnect_attempt = 0;
+        }
         self.close_socket(1000, "");
         self.detach();
         self.generation += 1;
         self.connecting = false;
-        self.reconnect_at = None;
-        self.reconnect_attempt = 0;
     }
 
     fn teardown_idle(&mut self) {

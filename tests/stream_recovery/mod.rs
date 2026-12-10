@@ -786,7 +786,8 @@ async fn managed_start_waiting_returns_the_failure_that_stops_the_stream() {
         .expect("start returns")
         .unwrap();
     assert!(result.is_err(), "start returned {result:?}");
-    assert!(managed.stream.is_disposed());
+    // The gap's retry waits at least 200 ms before it fails the stream.
+    wait_until(|| managed.stream.is_disposed()).await;
 }
 
 /// A refresh_snapshot() dropped during its own fetch requests another

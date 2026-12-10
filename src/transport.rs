@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(crate) mod session_only;
+
 pub const DEFAULT_API_URL: &str = "https://api.devnet.polyester.com";
 pub const DEFAULT_WS_URL: &str = "wss://api.devnet.polyester.com";
 /// Maximum decompressed ConnectRPC response message accepted by the SDK.
@@ -1582,6 +1584,7 @@ impl Factory {
         procedure: &str,
         request: &M,
     ) -> Result<CallOptions> {
+        session_only::refuse_session_only(procedure)?;
         let creds = self.require_credentials()?;
         let body = match self.config.wire_format {
             WireFormat::Binary => request.encode_to_bytes(),
@@ -1614,6 +1617,9 @@ impl Factory {
         procedure: &str,
         request: &M,
     ) -> Result<CallOptions> {
+        // A session-only method can't be sent with an API key, or without
+        // one: it needs a session, whatever the client's credentials.
+        session_only::refuse_session_only(procedure)?;
         let deadline = tokio::time::Instant::now().checked_add(self.config.timeout);
         let creds = self.require_credentials()?;
         let body = match self.config.wire_format {

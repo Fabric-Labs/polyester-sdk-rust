@@ -100,7 +100,8 @@ pub(super) fn order_intent_as_given(
         };
     }
     if let Some(risk) = params.attached_risk.as_ref() {
-        *intent.attached_risk.get_or_insert_default() = risk_policy_as_given(risk, symbol)?;
+        *intent.attached_risk.get_or_insert_default() =
+            risk_policy_as_given(risk, params.side, symbol)?;
     }
     Some(intent)
 }
@@ -254,11 +255,17 @@ fn execution_as_given(
     })
 }
 
-/// `risk` as a [`RiskPolicy`] as given. `None` when the wire cannot carry it:
-/// no leg, a stop loss beside a trailing stop, a market child with a limit
-/// price, a trailing stop's order type, or a trailing stop's activation or
-/// maximum price of 0, which the field reads as none.
-fn risk_policy_as_given(risk: &AttachedRisk, symbol: Option<&str>) -> Option<RiskPolicy> {
+/// `risk`, attached to an order of `side`, as a [`RiskPolicy`] as given.
+/// `None` when the wire cannot carry it: no leg, a stop loss beside a
+/// trailing stop, a market child with a limit price, a trailing stop's order
+/// type, or a value of 0 the field reads as none that would change the
+/// order: a trailing stop's activation price of 0, or its maximum price of 0
+/// on a selling parent ([`trailing_as_given`]).
+fn risk_policy_as_given(
+    risk: &AttachedRisk,
+    side: CreateSide,
+    symbol: Option<&str>,
+) -> Option<RiskPolicy> {
     if risk.stop_loss.is_some() && risk.trailing_stop.is_some() {
         return None;
     }
@@ -288,7 +295,7 @@ fn risk_policy_as_given(risk: &AttachedRisk, symbol: Option<&str>) -> Option<Ris
         policy.stop_leg = Some(risk_policy::StopLeg::StopLoss(Box::new(sl)));
     } else if let Some(stop) = risk.trailing_stop.as_ref() {
         policy.stop_leg = Some(risk_policy::StopLeg::TrailingStop(Box::new(
-            trailing_as_given(stop, symbol)?,
+            trailing_as_given(stop, side, symbol)?,
         )));
     }
     Some(policy)
@@ -334,8 +341,18 @@ fn child_as_given(leg: &RiskLeg, symbol: Option<&str>) -> Option<RiskExecution> 
     })
 }
 
+/// `stop`, attached to an order of `side`, as a [`TrailingStopPolicy`] as
+/// given. A maximum price of 0 reads as none on the wire: the trailing stop of
+/// a buying parent sells and takes none, so it is sent as none, and the API
+/// places it without one; the trailing stop of a selling parent buys back
+/// and needs one, so it is not sent (`None`), and the API's rule that it
+/// requires one is answered before sending.
 #[allow(deprecated)]
-fn trailing_as_given(stop: &TrailingStop, symbol: Option<&str>) -> Option<TrailingStopPolicy> {
+fn trailing_as_given(
+    stop: &TrailingStop,
+    side: CreateSide,
+    symbol: Option<&str>,
+) -> Option<TrailingStopPolicy> {
     if stop.order_type.is_some() {
         return None;
     }
@@ -347,7 +364,11 @@ fn trailing_as_given(stop: &TrailingStop, symbol: Option<&str>) -> Option<Traili
         proto.activation_price_ticks = positive_price_as_given(activation, symbol)?;
     }
     if let Some(limit) = stop.limit_price.as_ref() {
-        proto.limit_price_ticks = positive_price_as_given(limit, symbol)?;
+        proto.limit_price_ticks = match price_as_given(limit, symbol)? {
+            0 if side == CreateSide::Buy => 0,
+            ticks if ticks > 0 => ticks,
+            _ => return None,
+        };
     }
     proto.trailing_distance = stop.distance.map(|distance| match distance {
         TrailingDistance::Ticks(v) => {

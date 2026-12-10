@@ -1103,7 +1103,7 @@ impl MarketOverviewService {
                     &closed,
                     &last_error,
                     "market overview subscription queue full; consumer too slow",
-                ) && let Some(err @ Error::QueueOverflow(_)) =
+                ) && let Some(err @ Error::QueueOverflow { .. }) =
                     crate::realtime::lock_unpoisoned(&last_error).clone()
                 {
                     let _ = crate::realtime::lock_unpoisoned(&tx_slot).take();
@@ -1413,7 +1413,7 @@ impl OrderbookService {
                     &closed,
                     &last_error,
                     "orderbook subscription queue full; consumer too slow",
-                ) && let Some(err @ Error::QueueOverflow(_)) =
+                ) && let Some(err @ Error::QueueOverflow { .. }) =
                     crate::realtime::lock_unpoisoned(&last_error).clone()
                 {
                     let _ = crate::realtime::lock_unpoisoned(&tx_slot).take();

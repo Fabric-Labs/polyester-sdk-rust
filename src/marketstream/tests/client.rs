@@ -544,7 +544,7 @@ async fn a_consumer_that_falls_behind_fails_the_stream() {
     .await
     .expect("stream stops");
     assert!(
-        matches!(stream.err(), Some(Error::QueueOverflow(_))),
+        matches!(stream.err(), Some(Error::QueueOverflow { .. })),
         "{:?}",
         stream.err()
     );
@@ -594,7 +594,7 @@ async fn an_answer_that_arrived_before_the_stream_stopped_wins() {
         }]
     );
     assert!(
-        matches!(stream.err(), Some(Error::QueueOverflow(_))),
+        matches!(stream.err(), Some(Error::QueueOverflow { .. })),
         "{:?}",
         stream.err()
     );
@@ -627,7 +627,8 @@ async fn requests_a_failed_stream_never_answered_return_its_error() {
     let frames: Vec<Vec<u8>> = (1..=10).map(|i| bbo(7, 1, i, (100, 1), (101, 1))).collect();
     conn.send(&frames);
     stops(&stream).await;
-    let overflowed = |r: crate::Result<Vec<TopicResult>>| matches!(r, Err(Error::QueueOverflow(_)));
+    let overflowed =
+        |r: crate::Result<Vec<TopicResult>>| matches!(r, Err(Error::QueueOverflow { .. }));
     let r = subscribe.await;
     assert!(overflowed(r.clone()), "pending subscribe: {r:?}");
     let r = unsubscribe.await;
