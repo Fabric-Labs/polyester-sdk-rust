@@ -2058,9 +2058,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_zipped_asset_supply(
         &self,
         zipped_asset_id: u32,
@@ -2097,9 +2101,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_zipped_asset_supply_group(
         &self,
         group_id: &str,
@@ -2135,9 +2143,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_unified_asset_balances(
         &self,
         asset_id: u32,
