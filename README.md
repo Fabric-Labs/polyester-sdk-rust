@@ -123,6 +123,15 @@ policy's whole action list must keep the permissions it read back. Starting,
 confirming and unlinking a social verification (Telegram included) stay
 session-only.
 
+A method the API accepts only from a signed-in session refuses every API key,
+so this SDK refuses it before sending, with `Error::SessionRequired`: the
+address book's entry and tag writes (`create_entry`, `update_entry`,
+`delete_entry`, `copy_entry`, `create_tag`, `update_tag`, `delete_tag`),
+`social_verification.start` and `mark_ready`, the guard signer's wallet and
+approval calls (`create_wallet`, `sign_protected_action`,
+`batch_sign_protected_actions`, `rotate_wallet`, `export_wallet`) and
+`withdraw.create_wallet_trading_withdraw`.
+
 An **admin API key** (`ApiKeySummary::purpose` `"ADMIN_KEY"`) is an elevated
 key the main account's owner creates in a signed-in session; it can create,
 change and revoke the account's other API keys and attach or update its keys'
@@ -184,6 +193,22 @@ cargo test --lib
 
 Pin the Connect runtime: this crate depends on `connectrpc` / `buffa` **0.8.x**.
 Review upstream notes before upgrading.
+
+### TLS certificates
+
+Every TLS connection the SDK makes, to the API over HTTPS and to every
+`wss://` stream, verifies the server against the operating system's trust
+store, through
+[`rustls-platform-verifier`](https://crates.io/crates/rustls-platform-verifier):
+the system's certificate store on Windows and macOS, and the CA certificates
+installed on Linux (`SSL_CERT_FILE` and `SSL_CERT_DIR` replace them when set).
+The crate carries no root certificates of its own. A minimal container image
+must have CA certificates installed, for example the `ca-certificates`
+package; without any, `Client::new` for an `https://` API, and every `wss://`
+or HTTPS connection, fails with `Error::Transport` naming the trust store. A
+plain `http://` or `ws://` connection, such as one to a local endpoint, reads
+no trust store and works without any. A corporate or private certificate
+authority the operating system trusts is trusted by the SDK too.
 
 ## Devnet pre-releases
 
@@ -648,8 +673,9 @@ attempt did not admit.
 Client order ids accept 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/`, and
 `-`. On an `orders` call another one fails locally as `Error::Api` with code
 `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, its message naming the field: a new
-order's with the violation `order.client_order_id` (rule `format`), or
-`items[i].client_order_id` in a batch create; a cancel's, modify's, batch
+order's with the violation `order.client_order_id` (rule `format`); a batch
+create item's is sent, and the API rejects that item alone (see below); a
+cancel's, modify's, batch
 cancel's or batch replace's key, blank included, with the violation the server
 gives on that path (`client_order_id` or `items[i].client_order_id`, rule
 `string.min_len`, `string.max_len` or `string.pattern`; a blank cancel key
@@ -657,17 +683,47 @@ names no order, which the request's own `cancel_order.key_required` rule
 refuses first, with no field path); a
 `new_client_order_id` or an `orders.get` key with none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
-a trigger places: a create, preview or batch create, over REST or the trade
-WebSocket, with a client order ID that starts with it fails locally as
-`Error::Api` with code `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A modify's or
+a trigger places: a create or preview, over REST or the trade WebSocket, with
+a client order ID that starts with it fails locally as `Error::Api` with code
+`ERROR_CODE_INVALID_CLIENT_ORDER_ID`; a batch create item's is sent, and the
+API rejects that item alone with that code. A modify's or
 batch replace's new client order ID is sent as given and the API answers for
 it: an order a trigger placed may keep its own `trg:` name when modified.
 Reads, cancels and modifies that name a trigger's order by its client order ID
 work as for any other order. Batch create accepts at most 20 orders; batch cancel and replace accept at
 most 50 items. Treat a cancel response as an
 admission acknowledgement and reconcile with `list_open` before releasing local
-state. Within one batch, non-empty client order IDs must be unique; omitted and
-blank IDs remain allowed.
+state.
+
+Batch create admits or rejects each item on its own. An item's own mistake
+that the API answers on the item is sent, and the item's result in
+`BatchCreateOrdersResult.results` carries the API's rejection: `status`
+`"rejected"`, the API's `code` and, when it names a field, the violation
+(`order.<field>`). The other items are placed. That covers a `symbol_id` of 0
+(on an item that names no symbol, with a quantity given scaled), no size, a
+quantity or price that is not positive, a quote amount on the wrong side or
+execution, a base fee asset on a sell, a GTD expiry missing or out of range,
+a peg the order cannot take, a market slippage cap out of range, an attached
+risk the API refuses (an OCO's shape, a leg's missing trigger or limit price,
+a mark-price source, a trailing stop's distance, slippage cap or maximum), a
+client order ID the API refuses (its format, its length, the `trg:` prefix),
+and a non-empty client order ID an earlier item uses: the API rejects only the
+later item, with `ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID`. Omitted and
+blank IDs are no ID. What cannot reach the API as an item still refuses the
+whole batch before sending, named under the item (`items[i]`): an item
+sub-account, two sizes, a stop loss beside a trailing stop, a field the
+item's execution has no slot for, a value of another pair or scale, a symbol
+the catalog does not list, a `symbol_id` of 0 beside a symbol or with a
+quantity at a scale, and a value of 0 the wire reads as none, which the API
+would take as unset rather than refuse: an attached risk with no leg, a
+trailing stop's activation price of 0, its maximum of 0 on a selling parent
+(`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`, as a single create
+answers it), a market reference price of 0 and a display quantity of 0. A
+buying parent's trailing stop takes no maximum, so its maximum of 0 is sent as
+none and the order is placed with a trailing stop without one. A batch replace item with a mark-price leg, or
+a trailing stop without a distance or with a `max_slippage` of exactly 10000
+bps, is sent too: the API rejects that item alone, with its code and no
+violation, and the other items go ahead. Its other refusals are unchanged.
 
 Create sizing is explicit: set exactly one of base `quantity`,
 `max_quote_debit_scaled` (a typed hard all-in quote-debit budget of a BUY) or
@@ -782,7 +838,8 @@ lowest acceptable price (`PEG_LIMIT_VIOLATION` beyond it); an empty reference
 side is refused `PEG_REFERENCE_UNAVAILABLE`, other unsupported terms
 `INVALID_PEG`. A peg on a market order, with quote sizing or with
 `attached_risk` is refused before sending with `ERROR_CODE_INVALID_PEG`
-(`Error::Api`, violation `order.peg`, rule `combination`). The price
+(`Error::Api`, violation `order.peg`, rule `combination`); a batch create
+item's is sent, for the API to reject that item alone. The price
 never follows the book afterwards; read the order for the price it took.
 
 A buy sized by a quote amount (`max_quote_debit_scaled`, market or limit IOC)
@@ -905,20 +962,26 @@ mistakes, and a maximum below the activation price, which the account's
 trading engine refuses, after every mistake of the order. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so
 the server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
-violation.
+violation. A batch create item's is sent as given, and the API answers it on
+the item. A maximum of 0 reads as none: a batch create item's is refused before
+sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code
 the Orders API and the trading WebSocket answer for the same value, as an
-`Error::Api` with that code, on `create`, `preview`, `batch_create`, `modify`
-and `batch_replace` alike: a take-profit or stop-loss `trigger_price` that is
-missing or not positive, `ERROR_CODE_TRIGGER_PRICE_INVALID`; its limit child's
-price that is missing or not positive, `ERROR_CODE_BAD_PRICE`; a trailing
-stop's distance that is missing, not positive or outside 1–10000 bps,
+`Error::Api` with that code, on `create`, `preview`, `modify` and
+`batch_replace` alike (a `batch_create` item's is sent, and the API rejects
+that item alone; a `batch_replace` item's trailing stop without a distance or
+with a 10000 bps cap is sent too, for the API to reject that item alone): a
+take-profit or stop-loss `trigger_price` that is missing or not positive,
+`ERROR_CODE_TRIGGER_PRICE_INVALID`; its limit child's price that is missing or
+not positive, `ERROR_CODE_BAD_PRICE`; a trailing stop's distance that is
+missing, not positive or outside 1–10000 bps,
 `ERROR_CODE_TRAILING_DISTANCE_INVALID`; its `max_slippage` in ticks that is not
 positive, `ERROR_CODE_SLIPPAGE_TICKS_INVALID`; in bps, below 1
 `ERROR_CODE_SLIPPAGE_BPS_INVALID` and 10000 or more
-`ERROR_CODE_MAX_SLIPPAGE_INVALID`. On an order (`create`, `preview`,
-`batch_create`) each names its field, as the API's order check does: for
+`ERROR_CODE_MAX_SLIPPAGE_INVALID`. On `create` and `preview` each names its
+field, as the API's order check does (and as the API does on a `batch_create`
+item): for
 example `order.attached_risk.take_profit.trigger_price_ticks` / `positive`,
 `order.attached_risk.stop_loss.child.limit_gtc.price_ticks` / `positive`,
 `order.attached_risk.trailing_stop.trailing_distance_bps` / `range`; a cap of
@@ -948,7 +1011,9 @@ rejects an index-price leg or fails an index-price trigger with
 `index_price_unavailable`. Mark price is not supported on spot: a `mark`
 source or `TriggerPriceSourceKind::MarkPrice` leg fails locally with
 `ERROR_CODE_TRIGGER_PRICE_SOURCE_UNSUPPORTED` (`Error::Api`, no violation), as
-does a trigger source label other than `last`, `index` or `mark`. Order and
+does a trigger source label other than `last`, `index` or `mark`; a batch
+create or batch replace item's leg is sent, and the API rejects that item
+alone with that code. Order and
 trigger reads report the source, so a read leg can be sent back unchanged.
 
 Stop-loss and take-profit triggers with a market child accept a slippage cap,
@@ -2782,7 +2847,12 @@ OCO's shape, a modify or batch replace item with nothing to change, a zero
 `new_price` or `new_qty`, an empty batch, a `request_id` that breaks its rule,
 a zero market or trigger ID) carries `ERROR_CODE_VALIDATION_ERROR` and the
 server's violation for it. A batch create item's violation is named under the
-item, `items[i].` followed by the field.
+item, `items[i].` followed by the field. A batch create, batch cancel or batch
+replace item's refusal that names no field names the item before its message
+instead, with its code unchanged: `items[1]: order_id must be a non-zero ID,
+not 0`. A batch replace's market is the whole batch's, so its refusal names
+no item. Nor does a batch replace's `new_client_order_id` that breaks its
+rule.
 
 A request with several mistakes is refused for the one the server answers
 first, with that mistake's own code. The server runs request validation
@@ -2847,8 +2917,8 @@ answer:
   alone that is empty or over 128 characters
   (`destination_smart_account_address` / `string.min_len` or
   `string.max_len`), an asset ID of 0, an empty batch (`legs` /
-  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that is not a
-  0x-prefixed 20-byte hex address (`signer_wallet` / `string.pattern`). A
+  `repeated.min_items`), or a wallet withdraw's `signer_wallet` that does
+  not match `^0x[0-9a-fA-F]{40}$` (`signer_wallet` / `string.pattern`). A
   batch leg's field is named under its index: `legs[0].asset_id`.
 - A mistake the API's handler refuses, naming no field: an amount of 0
   (`ERROR_CODE_INVALID_AMOUNT`); an external withdraw's destination chain of
@@ -3508,6 +3578,13 @@ good-till-cancelled limit orders.
     Orders API.
   - A pair missing from the catalog is refused (`quantity scale for pair 9 is
     unavailable; ...`).
+
+  A batch create order's own mistake the server answers for that order alone
+  is sent, as the Orders API's batch create sends it: a `symbol_id` of 0 (with
+  a quantity without a scale), a price or quantity that is not positive, and a
+  client order ID that breaks its rule, starts with `trg:` or repeats an
+  earlier order's. The batch's acknowledgement carries that order's code, and
+  the other orders are admitted.
 - **Answers.** Each command returns its acknowledgement, or an
   `Error::TradeSession`: `TradeError::Rejected` with a typed `RejectCode`,
   `TradeError::NotSent` when nothing reached the server, or
@@ -3819,7 +3896,15 @@ Managed order books, market overviews and other snapshot-then-stream
 consumers keep their state across a recovered resume, and load a fresh
 snapshot after a gap. When one subscribes again and the upgrade or connect
 token is refused with `Retry-After`, it waits that delay when it is longer than
-the backoff, up to a day.
+the backoff, up to a day. When that snapshot's fetch fails, it is fetched
+again after the longer of its backoff and the `Retry-After` the failure asked
+for, up to 30 s: after a gap, once, after at least 200 ms; on
+`request_refresh`, up to three attempts, after at least 50 ms, then 100 ms. A
+failure asking for more than 30 s ends the stream at once with that failure,
+its `retry_after()` intact. A recovery buffer that fills while such a retry
+waits ends the stream with an `Error::QueueOverflow` whose `cause` is that
+failure: `answer()` and `retry_after()` report it, and `is_retryable()` is
+false for the overflow, as the stream is closed.
 
 ### Order stream
 

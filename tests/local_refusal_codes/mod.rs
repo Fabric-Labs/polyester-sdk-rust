@@ -5,7 +5,8 @@
 //! never an unknown outcome, and nothing is sent. Over the order create,
 //! preview and batch create paths, modify, batch replace, the cancel family,
 //! order reads, and trigger create, OCO, modify, batch cancel, cancel-all
-//! and list. Nothing is live.
+//! and list. A batch create item whose mistake the API answers on the item
+//! is sent instead ([`answered_per_item`]). Nothing is live.
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{
@@ -97,10 +98,16 @@ fn want_at(
 /// `want` as batch create reads it for item `index`: the violation's field,
 /// `order.` in a single create, is named under the item, `items[i].`, as the
 /// contract names a batch item's field when the whole request is refused.
+/// A refusal that names no field names the item before its message,
+/// `items[i]: `.
 fn in_item(want: &Want, index: usize) -> Want {
     Want {
         code: want.code,
-        message: want.message.clone(),
+        message: if want.violation.is_none() {
+            format!("items[{index}]: {}", want.message)
+        } else {
+            want.message.clone()
+        },
         violation: want.violation.as_ref().map(|(path, rule)| {
             let field = path.strip_prefix("order.").unwrap_or(path);
             (format!("items[{index}].{field}"), *rule)
@@ -1040,18 +1047,8 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         }),
         want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
     );
-    add(
-        "batch_replace attached mark",
-        Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
-            item.new_attached_risk = Some(tp_mark());
-            done(
-                o.batch_replace(vec![item], PAIR, SubAccountScope::Default, None)
-                    .await,
-            )
-        }),
-        want("TRIGGER_PRICE_SOURCE_UNSUPPORTED", mark_message),
-    );
+    // A batch replace item's mark-price leg is sent: the API rejects that
+    // item alone (see batch_items_answered_per_item).
 
     // Cancel family.
     for timeout_sec in [5, 121] {
@@ -1598,6 +1595,100 @@ fn unlisted_calls<'a>(client: &'a Client) -> Vec<(&'static str, Call<'a>)> {
     calls
 }
 
+/// The cases whose batch create item is sent: the API answers that item's
+/// mistake on the item alone, with its code and, when it names a field, the
+/// violation, and admits the others. Every other case's batch create is
+/// refused before sending, named under the item.
+fn answered_per_item(name: &str) -> bool {
+    const SENT: &[&str] = &[
+        "attached limit child without limit_price",
+        "attached selling trailing_stop with a limit",
+        "attached stop_loss mark",
+        "attached stop_loss without trigger_price",
+        "attached take_profit mark",
+        "attached take_profit without trigger_price",
+        "attached trailing_stop mark",
+        "client_order_id charset",
+        "client_order_id length",
+        "gtd beyond 30 days",
+        "gtd expired",
+        "gtd without expire_at",
+        "market buy slippage bps 10001",
+        "market sell slippage bps 10000",
+        "market slippage bps 0",
+        "market slippage ticks 0",
+        "max_quote_debit 0",
+        "max_quote_debit on a FOK buy",
+        "max_quote_debit on a GTC buy",
+        "max_quote_debit on a sell",
+        "no price and max_quote_debit on a GTC order",
+        "no price and no GTD expiry",
+        "no size",
+        "no size and a zero slippage",
+        "oco shape and a mark source",
+        "oco without a stop leg",
+        "oco without a take_profit",
+        "peg on market",
+        "peg with attached_risk",
+        "peg with quote sizing",
+        "qty 0",
+        "quote_proceeds 0",
+        "quote_proceeds on a GTC sell",
+        "quote_proceeds on a buy",
+        "zero max_quote_debit on a sell",
+    ];
+    // The order check's cases and their pairs of mistakes: a single create
+    // or preview refuses them before sending, in the order check's
+    // precedence, and a batch create item sends them for the API to answer
+    // on the item.
+    const ORDER_CHECK_SENT: &[&str] = &[
+        "a mark source and a maximum on a buy",
+        "a sell's base fee",
+        "a sell's slippage cap of 10000 and a take_profit trigger price of 0",
+        "a sell's slippage cap of 10000 and no size",
+        "a take_profit child price of 0 and a mark source",
+        "a trailing cap of 0 and a maximum on a buy",
+        "a trailing cap of 10000 and a take_profit trigger price of 0",
+        "a trailing distance of 0, a mark source and no maximum on a sell",
+        "a trailing maximum below its activation price and no size",
+        "a trg: client_order_id and a limit price of 0",
+        "a trg: client_order_id and a sell's base fee",
+        "a trg: client_order_id and no size",
+        "attached stop_loss limit child price 0",
+        "attached stop_loss trigger_price 0",
+        "attached trailing_stop cap bps 0",
+        "attached trailing_stop cap bps 10000",
+        "attached trailing_stop cap bps 10001",
+        "attached trailing_stop cap ticks 0",
+        "attached trailing_stop distance bps 10001",
+        "attached trailing_stop distance ticks 0",
+        "attached trailing_stop without a distance",
+        "max_quote_debit on a GTC order and a peg",
+        "max_quote_debit on a GTC sell",
+        "max_quote_debit on a sell and a bad client_order_id",
+        "no size and a bad client_order_id",
+        "no size and a limit price of 0",
+        "no size and a zero slippage on a sell",
+        "oco shape and a take_profit trigger price of 0",
+        "quote_proceeds on a buy and a limit IOC price of 0",
+        "quote_proceeds on a buy with attached risk",
+        "quote_proceeds with attached risk",
+        "quote_proceeds with attached risk and a take_profit trigger price of 0",
+    ];
+    SENT.contains(&name)
+        || ORDER_CHECK_SENT.contains(&name)
+        || name.starts_with("limit price 0 ")
+        || name.starts_with("limit without price ")
+}
+
+/// Whether exactly one more request than `before` reached the server, a
+/// batch create, as the item of a case [`answered_per_item`] names must be
+/// sent.
+fn sent_one_batch_create(seen: &Mutex<Vec<String>>, before: usize) -> bool {
+    let seen = seen.lock().unwrap();
+    seen.len() == before + 1 && seen[before] == "/orders.v1.OrdersService/BatchCreateOrders"
+}
+
 /// How `result` differs from the refusal `want` describes, if it does.
 fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
     let err = match result {
@@ -1650,7 +1741,9 @@ fn mismatch(result: Result<(), Error>, want: &Want) -> Option<String> {
 async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
     let (client, seen, _http) = client().await;
     let mut failures = Vec::new();
+    let mut expected_sent = 0;
     for (name, params, want) in create_cases() {
+        let before = seen.lock().unwrap().len();
         let item = in_item(&want, 0);
         for (path, result, want) in [
             (
@@ -1674,8 +1767,17 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
                 &item,
             ),
         ] {
+            if path == "batch_create" && answered_per_item(&name) {
+                continue;
+            }
             if let Some(why) = mismatch(result, want) {
                 failures.push(format!("{path} {name}: {why}"));
+            }
+        }
+        if answered_per_item(&name) {
+            expected_sent += 1;
+            if !sent_one_batch_create(&seen, before) {
+                failures.push(format!("batch_create {}: not sent", name));
             }
         }
     }
@@ -1686,7 +1788,7 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
     }
     let sent = seen.lock().unwrap().clone();
     assert!(
-        failures.is_empty() && sent.is_empty(),
+        failures.is_empty() && sent.len() == expected_sent,
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")
@@ -1724,11 +1826,18 @@ async fn an_unlisted_symbol_is_coded_only_once_the_catalog_lists_pairs() {
         let (client, seen, _http) = client_with(listed).await;
         for (name, call) in unlisted_calls(&client) {
             let result = call.await;
+            // A batch create item's market is the item's: its refusal names
+            // the item. A batch replace's market is the whole batch's.
+            let wanted = if name == "orders.batch_create unlisted" {
+                format!("items[0]: {UNKNOWN_SYMBOL_MSG}")
+            } else {
+                UNKNOWN_SYMBOL_MSG.to_owned()
+            };
             let why = if listed {
-                mismatch(result, &want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG))
+                mismatch(result, &want("UNKNOWN_SYMBOL", wanted))
             } else {
                 match result {
-                    Err(Error::Validation(message)) if message == UNKNOWN_SYMBOL_MSG => None,
+                    Err(Error::Validation(message)) if message == wanted => None,
                     other => Some(format!("want the uncoded refusal, got {other:?}")),
                 }
             };
@@ -1783,8 +1892,14 @@ async fn a_market_order_with_a_price_is_refused_before_its_price_is_read() {
                     ),
                 ),
             ] {
+                // A batch create item's refusal names the item.
+                let wanted = if path == "batch_create" {
+                    format!("items[0]: {REFUSAL}")
+                } else {
+                    REFUSAL.to_owned()
+                };
                 match result {
-                    Err(Error::Validation(message)) if message == REFUSAL => {}
+                    Err(Error::Validation(message)) if message == wanted => {}
                     other => failures.push(format!("{path} {side:?} {form}: {other:?}")),
                 }
             }
@@ -1895,21 +2010,28 @@ async fn a_batch_create_item_refusal_names_the_item_by_its_index() {
             .into_iter()
             .map(|c| (c.name, c.params, c.want)),
     );
+    let mut expected_sent = 0;
     for (name, params, want) in cases {
         let items = vec![limit(CreateSide::Buy, None), params];
+        let before = seen.lock().unwrap().len();
         let result = done(
             client
                 .orders
                 .batch_create(items, SubAccountScope::Default, None)
                 .await,
         );
-        if let Some(why) = mismatch(result, &in_item(&want, 1)) {
+        if answered_per_item(&name) {
+            expected_sent += 1;
+            if !sent_one_batch_create(&seen, before) {
+                failures.push(format!("{name}: not sent"));
+            }
+        } else if let Some(why) = mismatch(result, &in_item(&want, 1)) {
             failures.push(format!("{name}: {why}"));
         }
     }
     let sent = seen.lock().unwrap().clone();
     assert!(
-        failures.is_empty() && sent.is_empty(),
+        failures.is_empty() && sent.len() == expected_sent,
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")
@@ -1958,7 +2080,7 @@ fn order_key_cases<'a>(
                         .await,
                 )
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
         add(
             &format!("cancel_by_order_id {raw:?}"),
@@ -1997,7 +2119,7 @@ fn order_key_cases<'a>(
                 ];
                 done(o.batch_cancel(items, SubAccountScope::Default, None).await)
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
     }
 
@@ -2830,7 +2952,9 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
 async fn a_mistake_only_a_validation_rule_names_is_refused_as_the_server_answers_it() {
     let (client, seen, _http) = client().await;
     let mut failures = Vec::new();
+    let mut expected_sent = 0;
     for case in schema_create_cases() {
+        let before = seen.lock().unwrap().len();
         let item = in_item(&case.want, 0);
         for (path, result, want) in [
             (
@@ -2854,8 +2978,17 @@ async fn a_mistake_only_a_validation_rule_names_is_refused_as_the_server_answers
                 &item,
             ),
         ] {
+            if path == "batch_create" && answered_per_item(&case.name) {
+                continue;
+            }
             if let Some(why) = mismatch(result, want) {
                 failures.push(format!("{path} {}: {why}", case.name));
+            }
+        }
+        if answered_per_item(&case.name) {
+            expected_sent += 1;
+            if !sent_one_batch_create(&seen, before) {
+                failures.push(format!("batch_create {}: not sent", case.name));
             }
         }
     }
@@ -2866,7 +2999,7 @@ async fn a_mistake_only_a_validation_rule_names_is_refused_as_the_server_answers
     }
     let sent = seen.lock().unwrap().clone();
     assert!(
-        failures.is_empty() && sent.is_empty(),
+        failures.is_empty() && sent.len() == expected_sent,
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")
@@ -3940,7 +4073,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             ];
             done(o.batch_cancel(items, SubAccountScope::Default, None).await)
         }),
-        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+        want("INVALID_ORDER_ID", format!("items[0]: {ZERO_ORDER_ID}")),
     );
     add(
         "batch_create item symbol_id 0 and a later item's market FOK",
@@ -4535,7 +4668,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
 async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_first() {
     let (client, seen, _http) = client().await;
     let mut failures = Vec::new();
+    let mut expected_sent = 0;
     for case in two_mistake_create_cases() {
+        let before = seen.lock().unwrap().len();
         let item = in_item(&case.want, 0);
         for (path, result, want) in [
             (
@@ -4559,8 +4694,17 @@ async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_fir
                 &item,
             ),
         ] {
+            if path == "batch_create" && answered_per_item(&case.name) {
+                continue;
+            }
             if let Some(why) = mismatch(result, want) {
                 failures.push(format!("{path} {}: {why}", case.name));
+            }
+        }
+        if answered_per_item(&case.name) {
+            expected_sent += 1;
+            if !sent_one_batch_create(&seen, before) {
+                failures.push(format!("batch_create {}: not sent", case.name));
             }
         }
     }
@@ -4571,7 +4715,7 @@ async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_fir
     }
     let sent = seen.lock().unwrap().clone();
     assert!(
-        failures.is_empty() && sent.is_empty(),
+        failures.is_empty() && sent.len() == expected_sent,
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")

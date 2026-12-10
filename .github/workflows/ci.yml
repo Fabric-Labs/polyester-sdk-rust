@@ -95,6 +95,12 @@ jobs:
             -f 'client_payload[sdk]=rust' \
             -f 'client_payload[sha]=${{ github.sha }}'
 
+      # testdata/rpc_auth.tsv must be written from the descriptor
+      # manifest.json pins: a contract update whose sync did not rewrite it
+      # with scripts/gen_rpc_auth.py --descriptor fails here.
+      - name: RPC authentication table follows the contract
+        run: python3 scripts/gen_rpc_auth.py --check
+
       # Release channel routing, devnet versions and the publish workflow's
       # stable/devnet split (scripts/devnet_release.py).
       - name: Release channel tests
@@ -117,7 +123,7 @@ jobs:
       # Required PR gate: unit/UI plus deterministic local HTTP/WS L2 tests.
       # Credentialed staging tests remain a separate fail-closed release job.
       - name: Test unit and local L2
-        run: cargo test --all-features --lib --test ui --test hardening --test a7_strict_live --test price_fixtures --test read_preservation --test server_unsubscribe --test standalone_tls
+        run: cargo test --all-features --lib --test ui --test hardening --test a7_strict_live --test price_fixtures --test read_preservation --test server_unsubscribe --test standalone_tls --test platform_roots
 
       # Compiles every Rust example in README.md (and the crate's doc examples),
       # so README drift from the API fails the build.

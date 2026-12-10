@@ -1210,6 +1210,111 @@ fn validation(result: crate::errors::Result<Vec<u8>>) -> bool {
     matches!(result, Err(Error::Validation(_)))
 }
 
+/// The symbol ID, scaled quantity, price ticks and client order ID of each
+/// order of a batch create frame.
+fn batch_items(frame: &[u8]) -> Vec<(u32, i64, i64, String)> {
+    let header = sbe::message_header_codec::MessageHeaderDecoder::default()
+        .wrap(sbe::ReadBuf::new(frame), 0);
+    let mut items = sbe::batch_create_orders_codec::BatchCreateOrdersDecoder::default()
+        .header(header, 0)
+        .items_decoder();
+    let mut out = Vec::new();
+    while items.advance().expect("an item").is_some() {
+        let (symbol_id, qty, price) = (
+            items.symbol_id(),
+            items.base_qty_scaled().expect("a quantity"),
+            items.price_ticks().expect("a price"),
+        );
+        let coordinates = items.client_order_id_decoder();
+        let id = String::from_utf8(items.client_order_id_slice(coordinates).to_vec()).unwrap();
+        out.push((symbol_id, qty, price, id));
+    }
+    out
+}
+
+/// A batch create order's own mistake the server answers for that order
+/// alone is sent as given, beside a valid order: the batch's ack carries its
+/// code. An order the frame cannot carry as given still refuses the batch.
+#[test]
+fn a_batch_create_sends_an_order_the_server_answers_on_its_own() {
+    let d = deadline(500);
+    let pairs = &*super::pairs();
+    let unscaled = |scaled| {
+        Quantity::from_scaled(scaled, None, QuantityDomain::OrderBase, None, None).unwrap()
+    };
+    let sent = [
+        (
+            order(Side::Buy, 1, &"x".repeat(37)),
+            (PAIR, 1_000_000, 1, "x".repeat(37)),
+        ),
+        (
+            order(Side::Buy, 1, "has space"),
+            (PAIR, 1_000_000, 1, "has space".into()),
+        ),
+        (
+            order(Side::Buy, 1, "trg:1"),
+            (PAIR, 1_000_000, 1, "trg:1".into()),
+        ),
+        (
+            order(Side::Buy, 0, "zero-price"),
+            (PAIR, 1_000_000, 0, "zero-price".into()),
+        ),
+        (
+            PostOnlyOrder {
+                qty: unscaled(0),
+                ..order(Side::Buy, 1, "zero-qty")
+            },
+            (PAIR, 0, 1, "zero-qty".into()),
+        ),
+        (
+            PostOnlyOrder {
+                symbol_id: 0,
+                qty: unscaled(5),
+                ..order(Side::Buy, 1, "no-pair")
+            },
+            (0, 5, 1, "no-pair".into()),
+        ),
+    ];
+    for (bad, want) in sent {
+        let batch = BatchCreateOrders::new(vec![order(Side::Buy, 1, "ok"), bad.clone()]);
+        let frame = codec::encode_batch_create(&batch, &d, pairs)
+            .unwrap_or_else(|err| panic!("{bad:?}: {err}"));
+        assert_eq!(
+            batch_items(&frame),
+            vec![(PAIR, 1_000_000, 1, "ok".into()), want],
+            "{bad:?}"
+        );
+    }
+
+    let refused = [
+        PostOnlyOrder {
+            symbol_id: 0,
+            qty: Quantity::from_scaled(1_000_000, Some(6), QuantityDomain::OrderBase, None, None)
+                .unwrap(),
+            ..order(Side::Buy, 1, "no-pair-at-a-scale")
+        },
+        PostOnlyOrder {
+            symbol_id: 9,
+            ..order(Side::Buy, 1, "unlisted")
+        },
+        PostOnlyOrder {
+            qty: Quantity::from_scaled(1, None, QuantityDomain::OrderBase, None, Some(8)).unwrap(),
+            ..order(Side::Buy, 1, "other-pair")
+        },
+        PostOnlyOrder {
+            qty: Quantity::from_quote_scaled(1, 6, None, None).unwrap(),
+            ..order(Side::Buy, 1, "quote-qty")
+        },
+    ];
+    for bad in refused {
+        let batch = BatchCreateOrders::new(vec![order(Side::Buy, 1, "ok"), bad.clone()]);
+        assert!(
+            codec::encode_batch_create(&batch, &d, pairs).is_err(),
+            "{bad:?}"
+        );
+    }
+}
+
 #[test]
 fn commands_the_server_would_refuse_are_refused_here() {
     let ms = Duration::from_millis;

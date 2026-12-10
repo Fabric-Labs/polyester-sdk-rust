@@ -67,7 +67,7 @@ const PREPARED_EXTERNAL: &str =
     "prepared external withdraw is missing destination chain or address";
 const PREPARED_FUNDING_CHAIN: &str = "prepared funding withdraw has destination_chain_id";
 const FUNDING_CHAIN: &str = "a to_funding withdraw names no destination_chain_id";
-const SIGNER_PATTERN: &str = "signer_wallet must be a 0x-prefixed 20-byte hex address";
+const SIGNER_PATTERN: &str = "signer_wallet must match ^0x[0-9a-fA-F]{40}$";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
@@ -517,6 +517,28 @@ fn withdraw_rows() -> Vec<WithdrawRow> {
             |w| w.signer = "",
             schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
         ),
+        // `$` is the end of the text: a trailing newline does not match.
+        row(
+            "signer_wallet with a trailing newline",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000a1\n",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet of 39 hex digits",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000a",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
+        row(
+            "signer_wallet with a non-hex digit",
+            WALLET,
+            BOTH,
+            |w| w.signer = "0x00000000000000000000000000000000000000g1",
+            schema(SIGNER_PATTERN, "signer_wallet", "string.pattern"),
+        ),
         row(
             "amount in another domain",
             ALL,
@@ -844,11 +866,18 @@ async fn a_wallet_withdraw_default_sub_account_is_refused_in_the_handler() {
             key: String::new(),
             ..withdraw()
         };
+        let bad_signer = Withdraw {
+            signer: "0x1",
+            ..withdraw()
+        };
         let key_want = schema(KEY_EMPTY, "payload.idempotency_key", "string.min_len");
+        // `signer_wallet` is the schema's, before the handler's sub-account.
+        let signer_want = schema(SIGNER_PATTERN, "signer_wallet", "string.pattern");
         for (name, w, want) in [
             ("alone", withdraw(), &want_alone),
             ("and amount 0", zero_amount, &want_alone),
             ("and empty key", empty_key, &key_want),
+            ("and signer_wallet 0x1", bad_signer, &signer_want),
         ] {
             for to in [To::Funding, To::External] {
                 let result = withdraw_call(&client, Via::Wallet, to, w.clone()).await;
@@ -1946,4 +1975,54 @@ async fn a_batch_read_or_abandon_mistake_is_refused_as_the_api_answers_it() {
         }
     }
     report(failures, &seen);
+}
+
+/// Control: a `signer_wallet` the contract's pattern takes, in either case
+/// of hex digit, is not refused for its wallet. A wallet withdraw is
+/// session-only and this SDK holds only an API key, so each one gets past
+/// every check of its request and is refused at signing as session-only,
+/// with nothing sent; a malformed wallet is refused before that, for its
+/// pattern.
+#[tokio::test]
+async fn a_well_formed_signer_wallet_is_not_refused_for_its_wallet() {
+    let requests = Arc::new(Mutex::new(0usize));
+    let counted = requests.clone();
+    let http = MockHttpServer::spawn(move |_| {
+        *counted.lock().unwrap() += 1;
+        HttpScript::NotFound
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        hydrate_catalogs: false,
+        ..Default::default()
+    })
+    .expect("client");
+    for signer in [
+        "0x00000000000000000000000000000000000000a1",
+        "0xABCDEF0123456789ABCDEF0123456789ABCDEF01",
+        "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
+    ] {
+        let w = Withdraw {
+            signer,
+            ..withdraw()
+        };
+        let result = withdraw_call(&client, Via::Wallet, To::Funding, w).await;
+        assert!(
+            matches!(result, Err(Error::SessionRequired { answer: None, .. })),
+            "{signer}: {result:?}"
+        );
+    }
+    let malformed = Withdraw {
+        signer: "0x00000000000000000000000000000000000000g1",
+        ..withdraw()
+    };
+    let result = withdraw_call(&client, Via::Wallet, To::Funding, malformed).await;
+    assert!(
+        matches!(&result, Err(Error::Api { code, .. }) if code == INVALID_REQUEST),
+        "{result:?}"
+    );
+    assert_eq!(*requests.lock().unwrap(), 0, "nothing was sent");
 }

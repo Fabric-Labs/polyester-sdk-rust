@@ -5,6 +5,10 @@
 
 #[path = "api_key_display/mod.rs"]
 mod api_key_display;
+#[path = "batch_item_index/mod.rs"]
+mod batch_item_index;
+#[path = "batch_items_answered_per_item/mod.rs"]
+mod batch_items_answered_per_item;
 #[path = "batch_replace_status_errors/mod.rs"]
 mod batch_replace_status_errors;
 #[path = "blank_ids/mod.rs"]
@@ -136,6 +140,8 @@ mod reserved_client_order_id;
 mod retry_after_http_date;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
+#[path = "session_only_refusal/mod.rs"]
+mod session_only_refusal;
 #[path = "signed_redirects/mod.rs"]
 mod signed_redirects;
 #[path = "stream_recovery/mod.rs"]
@@ -963,7 +969,7 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
     let callback_fired = Arc::new(AtomicBool::new(false));
     let callback_flag = callback_fired.clone();
     subscription.set_on_error(move |error| {
-        assert!(matches!(error, Error::QueueOverflow(_)));
+        assert!(matches!(error, Error::QueueOverflow { .. }));
         callback_flag.store(true, Ordering::SeqCst);
     });
 
@@ -972,7 +978,7 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
-        matches!(subscription.err(), Some(Error::QueueOverflow(_))),
+        matches!(subscription.err(), Some(Error::QueueOverflow { .. })),
         "unexpected terminal state: err={:?}, active={}, connects={}",
         subscription.err(),
         active.load(Ordering::SeqCst),
@@ -986,7 +992,10 @@ async fn managed_overview_overflow_terminates_receiver_callback_task_and_socket(
             break;
         }
     }
-    assert!(matches!(subscription.err(), Some(Error::QueueOverflow(_))));
+    assert!(matches!(
+        subscription.err(),
+        Some(Error::QueueOverflow { .. })
+    ));
     assert!(callback_fired.load(Ordering::SeqCst));
     wait_until(
         || active.load(Ordering::SeqCst) == 0,
@@ -1063,7 +1072,7 @@ async fn managed_orderbook_overflow_terminates_receiver_callback_task_and_socket
     let callback_fired = Arc::new(AtomicBool::new(false));
     let callback_flag = callback_fired.clone();
     subscription.set_on_error(move |error| {
-        assert!(matches!(error, Error::QueueOverflow(_)));
+        assert!(matches!(error, Error::QueueOverflow { .. }));
         callback_flag.store(true, Ordering::SeqCst);
     });
 
@@ -1072,7 +1081,7 @@ async fn managed_orderbook_overflow_terminates_receiver_callback_task_and_socket
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
-        matches!(subscription.err(), Some(Error::QueueOverflow(_))),
+        matches!(subscription.err(), Some(Error::QueueOverflow { .. })),
         "unexpected terminal state: err={:?}, active={}, connects={}",
         subscription.err(),
         active.load(Ordering::SeqCst),
@@ -2598,12 +2607,9 @@ async fn l2_snapshot_then_stream_reconnect_snapshot_fail_sets_err_and_not_ready(
     sts.start().await.expect("initial start");
     assert!(sts.is_ready());
     fail_after_ready.store(true, Ordering::SeqCst);
-    // Wait for disconnect → reconnect → failing snapshot (with one retry) → fail-closed.
-    wait_until(
-        || sts.err().is_some() && !sts.is_ready(),
-        Duration::from_secs(5),
-    )
-    .await;
+    // Wait for disconnect → reconnect → failing snapshot, then its one retry
+    // after at least 200 ms → fail-closed.
+    wait_until(|| sts.is_disposed(), Duration::from_secs(5)).await;
     assert!(sts.err().is_some());
     assert!(!sts.is_ready());
     assert!(
@@ -7910,7 +7916,7 @@ async fn orderbook_setup_overflow_keeps_typed_error() {
     let rt = RealtimeClient::new(url, "", None, None);
     let result = rt.subscribe_raw(PUBLIC_CHANNEL).await;
     assert!(
-        matches!(result, Err(polyester::Error::QueueOverflow(_))),
+        matches!(result, Err(polyester::Error::QueueOverflow { .. })),
         "setup overflow lost its type"
     );
     tokio::time::timeout(Duration::from_secs(10), task)
@@ -9982,11 +9988,21 @@ async fn deposit_list_addresses_uses_the_default_subaccount() {
     }
 }
 
+/// A session-only method was refused before sending.
+#[track_caller]
+fn assert_session_only_refused<T: std::fmt::Debug>(label: &str, result: polyester::Result<T>) {
+    assert!(
+        matches!(result, Err(Error::SessionRequired { answer: None, .. })),
+        "{label}: want Error::SessionRequired before sending, got {result:?}"
+    );
+}
+
 // A raw request that leaves its sub-account unset (`None`, or 0 for a plain
 // `u64` field) is sent for the configured default sub-account, as the typed
 // helpers are; a sub-account the caller set is sent unchanged, and with no
-// default nothing is added. A copy's target is a destination, not the scope
-// the call acts in, so it is still sent as built.
+// default nothing is added. The session-only writes among them (address book
+// entries and tags, guard signer wallets and approvals) are refused before
+// sending, whatever the sub-account: the SDK signs only with an API key.
 #[tokio::test]
 async fn raw_requests_use_the_default_subaccount_when_unset() {
     use polyester::proto::auth::v1::{
@@ -10169,20 +10185,26 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
                 ..Default::default()
             })
             .await;
-        let _ = client
-            .address_book
-            .create_entry(CreateAddressBookEntryRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
-        let _ = client
-            .address_book
-            .create_tag(CreateAddressBookTagRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
+        assert_session_only_refused(
+            "create_entry",
+            client
+                .address_book
+                .create_entry(CreateAddressBookEntryRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
+        assert_session_only_refused(
+            "create_tag",
+            client
+                .address_book
+                .create_tag(CreateAddressBookTagRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
         let _ = client
             .guard_signer
             .get_status(GetGuardSignerStatusRequest {
@@ -10190,41 +10212,56 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
                 ..Default::default()
             })
             .await;
-        let _ = client
-            .guard_signer
-            .create_wallet(CreateGuardSignerWalletRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
-        let _ = client
-            .guard_signer
-            .sign_protected_action(SignProtectedActionRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
-        let _ = client
-            .guard_signer
-            .batch_sign_protected_actions(BatchSignProtectedActionsRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
-        let _ = client
-            .guard_signer
-            .rotate_wallet(RotateGuardSignerWalletRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
-        let _ = client
-            .guard_signer
-            .export_wallet(ExportGuardSignerWalletRequest {
-                subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
+        assert_session_only_refused(
+            "create_wallet",
+            client
+                .guard_signer
+                .create_wallet(CreateGuardSignerWalletRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
+        assert_session_only_refused(
+            "sign_protected_action",
+            client
+                .guard_signer
+                .sign_protected_action(SignProtectedActionRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
+        assert_session_only_refused(
+            "batch_sign_protected_actions",
+            client
+                .guard_signer
+                .batch_sign_protected_actions(BatchSignProtectedActionsRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
+        assert_session_only_refused(
+            "rotate_wallet",
+            client
+                .guard_signer
+                .rotate_wallet(RotateGuardSignerWalletRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
+        assert_session_only_refused(
+            "export_wallet",
+            client
+                .guard_signer
+                .export_wallet(ExportGuardSignerWalletRequest {
+                    subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
         let _ = client
             .sub_accounts
             .list_members(ListSubaccountMembersRequest {
@@ -10261,14 +10298,7 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
             "ListInternalTransferWhitelistEntries",
             "GetWithdrawWhitelistView",
             "GetAddressBookView",
-            "CreateAddressBookEntry",
-            "CreateAddressBookTag",
             "GetGuardSignerStatus",
-            "CreateGuardSignerWallet",
-            "SignProtectedAction",
-            "BatchSignProtectedActions",
-            "RotateGuardSignerWallet",
-            "ExportGuardSignerWallet",
             "ListSubaccountMembers",
             "ListSubaccountActivity",
         ]
@@ -10285,16 +10315,19 @@ async fn raw_requests_use_the_default_subaccount_when_unset() {
             got.len()
         );
 
-        // The copy's target is sent exactly as built.
-        let _ = client
-            .address_book
-            .copy_entry(CopyAddressBookEntryRequest {
-                target_subaccount_id: plain_id,
-                ..Default::default()
-            })
-            .await;
+        // A copy is session-only too.
+        assert_session_only_refused(
+            "copy_entry",
+            client
+                .address_book
+                .copy_entry(CopyAddressBookEntryRequest {
+                    target_subaccount_id: plain_id,
+                    ..Default::default()
+                })
+                .await,
+        );
         let got = std::mem::take(&mut *seen.lock().unwrap());
-        assert_eq!(got, vec![("CopyAddressBookEntry".to_owned(), sub)]);
+        assert_eq!(got, vec![], "a session-only method was sent");
     }
 }
 
@@ -10588,16 +10621,20 @@ fn zero_scale_zipped_supply_reads_whole_units() {
 }
 
 // Guard approvals keep the exact signed nonce space and deadline, in both
-// codecs, including values above 2^53, and rotation keeps its optional approval.
-#[tokio::test]
-async fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
+// codecs, including values above 2^53, and rotation keeps its optional
+// approval. The wrappers that answer them are session-only, refused before
+// sending (tests/session_only_refusal), so the answers are decoded here as
+// the client decodes them, from each wire format.
+#[test]
+fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
+    use polyester::codecs::decode::{
+        batch_sign_from_proto, rotate_wallet_from_proto, sign_protected_action_from_proto,
+    };
     use polyester::models::GuardApproval;
     use polyester::proto::chain::guard::v1::{
-        BatchSignProtectedActionsRequest, BatchSignProtectedActionsResponse,
-        GuardApproval as ProtoApproval, RotateGuardSignerWalletRequest,
-        RotateGuardSignerWalletResponse, SignProtectedActionRequest, SignProtectedActionResponse,
+        BatchSignProtectedActionsResponse, GuardApproval as ProtoApproval,
+        RotateGuardSignerWalletResponse, SignProtectedActionResponse,
     };
-    use polyester::transport::WireFormat;
 
     const NONCE_SPACE: u64 = u64::MAX;
     const DEADLINE_UNIX: u64 = 9_007_199_254_740_993;
@@ -10617,106 +10654,64 @@ async fn guard_signer_approvals_keep_nonce_and_deadline_in_both_codecs() {
             deadline_unix: DEADLINE_UNIX,
         }
     }
+    /// `msg` as the client reads it off the wire, in binary or in JSON.
+    fn wire<M>(msg: &M, json_wire: bool) -> M
+    where
+        M: Message + serde::Serialize + serde::de::DeserializeOwned,
+    {
+        if json_wire {
+            serde_json::from_slice(&serde_json::to_vec(msg).unwrap()).unwrap()
+        } else {
+            M::decode_from_slice(&msg.encode_to_vec()).unwrap()
+        }
+    }
 
     for json_wire in [false, true] {
+        let single = SignProtectedActionResponse {
+            approval: approval(0x01).into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            sign_protected_action_from_proto(&wire(&single, json_wire)),
+            Some(expected("ab01")),
+            "json={json_wire}"
+        );
+
+        let batch = BatchSignProtectedActionsResponse {
+            approvals: vec![
+                approval(0x02),
+                ProtoApproval {
+                    signature: vec![0xab, 0x03],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            batch_sign_from_proto(&wire(&batch, json_wire)).approvals,
+            vec![
+                expected("ab02"),
+                GuardApproval {
+                    approval_id: String::new(),
+                    signature: "ab03".into(),
+                    nonce_space: 0,
+                    deadline_unix: 0,
+                },
+            ],
+            "json={json_wire}"
+        );
+
         for rotate_approval in [true, false] {
-            let server = MockHttpServer::spawn(move |req| {
-                let reply = |body: Vec<u8>, json: Vec<u8>| {
-                    if json_wire {
-                        hardening_support::HttpScript::Json {
-                            status: 200,
-                            body: json,
-                        }
-                    } else {
-                        hardening_support::HttpScript::Raw {
-                            status: 200,
-                            headers: vec![("Content-Type".into(), "application/proto".into())],
-                            body,
-                        }
-                    }
-                };
-                macro_rules! respond {
-                    ($msg:expr) => {{
-                        let msg = $msg;
-                        reply(msg.encode_to_vec(), serde_json::to_vec(&msg).unwrap())
-                    }};
-                }
-                if req.path.ends_with("/SignProtectedAction") {
-                    respond!(SignProtectedActionResponse {
-                        approval: approval(0x01).into(),
-                        ..Default::default()
-                    })
-                } else if req.path.ends_with("/BatchSignProtectedActions") {
-                    respond!(BatchSignProtectedActionsResponse {
-                        approvals: vec![
-                            approval(0x02),
-                            ProtoApproval {
-                                signature: vec![0xab, 0x03],
-                                ..Default::default()
-                            },
-                        ],
-                        ..Default::default()
-                    })
-                } else if req.path.ends_with("/RotateGuardSignerWallet") {
-                    respond!(RotateGuardSignerWalletResponse {
-                        new_signer_address: "0x2222222222222222222222222222222222222222".into(),
-                        approval: if rotate_approval {
-                            approval(0x04).into()
-                        } else {
-                            Default::default()
-                        },
-                        ..Default::default()
-                    })
+            let rotated = RotateGuardSignerWalletResponse {
+                new_signer_address: "0x2222222222222222222222222222222222222222".into(),
+                approval: if rotate_approval {
+                    approval(0x04).into()
                 } else {
-                    panic!("unexpected path {}", req.path)
-                }
-            })
-            .await;
-            let client = Client::new(Config {
-                api_url: Some(server.base_url()),
-                api_key_id: Some("guard-test".into()),
-                api_private_key: Some(TEST_KEY.into()),
-                hydrate_catalogs: false,
-                wire_format: if json_wire {
-                    WireFormat::Json
-                } else {
-                    WireFormat::Binary
+                    Default::default()
                 },
                 ..Default::default()
-            })
-            .unwrap();
-
-            let single = client
-                .guard_signer
-                .sign_protected_action(SignProtectedActionRequest::default())
-                .await
-                .unwrap();
-            assert_eq!(single, Some(expected("ab01")), "json={json_wire}");
-
-            let batch = client
-                .guard_signer
-                .batch_sign_protected_actions(BatchSignProtectedActionsRequest::default())
-                .await
-                .unwrap();
-            assert_eq!(
-                batch.approvals,
-                vec![
-                    expected("ab02"),
-                    GuardApproval {
-                        approval_id: String::new(),
-                        signature: "ab03".into(),
-                        nonce_space: 0,
-                        deadline_unix: 0,
-                    },
-                ],
-                "json={json_wire}"
-            );
-
-            let rotated = client
-                .guard_signer
-                .rotate_wallet(RotateGuardSignerWalletRequest::default())
-                .await
-                .unwrap();
+            };
+            let rotated = rotate_wallet_from_proto(&wire(&rotated, json_wire));
             assert_eq!(
                 rotated.signer_wallet,
                 "0x2222222222222222222222222222222222222222"

@@ -13,6 +13,38 @@ use tokio::time::Duration;
 const MAX_REQUEST_REFRESH_ATTEMPTS: usize = 3;
 const REQUEST_REFRESH_INITIAL_BACKOFF: Duration = Duration::from_millis(50);
 const REQUEST_REFRESH_MAX_BACKOFF: Duration = Duration::from_millis(200);
+/// The least a gap's snapshot refresh waits before retrying a failed fetch.
+const GAP_REFRESH_RETRY_BACKOFF: Duration = Duration::from_millis(200);
+/// The longest a failed snapshot fetch's `Retry-After` holds its retry back.
+/// A failure asking for longer ends the stream at once with it: the view
+/// would stay unready that long.
+const REFRESH_RETRY_MAX_WAIT: Duration = Duration::from_secs(30);
+
+/// How long a refresh whose fetch failed with `err` waits before its retry:
+/// `backoff`, or longer when the answer behind `err` asked for more with
+/// `Retry-After` ([`Error::retry_after`]). `None` past
+/// [`REFRESH_RETRY_MAX_WAIT`]: the refresh does not retry, and the stream
+/// ends with `err`.
+fn refresh_retry_wait(backoff: Duration, err: &Error) -> Option<Duration> {
+    let wait = crate::realtime::reconnect_wait(backoff, err);
+    (wait <= REFRESH_RETRY_MAX_WAIT).then_some(wait)
+}
+
+/// The failure a refresh waits to retry, held while it waits; released when
+/// the wait ends, however it ends, unless a later wait holds another.
+struct RetryHold<'a> {
+    held: &'a Mutex<Option<(u64, Error)>>,
+    id: u64,
+}
+
+impl Drop for RetryHold<'_> {
+    fn drop(&mut self) {
+        let mut held = lock_unpoisoned(self.held);
+        if held.as_ref().is_some_and(|(id, _)| *id == self.id) {
+            *held = None;
+        }
+    }
+}
 
 type FetchSnapshotFn<TSnapshot> =
     Arc<dyn Fn() -> BoxFuture<'static, Result<TSnapshot>> + Send + Sync>;
@@ -78,6 +110,11 @@ struct Inner<TSnapshot, TPublication> {
     refresh_worker_running: AtomicBool,
     refresh_requested: AtomicBool,
     last_error: Mutex<Option<Error>>,
+    // The failed fetch a refresh waits to retry, while it waits, with its
+    // wait's number: a recovery buffer that overflows meanwhile names it as
+    // the overflow's cause.
+    retry_failure: Mutex<Option<(u64, Error)>>,
+    retry_waits: AtomicU64,
     // Why the stream stopped, set once by the first stop, before `disposed`
     // and `stop_tx`: a stop after it changes nothing.
     stop_reason: Mutex<Option<StopReason>>,
@@ -183,6 +220,8 @@ where
                 refresh_worker_running: AtomicBool::new(false),
                 refresh_requested: AtomicBool::new(false),
                 last_error: Mutex::new(None),
+                retry_failure: Mutex::new(None),
+                retry_waits: AtomicU64::new(0),
                 stop_reason: Mutex::new(None),
                 stop_tx,
                 connection_tx,
@@ -302,7 +341,12 @@ where
     ///
     /// Requests are coalesced behind one worker. A request arriving during a
     /// fetch schedules a follow-up, while repeated failures or persistent gaps
-    /// fail closed after a bounded number of attempts.
+    /// fail closed after a bounded number of attempts: three. A failed fetch
+    /// is retried after its backoff (50 ms, then 100 ms), or after the longer
+    /// delay the failure asked for with `Retry-After`
+    /// ([`Error::retry_after`]), up to 30 s. A failure asking for longer ends
+    /// the stream at once with it, its `Retry-After` intact in
+    /// [`Self::err`]. A stream that stops ends the wait.
     pub fn request_refresh(&self) {
         self.inner.request_refresh();
     }
@@ -542,6 +586,18 @@ where
             let delay = REQUEST_REFRESH_INITIAL_BACKOFF
                 .saturating_mul(multiplier)
                 .min(REQUEST_REFRESH_MAX_BACKOFF);
+            if let Some(err) = last_error {
+                // A failed fetch waits what it asked for, when longer; past
+                // the limit the stream ends with it at once.
+                let Some(wait) = refresh_retry_wait(delay, &err) else {
+                    self.stop_after_recorded_error(err);
+                    return;
+                };
+                if !self.wait_to_retry(wait, err).await {
+                    return;
+                }
+                continue;
+            }
             let mut stop_rx = self.stop_tx.subscribe();
             let stopped = tokio::select! {
                 changed = stop_rx.changed() => changed.is_err() || *stop_rx.borrow(),
@@ -889,22 +945,12 @@ where
         self: &Arc<Self>,
         sub: &mut TypedSubscription<TPublication>,
     ) -> (Result<()>, bool, Option<Result<()>>) {
-        let this = SnapshotThenStream {
-            inner: self.clone(),
-            counts_handle: false,
-        };
         // Every refresh in flight predates the gap, whoever began it, start()
         // or request_refresh() included: its snapshot is discarded.
         // Publications read from here on are buffered for this refresh.
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.begin_buffering();
-        let refresh = async {
-            let refresh = this.refresh_snapshot_applied().await.map(|_| ());
-            if refresh.is_err() && !self.disposed.load(Ordering::SeqCst) {
-                return this.refresh_snapshot_applied().await.map(|_| ());
-            }
-            refresh
-        };
+        let refresh = self.refresh_after_gap();
         tokio::pin!(refresh);
         let mut again = false;
         let mut ended = None;
@@ -942,6 +988,54 @@ where
             }
         };
         (refreshed, again, ended)
+    }
+
+    /// A gap's snapshot refresh, tried once more when its fetch fails: after
+    /// 200 ms, or the longer delay the failure asked for with `Retry-After`,
+    /// up to 30 s. A failure asking for longer is returned at once, without
+    /// a retry, and ends the stream; so does a failed retry. A stream that
+    /// stops ends the wait, and refreshes no more.
+    async fn refresh_after_gap(self: &Arc<Self>) -> Result<()> {
+        let this = SnapshotThenStream {
+            inner: self.clone(),
+            counts_handle: false,
+        };
+        let err = match this.refresh_snapshot_applied().await {
+            Ok(_) => return Ok(()),
+            Err(err) => err,
+        };
+        if self.disposed.load(Ordering::SeqCst) {
+            return Err(err);
+        }
+        let Some(wait) = refresh_retry_wait(GAP_REFRESH_RETRY_BACKOFF, &err) else {
+            return Err(err);
+        };
+        if !self.wait_to_retry(wait, err).await {
+            return self.overtaken();
+        }
+        this.refresh_snapshot_applied().await.map(|_| ())
+    }
+
+    /// Waits `wait` before retrying the fetch that failed with `failure`,
+    /// holding it meanwhile: a recovery buffer that overflows during the
+    /// wait names it as the overflow's cause. False when the stream stopped
+    /// first, which ends the wait.
+    async fn wait_to_retry(&self, wait: Duration, failure: Error) -> bool {
+        let id = self.retry_waits.fetch_add(1, Ordering::SeqCst) + 1;
+        *lock_unpoisoned(&self.retry_failure) = Some((id, failure));
+        let _hold = RetryHold {
+            held: &self.retry_failure,
+            id,
+        };
+        let mut stop_rx = self.stop_tx.subscribe();
+        if self.disposed.load(Ordering::SeqCst) || *stop_rx.borrow() {
+            return false;
+        }
+        let stopped = tokio::select! {
+            changed = stop_rx.changed() => changed.is_err() || *stop_rx.borrow(),
+            _ = tokio::time::sleep(wait) => false,
+        };
+        !stopped && !self.disposed.load(Ordering::SeqCst)
     }
 
     fn notify_reconnect(&self) {
@@ -983,8 +1077,14 @@ where
             }
         };
         let Some(items) = live_items else {
-            self.fail_closed(Error::queue_overflow(
+            // A refresh waits to retry a failed fetch: keep why, and the
+            // delay it asked for.
+            let cause = lock_unpoisoned(&self.retry_failure)
+                .as_ref()
+                .map(|(_, err)| err.clone());
+            self.fail_closed(Error::queue_overflow_after(
                 "snapshot recovery buffer full; recreate the subscription",
+                cause,
             ));
             return Ok(());
         };
@@ -1017,6 +1117,9 @@ where
         *lock_unpoisoned(&self.last_error) = None;
     }
 }
+
+#[cfg(test)]
+mod retry_after_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1760,7 +1863,7 @@ mod tests {
             .handle_publication(2)
             .expect("overflow is persisted on the coordinator");
         assert!(sts.is_disposed());
-        assert!(matches!(sts.err(), Some(Error::QueueOverflow(_))));
+        assert!(matches!(sts.err(), Some(Error::QueueOverflow { .. })));
     }
 
     #[test]
@@ -1996,7 +2099,7 @@ mod tests {
         assert!(
             lock_unpoisoned(&errors)
                 .iter()
-                .any(|err| matches!(err, Error::QueueOverflow(_))),
+                .any(|err| matches!(err, Error::QueueOverflow { .. })),
             "{:?}",
             lock_unpoisoned(&errors)
         );
@@ -2039,7 +2142,7 @@ mod tests {
     async fn start_timing_out_after_a_failure_returns_the_failure() {
         let result = start_timing_out_after(|sts| sts.fail(overflow())).await;
         assert!(
-            matches!(result, Err(Error::QueueOverflow(_))),
+            matches!(result, Err(Error::QueueOverflow { .. })),
             "start returned {result:?}"
         );
     }
