@@ -75,6 +75,9 @@ auth.v1.ActivityAutoWithdrawDestination.asset_id	not_required	reference to an as
 auth.v1.ActivityAutoWithdrawDestination.destination_chain_id	not_required	reference to a chain
 auth.v1.ActivityAutoWithdrawRuleDetails.pause_asset_id	not_required	reference to an asset; 0 unless the rule paused for one asset
 auth.v1.ActivityBrokerAllowlistDetails.destination_chain_id	not_required	reference to a chain
+auth.v1.ActivityDestinationDetails.source_account_id	not_required	reference to an account; 0 or empty where the contract allows
+auth.v1.ActivityDestinationDetails.source_address_book_entry_id	not_required	reference to another object; 0 or empty when none
+auth.v1.ActivityDestinationDetails.target_account_id	not_required	reference to an account; 0 or empty where the contract allows
 auth.v1.ActivityEvent.subaccount_id	not_required	reference to an account; 0 for the main account's own events
 auth.v1.ActivityIdChange.from_id	not_required	previous value of a changed reference; empty when none
 auth.v1.ActivityIdChange.to_id	not_required	new value of a changed reference; empty when none
@@ -89,6 +92,7 @@ auth.v1.ActivityItem.invite_id	not_required	the item's ID, one of the oneof; emp
 auth.v1.ActivityItem.mfa_factor_id	not_required	the item's ID, one of the oneof; empty for an item with a name but no ID
 auth.v1.ActivityItem.subaccount_id	not_required	the item's ID, one of the oneof; empty for an item with a name but no ID
 auth.v1.ActivityItem.subaccount_policy_id	not_required	the item's ID, one of the oneof; empty for an item with a name but no ID
+auth.v1.ActivityPolicyDetails.api_key_id	not_required	reference to another object; 0 or empty when none
 auth.v1.ActivityPolicyDetails.source_template_id	not_required	optional reference; 0 or empty means none
 auth.v1.ActivityPolicyDetails.strategy_bot_id	not_required	optional reference; 0 or empty means none
 auth.v1.ActivityWhitelistDetails.destination_chain_id	not_required	reference to a chain; 0 for an address that is not external
@@ -217,6 +221,10 @@ claims.v1.DailyClaimTransfer.transfer_id	not_required	reference to another objec
 claims.v1.GetDailyClaimStatusResponse.claim_id	not_required	empty until a claim has been created
 claims.v1.GetDailyClaimStatusResponse.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 fees.v1.SpotFeeRate.symbol_id	not_required	reference to a market
+integrators.v1.Integrator.integrator_id	required	
+integrators.v1.IntegratorFeeApproval.account_id	not_required	reference to an account; 0 or empty where the contract allows
+integrators.v1.IntegratorFeeApproval.integrator_id	not_required	reference to the approved integrator
+integrators.v1.IntegratorProfile.payout_account_id	not_required	reference to an account; 0 or empty where the contract allows
 ledger.read.v1.AssetBalance.asset_id	not_required	reference to an asset
 ledger.read.v1.AssetGrouping.id	not_required	grouping key; 0 for the OTHER bucket
 ledger.read.v1.BalanceSeries.asset_id	not_required	reference to an asset
@@ -232,6 +240,40 @@ ledger.read.v1.TransferRow.link_id	not_required	reference to another object; 0 o
 ledger.read.v1.TransferRow.transfer_id	required	
 ledger.read.v1.TransferSide.account_id	not_required	reference to an account; 0 or empty where the contract allows
 ledger.read.v1.TransferSide.chain_id	not_required	reference to a chain
+lending.v1.AutoLendSetting.asset_id	not_required	reference to an asset
+lending.v1.BadDebt.asset_id	not_required	reference to an asset
+lending.v1.BadDebt.loss_id	not_required	reference to another object; 0 or empty when none
+lending.v1.ClaimSale.claim_asset_id	not_required	reference to an asset
+lending.v1.ClaimSale.debt_asset_id	not_required	reference to an asset
+lending.v1.ClaimSale.lot_id	not_required	reference to another object; 0 or empty when none
+lending.v1.CollateralPull.asset_id	not_required	reference to an asset
+lending.v1.EmergencyFund.asset_id	not_required	reference to an asset
+lending.v1.EmergencyFund.covering_loss_id	not_required	reference to another object; 0 or empty when none
+lending.v1.FundEntry.asset_id	not_required	reference to an asset
+lending.v1.FundEntry.loss_id	not_required	reference to another object; 0 or empty when none
+lending.v1.FundEntry.lot_id	not_required	reference to another object; 0 or empty when none
+lending.v1.FundEntry.receipt_id	not_required	reference to another object; 0 or empty when none
+lending.v1.FundLot.debt_asset_id	not_required	reference to an asset
+lending.v1.FundLot.lot_id	required	
+lending.v1.FundLot.parent_lot_id	not_required	reference to another object; 0 or empty when none
+lending.v1.FundLot.receipt_id	not_required	reference to the liquidation the holding came from
+lending.v1.LiquidationPenalty.asset_id	not_required	reference to an asset
+lending.v1.LiquidationReceipt.receipt_id	required	
+lending.v1.LiquidationSale.debt_asset_id	not_required	reference to an asset
+lending.v1.LiquidationSale.retained_asset_id	not_required	reference to an asset; 0 unless the sale is incomplete
+lending.v1.LiquidationSale.sold_asset_id	not_required	reference to an asset
+lending.v1.LossDeclaration.receipt_id	not_required	reference to another object; 0 or empty when none
+lending.v1.LotContent.asset_id	not_required	reference to an asset
+lending.v1.Pool.asset_id	not_required	reference to an asset
+lending.v1.PoolLoss.asset_id	not_required	reference to an asset
+lending.v1.PoolLoss.loss_id	required	
+lending.v1.Repay.asset_id	not_required	reference to an asset
+lending.v1.SaleLeg.symbol_id	not_required	reference to a market
+lending.v1.SetAutoLendResponse.asset_id	not_required	reference to an asset
+lending.v1.Takeover.debt_asset_id	not_required	reference to an asset
+lending.v1.TakeoverItem.lot_id	not_required	reference to another object; 0 or empty when none
+lending.v1.TriggerPrice.asset_id	not_required	reference to an asset
+lending.v1.WithdrawalCancel.asset_id	not_required	reference to an asset
 marketdata.v1.AssetConfig.ledger_id	not_required	reference to an asset
 marketdata.v1.AssetInfo.asset_id	not_required	reference to an asset
 marketdata.v1.Candle.symbol_id	not_required	reference to a market
@@ -269,6 +311,10 @@ notifications.v1.PriceAlertNotice.alert_id	not_required	reference to another obj
 notifications.v1.PriceAlertNotice.symbol_id	not_required	reference to a market
 notifications.v1.TelegramApprovalNotice.account_id	not_required	reference to an account; 0 or empty where the contract allows
 notifications.v1.TelegramApprovalNotice.approval_id	not_required	reference to another object; 0 or empty when none
+notifications.v1.TelegramApprovalNotice.symbol_id	not_required	reference to a market
+notifications.v1.TelegramApprovalOutcomeItem.client_order_id	not_required	client correlation ID; empty when none was supplied
+notifications.v1.TelegramApprovalOutcomeItem.order_id	not_required	reference to another order, trigger or batch; 0 when none
+notifications.v1.TelegramLinkNotice.telegram_user_id	not_required	reference to the linked Telegram account, not a Polyester ID
 orderbook.v1.GetOrderBookResponse.symbol_id	not_required	reference to a market
 orders.v1.AttachedRiskLegState.child_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.AttachedRiskLegState.trigger_id	not_required	reference to another order, trigger or batch; 0 when none
@@ -316,6 +362,7 @@ orders.v1.OrderTransfer.asset_id	not_required	reference to an asset
 orders.v1.OrderTransfer.match_id	not_required	reference to a trade; absent for transfers of no trade
 orders.v1.OrderTransfer.symbol_id	not_required	reference to a market
 orders.v1.OrderTransfer.tx_id	not_required	reference to another object; 0 or empty when none
+orders.v1.UserTrade.integrator_id	not_required	reference to an account; absent when the order names no integrator
 orders.v1.UserTrade.match_id	not_required	trade sequence number, read as absent when 0
 orders.v1.UserTrade.order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.UserTrade.symbol_id	not_required	reference to a market
@@ -330,6 +377,7 @@ strategies.v1.Backtest.backtest_id	required
 strategies.v1.Backtest.version_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.BacktestSummary.backtest_id	required	
 strategies.v1.Bot.bot_id	required	
+strategies.v1.Bot.pause_id	not_required	opaque key of the bot's current pause; set only while the bot is paused
 strategies.v1.Bot.strategy_id	not_required	reference to the strategy the bot was deployed from; 0 when the run has no linked strategy
 strategies.v1.Bot.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 strategies.v1.Bot.version_id	not_required	reference to another object; 0 or empty when none
@@ -338,6 +386,7 @@ strategies.v1.BotFundingChange.bot_id	not_required	reference to the bot the chan
 strategies.v1.BotFundingChange.change_id	required	
 strategies.v1.BotFundsReturn.bot_id	not_required	reference to the bot
 strategies.v1.BotFundsReturn.return_id	required	
+strategies.v1.BotRefusal.client_order_id	not_required	client correlation ID; empty when none was supplied
 strategies.v1.BotVersion.strategy_id	not_required	reference to the strategy the run was deployed from; 0 when the run has no linked strategy
 strategies.v1.BotVersion.version_id	required	
 strategies.v1.CommunityForkSource.listing_id	not_required	reference to the source listing; 0 once the source is not public
@@ -365,6 +414,7 @@ strategies.v1.FilmLine.chart_id	not_required	reference to another part of the fi
 strategies.v1.FilmLine.id	required	
 strategies.v1.FilmMark.step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmRuleScene.level_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmSizing.stop_level_id	not_required	reference to another part of the film
 strategies.v1.FilmStep.id	required	
 strategies.v1.FilmStep.level_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmStep.placed_by_step_id	not_required	reference to another part of the film; empty when none
@@ -377,6 +427,7 @@ strategies.v1.FilmTapeSnapshot.step_id	not_required	reference to another part of
 strategies.v1.FilmTradeMomentScene.lead_step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmTradeMomentScene.step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FilmWatchScene.near_step_id	not_required	reference to another part of the film; empty when none
+strategies.v1.FilmWatchScene.sizing_step_id	not_required	reference to another part of the film; empty when none
 strategies.v1.FlowEdge.from_node_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.FlowEdge.to_node_id	not_required	reference to another object; 0 or empty when none
 strategies.v1.FlowNode.node_id	required	
