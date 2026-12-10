@@ -953,33 +953,46 @@ The SDK checks the trailing stop's maximum before sending and refuses a
 mistake with the code, field path and rule ID the server answers, as an
 `Error::Api` with one entry in `Error::violations()`
 (`order.attached_risk.trailing_stop.limit_price_ticks`): set on a BUY parent,
-`ERROR_CODE_TRAILING_CHILD_NOT_MARKET` / `sell_unset` (a trailing stop that
-sells must have a market child); missing on a SELL parent,
-`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`; below the activation
-price, `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A modify or batch
-replace sends the maximum as given: it does not carry the order's side, so the
-server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
+`ERROR_CODE_BAD_PRICE` / `sell_unset` (a trailing stop that sells has a market
+child and no maximum; a `limit_price` of 0 is no maximum and is sent as none);
+missing on a SELL parent, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
+`buy_required`; below the activation price, `ERROR_CODE_BAD_PRICE` /
+`buy_at_least_activation`. The side rule answers after the leg's other
+mistakes, and a maximum below the activation price, which the account's
+trading engine refuses, after every mistake of the order. A modify or batch
+replace sends the maximum as given: it does not carry the order's side, so
+the server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
 violation. A batch create item's is sent as given, and the API answers it on
 the item. A maximum of 0 reads as none: a batch create item's is refused before
 sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code
 the Orders API and the trading WebSocket answer for the same value, as an
-`Error::Api` with that code and no violation, on `create`, `preview`,
-`modify` and `batch_replace` alike (a `batch_create` item's is sent, and the
-API rejects that item alone; a `batch_replace` item's trailing stop without a
-distance or with a 10000 bps cap is sent too, for the API to reject that item
-alone): a take-profit or stop-loss
-`trigger_price` that is missing or not positive,
+`Error::Api` with that code, on `create`, `preview`, `modify` and
+`batch_replace` alike (a `batch_create` item's is sent, and the API rejects
+that item alone; a `batch_replace` item's trailing stop without a distance or
+with a 10000 bps cap is sent too, for the API to reject that item alone): a
+take-profit or stop-loss `trigger_price` that is missing or not positive,
 `ERROR_CODE_TRIGGER_PRICE_INVALID`; its limit child's price that is missing or
 not positive, `ERROR_CODE_BAD_PRICE`; a trailing stop's distance that is
 missing, not positive or outside 1–10000 bps,
 `ERROR_CODE_TRAILING_DISTANCE_INVALID`; its `max_slippage` in ticks that is not
 positive, `ERROR_CODE_SLIPPAGE_TICKS_INVALID`; in bps, below 1
 `ERROR_CODE_SLIPPAGE_BPS_INVALID` and 10000 or more
-`ERROR_CODE_MAX_SLIPPAGE_INVALID`. An explicit zero `activation_price` is
-this SDK's own `Error::Validation`, not a server refusal: the contract reads 0
-as no activation price, so leave it `None` for none.
+`ERROR_CODE_MAX_SLIPPAGE_INVALID`. On `create` and `preview` each names its
+field, as the API's order check does (and as the API does on a `batch_create`
+item): for
+example `order.attached_risk.take_profit.trigger_price_ticks` / `positive`,
+`order.attached_risk.stop_loss.child.limit_gtc.price_ticks` / `positive`,
+`order.attached_risk.trailing_stop.trailing_distance_bps` / `range`; a cap of
+10000, which the account's trading engine refuses, names none. A modify's or
+batch replace's names none. A leg's fields are checked in the order the contract
+declares them: a take-profit's or stop-loss's trigger price, its child, then
+its trigger price source; a trailing stop's distance, slippage cap,
+activation price, trigger price source, then its maximum. An explicit zero
+`activation_price` is this SDK's own `Error::Validation`, not a server
+refusal: the contract reads 0 as no activation price, so leave it `None` for
+none.
 
 `ModifyOrderParams.new_attached_risk` and `BatchReplaceItem.new_attached_risk`
 replace the order's legs; `None` leaves them unchanged, and an empty
@@ -2821,9 +2834,10 @@ Order refusals name the request fields to fix: `Error::violations()` lists the
 ConnectRPC field paths, such as `order.base_qty_scaled` for an off-step
 quantity or `order.limit_gtc.price_ticks` for an off-tick price. Branch on the
 code, then on `field_path`. `rule_id` is advisory: the server names some
-mistakes with one rule on create and batch create (its handler's, such as
-`required` or `positive`) and another on preview, modify and the other calls
-(the contract's validation rule, such as `uint32.gt` or `int64.gt`).
+mistakes with one rule on create, preview and batch create (its order
+check's, such as `required` or `positive`) and another on modify and the
+other calls (the contract's validation rule, such as `uint32.gt` or
+`int64.gt`).
 
 An order or trigger request the SDK refuses before sending reads like the
 server's refusal of the same mistake, and nothing is sent. A mistake a
@@ -2845,17 +2859,28 @@ first, with that mistake's own code. The server runs request validation
 before its handler and takes the code of the first violation only:
 validation checks a message's own rules, then its oneofs, then its fields in
 declaration order, item by item. It then authorizes the sub-account, and its
-handler checks the rest in its own order. So a create checks the
-`symbol_id`, the size, the client order ID, the execution, the limit price,
-the peg and the attached risk in that order; a batch answers too many items,
+handler checks the rest in its own order. A create, a preview and a batch
+create item have no request validation step: the API authorizes the
+sub-account, then checks the order with its one order check, the same for all
+three, so a preview is refused exactly as a create is. It checks the
+`symbol_id`, the size, the client order ID, the fee asset, the execution, the
+limit price, the peg, the attached risk, then an attached trailing stop's
+side rule, in that order. A mistake with a precise code answers before a
+mistake of the order's shape (`ERROR_CODE_VALIDATION_ERROR`: no size, a quote
+size's side, time in force or attached risk, an OCO without its legs), which
+answers only when no precise mistake follows: an order with no size and a
+malformed client order ID answers `ERROR_CODE_INVALID_CLIENT_ORDER_ID`. A
+mistake the account's trading engine refuses after the order check answers
+last: a sell's slippage cap of 10000, an attached trailing stop's cap of
+10000 or maximum below its activation price, a `MarkPrice` trigger price
+source, a `trg:` client order ID. A batch answers too many items,
 then a batch replace's items naming the same order twice, then its request
 ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
 catalog does not list; on a create it answers first, and on a cancel-all
 after the markets are resolved. A trigger create checks its shape first: a
-TWAP's duration and slice interval, and a POV's fee asset and STP mode. A preview's order can differ from a
-create's, because the API checks a preview against its own request
-validation first. A mistake that cannot be put on the wire, such as a label
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. A
+mistake that cannot be put on the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
 does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
 trailing stop's or OCO leg's trigger price source label, which the schema
