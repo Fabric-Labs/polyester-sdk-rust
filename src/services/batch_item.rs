@@ -187,7 +187,7 @@ fn execution_as_given(
                 if ticks <= 0 {
                     return None;
                 }
-                market.client_ref_price_ticks = ticks;
+                market.client_ref_price_ticks = Some(ticks);
             }
             market.max_slippage = params.market_max_slippage.map(|slippage| match slippage {
                 MaxSlippage::Ticks(v) => market_ioc::MaxSlippage::MaxSlippageTicks(v),
