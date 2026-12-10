@@ -211,6 +211,7 @@ pub enum RejectCode {
     INTEGRATOR_FEE_TOTAL_TOO_HIGH = 0x146_u16,
     INTEGRATOR_FEE_INVALID = 0x147_u16,
     INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 0x148_u16,
+    LEG_CHILD_LIMIT = 0x14b_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -428,6 +429,7 @@ impl From<u16> for RejectCode {
             0x146_u16 => Self::INTEGRATOR_FEE_TOTAL_TOO_HIGH,
             0x147_u16 => Self::INTEGRATOR_FEE_INVALID,
             0x148_u16 => Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+            0x14b_u16 => Self::LEG_CHILD_LIMIT,
             _ => Self::NullVal,
         }
     }
@@ -646,6 +648,7 @@ impl From<RejectCode> for u16 {
             RejectCode::INTEGRATOR_FEE_TOTAL_TOO_HIGH => 0x146_u16,
             RejectCode::INTEGRATOR_FEE_INVALID => 0x147_u16,
             RejectCode::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => 0x148_u16,
+            RejectCode::LEG_CHILD_LIMIT => 0x14b_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -876,6 +879,7 @@ impl core::str::FromStr for RejectCode {
             "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED" => {
                 Ok(Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED)
             }
+            "LEG_CHILD_LIMIT" => Ok(Self::LEG_CHILD_LIMIT),
             _ => Ok(Self::NullVal),
         }
     }
@@ -1122,6 +1126,7 @@ impl core::fmt::Display for RejectCode {
             Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
                 write!(f, "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED")
             }
+            Self::LEG_CHILD_LIMIT => write!(f, "LEG_CHILD_LIMIT"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }
