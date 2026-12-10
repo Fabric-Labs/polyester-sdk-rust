@@ -431,6 +431,12 @@ pub enum IdKind {
     ID_KIND_FUNDING_CHANGE = 44i32,
     /// Auto-withdraw rule identifier.
     ID_KIND_AUTO_WITHDRAW_RULE = 45i32,
+    /// Public liquidation receipt identifier.
+    ID_KIND_LIQUIDATION_RECEIPT = 46i32,
+    /// Lending pool loss identifier: one covering of a loss by a pool.
+    ID_KIND_LENDING_LOSS = 47i32,
+    /// Lending fund holding lot identifier.
+    ID_KIND_FUND_LOT = 48i32,
 }
 impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -571,6 +577,15 @@ impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_AUTO_WITHDRAW_RULE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AutoWithdrawRule: Self = Self::ID_KIND_AUTO_WITHDRAW_RULE;
+    ///Idiomatic alias for [`Self::ID_KIND_LIQUIDATION_RECEIPT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationReceipt: Self = Self::ID_KIND_LIQUIDATION_RECEIPT;
+    ///Idiomatic alias for [`Self::ID_KIND_LENDING_LOSS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingLoss: Self = Self::ID_KIND_LENDING_LOSS;
+    ///Idiomatic alias for [`Self::ID_KIND_FUND_LOT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundLot: Self = Self::ID_KIND_FUND_LOT;
 }
 impl ::core::default::Default for IdKind {
     fn default() -> Self {
@@ -712,6 +727,9 @@ impl ::buffa::Enumeration for IdKind {
             43i32 => ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM),
             44i32 => ::core::option::Option::Some(Self::ID_KIND_FUNDING_CHANGE),
             45i32 => ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE),
+            46i32 => ::core::option::Option::Some(Self::ID_KIND_LIQUIDATION_RECEIPT),
+            47i32 => ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS),
+            48i32 => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
             _ => ::core::option::Option::None,
         }
     }
@@ -766,6 +784,9 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DAILY_CLAIM => "ID_KIND_DAILY_CLAIM",
             Self::ID_KIND_FUNDING_CHANGE => "ID_KIND_FUNDING_CHANGE",
             Self::ID_KIND_AUTO_WITHDRAW_RULE => "ID_KIND_AUTO_WITHDRAW_RULE",
+            Self::ID_KIND_LIQUIDATION_RECEIPT => "ID_KIND_LIQUIDATION_RECEIPT",
+            Self::ID_KIND_LENDING_LOSS => "ID_KIND_LENDING_LOSS",
+            Self::ID_KIND_FUND_LOT => "ID_KIND_FUND_LOT",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -870,6 +891,13 @@ impl ::buffa::Enumeration for IdKind {
             "ID_KIND_AUTO_WITHDRAW_RULE" => {
                 ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE)
             }
+            "ID_KIND_LIQUIDATION_RECEIPT" => {
+                ::core::option::Option::Some(Self::ID_KIND_LIQUIDATION_RECEIPT)
+            }
+            "ID_KIND_LENDING_LOSS" => {
+                ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS)
+            }
+            "ID_KIND_FUND_LOT" => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
             _ => ::core::option::Option::None,
         }
     }
@@ -921,6 +949,9 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DAILY_CLAIM,
             Self::ID_KIND_FUNDING_CHANGE,
             Self::ID_KIND_AUTO_WITHDRAW_RULE,
+            Self::ID_KIND_LIQUIDATION_RECEIPT,
+            Self::ID_KIND_LENDING_LOSS,
+            Self::ID_KIND_FUND_LOT,
         ]
     }
 }

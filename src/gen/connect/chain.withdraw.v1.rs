@@ -318,7 +318,10 @@ pub trait AutoWithdrawService: Send + Sync + 'static {
     /// address on its chain), ROUTE_UNSUPPORTED (no enabled withdrawal route
     /// pays the asset to that chain) or MIN_AMOUNT_BELOW_FLOOR (its
     /// ErrorDetail.min_floor_e18 is the floor). A stale expected_version
-    /// answers VERSION_CONFLICT.
+    /// answers VERSION_CONFLICT. A rule with a payout_asset_id converts the
+    /// account's other assets through Swaps, whose orders are spot orders: on a
+    /// subaccount whose policy does not include TRADE_SPOT it answers
+    /// SPOT_TRADING_NOT_PERMITTED, since SWAP alone does not allow them.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -349,7 +352,9 @@ pub trait AutoWithdrawService: Send + Sync + 'static {
     /// pause the rule set itself; a refused destination answers the typed codes
     /// of SetAutoWithdrawRule, and the rule stays paused. A rule already in the
     /// requested state is returned unchanged. A stale expected_version answers
-    /// VERSION_CONFLICT.
+    /// VERSION_CONFLICT. Resuming a rule with a payout asset on a subaccount
+    /// whose policy does not include TRADE_SPOT answers
+    /// SPOT_TRADING_NOT_PERMITTED, and the rule stays paused.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

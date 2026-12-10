@@ -202,8 +202,9 @@ pub enum PolicyAction {
     MANAGE_AUTO_WITHDRAW = 15i32,
     /// Allow quoting, creating, and reading Swaps: market conversions of the
     /// account's own Trading balance from one asset into another. Each Swap places
-    /// spot orders on the account's behalf, which also remain subject to the
-    /// sub-account's spot trading policy.
+    /// spot orders on the account's behalf, which also need TRADE_SPOT for the
+    /// route's markets: in the sub-account's policy, and in the API key's policy
+    /// when an API key quotes or creates the Swap. SWAP alone does not allow them.
     SWAP = 16i32,
     /// Allow listing and reading API keys. A key scoped to the main account sees
     /// the main account's keys and those of its sub-accounts; a key scoped to a
@@ -351,6 +352,11 @@ pub enum PolicyAction {
     /// approved when deploying it. It never deploys a bot, changes its money
     /// rules or moves funds. Main-account permission.
     RESUME_STRATEGY_BOTS = 53i32,
+    /// Allow listing the integrators the main account and the subaccounts it
+    /// owns approved, with each approval's maximum fee
+    /// (integrators.v1 ListIntegratorFeeApprovals). It never approves or
+    /// revokes an integrator. Main-account permission.
+    READ_INTEGRATOR_FEE_APPROVALS = 54i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -503,6 +509,9 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::RESUME_STRATEGY_BOTS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ResumeStrategyBots: Self = Self::RESUME_STRATEGY_BOTS;
+    ///Idiomatic alias for [`Self::READ_INTEGRATOR_FEE_APPROVALS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReadIntegratorFeeApprovals: Self = Self::READ_INTEGRATOR_FEE_APPROVALS;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -648,6 +657,7 @@ impl ::buffa::Enumeration for PolicyAction {
             51i32 => ::core::option::Option::Some(Self::FORK_STRATEGIES),
             52i32 => ::core::option::Option::Some(Self::RETURN_STRATEGY_BOT_FUNDS),
             53i32 => ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS),
+            54i32 => ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS),
             _ => ::core::option::Option::None,
         }
     }
@@ -706,6 +716,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::FORK_STRATEGIES => "FORK_STRATEGIES",
             Self::RETURN_STRATEGY_BOT_FUNDS => "RETURN_STRATEGY_BOT_FUNDS",
             Self::RESUME_STRATEGY_BOTS => "RESUME_STRATEGY_BOTS",
+            Self::READ_INTEGRATOR_FEE_APPROVALS => "READ_INTEGRATOR_FEE_APPROVALS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -810,6 +821,9 @@ impl ::buffa::Enumeration for PolicyAction {
             "RESUME_STRATEGY_BOTS" => {
                 ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS)
             }
+            "READ_INTEGRATOR_FEE_APPROVALS" => {
+                ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -865,6 +879,7 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::FORK_STRATEGIES,
             Self::RETURN_STRATEGY_BOT_FUNDS,
             Self::RESUME_STRATEGY_BOTS,
+            Self::READ_INTEGRATOR_FEE_APPROVALS,
         ]
     }
 }
@@ -19382,6 +19397,8 @@ pub enum ActivityEventAction {
     ACTIVITY_ACTION_EXPORTED = 17i32,
     /// An entry was added to a list.
     ACTIVITY_ACTION_ADDED = 18i32,
+    /// A saved destination was copied into an address book.
+    ACTIVITY_ACTION_COPIED = 19i32,
 }
 impl ActivityEventAction {
     ///Idiomatic alias for [`Self::ACTIVITY_ACTION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19441,6 +19458,9 @@ impl ActivityEventAction {
     ///Idiomatic alias for [`Self::ACTIVITY_ACTION_ADDED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ActivityActionAdded: Self = Self::ACTIVITY_ACTION_ADDED;
+    ///Idiomatic alias for [`Self::ACTIVITY_ACTION_COPIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ActivityActionCopied: Self = Self::ACTIVITY_ACTION_COPIED;
 }
 impl ::core::default::Default for ActivityEventAction {
     fn default() -> Self {
@@ -19558,6 +19578,7 @@ impl ::buffa::Enumeration for ActivityEventAction {
             16i32 => ::core::option::Option::Some(Self::ACTIVITY_ACTION_APPLIED),
             17i32 => ::core::option::Option::Some(Self::ACTIVITY_ACTION_EXPORTED),
             18i32 => ::core::option::Option::Some(Self::ACTIVITY_ACTION_ADDED),
+            19i32 => ::core::option::Option::Some(Self::ACTIVITY_ACTION_COPIED),
             _ => ::core::option::Option::None,
         }
     }
@@ -19585,6 +19606,7 @@ impl ::buffa::Enumeration for ActivityEventAction {
             Self::ACTIVITY_ACTION_APPLIED => "ACTIVITY_ACTION_APPLIED",
             Self::ACTIVITY_ACTION_EXPORTED => "ACTIVITY_ACTION_EXPORTED",
             Self::ACTIVITY_ACTION_ADDED => "ACTIVITY_ACTION_ADDED",
+            Self::ACTIVITY_ACTION_COPIED => "ACTIVITY_ACTION_COPIED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19646,6 +19668,9 @@ impl ::buffa::Enumeration for ActivityEventAction {
             "ACTIVITY_ACTION_ADDED" => {
                 ::core::option::Option::Some(Self::ACTIVITY_ACTION_ADDED)
             }
+            "ACTIVITY_ACTION_COPIED" => {
+                ::core::option::Option::Some(Self::ACTIVITY_ACTION_COPIED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -19670,6 +19695,7 @@ impl ::buffa::Enumeration for ActivityEventAction {
             Self::ACTIVITY_ACTION_APPLIED,
             Self::ACTIVITY_ACTION_EXPORTED,
             Self::ACTIVITY_ACTION_ADDED,
+            Self::ACTIVITY_ACTION_COPIED,
         ]
     }
 }
@@ -29541,21 +29567,13 @@ pub struct ActivityBoolChange {
     /// Value before the event.
     ///
     /// Field 1: `from`
-    #[serde(
-        rename = "from",
-        with = "::buffa::json_helpers::proto_bool",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
-    )]
-    pub from: bool,
+    #[serde(rename = "from", skip_serializing_if = "::core::option::Option::is_none")]
+    pub from: ::core::option::Option<bool>,
     /// Value after the event.
     ///
     /// Field 2: `to`
-    #[serde(
-        rename = "to",
-        with = "::buffa::json_helpers::proto_bool",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
-    )]
-    pub to: bool,
+    #[serde(rename = "to", skip_serializing_if = "::core::option::Option::is_none")]
+    pub to: ::core::option::Option<bool>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -29575,6 +29593,22 @@ impl ActivityBoolChange {
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivityBoolChange";
 }
+impl ActivityBoolChange {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::from`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_from(mut self, value: bool) -> Self {
+        self.from = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::to`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_to(mut self, value: bool) -> Self {
+        self.to = Some(value);
+        self
+    }
+}
 ::buffa::impl_default_instance!(ActivityBoolChange);
 impl ::buffa::MessageName for ActivityBoolChange {
     const PACKAGE: &'static str = "auth.v1";
@@ -29593,10 +29627,10 @@ impl ::buffa::Message for ActivityBoolChange {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if self.from {
+        if self.from.is_some() {
             size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
         }
-        if self.to {
+        if self.to.is_some() {
             size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -29609,11 +29643,11 @@ impl ::buffa::Message for ActivityBoolChange {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if self.from {
-            ::buffa::types::put_bool_field(1u32, self.from, buf);
+        if let Some(v) = self.from {
+            ::buffa::types::put_bool_field(1u32, v, buf);
         }
-        if self.to {
-            ::buffa::types::put_bool_field(2u32, self.to, buf);
+        if let Some(v) = self.to {
+            ::buffa::types::put_bool_field(2u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -29633,14 +29667,18 @@ impl ::buffa::Message for ActivityBoolChange {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.from = ::buffa::types::decode_bool(buf)?;
+                self.from = ::core::option::Option::Some(
+                    ::buffa::types::decode_bool(buf)?,
+                );
             }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                self.to = ::buffa::types::decode_bool(buf)?;
+                self.to = ::core::option::Option::Some(
+                    ::buffa::types::decode_bool(buf)?,
+                );
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -29650,8 +29688,8 @@ impl ::buffa::Message for ActivityBoolChange {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.from = false;
-        self.to = false;
+        self.from = ::core::option::Option::None;
+        self.to = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32554,6 +32592,173 @@ pub const __ACTIVITY_API_KEY_DETAILS_JSON_ANY: ::buffa::type_registry::JsonAnyEn
     from_json: ::buffa::type_registry::any_from_json::<ActivityApiKeyDetails>,
     is_wkt: false,
 };
+/// Changes to the selected spot markets, ordered by numeric symbol ID.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ActivitySpotMarketsChange {
+    /// Markets added to the whitelist.
+    ///
+    /// Field 1: `added`
+    #[serde(
+        rename = "added",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub added: ::buffa::alloc::vec::Vec<SpotMarketRule>,
+    /// Markets removed from the whitelist.
+    ///
+    /// Field 2: `removed`
+    #[serde(
+        rename = "removed",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub removed: ::buffa::alloc::vec::Vec<SpotMarketRule>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ActivitySpotMarketsChange {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ActivitySpotMarketsChange")
+            .field("added", &self.added)
+            .field("removed", &self.removed)
+            .finish()
+    }
+}
+impl ActivitySpotMarketsChange {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivitySpotMarketsChange";
+}
+::buffa::impl_default_instance!(ActivitySpotMarketsChange);
+impl ::buffa::MessageName for ActivitySpotMarketsChange {
+    const PACKAGE: &'static str = "auth.v1";
+    const NAME: &'static str = "ActivitySpotMarketsChange";
+    const FULL_NAME: &'static str = "auth.v1.ActivitySpotMarketsChange";
+    const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivitySpotMarketsChange";
+}
+impl ::buffa::Message for ActivitySpotMarketsChange {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.added {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.removed {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.added {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.removed {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.added.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.removed.push(elem);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.added.clear();
+        self.removed.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ActivitySpotMarketsChange {
+    const PROTO_FQN: &'static str = "auth.v1.ActivitySpotMarketsChange";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ActivitySpotMarketsChange {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ACTIVITY_SPOT_MARKETS_CHANGE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/auth.v1.ActivitySpotMarketsChange",
+    to_json: ::buffa::type_registry::any_to_json::<ActivitySpotMarketsChange>,
+    from_json: ::buffa::type_registry::any_from_json::<ActivitySpotMarketsChange>,
+    is_wkt: false,
+};
 /// What a policy event changed. On creation, the policy's starting values
 /// appear as changes from unset.
 #[derive(Clone, PartialEq, Default)]
@@ -32697,6 +32902,34 @@ pub struct ActivityPolicyDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub strategy_bot_id: u64,
+    /// Spot markets selected or deselected by this change.
+    ///
+    /// Field 16: `spot_markets`
+    #[serde(
+        rename = "spotMarkets",
+        alias = "spot_markets",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub spot_markets: ::buffa::MessageField<ActivitySpotMarketsChange>,
+    /// Public ID of the API key bound to the policy at the time of the event.
+    ///
+    /// Field 17: `api_key_id`
+    #[serde(
+        rename = "apiKeyId",
+        alias = "api_key_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub api_key_id: ::buffa::alloc::string::String,
+    /// Label of that key at the time of the event, empty for an unlabeled key.
+    ///
+    /// Field 18: `api_key_label`
+    #[serde(
+        rename = "apiKeyLabel",
+        alias = "api_key_label",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub api_key_label: ::core::option::Option<::buffa::alloc::string::String>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -32719,6 +32952,9 @@ impl ::core::fmt::Debug for ActivityPolicyDetails {
             .field("source_template_revision", &self.source_template_revision)
             .field("subaccount_policy_id", &self.subaccount_policy_id)
             .field("strategy_bot_id", &self.strategy_bot_id)
+            .field("spot_markets", &self.spot_markets)
+            .field("api_key_id", &self.api_key_id)
+            .field("api_key_label", &self.api_key_label)
             .finish()
     }
 }
@@ -32728,6 +32964,18 @@ impl ActivityPolicyDetails {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivityPolicyDetails";
+}
+impl ActivityPolicyDetails {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::api_key_label`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_api_key_label(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.api_key_label = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(ActivityPolicyDetails);
 impl ::buffa::MessageName for ActivityPolicyDetails {
@@ -32853,6 +33101,20 @@ impl ::buffa::Message for ActivityPolicyDetails {
         if self.strategy_bot_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if self.spot_markets.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.spot_markets.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.api_key_id.is_empty() {
+            size += 2u32 + ::buffa::types::string_encoded_len(&self.api_key_id) as u32;
+        }
+        if let Some(ref v) = self.api_key_label {
+            size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -32921,6 +33183,16 @@ impl ::buffa::Message for ActivityPolicyDetails {
         }
         if self.strategy_bot_id != 0u64 {
             ::buffa::types::put_fixed64_field(15u32, self.strategy_bot_id, buf);
+        }
+        if self.spot_markets.is_set() {
+            ::buffa::types::put_len_delimited_header(16u32, __cache.consume_next(), buf);
+            self.spot_markets.write_to(__cache, buf);
+        }
+        if !self.api_key_id.is_empty() {
+            ::buffa::types::put_string_field(17u32, &self.api_key_id, buf);
+        }
+        if let Some(ref v) = self.api_key_label {
+            ::buffa::types::put_string_field(18u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33086,6 +33358,36 @@ impl ::buffa::Message for ActivityPolicyDetails {
                 )?;
                 self.strategy_bot_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.spot_markets.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.api_key_id, buf)?;
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .api_key_label
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -33109,6 +33411,9 @@ impl ::buffa::Message for ActivityPolicyDetails {
         self.source_template_revision = 0u64;
         self.subaccount_policy_id = ::buffa::MessageField::none();
         self.strategy_bot_id = 0u64;
+        self.spot_markets = ::buffa::MessageField::none();
+        self.api_key_id.clear();
+        self.api_key_label = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -33861,6 +34166,36 @@ pub struct ActivityDestinationDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub tag_ids: ::buffa::MessageField<ActivityIdListChange>,
+    /// On a copy, the account or sub-account that owns the source address book.
+    ///
+    /// Field 4: `source_account_id`
+    #[serde(
+        rename = "sourceAccountId",
+        alias = "source_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub source_account_id: u64,
+    /// On a copy, the entry in the source address book. The event's item identifies the new entry.
+    ///
+    /// Field 5: `source_address_book_entry_id`
+    #[serde(
+        rename = "sourceAddressBookEntryId",
+        alias = "source_address_book_entry_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub source_address_book_entry_id: u64,
+    /// On a copy, the account or sub-account whose address book received the new entry.
+    ///
+    /// Field 6: `target_account_id`
+    #[serde(
+        rename = "targetAccountId",
+        alias = "target_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub target_account_id: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -33871,6 +34206,9 @@ impl ::core::fmt::Debug for ActivityDestinationDetails {
             .field("label", &self.label)
             .field("note_changed", &self.note_changed)
             .field("tag_ids", &self.tag_ids)
+            .field("source_account_id", &self.source_account_id)
+            .field("source_address_book_entry_id", &self.source_address_book_entry_id)
+            .field("target_account_id", &self.target_account_id)
             .finish()
     }
 }
@@ -33918,6 +34256,15 @@ impl ::buffa::Message for ActivityDestinationDetails {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.source_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.source_address_book_entry_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.target_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -33938,6 +34285,19 @@ impl ::buffa::Message for ActivityDestinationDetails {
         if self.tag_ids.is_set() {
             ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
             self.tag_ids.write_to(__cache, buf);
+        }
+        if self.source_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(4u32, self.source_account_id, buf);
+        }
+        if self.source_address_book_entry_id != 0u64 {
+            ::buffa::types::put_fixed64_field(
+                5u32,
+                self.source_address_book_entry_id,
+                buf,
+            );
+        }
+        if self.target_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(6u32, self.target_account_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33981,6 +34341,27 @@ impl ::buffa::Message for ActivityDestinationDetails {
                     ctx,
                 )?;
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.source_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.source_address_book_entry_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.target_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -33992,6 +34373,9 @@ impl ::buffa::Message for ActivityDestinationDetails {
         self.label = ::buffa::MessageField::none();
         self.note_changed = false;
         self.tag_ids = ::buffa::MessageField::none();
+        self.source_account_id = 0u64;
+        self.source_address_book_entry_id = 0u64;
+        self.target_account_id = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -51177,6 +51561,10 @@ pub enum AuthErrorCode {
     /// AUTH_STRATEGY_BOT_MANAGED instead. HTTP 412,
     /// AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED.
     AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED = 78i32,
+    /// The step-up proof was already used by a completed operation and cannot
+    /// authorize another. Discard it and complete a fresh step-up, then retry
+    /// with the new proof. HTTP 403, AUTH_STEP_UP_PROOF_CONSUMED.
+    AUTH_STEP_UP_PROOF_CONSUMED = 79i32,
 }
 impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -51410,6 +51798,9 @@ impl AuthErrorCode {
     ///Idiomatic alias for [`Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AuthStrategyBotSubaccountKeyRefused: Self = Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED;
+    ///Idiomatic alias for [`Self::AUTH_STEP_UP_PROOF_CONSUMED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AuthStepUpProofConsumed: Self = Self::AUTH_STEP_UP_PROOF_CONSUMED;
 }
 impl ::core::default::Default for AuthErrorCode {
     fn default() -> Self {
@@ -51624,6 +52015,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
                     Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
                 )
             }
+            79i32 => ::core::option::Option::Some(Self::AUTH_STEP_UP_PROOF_CONSUMED),
             _ => ::core::option::Option::None,
         }
     }
@@ -51741,6 +52133,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED => {
                 "AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED"
             }
+            Self::AUTH_STEP_UP_PROOF_CONSUMED => "AUTH_STEP_UP_PROOF_CONSUMED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -51978,6 +52371,9 @@ impl ::buffa::Enumeration for AuthErrorCode {
                     Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
                 )
             }
+            "AUTH_STEP_UP_PROOF_CONSUMED" => {
+                ::core::option::Option::Some(Self::AUTH_STEP_UP_PROOF_CONSUMED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -52060,6 +52456,7 @@ impl ::buffa::Enumeration for AuthErrorCode {
             Self::AUTH_STRATEGY_BOT_OPERATION_CONFLICT,
             Self::AUTH_SUBACCOUNT_IDEMPOTENCY_CONFLICT,
             Self::AUTH_STRATEGY_BOT_SUBACCOUNT_KEY_REFUSED,
+            Self::AUTH_STEP_UP_PROOF_CONSUMED,
         ]
     }
 }
@@ -107907,11 +108304,11 @@ pub mod __buffa {
             /// Value before the event.
             ///
             /// Field 1: `from`
-            pub from: bool,
+            pub from: ::core::option::Option<bool>,
             /// Value after the event.
             ///
             /// Field 2: `to`
-            pub to: bool,
+            pub to: ::core::option::Option<bool>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ActivityBoolChangeView<'a> {
@@ -107950,14 +108347,14 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.from = ::buffa::types::decode_bool(&mut cur)?;
+                        view.from = Some(::buffa::types::decode_bool(&mut cur)?);
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
-                        view.to = ::buffa::types::decode_bool(&mut cur)?;
+                        view.to = Some(::buffa::types::decode_bool(&mut cur)?);
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -108004,10 +108401,10 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if self.from {
+                if self.from.is_some() {
                     size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
                 }
-                if self.to {
+                if self.to.is_some() {
                     size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -108021,11 +108418,11 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if self.from {
-                    ::buffa::types::put_bool_field(1u32, self.from, buf);
+                if let Some(v) = self.from {
+                    ::buffa::types::put_bool_field(1u32, v, buf);
                 }
-                if self.to {
-                    ::buffa::types::put_bool_field(2u32, self.to, buf);
+                if let Some(v) = self.to {
+                    ::buffa::types::put_bool_field(2u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -108048,11 +108445,11 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if self.from {
-                    __map.serialize_entry("from", &self.from)?;
+                if let ::core::option::Option::Some(__v) = self.from {
+                    __map.serialize_entry("from", &__v)?;
                 }
-                if self.to {
-                    __map.serialize_entry("to", &self.to)?;
+                if let ::core::option::Option::Some(__v) = self.to {
+                    __map.serialize_entry("to", &__v)?;
                 }
                 __map.end()
             }
@@ -108154,14 +108551,14 @@ pub mod __buffa {
             ///
             /// Field 1: `from`
             #[must_use]
-            pub fn from(&self) -> bool {
+            pub fn from(&self) -> ::core::option::Option<bool> {
                 self.0.reborrow().from
             }
             /// Value after the event.
             ///
             /// Field 2: `to`
             #[must_use]
-            pub fn to(&self) -> bool {
+            pub fn to(&self) -> ::core::option::Option<bool> {
                 self.0.reborrow().to
             }
         }
@@ -113780,6 +114177,370 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// Changes to the selected spot markets, ordered by numeric symbol ID.
+        #[derive(Clone, Debug, Default)]
+        pub struct ActivitySpotMarketsChangeView<'a> {
+            /// Markets added to the whitelist.
+            ///
+            /// Field 1: `added`
+            pub added: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SpotMarketRuleView<'a>,
+            >,
+            /// Markets removed from the whitelist.
+            ///
+            /// Field 2: `removed`
+            pub removed: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SpotMarketRuleView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ActivitySpotMarketsChangeView<'a> {
+            type Owned = super::super::ActivitySpotMarketsChange;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.added
+                            .push(
+                                <super::super::__buffa::view::SpotMarketRuleView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.removed
+                            .push(
+                                <super::super::__buffa::view::SpotMarketRuleView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ActivitySpotMarketsChange,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ActivitySpotMarketsChange,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ActivitySpotMarketsChange {
+                    added: self
+                        .added
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    removed: self
+                        .removed
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ActivitySpotMarketsChangeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.added {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.removed {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.added {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.removed {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ActivitySpotMarketsChangeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.added.is_empty() {
+                    __map.serialize_entry("added", &*self.added)?;
+                }
+                if !self.removed.is_empty() {
+                    __map.serialize_entry("removed", &*self.removed)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ActivitySpotMarketsChangeView<'a> {
+            const PACKAGE: &'static str = "auth.v1";
+            const NAME: &'static str = "ActivitySpotMarketsChange";
+            const FULL_NAME: &'static str = "auth.v1.ActivitySpotMarketsChange";
+            const TYPE_URL: &'static str = "type.googleapis.com/auth.v1.ActivitySpotMarketsChange";
+        }
+        ::buffa::impl_default_view_instance!(ActivitySpotMarketsChangeView);
+        ::buffa::impl_view_reborrow!(ActivitySpotMarketsChangeView);
+        /** Self-contained, `'static` owned view of a `ActivitySpotMarketsChange` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ActivitySpotMarketsChangeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ActivitySpotMarketsChangeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ActivitySpotMarketsChangeOwnedView(
+            ::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>>,
+        );
+        impl ActivitySpotMarketsChangeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivitySpotMarketsChangeOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivitySpotMarketsChangeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ActivitySpotMarketsChange,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ActivitySpotMarketsChangeOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ActivitySpotMarketsChangeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ActivitySpotMarketsChangeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ActivitySpotMarketsChange,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Markets added to the whitelist.
+            ///
+            /// Field 1: `added`
+            #[must_use]
+            pub fn added(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SpotMarketRuleView<'_>,
+            > {
+                &self.0.reborrow().added
+            }
+            /// Markets removed from the whitelist.
+            ///
+            /// Field 2: `removed`
+            #[must_use]
+            pub fn removed(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SpotMarketRuleView<'_>,
+            > {
+                &self.0.reborrow().removed
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>>,
+        > for ActivitySpotMarketsChangeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>>,
+            ) -> Self {
+                ActivitySpotMarketsChangeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ActivitySpotMarketsChangeOwnedView>
+        for ::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>> {
+            fn from(wrapper: ActivitySpotMarketsChangeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>>,
+        > for ActivitySpotMarketsChangeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ActivitySpotMarketsChangeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ActivitySpotMarketsChange {
+            type View<'a> = ActivitySpotMarketsChangeView<'a>;
+            type ViewHandle = ActivitySpotMarketsChangeOwnedView;
+        }
+        impl ::serde::Serialize for ActivitySpotMarketsChangeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// What a policy event changed. On creation, the policy's starting values
         /// appear as changes from unset.
         #[derive(Clone, Debug, Default)]
@@ -113868,6 +114629,20 @@ pub mod __buffa {
             ///
             /// Field 15: `strategy_bot_id`
             pub strategy_bot_id: u64,
+            /// Spot markets selected or deselected by this change.
+            ///
+            /// Field 16: `spot_markets`
+            pub spot_markets: ::buffa::MessageFieldView<
+                super::super::__buffa::view::ActivitySpotMarketsChangeView<'a>,
+            >,
+            /// Public ID of the API key bound to the policy at the time of the event.
+            ///
+            /// Field 17: `api_key_id`
+            pub api_key_id: &'a str,
+            /// Label of that key at the time of the event, empty for an unlabeled key.
+            ///
+            /// Field 18: `api_key_label`
+            pub api_key_label: ::core::option::Option<&'a str>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ActivityPolicyDetailsView<'a> {
@@ -114210,6 +114985,45 @@ pub mod __buffa {
                         )?;
                         view.strategy_bot_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.spot_markets.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.spot_markets = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::ActivitySpotMarketsChangeView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.api_key_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.api_key_label = Some(::buffa::types::borrow_str(&mut cur)?);
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -114331,6 +115145,16 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     strategy_bot_id: self.strategy_bot_id,
+                    spot_markets: match self.spot_markets.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::ActivitySpotMarketsChange,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    api_key_id: self.api_key_id.to_string(),
+                    api_key_label: self.api_key_label.map(|s| s.to_string()),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -114451,6 +115275,23 @@ pub mod __buffa {
                 }
                 if self.strategy_bot_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.spot_markets.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.spot_markets.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.api_key_id.is_empty() {
+                    size
+                        += 2u32
+                            + ::buffa::types::string_encoded_len(&self.api_key_id)
+                                as u32;
+                }
+                if let Some(ref v) = self.api_key_label {
+                    size += 2u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -114573,6 +115414,20 @@ pub mod __buffa {
                 }
                 if self.strategy_bot_id != 0u64 {
                     ::buffa::types::put_fixed64_field(15u32, self.strategy_bot_id, buf);
+                }
+                if self.spot_markets.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        16u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.spot_markets.write_to(__cache, buf);
+                }
+                if !self.api_key_id.is_empty() {
+                    ::buffa::types::put_string_field(17u32, &self.api_key_id, buf);
+                }
+                if let Some(ref v) = self.api_key_label {
+                    ::buffa::types::put_string_field(18u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -114703,6 +115558,20 @@ pub mod __buffa {
                             "strategyBotId",
                             &::buffa::json_helpers::ProtoJson(&self.strategy_bot_id),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .spot_markets
+                        .as_option()
+                    {
+                        __map.serialize_entry("spotMarkets", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.api_key_id) {
+                    __map.serialize_entry("apiKeyId", self.api_key_id)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.api_key_label {
+                    __map.serialize_entry("apiKeyLabel", __v)?;
                 }
                 __map.end()
             }
@@ -114952,6 +115821,31 @@ pub mod __buffa {
             #[must_use]
             pub fn strategy_bot_id(&self) -> u64 {
                 self.0.reborrow().strategy_bot_id
+            }
+            /// Spot markets selected or deselected by this change.
+            ///
+            /// Field 16: `spot_markets`
+            #[must_use]
+            pub fn spot_markets(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::ActivitySpotMarketsChangeView<'_>,
+            > {
+                &self.0.reborrow().spot_markets
+            }
+            /// Public ID of the API key bound to the policy at the time of the event.
+            ///
+            /// Field 17: `api_key_id`
+            #[must_use]
+            pub fn api_key_id(&self) -> &'_ str {
+                self.0.reborrow().api_key_id
+            }
+            /// Label of that key at the time of the event, empty for an unlabeled key.
+            ///
+            /// Field 18: `api_key_label`
+            #[must_use]
+            pub fn api_key_label(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().api_key_label
             }
         }
         impl ::core::convert::From<
@@ -116458,6 +117352,18 @@ pub mod __buffa {
             pub tag_ids: ::buffa::MessageFieldView<
                 super::super::__buffa::view::ActivityIdListChangeView<'a>,
             >,
+            /// On a copy, the account or sub-account that owns the source address book.
+            ///
+            /// Field 4: `source_account_id`
+            pub source_account_id: u64,
+            /// On a copy, the entry in the source address book. The event's item identifies the new entry.
+            ///
+            /// Field 5: `source_address_book_entry_id`
+            pub source_address_book_entry_id: u64,
+            /// On a copy, the account or sub-account whose address book received the new entry.
+            ///
+            /// Field 6: `target_account_id`
+            pub target_account_id: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ActivityDestinationDetailsView<'a> {
@@ -116548,6 +117454,33 @@ pub mod __buffa {
                             }
                         }
                     }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.source_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.source_address_book_entry_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.target_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -116594,6 +117527,9 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    source_account_id: self.source_account_id,
+                    source_address_book_entry_id: self.source_address_book_entry_id,
+                    target_account_id: self.target_account_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -116627,6 +117563,15 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.source_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.source_address_book_entry_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.target_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -116656,6 +117601,19 @@ pub mod __buffa {
                         buf,
                     );
                     self.tag_ids.write_to(__cache, buf);
+                }
+                if self.source_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(4u32, self.source_account_id, buf);
+                }
+                if self.source_address_book_entry_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        5u32,
+                        self.source_address_book_entry_id,
+                        buf,
+                    );
+                }
+                if self.target_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(6u32, self.target_account_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -116690,6 +117648,35 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.tag_ids.as_option() {
                         __map.serialize_entry("tagIds", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.source_account_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "sourceAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.source_account_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.source_address_book_entry_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "sourceAddressBookEntryId",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.source_address_book_entry_id,
+                            ),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.target_account_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "targetAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.target_account_id),
+                        )?;
                 }
                 __map.end()
             }
@@ -116819,6 +117806,27 @@ pub mod __buffa {
                 super::super::__buffa::view::ActivityIdListChangeView<'_>,
             > {
                 &self.0.reborrow().tag_ids
+            }
+            /// On a copy, the account or sub-account that owns the source address book.
+            ///
+            /// Field 4: `source_account_id`
+            #[must_use]
+            pub fn source_account_id(&self) -> u64 {
+                self.0.reborrow().source_account_id
+            }
+            /// On a copy, the entry in the source address book. The event's item identifies the new entry.
+            ///
+            /// Field 5: `source_address_book_entry_id`
+            #[must_use]
+            pub fn source_address_book_entry_id(&self) -> u64 {
+                self.0.reborrow().source_address_book_entry_id
+            }
+            /// On a copy, the account or sub-account whose address book received the new entry.
+            ///
+            /// Field 6: `target_account_id`
+            #[must_use]
+            pub fn target_account_id(&self) -> u64 {
+                self.0.reborrow().target_account_id
             }
         }
         impl ::core::convert::From<
@@ -164068,6 +165076,7 @@ pub mod __buffa {
         reg.register_json_any(super::__ACTIVITY_ACCOUNT_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_SESSION_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_API_KEY_DETAILS_JSON_ANY);
+        reg.register_json_any(super::__ACTIVITY_SPOT_MARKETS_CHANGE_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_POLICY_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_SUBACCOUNT_DETAILS_JSON_ANY);
         reg.register_json_any(super::__ACTIVITY_MEMBER_DETAILS_JSON_ANY);
@@ -164747,6 +165756,10 @@ pub use self::__buffa::view::ActivitySessionDetailsOwnedView;
 pub use self::__buffa::view::ActivityApiKeyDetailsView;
 #[doc(inline)]
 pub use self::__buffa::view::ActivityApiKeyDetailsOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ActivitySpotMarketsChangeView;
+#[doc(inline)]
+pub use self::__buffa::view::ActivitySpotMarketsChangeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ActivityPolicyDetailsView;
 #[doc(inline)]

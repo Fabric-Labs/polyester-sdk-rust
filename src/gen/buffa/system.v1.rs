@@ -2303,8 +2303,8 @@ pub const __LIST_STATUS_EVENTS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAny
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ListStatusEventsResponse {
-    /// Matching events ordered by start_time descending, then id descending:
-    /// the latest start first.
+    /// Matching events ordered by start time descending. Among events with the
+    /// same start time, the most recently created event comes first.
     ///
     /// Field 1: `events`
     #[serde(
@@ -5406,8 +5406,8 @@ pub mod __buffa {
         /// ListStatusEventsResponse returns matching status events.
         #[derive(Clone, Debug, Default)]
         pub struct ListStatusEventsResponseView<'a> {
-            /// Matching events ordered by start_time descending, then id descending:
-            /// the latest start first.
+            /// Matching events ordered by start time descending. Among events with the
+            /// same start time, the most recently created event comes first.
             ///
             /// Field 1: `events`
             pub events: ::buffa::RepeatedView<
@@ -5683,8 +5683,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Matching events ordered by start_time descending, then id descending:
-            /// the latest start first.
+            /// Matching events ordered by start time descending. Among events with the
+            /// same start time, the most recently created event comes first.
             ///
             /// Field 1: `events`
             #[must_use]

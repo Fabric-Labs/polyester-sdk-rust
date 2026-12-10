@@ -474,6 +474,21 @@ pub enum TriggerEventType {
     /// self-trade prevention. Read each level's own child order for its
     /// rejection.
     EVENT_FIRE_REFUSED = 7i32,
+    /// The order a take-profit, stop-loss or trailing stop placed when it fired,
+    /// an OCO's leg or one attached to an order, was amended or replaced with
+    /// ModifyOrder and is still working. child_order_id names the leg's working
+    /// order right after the change: the same order after an amend, the
+    /// replacement after a replace. That order may end later, so GetOpenOrders
+    /// with the leg's trigger_id gives the order working now. child_seq is the
+    /// fire's. Not terminal: the leg keeps its
+    /// status, its configuration and qty_scaled, the position it protects.
+    /// Quantity taken off the order stays protected: while the order works, the
+    /// other leg protects it, and once the order ends the leg protects it again,
+    /// at its own configuration. Read the working order's price and
+    /// remaining quantity from the order itself. A repeated delivery of the same
+    /// change publishes no second event, and an order amended to no remaining
+    /// quantity ends instead.
+    EVENT_EXIT_MODIFIED = 8i32,
 }
 impl TriggerEventType {
     ///Idiomatic alias for [`Self::EVENT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -500,6 +515,9 @@ impl TriggerEventType {
     ///Idiomatic alias for [`Self::EVENT_FIRE_REFUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const EventFireRefused: Self = Self::EVENT_FIRE_REFUSED;
+    ///Idiomatic alias for [`Self::EVENT_EXIT_MODIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const EventExitModified: Self = Self::EVENT_EXIT_MODIFIED;
 }
 impl ::core::default::Default for TriggerEventType {
     fn default() -> Self {
@@ -605,6 +623,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             5i32 => ::core::option::Option::Some(Self::EVENT_ACTIVATED),
             6i32 => ::core::option::Option::Some(Self::EVENT_ARMED),
             7i32 => ::core::option::Option::Some(Self::EVENT_FIRE_REFUSED),
+            8i32 => ::core::option::Option::Some(Self::EVENT_EXIT_MODIFIED),
             _ => ::core::option::Option::None,
         }
     }
@@ -621,6 +640,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             Self::EVENT_ACTIVATED => "EVENT_ACTIVATED",
             Self::EVENT_ARMED => "EVENT_ARMED",
             Self::EVENT_FIRE_REFUSED => "EVENT_FIRE_REFUSED",
+            Self::EVENT_EXIT_MODIFIED => "EVENT_EXIT_MODIFIED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -635,6 +655,9 @@ impl ::buffa::Enumeration for TriggerEventType {
             "EVENT_FIRE_REFUSED" => {
                 ::core::option::Option::Some(Self::EVENT_FIRE_REFUSED)
             }
+            "EVENT_EXIT_MODIFIED" => {
+                ::core::option::Option::Some(Self::EVENT_EXIT_MODIFIED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -648,6 +671,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             Self::EVENT_ACTIVATED,
             Self::EVENT_ARMED,
             Self::EVENT_FIRE_REFUSED,
+            Self::EVENT_EXIT_MODIFIED,
         ]
     }
 }
@@ -7822,7 +7846,10 @@ pub struct OcoLeg {
     )]
     pub trigger_price_ticks: i64,
     /// The order the leg places when its trigger price is reached: a market
-    /// order (IOC) or a resting limit order (GTC). Required.
+    /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+    /// leg places it as configured here; once placed, the order itself can be
+    /// amended or replaced with ModifyOrder, which leaves this configuration
+    /// unchanged (EVENT_EXIT_MODIFIED).
     ///
     /// Field 2: `child`
     #[serde(
@@ -9619,6 +9646,8 @@ pub struct ListTriggersRequest {
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, and newest
     /// first sort order. At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 12: `page_token`
     #[serde(
@@ -10205,6 +10234,8 @@ pub struct ListTriggerEventsRequest {
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, trigger, sub-account scope, event
     /// filter, and newest-first sort order. At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 5: `page_token`
     #[serde(
@@ -10481,7 +10512,8 @@ pub struct TriggerEvent {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
     )]
     pub child_seq: i32,
-    /// Child order ID created by this event, if any.
+    /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+    /// the leg's working order after the amend or replace.
     ///
     /// Field 12: `child_order_id`
     #[serde(
@@ -13526,7 +13558,10 @@ pub struct ModifyTriggerRequest {
     /// this field rejects the whole request with
     /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
     /// and leaves the trigger unchanged; cancel the trigger and create a new one
-    /// to change the child limit price.
+    /// to change the child limit price. A take-profit's, stop-loss's or
+    /// trailing stop's working order, once it fired, is an open order:
+    /// ModifyOrder can change its price or reduce its quantity
+    /// (EVENT_EXIT_MODIFIED).
     ///
     /// Field 11: `limit_price_ticks`
     #[serde(
@@ -16827,7 +16862,12 @@ pub struct Trigger {
     /// pair's quantity step. A leg that ends with
     /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
     /// when its parent order ends shows that rounded filled quantity, the one
-    /// it was checked at.
+    /// it was checked at. While a leg's order is working, an OCO leg and an
+    /// attached leg still show the whole position they protect, the working
+    /// order's part included. Amending or replacing that order with ModifyOrder
+    /// does not change it: quantity taken off the order stays protected
+    /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+    /// quantity are the order's: GetOpenOrders with trigger_id returns it.
     ///
     /// Field 20: `qty_scaled`
     #[serde(
@@ -25078,7 +25118,10 @@ pub mod __buffa {
             /// Field 1: `trigger_price_ticks`
             pub trigger_price_ticks: i64,
             /// The order the leg places when its trigger price is reached: a market
-            /// order (IOC) or a resting limit order (GTC). Required.
+            /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+            /// leg places it as configured here; once placed, the order itself can be
+            /// amended or replaced with ModifyOrder, which leaves this configuration
+            /// unchanged (EVENT_EXIT_MODIFIED).
             ///
             /// Field 2: `child`
             pub child: ::buffa::MessageFieldView<
@@ -25410,7 +25453,10 @@ pub mod __buffa {
                 self.0.reborrow().trigger_price_ticks
             }
             /// The order the leg places when its trigger price is reached: a market
-            /// order (IOC) or a resting limit order (GTC). Required.
+            /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+            /// leg places it as configured here; once placed, the order itself can be
+            /// amended or replaced with ModifyOrder, which leaves this configuration
+            /// unchanged (EVENT_EXIT_MODIFIED).
             ///
             /// Field 2: `child`
             #[must_use]
@@ -28348,6 +28394,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and newest
             /// first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             pub page_token: &'a str,
@@ -28914,6 +28962,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and newest
             /// first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             #[must_use]
@@ -29313,6 +29363,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, trigger, sub-account scope, event
             /// filter, and newest-first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 5: `page_token`
             pub page_token: &'a str,
@@ -29671,6 +29723,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, trigger, sub-account scope, event
             /// filter, and newest-first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 5: `page_token`
             #[must_use]
@@ -29745,7 +29799,8 @@ pub mod __buffa {
             ///
             /// Field 11: `child_seq`
             pub child_seq: i32,
-            /// Child order ID created by this event, if any.
+            /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+            /// the leg's working order after the amend or replace.
             ///
             /// Field 12: `child_order_id`
             pub child_order_id: u64,
@@ -30339,7 +30394,8 @@ pub mod __buffa {
             pub fn child_seq(&self) -> i32 {
                 self.0.reborrow().child_seq
             }
-            /// Child order ID created by this event, if any.
+            /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+            /// the leg's working order after the amend or replace.
             ///
             /// Field 12: `child_order_id`
             #[must_use]
@@ -34130,7 +34186,10 @@ pub mod __buffa {
             /// this field rejects the whole request with
             /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
             /// and leaves the trigger unchanged; cancel the trigger and create a new one
-            /// to change the child limit price.
+            /// to change the child limit price. A take-profit's, stop-loss's or
+            /// trailing stop's working order, once it fired, is an open order:
+            /// ModifyOrder can change its price or reduce its quantity
+            /// (EVENT_EXIT_MODIFIED).
             ///
             /// Field 11: `limit_price_ticks`
             pub limit_price_ticks: ::core::option::Option<i64>,
@@ -34716,7 +34775,10 @@ pub mod __buffa {
             /// this field rejects the whole request with
             /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
             /// and leaves the trigger unchanged; cancel the trigger and create a new one
-            /// to change the child limit price.
+            /// to change the child limit price. A take-profit's, stop-loss's or
+            /// trailing stop's working order, once it fired, is an open order:
+            /// ModifyOrder can change its price or reduce its quantity
+            /// (EVENT_EXIT_MODIFIED).
             ///
             /// Field 11: `limit_price_ticks`
             #[must_use]
@@ -39399,7 +39461,12 @@ pub mod __buffa {
             /// pair's quantity step. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
-            /// it was checked at.
+            /// it was checked at. While a leg's order is working, an OCO leg and an
+            /// attached leg still show the whole position they protect, the working
+            /// order's part included. Amending or replacing that order with ModifyOrder
+            /// does not change it: quantity taken off the order stays protected
+            /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+            /// quantity are the order's: GetOpenOrders with trigger_id returns it.
             ///
             /// Field 20: `qty_scaled`
             pub qty_scaled: i64,
@@ -41076,7 +41143,12 @@ pub mod __buffa {
             /// pair's quantity step. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
-            /// it was checked at.
+            /// it was checked at. While a leg's order is working, an OCO leg and an
+            /// attached leg still show the whole position they protect, the working
+            /// order's part included. Amending or replacing that order with ModifyOrder
+            /// does not change it: quantity taken off the order stays protected
+            /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+            /// quantity are the order's: GetOpenOrders with trigger_id returns it.
             ///
             /// Field 20: `qty_scaled`
             #[must_use]

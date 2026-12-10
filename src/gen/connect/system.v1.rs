@@ -217,9 +217,10 @@ pub trait SystemService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// List scheduled maintenance and incidents, the latest start first. With no
-    /// states, it lists current and upcoming events. This public read supports
-    /// cacheable ConnectRPC GET; answers can be up to 10 seconds old.
+    /// List scheduled maintenance and incidents, latest start first. Events with
+    /// the same start time are listed in reverse creation order. With no states,
+    /// it lists current and upcoming events. This public read supports cacheable
+    /// ConnectRPC GET; answers can be up to 10 seconds old.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
