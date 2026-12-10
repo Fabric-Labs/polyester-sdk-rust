@@ -123,6 +123,15 @@ policy's whole action list must keep the permissions it read back. Starting,
 confirming and unlinking a social verification (Telegram included) stay
 session-only.
 
+A method the API accepts only from a signed-in session refuses every API key,
+so this SDK refuses it before sending, with `Error::SessionRequired`: the
+address book's entry and tag writes (`create_entry`, `update_entry`,
+`delete_entry`, `copy_entry`, `create_tag`, `update_tag`, `delete_tag`),
+`social_verification.start` and `mark_ready`, the guard signer's wallet and
+approval calls (`create_wallet`, `sign_protected_action`,
+`batch_sign_protected_actions`, `rotate_wallet`, `export_wallet`) and
+`withdraw.create_wallet_trading_withdraw`.
+
 An **admin API key** (`ApiKeySummary::purpose` `"ADMIN_KEY"`) is an elevated
 key the main account's owner creates in a signed-in session; it can create,
 change and revoke the account's other API keys and attach or update its keys'
@@ -707,8 +716,11 @@ item's execution has no slot for, a value of another pair or scale, a symbol
 the catalog does not list, a `symbol_id` of 0 beside a symbol or with a
 quantity at a scale, and a value of 0 the wire reads as none, which the API
 would take as unset rather than refuse: an attached risk with no leg, a
-trailing stop's activation price or maximum of 0, a market reference price of
-0 and a display quantity of 0. A batch replace item with a mark-price leg, or
+trailing stop's activation price of 0, its maximum of 0 on a selling parent
+(`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`, as a single create
+answers it), a market reference price of 0 and a display quantity of 0. A
+buying parent's trailing stop takes no maximum, so its maximum of 0 is sent as
+none and the order is placed with a trailing stop without one. A batch replace item with a mark-price leg, or
 a trailing stop without a distance or with a `max_slippage` of exactly 10000
 bps, is sent too: the API rejects that item alone, with its code and no
 violation, and the other items go ahead. Its other refusals are unchanged.
@@ -948,7 +960,8 @@ price, `ERROR_CODE_BAD_PRICE` / `buy_at_least_activation`. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so the
 server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
 violation. A batch create item's is sent as given, and the API answers it on
-the item; a maximum of 0 is still refused before sending.
+the item. A maximum of 0 reads as none: a batch create item's is refused before
+sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code
 the Orders API and the trading WebSocket answer for the same value, as an
@@ -2820,7 +2833,12 @@ OCO's shape, a modify or batch replace item with nothing to change, a zero
 `new_price` or `new_qty`, an empty batch, a `request_id` that breaks its rule,
 a zero market or trigger ID) carries `ERROR_CODE_VALIDATION_ERROR` and the
 server's violation for it. A batch create item's violation is named under the
-item, `items[i].` followed by the field.
+item, `items[i].` followed by the field. A batch create, batch cancel or batch
+replace item's refusal that names no field names the item before its message
+instead, with its code unchanged: `items[1]: order_id must be a non-zero ID,
+not 0`. A batch replace's market is the whole batch's, so its refusal names
+no item. Nor does a batch replace's `new_client_order_id` that breaks its
+rule.
 
 A request with several mistakes is refused for the one the server answers
 first, with that mistake's own code. The server runs request validation
@@ -3853,7 +3871,15 @@ Managed order books, market overviews and other snapshot-then-stream
 consumers keep their state across a recovered resume, and load a fresh
 snapshot after a gap. When one subscribes again and the upgrade or connect
 token is refused with `Retry-After`, it waits that delay when it is longer than
-the backoff, up to a day.
+the backoff, up to a day. When that snapshot's fetch fails, it is fetched
+again after the longer of its backoff and the `Retry-After` the failure asked
+for, up to 30 s: after a gap, once, after at least 200 ms; on
+`request_refresh`, up to three attempts, after at least 50 ms, then 100 ms. A
+failure asking for more than 30 s ends the stream at once with that failure,
+its `retry_after()` intact. A recovery buffer that fills while such a retry
+waits ends the stream with an `Error::QueueOverflow` whose `cause` is that
+failure: `answer()` and `retry_after()` report it, and `is_retryable()` is
+false for the overflow, as the stream is closed.
 
 ### Order stream
 

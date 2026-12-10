@@ -855,16 +855,10 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
         ..Default::default()
     });
     cases.push(("a trailing activation price of 0", vec![p]));
-    for side in [CreateSide::Buy, CreateSide::Sell] {
-        let mut stop = trailing(TrailingDistance::Bps(100));
-        stop.limit_price = Some(Price::from_ticks(0, Some(PAIR.into())).unwrap());
-        let mut p = limit(side, BAD);
-        p.attached_risk = Some(AttachedRisk {
-            trailing_stop: Some(stop),
-            ..Default::default()
-        });
-        cases.push(("a trailing maximum price of 0", vec![p]));
-    }
+    cases.push((
+        "a selling parent's trailing maximum price of 0",
+        vec![zero_trailing_maximum(CreateSide::Sell)],
+    ));
     let mut p = limit(Buy, BAD);
     p.display_quantity = Some(
         Quantity::from_scaled(
@@ -899,6 +893,121 @@ async fn a_batch_create_still_refuses_what_it_cannot_send() {
         assert!(result.is_err(), "{name}: {result:?}");
         assert!(api.paths().is_empty(), "{name}: sent {:?}", api.paths());
     }
+}
+
+/// A limit order of `side` whose attached trailing stop has a maximum price
+/// of 0, the value the wire reads as no maximum.
+fn zero_trailing_maximum(side: CreateSide) -> CreateOrderParams {
+    let mut stop = trailing(TrailingDistance::Bps(100));
+    stop.limit_price = Some(Price::from_ticks(0, Some(PAIR.into())).unwrap());
+    let mut p = limit(side, BAD);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        ..Default::default()
+    });
+    p
+}
+
+/// A buying parent's trailing stop sells and takes no maximum, so a maximum
+/// of 0 is sent as none: the API places the item with a trailing stop that
+/// has no maximum, beside the others.
+#[tokio::test]
+async fn a_buying_parent_s_trailing_maximum_of_0_is_sent_as_none() {
+    let accepted = |client_order_id: &str, order_id: u64| BatchCreateResultItem {
+        client_order_id: client_order_id.into(),
+        outcome: Some(batch_create_result_item::Outcome::Accepted(Box::new(
+            BatchCreateAccepted {
+                order_id,
+                ..Default::default()
+            },
+        ))),
+        ..Default::default()
+    };
+    let answer = BatchCreateOrdersResponse {
+        results: vec![accepted("ok", 7), accepted(BAD, 8)],
+        accepted_count: 2,
+        ..Default::default()
+    };
+    let api = Api::start(answer, BatchReplaceOrdersResponse::default()).await;
+    let result = api
+        .client
+        .orders
+        .batch_create(
+            vec![
+                limit(CreateSide::Buy, "ok"),
+                zero_trailing_maximum(CreateSide::Buy),
+            ],
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .expect("sent");
+
+    let sent: BatchCreateOrdersRequest = api.sent(CREATE);
+    assert_eq!(sent.items.len(), 2);
+    let item = &sent.items[1];
+    assert_eq!(
+        (item.side, item.client_order_id.as_str()),
+        (Side::Buy.into(), BAD)
+    );
+    match risk(item).and_then(|r| r.stop_leg.as_ref()) {
+        Some(risk_policy::StopLeg::TrailingStop(ts)) => {
+            assert_eq!(ts.limit_price_ticks, 0, "no maximum");
+            assert_eq!(
+                ts.trailing_distance,
+                Some(trailing_stop_policy::TrailingDistance::TrailingDistanceBps(
+                    100
+                ))
+            );
+        }
+        other => panic!("a trailing stop: {other:?}"),
+    }
+    assert_eq!((result.accepted_count, result.rejected_count), (2, 0));
+}
+
+/// A selling parent's trailing stop buys back and needs a maximum: one of 0
+/// would go as none, so the batch is refused before sending, as a single
+/// create refuses it: `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`, rule
+/// `buy_required`, named under the item.
+#[tokio::test]
+async fn a_selling_parent_s_trailing_maximum_of_0_stays_local() {
+    let api = Api::start(
+        BatchCreateOrdersResponse::default(),
+        BatchReplaceOrdersResponse::default(),
+    )
+    .await;
+    let err = api
+        .client
+        .orders
+        .batch_create(
+            vec![
+                limit(CreateSide::Buy, "ok"),
+                zero_trailing_maximum(CreateSide::Sell),
+            ],
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .expect_err("refused before sending");
+    assert!(api.paths().is_empty(), "sent {:?}", api.paths());
+    assert_eq!(
+        err.auth_error_code(),
+        Some("ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT"),
+        "{err:?}"
+    );
+    let violations: Vec<_> = err
+        .violations()
+        .iter()
+        .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+        .collect();
+    assert_eq!(
+        violations,
+        [(
+            "items[1].attached_risk.trailing_stop.limit_price_ticks",
+            "buy_required"
+        )],
+        "{err:?}"
+    );
 }
 
 /// A batch replace item with a mark-price leg, or a trailing stop without a

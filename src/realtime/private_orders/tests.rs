@@ -1258,7 +1258,7 @@ async fn a_consumer_that_falls_behind_leaves_with_a_queue_overflow() {
     expect_connected(&mut consumer).await;
     assert!(matches!(
         consumer.recv_result().await,
-        Err(Error::QueueOverflow(_))
+        Err(Error::QueueOverflow { .. })
     ));
 }
 
