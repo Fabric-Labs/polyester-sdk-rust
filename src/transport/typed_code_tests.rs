@@ -310,6 +310,24 @@ fn rest_unavailable_problems_read_as_the_services_connect_detail() {
     }
 }
 
+/// The price band read's REST-only codes, whose contract status is 503
+/// ("Retry after a second."), are a refusal to retry later, not an unknown
+/// outcome: the read changed nothing.
+#[test]
+fn rest_price_band_unavailable_is_a_refusal_to_retry() {
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let err = rest(503, code, "/marketdata.v1.MarketDataService/GetPriceBand");
+        assert!(
+            matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
+            "{code}: {err:?}"
+        );
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}"
+        );
+    }
+}
+
 /// A REST 502 problem reads as it always did, with any code: an unknown
 /// outcome.
 #[test]

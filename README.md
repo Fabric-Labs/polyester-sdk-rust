@@ -1290,10 +1290,15 @@ and `after_match_id`. When `after_match_id` is set, a resolved non-zero
 `symbol_id` is required (display `symbol` or numeric id).
 
 `ListOrderHistoryOpts` and `ListUserTradesOpts` take an inclusive time window,
-`start_ts_ns` and `end_ts_ns` (Unix nanoseconds), sent only when set, so a
-restart can read the last hour rather than the whole history; an explicit
-`end_ts_ns: Some(0)` returns an empty page, and a start after any other end is
-`Error::Validation` before sending.
+`start_ts_ns` and `end_ts_ns` (Unix nanoseconds), sent only when set. One call
+reads at most 31 days: without a start it reads only the 7 days before the end
+(the server's clock without an end), so a catch-up after more than 7 days must
+pass a start, and older history is read by stepping 31-day windows back. Bounds
+further apart than 31 days are refused before sending with
+`ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns: Some(0)` returns an
+empty page, and a start after any other end is `Error::Validation` before
+sending. `balances.list_transfers` and `transfers.list` read their
+`ts_min_us` / `ts_max_us` the same way.
 
 To read every generation of one logical order (an order and the orders that
 replaced it), set `lineage_id` to its lineage ID: `ListOpenOrdersOpts` lists

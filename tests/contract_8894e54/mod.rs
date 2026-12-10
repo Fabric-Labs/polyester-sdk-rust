@@ -377,6 +377,66 @@ async fn transfer_lists_refuse_a_negative_transfer_code_before_sending() {
     assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
+/// Both transfer lists read at most 31 days: bounds set further apart, in
+/// microseconds, are refused with the ledger's
+/// `ERROR_CODE_TIME_RANGE_TOO_LONG` before sending. Exactly 31 days, a lower
+/// bound alone (the server ends the window at its own clock) and an explicit
+/// upper bound of 0 (the contract's empty page) are sent as given.
+#[tokio::test]
+async fn transfer_lists_refuse_a_range_over_31_days_before_sending() {
+    const DAYS_31_US: u64 = 31 * 24 * 60 * 60 * 1_000_000;
+    let max = 1_700_000_000_000_000;
+    let server =
+        MockHttpServer::spawn(|_| connect_proto_ok(&ListTransfersResponse::default())).await;
+    let client = client(WireFormat::Binary, &server).await;
+    for min in [max - DAYS_31_US - 1, 1] {
+        let request = ListTransfersRequest {
+            ts_min_us: min,
+            ts_max_us: Some(max),
+            ..Default::default()
+        };
+        for (name, result) in [
+            (
+                "transfers.list",
+                client.transfers.list(request.clone()).await,
+            ),
+            (
+                "balances.list_transfers",
+                client.balances.list_transfers(request.clone()).await,
+            ),
+        ] {
+            match result {
+                Err(err @ Error::Api { .. }) => {
+                    assert!(
+                        matches!(&err, Error::Api { code, violations, .. }
+                            if code == "ERROR_CODE_TIME_RANGE_TOO_LONG" && violations.is_empty()),
+                        "{name}: {err:?}"
+                    );
+                    assert!(err.to_string().contains(name), "{err}");
+                    assert!(!err.is_retryable(), "{name}");
+                }
+                other => panic!("{name} {min}: {other:?}"),
+            }
+        }
+    }
+    assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    for (min, max) in [
+        (max - DAYS_31_US, Some(max)),
+        (1, None),
+        (1, Some(0)),
+        (0, Some(max)),
+    ] {
+        let request = ListTransfersRequest {
+            ts_min_us: min,
+            ts_max_us: max,
+            ..Default::default()
+        };
+        client.transfers.list(request.clone()).await.unwrap();
+        client.balances.list_transfers(request).await.unwrap();
+    }
+    assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 8);
+}
+
 /// `GetInternalTransferBatch` refuses an API key whose policy does not grant
 /// `READ_INTERNAL_TRANSFERS` with `permission_denied`, naming the action to
 /// grant, rather than `not_found`: it is a final `Error::PermissionDenied`
