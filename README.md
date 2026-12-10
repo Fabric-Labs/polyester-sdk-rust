@@ -4237,6 +4237,13 @@ counterparty is `destination_address` when the account sent it and `source_addre
 received it. `ListFlowsRequest::participation` narrows the list to one side; the server refuses it
 without a smart account address.
 
+Both flow lists read one time range of the flows' ordering time, `start_ms` to `end_ms`
+(inclusive, milliseconds since the epoch, UTC). Without a start they read only the 7 days before
+the end, and without an end up to now on the server's clock. A range is at most 31 days: a start
+and an end further apart are refused before sending, and a longer range the server resolves is
+refused with `ERROR_CODE_TIME_RANGE_TOO_LONG`. Read older flows by stepping the range back, and
+pass the same range with every page token.
+
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
 use polyester::proto::chain::lifecycle::v1::__buffa::oneof::list_flows_request::AccountSelector;

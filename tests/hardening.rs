@@ -52,6 +52,8 @@ mod daily_claims;
 mod enum_input_validation;
 #[path = "error_chain_redaction/mod.rs"]
 mod error_chain_redaction;
+#[path = "flow_list_time_range/mod.rs"]
+mod flow_list_time_range;
 mod hardening_support;
 #[path = "history_time_window/mod.rs"]
 mod history_time_window;
