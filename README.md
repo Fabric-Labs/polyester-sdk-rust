@@ -3553,6 +3553,12 @@ good-till-cancelled limit orders.
     Orders API.
   - A pair missing from the catalog is refused (`quantity scale for pair 9 is
     unavailable; ...`).
+  - In a batch, the refused item is named before the message, `items[i]: `
+    (from 0), as the Orders API's batch calls name an item:
+    `items[1]: tradews order ID must be nonzero`. The refusal is otherwise
+    the single command's, with the same kind and code. A refusal of the batch
+    itself (its size, its `correlation_id`, a batch replace's pair) names no
+    item.
 
   A batch create order's own mistake the server answers for that order alone
   is sent, as the Orders API's batch create sends it: a `symbol_id` of 0 (with

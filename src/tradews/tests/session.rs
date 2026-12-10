@@ -2667,9 +2667,10 @@ async fn a_quantity_at_another_scale_than_the_pairs_is_refused_not_sent() {
     modify.qty = Some(at_8.clone());
     refused_as(session.modify_order(&modify, within(500)).await, mismatch);
     let batch = BatchCreateOrders::new(vec![order("fine"), wrong.clone()]);
+    // A batch names the refused item.
     refused_as(
         session.batch_create_orders(&batch, within(500)).await,
-        mismatch,
+        &format!("items[1]: {mismatch}"),
     );
     let replace = BatchReplaceOrders::new(
         7,
@@ -2681,7 +2682,7 @@ async fn a_quantity_at_another_scale_than_the_pairs_is_refused_not_sent() {
     );
     refused_as(
         session.batch_replace_orders(&replace, within(500)).await,
-        mismatch,
+        &format!("items[0]: {mismatch}"),
     );
     assert_eq!(
         commands_seen(&record),
@@ -2940,7 +2941,7 @@ async fn a_tagged_value_on_a_pair_without_a_known_symbol_is_refused_not_sent() {
     let batch = BatchCreateOrders::new(vec![order("fine"), eth_qty.clone()]);
     refused_as(
         session.batch_create_orders(&batch, within(500)).await,
-        qty_unchecked,
+        &format!("items[1]: {qty_unchecked}"),
     );
     assert_eq!(
         commands_seen(&record),
