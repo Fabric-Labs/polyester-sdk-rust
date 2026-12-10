@@ -822,9 +822,26 @@ fn trade_ts_ns(row: &MarketOverviewEntry) -> u64 {
     row.last_trade_ts_ns.parse().unwrap_or(0)
 }
 
+/// Refuse a blank entry of a market name filter: it would resolve to no
+/// market, and an empty filter reads as every market. It needs no catalogs.
+fn check_blank_symbols(op: &str, symbols: Option<&[String]>) -> Result<()> {
+    if let Some(i) = symbols
+        .unwrap_or_default()
+        .iter()
+        .position(|s| s.trim().is_empty())
+    {
+        return Err(Error::validation(format!(
+            "{op} symbols[{i}] must not be blank; leave symbols empty to match every market"
+        )));
+    }
+    Ok(())
+}
+
 /// Options for [`MarketOverviewService::list`].
 #[derive(Debug, Clone, Default)]
 pub struct ListMarketOverviewOptions {
+    /// Markets by name; `None` or empty selects every market. A blank entry
+    /// is refused before sending, never read as every market.
     pub symbols: Option<Vec<String>>,
     pub limit: Option<u32>,
     /// Opaque token from the previous page. It is bound to the symbols,
@@ -854,6 +871,8 @@ impl From<Option<u32>> for ListMarketOverviewOptions {
 /// Options for managed market-overview subscriptions.
 #[derive(Debug, Clone, Default)]
 pub struct MarketOverviewCreateSubscriptionOptions {
+    /// Markets by name; `None` or empty selects every market. A blank entry
+    /// is refused before sending, never read as every market.
     pub symbols: Option<Vec<String>>,
     pub limit: Option<u32>,
     pub include_sparklines: bool,
@@ -874,6 +893,7 @@ impl MarketOverviewService {
         opts: impl Into<ListMarketOverviewOptions>,
     ) -> Result<MarketOverviewList> {
         let opts = opts.into();
+        check_blank_symbols("market_overview.list", opts.symbols.as_deref())?;
         check_limit(
             "market_overview.list",
             opts.limit.unwrap_or_default(),
@@ -918,17 +938,24 @@ impl MarketOverviewService {
 
     /// Trailing 24-hour USD volume samples for configured spot pairs.
     ///
-    /// Omit both filters to select every configured pair. Send at most 2,000
-    /// distinct positive pair IDs. Do not sum the overlapping samples.
+    /// Select pairs by name (`symbols`) or by ID (`symbol_ids`), not both: an
+    /// empty slice is the same as `None`, so names beside an empty ID slice
+    /// are resolved, and a blank name or one the catalog does not list is
+    /// refused before sending. Omit both filters to select every configured pair. Send at
+    /// most 2,000 distinct positive pair IDs. Do not sum the overlapping
+    /// samples.
     pub async fn get_spot_volume_history(
         &self,
         symbols: Option<&[String]>,
         symbol_ids: Option<&[u32]>,
     ) -> Result<SpotVolumeHistory> {
         const MAX_SYMBOL_IDS: usize = 2000;
-        if symbols.is_some_and(|items| !items.is_empty())
-            && symbol_ids.is_some_and(|items| !items.is_empty())
-        {
+        // An empty slice selects nothing: it is no selector, so the other one
+        // still applies.
+        check_blank_symbols("market_overview.get_spot_volume_history", symbols)?;
+        let symbols = symbols.filter(|items| !items.is_empty());
+        let symbol_ids = symbol_ids.filter(|items| !items.is_empty());
+        if symbols.is_some() && symbol_ids.is_some() {
             return Err(Error::validation(
                 "market_overview.get_spot_volume_history accepts only one of symbols or symbol_ids",
             ));
@@ -947,9 +974,7 @@ impl MarketOverviewService {
                 }
             }
         } else if let Some(symbols) = symbols {
-            if !symbols.is_empty() {
-                self.ctx.wait_for_catalogs().await?;
-            }
+            self.ctx.wait_for_catalogs().await?;
             for id in self.ctx.catalogs.resolve_symbol_ids(Some(symbols))? {
                 if seen.insert(id) {
                     resolved.push(id);
@@ -1047,6 +1072,10 @@ impl MarketOverviewService {
         use std::sync::{Arc, Mutex};
         use tokio::sync::mpsc;
 
+        check_blank_symbols(
+            "market_overview.create_subscription",
+            opts.symbols.as_deref(),
+        )?;
         // Snapshot fetch uses the list default when omitted/zero.
         let limit = opts.limit.filter(|n| *n > 0).unwrap_or(50);
         if opts
