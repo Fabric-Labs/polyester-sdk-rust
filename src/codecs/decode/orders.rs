@@ -507,6 +507,8 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
         ts_ns: TsNs::from_wire(msg.ts_ns, "UserTrade.ts_ns")?.optional_string(),
         fee_is_rebate: msg.fee_is_rebate,
         lineage: order_lineage_from_proto(msg.lineage.as_option()),
+        integrator_id: msg.integrator_id.map(format_uint64_id),
+        integrator_fee_amount_e18: u128_field(msg.integrator_fee_amount_e18.as_option()),
     })
 }
 
@@ -2061,6 +2063,37 @@ mod tests {
         })
         .unwrap();
         assert_eq!(trade.ts_ns, "1700000000000");
+    }
+
+    /// A fill of an order placed for an integrator names the integrator's
+    /// main account and its fee, exactly, in 18-decimal units of `fee_asset`,
+    /// beside the trading fee; a fill without one reads `None` and "0".
+    #[test]
+    fn user_trade_reads_the_integrator_and_its_fee() {
+        let trade = user_trade_from_proto(&ProtoUserTrade {
+            fee_amount_e18: U128 {
+                hi: 0,
+                lo: 2_500_000_000_000_000,
+                ..Default::default()
+            }
+            .into(),
+            integrator_id: Some(77),
+            integrator_fee_amount_e18: U128 {
+                hi: 1,
+                lo: 5,
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(trade.integrator_id, Some(format_uint64_id(77)));
+        assert_eq!(trade.integrator_fee_amount_e18, "18446744073709551621");
+        assert_eq!(trade.fee_amount_e18, "2500000000000000");
+
+        let plain = user_trade_from_proto(&ProtoUserTrade::default()).unwrap();
+        assert_eq!(plain.integrator_id, None);
+        assert_eq!(plain.integrator_fee_amount_e18, "0");
     }
 
     #[test]

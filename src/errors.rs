@@ -1226,9 +1226,10 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 24] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 25] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
+    "BATCH_OUTCOME_UNAVAILABLE",
     "CAPITAL_VIEW_UNAVAILABLE",
     "CHAIN_METADATA_UNAVAILABLE",
     "DESTINATION_VALIDATION_UNAVAILABLE",
@@ -4744,6 +4745,9 @@ mod tests {
             "ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE",
             "ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE",
             "ERROR_CODE_STEP_UP_UNAVAILABLE",
+            // A batch read (or abandon) whose batch's outcome cannot be
+            // returned yet: retry the read.
+            "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE",
         ] {
             let detail = TransferErrorDetail {
                 code: TransferErrorCode::from_proto_name(name).unwrap().into(),
