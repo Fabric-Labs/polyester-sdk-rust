@@ -122,8 +122,8 @@ impl BalancesService {
             LIST_TRANSFERS_LIMIT_MAX,
         )?;
         check_transfer_code("balances.list_transfers", req.transfer_code)?;
-        check_transfer_range("balances.list_transfers", req.ts_min_us, req.ts_max_us)?;
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
+        check_transfer_range("balances.list_transfers", req.ts_min_us, req.ts_max_us)?;
         let client = self.client();
         let resp = unary::await_auth(
             &self.ctx.factory,

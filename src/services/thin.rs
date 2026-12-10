@@ -2019,8 +2019,8 @@ impl TransfersService {
             super::limits::LIST_TRANSFERS_LIMIT_MAX,
         )?;
         super::limits::check_transfer_code("transfers.list", req.transfer_code)?;
-        super::limits::check_transfer_range("transfers.list", req.ts_min_us, req.ts_max_us)?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
+        super::limits::check_transfer_range("transfers.list", req.ts_min_us, req.ts_max_us)?;
         let client = self.connect_client();
         let resp = {
             use super::unary;

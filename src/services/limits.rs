@@ -216,12 +216,19 @@ pub(crate) fn check_time_range(
     Ok(())
 }
 
-/// [`check_time_range`] of a transfer list's bounds, in microseconds.
+/// [`check_time_range`] of a transfer list's bounds, in microseconds, after
+/// its sub-account, as the API checks them. A bound past the largest the API
+/// reads (`i64::MAX` nanoseconds, in whole microseconds) is sent for the API
+/// to refuse first.
 pub(crate) fn check_transfer_range(
     operation: &str,
     ts_min_us: u64,
     ts_max_us: Option<u64>,
 ) -> Result<()> {
+    const MAX_BOUND_US: u64 = i64::MAX as u64 / 1_000;
+    if ts_min_us > MAX_BOUND_US || ts_max_us.is_some_and(|max| max > MAX_BOUND_US) {
+        return Ok(());
+    }
     check_time_range(
         operation,
         ("ts_min_us", Some(ts_min_us)),

@@ -420,11 +420,14 @@ async fn transfer_lists_refuse_a_range_over_31_days_before_sending() {
         }
     }
     assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 0);
+    // A bound past the largest the API reads is the API's to refuse first.
+    let past = i64::MAX as u64 / 1_000 + 1;
     for (min, max) in [
         (max - DAYS_31_US, Some(max)),
         (1, None),
         (1, Some(0)),
         (0, Some(max)),
+        (1, Some(past)),
     ] {
         let request = ListTransfersRequest {
             ts_min_us: min,
@@ -434,7 +437,10 @@ async fn transfer_lists_refuse_a_range_over_31_days_before_sending() {
         client.transfers.list(request.clone()).await.unwrap();
         client.balances.list_transfers(request).await.unwrap();
     }
-    assert_eq!(server.requests.load(std::sync::atomic::Ordering::SeqCst), 8);
+    assert_eq!(
+        server.requests.load(std::sync::atomic::Ordering::SeqCst),
+        10
+    );
 }
 
 /// `GetInternalTransferBatch` refuses an API key whose policy does not grant
