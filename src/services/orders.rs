@@ -6701,6 +6701,8 @@ mod tests {
                 ts_ns: String::new(),
                 fee_is_rebate: false,
                 lineage: None,
+                integrator_id: None,
+                integrator_fee_amount_e18: "0".into(),
             }],
             transfers: vec![],
             next_page_token: String::new(),

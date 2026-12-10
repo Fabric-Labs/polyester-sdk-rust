@@ -471,6 +471,13 @@ pub struct UserTrade {
     /// Proto3 omits false, so sparse wire encoding only sets this for rebates.
     pub fee_is_rebate: bool,
     pub lineage: Option<OrderLineage>,
+    /// Public account ID of the main account of the integrator the order was
+    /// placed for; `None` when the order names no integrator.
+    pub integrator_id: Option<String>,
+    /// Exact integrator fee magnitude in fixed 18-decimal units of
+    /// `fee_asset`, charged on top of `fee_amount_e18` and never part of it;
+    /// `"0"` when the order names no integrator.
+    pub integrator_fee_amount_e18: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
