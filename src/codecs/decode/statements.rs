@@ -11,8 +11,8 @@ use crate::models::{
 };
 use crate::proto::ledger::read::v1::{
     CancelStatementExportResponse, CreateStatementExportResponse,
-    GetStatementExportDownloadUrlResponse, GetStatementExportResponse,
-    GetStatementHistoryResponse, ListStatementExportsResponse, StatementExport as ProtoStatementExport,
+    GetStatementExportDownloadUrlResponse, GetStatementExportResponse, GetStatementHistoryResponse,
+    ListStatementExportsResponse, StatementExport as ProtoStatementExport,
     StatementExportFailureReason, StatementExportFormat, StatementExportStatus,
     StatementExportType,
 };

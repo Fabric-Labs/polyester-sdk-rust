@@ -25,8 +25,7 @@ use crate::models::{
 use crate::proto::ledger::read::v1::{
     CancelStatementExportRequest, CreateStatementExportRequest,
     GetStatementExportDownloadUrlRequest, GetStatementExportRequest, GetStatementHistoryRequest,
-    ListStatementExportsRequest,
-    StatementExportFormat as ProtoStatementExportFormat,
+    ListStatementExportsRequest, StatementExportFormat as ProtoStatementExportFormat,
     StatementExportType as ProtoStatementExportType,
 };
 use crate::transport::SharedTransport;

@@ -5715,7 +5715,10 @@ mod tests {
             .orders
             .encode_preview_params(&preview_with_ref_price(None))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), None);
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            None
+        );
 
         let one = btc_price(1);
         let sent = client
@@ -5727,7 +5730,10 @@ mod tests {
             .orders
             .encode_preview_params(&preview_with_ref_price(Some(one)))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), Some(1));
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            Some(1)
+        );
     }
 
     /// A batch item with an explicit zero reference price refuses the whole

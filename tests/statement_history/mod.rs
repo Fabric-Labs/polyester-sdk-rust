@@ -53,7 +53,11 @@ async fn statement_history_reads_its_start_signed() {
         ..Default::default()
     };
     let (server, seen) = history_server(Some(start.clone())).await;
-    let history = signed_client(&server).statements.get_history().await.unwrap();
+    let history = signed_client(&server)
+        .statements
+        .get_history()
+        .await
+        .unwrap();
     assert_eq!(history.history_available_from, Some(start));
     assert_eq!(*seen.lock().unwrap(), [true]);
 }
@@ -63,7 +67,11 @@ async fn statement_history_reads_its_start_signed() {
 #[tokio::test]
 async fn statement_history_without_a_start_reads_none() {
     let (server, seen) = history_server(None).await;
-    let history = signed_client(&server).statements.get_history().await.unwrap();
+    let history = signed_client(&server)
+        .statements
+        .get_history()
+        .await
+        .unwrap();
     assert_eq!(history.history_available_from, None);
     assert_eq!(*seen.lock().unwrap(), [true]);
 }
