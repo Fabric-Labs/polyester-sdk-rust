@@ -1217,6 +1217,17 @@ pub struct ListOpenOrdersOpts {
     /// generation's order ID matches nothing. An ID that is not an order ID,
     /// or zero, is refused before sending.
     pub lineage_id: Option<String>,
+    /// Only the orders on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
+    /// Only the orders of these markets, by name or by ID (not both): at most
+    /// 100, repeats dropped; empty keeps every market. A blank name, a name
+    /// the catalog does not list, a market of 0 and a 101st market are
+    /// refused before sending. A page token is bound to the filters: send the
+    /// same ones with it.
+    pub symbols: Vec<String>,
+    pub symbol_ids: Vec<u32>,
 }
 
 /// Options for [`crate::services::OrdersService::list_history_with`].
@@ -1255,6 +1266,21 @@ pub struct ListOrderHistoryOpts {
     /// [`crate::services::OrdersService::list_open_with`]. An ID that is not
     /// an order ID, or zero, is refused before sending.
     pub lineage_id: Option<String>,
+    /// Only the orders on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
+    /// Only the orders of these markets, by name or by ID (not both, and neither with `symbol` or `symbol_id`): at most
+    /// 100, repeats dropped; empty keeps every market. A blank name, a name
+    /// the catalog does not list, a market of 0 and a 101st market are
+    /// refused before sending. A page token is bound to the filters: send the
+    /// same ones with it.
+    pub symbols: Vec<String>,
+    pub symbol_ids: Vec<u32>,
+    /// Only the orders that ended so: `"filled"`, `"canceled"` or
+    /// `"rejected"`, in any case; `None` keeps every one. Another value is
+    /// refused before sending.
+    pub status: Option<String>,
 }
 
 /// Options for [`crate::services::TradesService::list_with`].
@@ -1291,6 +1317,10 @@ pub struct ListUserTradesOpts {
     /// naming `start_ts_ns`), as is, by the server, a start alone more than 31
     /// days back.
     pub end_ts_ns: Option<u64>,
+    /// Only the fills on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
 }
 
 /// Options for [`crate::services::OrdersService::get_with`].
