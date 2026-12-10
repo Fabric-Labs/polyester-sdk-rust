@@ -7,7 +7,7 @@ pub use super::SBE_SCHEMA_ID;
 pub use super::SBE_SCHEMA_VERSION;
 pub use super::SBE_SEMANTIC_VERSION;
 
-pub const SBE_BLOCK_LENGTH: u16 = 111;
+pub const SBE_BLOCK_LENGTH: u16 = 121;
 pub const SBE_TEMPLATE_ID: u16 = 2;
 
 pub mod encoder {
@@ -338,6 +338,36 @@ pub mod encoder {
             self.get_buf_mut().put_i64_at(offset, value);
         }
 
+        /// primitive field 'integratorId'
+        /// - min value: 1
+        /// - max value: -2
+        /// - null value: 0x0_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 111
+        /// - encodedLength: 8
+        /// - version: 52
+        #[inline]
+        pub fn integrator_id(&mut self, value: u64) {
+            let offset = self.offset + 111;
+            self.get_buf_mut().put_u64_at(offset, value);
+        }
+
+        /// primitive field 'integratorFeeRateTenthBps'
+        /// - min value: 1
+        /// - max value: 65534
+        /// - null value: 0x0_u16
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 119
+        /// - encodedLength: 2
+        /// - version: 52
+        #[inline]
+        pub fn integrator_fee_rate_tenth_bps(&mut self, value: u16) {
+            let offset = self.offset + 119;
+            self.get_buf_mut().put_u16_at(offset, value);
+        }
+
         /// VAR_DATA ENCODER - character encoding: 'US-ASCII'
         #[inline]
         pub fn client_order_id(&mut self, value: &[u8]) {
@@ -625,6 +655,28 @@ pub mod decoder {
             }
 
             self.get_buf().get_i64_at(self.offset + 103)
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u64' }
+        #[inline]
+        pub fn integrator_id(&self) -> Option<u64> {
+            if self.acting_version() < 52 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u64_at(self.offset + 111);
+            if value == 0x0_u64 { None } else { Some(value) }
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u16' }
+        #[inline]
+        pub fn integrator_fee_rate_tenth_bps(&self) -> Option<u16> {
+            if self.acting_version() < 52 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u16_at(self.offset + 119);
+            if value == 0x0_u16 { None } else { Some(value) }
         }
 
         /// VAR_DATA DECODER - character encoding: 'US-ASCII'

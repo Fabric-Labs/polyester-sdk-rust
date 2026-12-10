@@ -3804,12 +3804,16 @@ async fn quote(sender: &TradeSender, order: &PostOnlyOrder) -> polyester::Result
 ```
 
 The codecs are generated from the schema with Real Logic's sbe-tool
-(`sbe/tradews-v<version>.xml`, schema id 7, version 51, pinned by
+(`sbe/tradews-v<version>.xml`, schema id 7, version 52, pinned by
 `sbe/tradews.lock.json`, whose `source` says whether the schema is published;
 `scripts/generate_tradews_sbe.sh --check` regenerates and compares them). The
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes
-do not match its layout ends the connection with `TradeError::Frame`.
+do not match its layout ends the connection with `TradeError::Frame`. Version
+52 is the trade WebSocket of a 0.94.5 backend, which refuses frames of any
+other version. Order entry names no integrator: `CreateOrder` and each
+`BatchCreateOrders` item send `integratorId` and `integratorFeeRateTenthBps`
+as 0, their null.
 
 ## Many sessions per process
 
