@@ -204,6 +204,13 @@ pub enum RejectCode {
     POV_DURATION_INVALID = 0x13d_u16,
     TRIGGER_WRITE_VERSION_MISMATCH = 0x141_u16,
     POV_LIMIT_PRICE_REQUIRED = 0x140_u16,
+    INTEGRATOR_DISABLED = 0x142_u16,
+    INTEGRATOR_FEE_RECIPIENT_IS_PAYER = 0x143_u16,
+    INTEGRATOR_FEE_NOT_APPROVED = 0x144_u16,
+    INTEGRATOR_FEE_TOO_HIGH = 0x145_u16,
+    INTEGRATOR_FEE_TOTAL_TOO_HIGH = 0x146_u16,
+    INTEGRATOR_FEE_INVALID = 0x147_u16,
+    INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 0x148_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -414,6 +421,13 @@ impl From<u16> for RejectCode {
             0x13d_u16 => Self::POV_DURATION_INVALID,
             0x141_u16 => Self::TRIGGER_WRITE_VERSION_MISMATCH,
             0x140_u16 => Self::POV_LIMIT_PRICE_REQUIRED,
+            0x142_u16 => Self::INTEGRATOR_DISABLED,
+            0x143_u16 => Self::INTEGRATOR_FEE_RECIPIENT_IS_PAYER,
+            0x144_u16 => Self::INTEGRATOR_FEE_NOT_APPROVED,
+            0x145_u16 => Self::INTEGRATOR_FEE_TOO_HIGH,
+            0x146_u16 => Self::INTEGRATOR_FEE_TOTAL_TOO_HIGH,
+            0x147_u16 => Self::INTEGRATOR_FEE_INVALID,
+            0x148_u16 => Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
             _ => Self::NullVal,
         }
     }
@@ -625,6 +639,13 @@ impl From<RejectCode> for u16 {
             RejectCode::POV_DURATION_INVALID => 0x13d_u16,
             RejectCode::TRIGGER_WRITE_VERSION_MISMATCH => 0x141_u16,
             RejectCode::POV_LIMIT_PRICE_REQUIRED => 0x140_u16,
+            RejectCode::INTEGRATOR_DISABLED => 0x142_u16,
+            RejectCode::INTEGRATOR_FEE_RECIPIENT_IS_PAYER => 0x143_u16,
+            RejectCode::INTEGRATOR_FEE_NOT_APPROVED => 0x144_u16,
+            RejectCode::INTEGRATOR_FEE_TOO_HIGH => 0x145_u16,
+            RejectCode::INTEGRATOR_FEE_TOTAL_TOO_HIGH => 0x146_u16,
+            RejectCode::INTEGRATOR_FEE_INVALID => 0x147_u16,
+            RejectCode::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => 0x148_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -846,6 +867,15 @@ impl core::str::FromStr for RejectCode {
             "POV_DURATION_INVALID" => Ok(Self::POV_DURATION_INVALID),
             "TRIGGER_WRITE_VERSION_MISMATCH" => Ok(Self::TRIGGER_WRITE_VERSION_MISMATCH),
             "POV_LIMIT_PRICE_REQUIRED" => Ok(Self::POV_LIMIT_PRICE_REQUIRED),
+            "INTEGRATOR_DISABLED" => Ok(Self::INTEGRATOR_DISABLED),
+            "INTEGRATOR_FEE_RECIPIENT_IS_PAYER" => Ok(Self::INTEGRATOR_FEE_RECIPIENT_IS_PAYER),
+            "INTEGRATOR_FEE_NOT_APPROVED" => Ok(Self::INTEGRATOR_FEE_NOT_APPROVED),
+            "INTEGRATOR_FEE_TOO_HIGH" => Ok(Self::INTEGRATOR_FEE_TOO_HIGH),
+            "INTEGRATOR_FEE_TOTAL_TOO_HIGH" => Ok(Self::INTEGRATOR_FEE_TOTAL_TOO_HIGH),
+            "INTEGRATOR_FEE_INVALID" => Ok(Self::INTEGRATOR_FEE_INVALID),
+            "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED" => {
+                Ok(Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED)
+            }
             _ => Ok(Self::NullVal),
         }
     }
@@ -1081,6 +1111,17 @@ impl core::fmt::Display for RejectCode {
             Self::POV_DURATION_INVALID => write!(f, "POV_DURATION_INVALID"),
             Self::TRIGGER_WRITE_VERSION_MISMATCH => write!(f, "TRIGGER_WRITE_VERSION_MISMATCH"),
             Self::POV_LIMIT_PRICE_REQUIRED => write!(f, "POV_LIMIT_PRICE_REQUIRED"),
+            Self::INTEGRATOR_DISABLED => write!(f, "INTEGRATOR_DISABLED"),
+            Self::INTEGRATOR_FEE_RECIPIENT_IS_PAYER => {
+                write!(f, "INTEGRATOR_FEE_RECIPIENT_IS_PAYER")
+            }
+            Self::INTEGRATOR_FEE_NOT_APPROVED => write!(f, "INTEGRATOR_FEE_NOT_APPROVED"),
+            Self::INTEGRATOR_FEE_TOO_HIGH => write!(f, "INTEGRATOR_FEE_TOO_HIGH"),
+            Self::INTEGRATOR_FEE_TOTAL_TOO_HIGH => write!(f, "INTEGRATOR_FEE_TOTAL_TOO_HIGH"),
+            Self::INTEGRATOR_FEE_INVALID => write!(f, "INTEGRATOR_FEE_INVALID"),
+            Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
+                write!(f, "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED")
+            }
             Self::NullVal => write!(f, "NullVal"),
         }
     }
