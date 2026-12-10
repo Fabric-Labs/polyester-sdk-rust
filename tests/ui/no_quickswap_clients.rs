@@ -1,5 +1,5 @@
-// Quick Swap is served by the TypeScript SDK only. This crate exposes neither
-// its generated messages nor its generated Connect clients.
+// Quick Swap is served by the TypeScript SDK only. This crate compiles its
+// generated messages, which notifications carry, but no Quick Swap Connect clients.
 use polyester::connect::swap::quickswap::v1::QuickSwapServiceClient;
 use polyester::proto::swap::quickswap::v1::GetQuickSwapResponse;
 
