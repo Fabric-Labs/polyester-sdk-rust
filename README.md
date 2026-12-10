@@ -30,7 +30,7 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | API keys (list/get/subscribe/local keypair generation) | Yes |
 | Subaccounts (list/get/members/invites/activity/subscribe) | Yes |
 | Address book (list/view/subscribe/create/update) | Yes |
-| Policies (realtime subscribe) | Yes |
+| Policies (list/get/subscribe) | Yes |
 | Guard signer | Yes |
 | VIP tiers + status | Yes |
 | Spot fee rates | Yes |
@@ -4041,6 +4041,36 @@ book.set_on_error(|error| eprintln!("managed order book failed: {error}"));
 if let Some(snapshot) = book.updates().recv().await {
     println!("{} {}", snapshot.book_seq, snapshot.bids.len());
 }
+# Ok(())
+# }
+```
+
+To load the policies at start-up, or again after a gap in a policy stream,
+read them, with an API key or a session: `policies.list_subaccount_policies`
+and `get_subaccount_policy` (`READ_SUBACCOUNT_POLICIES`) take a
+`SubAccountScope` as the other account reads do (without a sub-account, the
+policies the main account owns; with one, a member reads the policy attached
+to that sub-account), and `policies.list_api_policies` and `get_api_policy`
+(`READ_API_POLICIES`) take an optional API key ID (`ak_...`) for delegated
+administration, sent as given. The lists are not paged, and each spot market
+is named from the client's catalog. A get refuses a policy ID that is no
+public ID with `Error::Validation` before sending, and a reply naming another
+policy is an `Error::ResponseContract`. A key without the permission gets
+`Error::Api` with `AUTH_API_KEY_ACCESS_DENIED`.
+
+```rust,no_run
+# async fn _policies(client: polyester::Client) -> polyester::Result<()> {
+use polyester::models::SubAccountScope;
+
+let policies = client
+    .policies
+    .list_subaccount_policies(SubAccountScope::Default)
+    .await?;
+for policy in &policies.policies {
+    println!("{} {} r{}", policy.policy_id, policy.name, policy.revision);
+}
+let api = client.policies.list_api_policies(None).await?;
+println!("{} API-key policies", api.policies.len());
 # Ok(())
 # }
 ```

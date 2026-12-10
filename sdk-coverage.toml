@@ -20,7 +20,7 @@ reason = "Wallet login is intentionally outside the API-key SDK surface."
 
 [[allowlist]]
 service = "auth.v1.PolicyService"
-reason = "Policy writes are session-only, except that an admin API key may attach and update policies (SetApiKeyPolicy with MANAGE_API_KEY_POLICIES, SetSubaccountPolicy and UpdateSubaccountPolicy with MANAGE_SUBACCOUNT_POLICIES); those are not wrapped yet. API keys may read policies (ListApiPolicies/GetApiPolicy with READ_API_POLICIES, ListSubaccountPolicies/GetSubaccountPolicy with READ_SUBACCOUNT_POLICIES), but the unary reads are not wrapped yet; this SDK exposes the policy subscriptions."
+reason = "Policy writes are not wrapped: they take an interactive session, and SetApiKeyPolicy, SetSubaccountPolicy and UpdateSubaccountPolicy also an admin API key with its MANAGE_* permission. The list/get reads (READ_API_POLICIES, READ_SUBACCOUNT_POLICIES) are wrapped, with realtime subscribe."
 
 [[allowlist]]
 service = "auth.v1.ResolveService"
