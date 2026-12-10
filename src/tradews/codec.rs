@@ -203,10 +203,17 @@ pub(crate) fn encode_batch_create(
     pairs: &dyn Pairs,
 ) -> Result<Vec<u8>> {
     batch.check()?;
+    // An order the batch cannot put on the wire as given is refused for the
+    // whole batch, naming it.
     let items = batch
         .orders
         .iter()
-        .map(|order| order.batch_item(pairs))
+        .enumerate()
+        .map(|(index, order)| {
+            order
+                .batch_item(pairs)
+                .map_err(|err| super::at_item(index, err))
+        })
         .collect::<Result<Vec<_>>>()?;
     let ids: usize = items.iter().map(|(_, _, id)| id.len()).sum();
     let mut buf = frame(

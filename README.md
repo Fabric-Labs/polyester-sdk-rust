@@ -3578,6 +3578,12 @@ good-till-cancelled limit orders.
     Orders API.
   - A pair missing from the catalog is refused (`quantity scale for pair 9 is
     unavailable; ...`).
+  - In a batch, the refused item is named before the message, `items[i]: `
+    (from 0), as the Orders API's batch calls name an item:
+    `items[1]: tradews order ID must be nonzero`. The refusal is otherwise
+    the single command's, with the same kind and code. A refusal of the batch
+    itself (its size, its `correlation_id`, a batch replace's pair) names no
+    item.
 
   A batch create order's own mistake the server answers for that order alone
   is sent, as the Orders API's batch create sends it: a `symbol_id` of 0 (with
@@ -3937,6 +3943,11 @@ Again Later) waits at least 1 s. If the server does not confirm a subscribe with
 new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one reports it
 as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
 one server subscription.
+
+The reconnect pacing outlives the subscriptions: after every consumer has left,
+the next `orders.subscribe` still waits out the rest of the delay before it
+connects, and the backoff goes on from its step unless the connection was up for
+10 s.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
