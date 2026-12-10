@@ -2147,8 +2147,9 @@ pub const QUICK_SWAP_BROKER_SERVICE_REQUEST_VAULT_ALLOWLIST_CHANGE_SPEC: ::conne
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait QuickSwapBrokerService: Send + Sync + 'static {
-    /// List recorded broker provisioning, membership, invitation, ownership and
-    /// vault allowlist activity. Requires an Owner, Admin or Finance session.
+    /// List broker provisioning, membership, invitation and ownership events, along
+    /// with changes to vault allowlists, auto-withdraw rules and default deposit
+    /// destinations. Requires an Owner, Admin or Finance session.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2835,7 +2836,8 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListUpcomingPayouts previews the next payout run of each vault.
+    /// ListUpcomingPayouts previews the next payout run of each payout rule of
+    /// each vault.
     /// The preview uses the vault's balances now: when the run starts, whether
     /// it would pay, and per asset what it would pay, what would stay and why,
     /// the expected network fee and, on a rule with a payout asset, the quote
@@ -2868,11 +2870,13 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListVaultPayoutRules reads the payout rule of each of the broker's vaults.
-    /// Each vault also lists the assets it holds or was credited in that its
-    /// rule pays no destination for, and the payout asset its rule converts
-    /// them into, if any. Every broker role and the broker's API keys can read,
-    /// without step-up; only Owner and Finance members change rules.
+    /// ListVaultPayoutRules reads the payout rules of each of the broker's
+    /// vaults.
+    /// Each vault lists the latest version of each of its rules that is not
+    /// deleted, with its rule_id, and the assets it holds or was credited in
+    /// that no rule pays a destination for. Every broker role and the broker's
+    /// API keys can read, without step-up; only Owner and Finance members
+    /// change rules.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or VAULT_NOT_FOUND.
     /// - INVALID_ARGUMENT: a page_token from another broker or vault filter, or
@@ -2942,7 +2946,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// read, without step-up.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or VAULT_NOT_FOUND.
-    /// - UNAVAILABLE: the allowlist or the vault's payout rule cannot be read;
+    /// - UNAVAILABLE: the allowlist or the vault's payout rules cannot be read;
     /// no partial list is returned.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).

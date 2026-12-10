@@ -847,6 +847,10 @@ pub enum QuickSwapReason {
     /// or refunded. Shown on the payout statuses that follow, chosen as for
     /// INSUFFICIENT_LIQUIDITY.
     ORDER_REJECTED = 30i32,
+    /// The actual destination output was below the route's configured
+    /// withdrawal minimum at the end of execution. Its withdrawal is NOT_SENT.
+    /// Payable refunds and returns continue independently.
+    DESTINATION_BELOW_MINIMUM = 31i32,
 }
 impl QuickSwapReason {
     ///Idiomatic alias for [`Self::REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -918,6 +922,9 @@ impl QuickSwapReason {
     ///Idiomatic alias for [`Self::ORDER_REJECTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const OrderRejected: Self = Self::ORDER_REJECTED;
+    ///Idiomatic alias for [`Self::DESTINATION_BELOW_MINIMUM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DestinationBelowMinimum: Self = Self::DESTINATION_BELOW_MINIMUM;
 }
 impl ::core::default::Default for QuickSwapReason {
     fn default() -> Self {
@@ -1038,6 +1045,7 @@ impl ::buffa::Enumeration for QuickSwapReason {
             28i32 => ::core::option::Option::Some(Self::SOURCE_WALLET_SCREENING_FAILED),
             29i32 => ::core::option::Option::Some(Self::INSUFFICIENT_LIQUIDITY),
             30i32 => ::core::option::Option::Some(Self::ORDER_REJECTED),
+            31i32 => ::core::option::Option::Some(Self::DESTINATION_BELOW_MINIMUM),
             _ => ::core::option::Option::None,
         }
     }
@@ -1069,6 +1077,7 @@ impl ::buffa::Enumeration for QuickSwapReason {
             Self::SOURCE_WALLET_SCREENING_FAILED => "SOURCE_WALLET_SCREENING_FAILED",
             Self::INSUFFICIENT_LIQUIDITY => "INSUFFICIENT_LIQUIDITY",
             Self::ORDER_REJECTED => "ORDER_REJECTED",
+            Self::DESTINATION_BELOW_MINIMUM => "DESTINATION_BELOW_MINIMUM",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1132,6 +1141,9 @@ impl ::buffa::Enumeration for QuickSwapReason {
                 ::core::option::Option::Some(Self::INSUFFICIENT_LIQUIDITY)
             }
             "ORDER_REJECTED" => ::core::option::Option::Some(Self::ORDER_REJECTED),
+            "DESTINATION_BELOW_MINIMUM" => {
+                ::core::option::Option::Some(Self::DESTINATION_BELOW_MINIMUM)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1160,6 +1172,7 @@ impl ::buffa::Enumeration for QuickSwapReason {
             Self::SOURCE_WALLET_SCREENING_FAILED,
             Self::INSUFFICIENT_LIQUIDITY,
             Self::ORDER_REJECTED,
+            Self::DESTINATION_BELOW_MINIMUM,
         ]
     }
 }
@@ -1534,7 +1547,8 @@ pub enum WithdrawalState {
     FAILED = 4i32,
     /// Final: no transaction was or will be made for this withdrawal, because
     /// its amount was below the withdrawal minimum of its asset and network
-    /// (REFUND_BELOW_MINIMUM); unsent_amount is that amount.
+    /// (DESTINATION_BELOW_MINIMUM or REFUND_BELOW_MINIMUM); unsent_amount is
+    /// that amount in whole token units.
     NOT_SENT = 5i32,
 }
 impl WithdrawalState {
@@ -1764,15 +1778,13 @@ pub enum QuickSwapStatus {
     /// it is REASON_UNSPECIFIED. The broker contacts Polyester broker support
     /// with the swap_id.
     HELD = 12i32,
-    /// Terminal: every withdrawal is final (FINALIZED or NOT_SENT) and at least
-    /// one is a DESTINATION withdrawal. A DESTINATION withdrawal is never
-    /// NOT_SENT.
+    /// Terminal: every withdrawal is final and the destination was paid.
     COMPLETED = 13i32,
-    /// Terminal: every withdrawal is final, none is DESTINATION, and at least one
-    /// is REFUND (FINALIZED or NOT_SENT).
+    /// Terminal: every withdrawal is final and the intermediate asset was
+    /// refunded, or its refund was below the minimum with no payable role.
     REFUNDED = 14i32,
-    /// Terminal: every withdrawal is final and all are RETURN (FINALIZED or
-    /// NOT_SENT).
+    /// Terminal: every withdrawal is final and the source funds were returned,
+    /// or their return was below the minimum with no payable role or refund.
     RETURNED = 15i32,
     /// Terminal: the funding window ended without an eligible deposit
     /// (FUNDING_WINDOW_ENDED), or the QuickSwap never got a deposit address
@@ -1784,11 +1796,11 @@ pub enum QuickSwapStatus {
     /// becomes HELD, with that deposit ON_HOLD, the one change of a terminal
     /// status.
     EXPIRED = 16i32,
-    /// Terminal: the deposit was blocked by its risk screen
-    /// (SOURCE_SCREENING_BLOCKED), and Zipper's compliance team transferred the
-    /// funds out on the deposit's network to an address of its choosing, not
-    /// necessarily the user's. Nothing was returned to return_address or
-    /// refunded. Its one withdrawal is that COMPLIANCE_TRANSFER, FINALIZED.
+    /// Terminal: with DESTINATION_BELOW_MINIMUM, destination output was below
+    /// the configured withdrawal minimum and no withdrawal was sent. With
+    /// SOURCE_SCREENING_BLOCKED, Zipper's compliance team transferred the blocked
+    /// deposit to an address of its choosing on the deposit's network. Its one
+    /// withdrawal is that COMPLIANCE_TRANSFER, FINALIZED.
     CLOSED = 17i32,
 }
 impl QuickSwapStatus {
@@ -8942,7 +8954,9 @@ pub struct QuickSwap {
     /// destination output); REASON_UNSPECIFIED otherwise. When a payout
     /// completes but a refund or return was NOT_SENT, the status follows the
     /// paid withdrawals (for example COMPLETED) and the reason is
-    /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+    /// REFUND_BELOW_MINIMUM. A destination below its configured minimum takes
+    /// precedence over an unpaid refund or return (DESTINATION_BELOW_MINIMUM).
+    /// A FAILED withdrawal of the consuming deposit's
     /// funds takes precedence: the status is HELD and the reason
     /// WITHDRAWAL_FAILED (see WithdrawalState).
     ///
@@ -9156,7 +9170,8 @@ pub struct QuickSwap {
     /// When the QuickSwap ended; unset while not terminal. It is when the last
     /// decision that made status terminal was taken, never when that decision
     /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
-    /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+    /// REFUNDED, RETURNED, or CLOSED with DESTINATION_BELOW_MINIMUM) it is
+    /// the latest of: when its execution finished
     /// (execution.finished_at, when execution is present), when each of those
     /// withdrawals became final (finalized_at), and when a queued withdrawal
     /// was decided without being sent: left unsent (NOT_SENT), or removed from
@@ -29170,9 +29185,9 @@ pub struct Payout {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub steps: ::buffa::alloc::vec::Vec<PayoutStep>,
-    /// On a rule with a payout asset, each other asset the run converts into
-    /// it before its one payout step, in source_asset_id order; empty for an
-    /// in-kind run and while the run is planning.
+    /// On a rule with a conversion, each source asset the run converts into
+    /// its payout asset before its one payout step, in source_asset_id order;
+    /// empty for an in-kind run and while the run is planning.
     ///
     /// Field 12: `conversions`
     #[serde(
@@ -29181,6 +29196,18 @@ pub struct Payout {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub conversions: ::buffa::alloc::vec::Vec<PayoutConversion>,
+    /// Public ID of the payout rule the run executed, as
+    /// chain.withdraw.v1.AutoWithdrawRule.rule_id. A deleted rule's ID keeps
+    /// naming its runs.
+    ///
+    /// Field 13: `rule_id`
+    #[serde(
+        rename = "ruleId",
+        alias = "rule_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub rule_id: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -29200,6 +29227,7 @@ impl ::core::fmt::Debug for Payout {
             .field("min_usd_value", &self.min_usd_value)
             .field("steps", &self.steps)
             .field("conversions", &self.conversions)
+            .field("rule_id", &self.rule_id)
             .finish()
     }
 }
@@ -29300,6 +29328,9 @@ impl ::buffa::Message for Payout {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.rule_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -29357,6 +29388,9 @@ impl ::buffa::Message for Payout {
         for v in &self.conversions {
             ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
+        }
+        if self.rule_id != 0u64 {
+            ::buffa::types::put_fixed64_field(13u32, self.rule_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -29479,6 +29513,13 @@ impl ::buffa::Message for Payout {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.conversions.push(elem);
             }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.rule_id = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -29499,6 +29540,7 @@ impl ::buffa::Message for Payout {
         self.min_usd_value = ::buffa::MessageField::none();
         self.steps.clear();
         self.conversions.clear();
+        self.rule_id = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -30879,8 +30921,7 @@ pub struct UpcomingPayoutAsset {
     )]
     pub payable: ::buffa::MessageField<TokenAmount>,
     /// What of the asset would stay in the vault, in the asset's own units:
-    /// available minus payable. Zero on an asset that converts (hold_reason
-    /// converts): its whole balance leaves the vault through the conversion.
+    /// available less the sized sale for a conversion source, or less payable for a payout.
     ///
     /// Field 6: `held_back`
     #[serde(
@@ -30974,7 +31015,7 @@ pub struct UpcomingPayoutAsset {
     )]
     pub payable_from: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Set on an asset the rule converts into its payout asset: what converting
-    /// its whole available balance is quoted to deliver now. Such an asset pays
+    /// its sized sale is quoted to deliver now. Such an asset pays
     /// nothing in kind (payable zero); its hold_reason is converts, or why it
     /// would stay in the vault.
     ///
@@ -31452,7 +31493,7 @@ pub struct UpcomingPayoutConversion {
     )]
     pub price_impact_bps: u32,
     /// How the run would execute the conversion: market, or TWAP over the
-    /// rule's conversion duration (VaultPayoutRule.conversion_twap_duration_ms)
+    /// rule's conversion duration (PayoutRuleConversion.twap_duration_ms)
     /// when its USD value exceeds 10,000 or its price impact exceeds 0.5%. A
     /// TWAP whose slices would fall below the route's minimum runs in fewer,
     /// longer slices, never fewer than two; otherwise the asset is skipped with
@@ -31467,8 +31508,8 @@ pub struct UpcomingPayoutConversion {
     /// Why the asset would not be converted now: route_unsupported (no route
     /// converts it into the payout asset), below_minimum, above_maximum,
     /// conversion_unavailable (the route's depth cannot meet the conversion's
-    /// slippage protection now) or price_unavailable (no current price values
-    /// it); empty when it would. Its balance stays in the vault.
+    /// slippage protection now), price_unavailable (no current price values
+    /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
     ///
     /// Field 6: `skip_reason`
     #[serde(
@@ -31478,6 +31519,15 @@ pub struct UpcomingPayoutConversion {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub skip_reason: ::buffa::alloc::string::String,
+    /// Source amount the run would sell, in base units of 18 decimals. Zero when skipped.
+    ///
+    /// Field 7: `sell_amount`
+    #[serde(
+        rename = "sellAmount",
+        alias = "sell_amount",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub sell_amount: ::buffa::MessageField<TokenAmount>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -31491,6 +31541,7 @@ impl ::core::fmt::Debug for UpcomingPayoutConversion {
             .field("price_impact_bps", &self.price_impact_bps)
             .field("execution", &self.execution)
             .field("skip_reason", &self.skip_reason)
+            .field("sell_amount", &self.sell_amount)
             .finish()
     }
 }
@@ -31556,6 +31607,14 @@ impl ::buffa::Message for UpcomingPayoutConversion {
         if !self.skip_reason.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.skip_reason) as u32;
         }
+        if self.sell_amount.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.sell_amount.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -31586,6 +31645,10 @@ impl ::buffa::Message for UpcomingPayoutConversion {
         }
         if !self.skip_reason.is_empty() {
             ::buffa::types::put_string_field(6u32, &self.skip_reason, buf);
+        }
+        if self.sell_amount.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.sell_amount.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -31654,6 +31717,17 @@ impl ::buffa::Message for UpcomingPayoutConversion {
                 )?;
                 ::buffa::types::merge_string(&mut self.skip_reason, buf)?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.sell_amount.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -31668,6 +31742,7 @@ impl ::buffa::Message for UpcomingPayoutConversion {
         self.price_impact_bps = 0u32;
         self.execution = ::buffa::MessageField::none();
         self.skip_reason.clear();
+        self.sell_amount = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -31700,23 +31775,23 @@ pub const __UPCOMING_PAYOUT_CONVERSION_JSON_ANY: ::buffa::type_registry::JsonAny
     from_json: ::buffa::type_registry::any_from_json::<UpcomingPayoutConversion>,
     is_wkt: false,
 };
-/// UpcomingPayout previews one vault's next payout run from its balances now.
-/// It plans exactly as the run does; balances, prices and fees can change
-/// before the run starts.
+/// UpcomingPayout previews the next payout run of one of a vault's payout
+/// rules from the vault's balances now. It plans exactly as the run does;
+/// balances, prices and fees can change before the run starts.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct UpcomingPayout {
-    /// Public sub-account ID of the vault.
+    /// Public ID of the payout rule.
     ///
-    /// Field 1: `vault_account_id`
+    /// Field 9: `rule_id`
     #[serde(
-        rename = "vaultAccountId",
-        alias = "vault_account_id",
+        rename = "ruleId",
+        alias = "rule_id",
         with = "::buffa::json_helpers::uint64",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
-    pub vault_account_id: u64,
+    pub rule_id: u64,
     /// Whether the next run would pay.
     ///
     /// Field 2: `status`
@@ -31730,7 +31805,7 @@ pub struct UpcomingPayout {
     >,
     /// When the next run starts: its UTC slot, or, while a due slot waits to
     /// start, that slot. For an hourly rule, the next hourly check. Unset when
-    /// the vault has no rule or the rule is paused.
+    /// the rule is paused.
     ///
     /// Field 3: `next_run_at`
     #[serde(
@@ -31739,7 +31814,7 @@ pub struct UpcomingPayout {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub next_run_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// The rule's latest version; zero when the vault has no rule.
+    /// The rule's latest version.
     ///
     /// Field 4: `rule_version`
     #[serde(
@@ -31760,7 +31835,7 @@ pub struct UpcomingPayout {
         super::super::super::chain::withdraw::v1::AutoWithdrawPause,
     >,
     /// The rule's least USD value of one payout, in base units of 18 decimals;
-    /// unset when the vault has no rule or the rule has no USD minimum.
+    /// unset when the rule has no USD minimum.
     ///
     /// Field 6: `min_usd_value`
     #[serde(
@@ -31770,8 +31845,7 @@ pub struct UpcomingPayout {
     )]
     pub min_usd_value: ::buffa::MessageField<TokenAmount>,
     /// One entry per destination of the rule, then per other asset with a
-    /// positive balance, in asset_id order. Empty when the vault has no rule or
-    /// the rule is paused.
+    /// positive balance, in asset_id order. Empty when the rule is paused.
     ///
     /// Field 7: `assets`
     #[serde(
@@ -31796,7 +31870,7 @@ pub struct UpcomingPayout {
 impl ::core::fmt::Debug for UpcomingPayout {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("UpcomingPayout")
-            .field("vault_account_id", &self.vault_account_id)
+            .field("rule_id", &self.rule_id)
             .field("status", &self.status)
             .field("next_run_at", &self.next_run_at)
             .field("rule_version", &self.rule_version)
@@ -31832,9 +31906,6 @@ impl ::buffa::Message for UpcomingPayout {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if self.vault_account_id != 0u64 {
-            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
-        }
         {
             let val = self.status.to_i32();
             if val != 0 {
@@ -31884,6 +31955,9 @@ impl ::buffa::Message for UpcomingPayout {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.rule_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -31894,9 +31968,6 @@ impl ::buffa::Message for UpcomingPayout {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if self.vault_account_id != 0u64 {
-            ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
-        }
         {
             let val = self.status.to_i32();
             if val != 0 {
@@ -31926,6 +31997,9 @@ impl ::buffa::Message for UpcomingPayout {
             ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
             self.computed_at.write_to(__cache, buf);
         }
+        if self.rule_id != 0u64 {
+            ::buffa::types::put_fixed64_field(9u32, self.rule_id, buf);
+        }
         self.__buffa_unknown_fields.write_to(buf);
     }
     fn merge_field(
@@ -31939,13 +32013,6 @@ impl ::buffa::Message for UpcomingPayout {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Fixed64,
-                )?;
-                self.vault_account_id = ::buffa::types::decode_fixed64(buf)?;
-            }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
@@ -32015,6 +32082,13 @@ impl ::buffa::Message for UpcomingPayout {
                     ctx,
                 )?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.rule_id = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -32023,7 +32097,6 @@ impl ::buffa::Message for UpcomingPayout {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.vault_account_id = 0u64;
         self.status = ::buffa::EnumValue::from(0);
         self.next_run_at = ::buffa::MessageField::none();
         self.rule_version = 0u32;
@@ -32031,6 +32104,7 @@ impl ::buffa::Message for UpcomingPayout {
         self.min_usd_value = ::buffa::MessageField::none();
         self.assets.clear();
         self.computed_at = ::buffa::MessageField::none();
+        self.rule_id = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32061,6 +32135,171 @@ pub const __UPCOMING_PAYOUT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::b
     type_url: "type.googleapis.com/swap.quickswap.v1.UpcomingPayout",
     to_json: ::buffa::type_registry::any_to_json::<UpcomingPayout>,
     from_json: ::buffa::type_registry::any_from_json::<UpcomingPayout>,
+    is_wkt: false,
+};
+/// VaultUpcomingPayouts previews the next payout run of each payout rule of
+/// one vault.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct VaultUpcomingPayouts {
+    /// Public sub-account ID of the vault.
+    ///
+    /// Field 1: `vault_account_id`
+    #[serde(
+        rename = "vaultAccountId",
+        alias = "vault_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub vault_account_id: u64,
+    /// One preview per payout rule of the vault that is not deleted, oldest
+    /// rule first; empty when the vault has no rule. Each preview sizes its
+    /// rule from the balances now: when rules have different next runs, an
+    /// earlier run may spend a balance first and leave less for a later one.
+    ///
+    /// Field 2: `upcoming_payouts`
+    #[serde(
+        rename = "upcomingPayouts",
+        alias = "upcoming_payouts",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub upcoming_payouts: ::buffa::alloc::vec::Vec<UpcomingPayout>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for VaultUpcomingPayouts {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("VaultUpcomingPayouts")
+            .field("vault_account_id", &self.vault_account_id)
+            .field("upcoming_payouts", &self.upcoming_payouts)
+            .finish()
+    }
+}
+impl VaultUpcomingPayouts {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultUpcomingPayouts";
+}
+::buffa::impl_default_instance!(VaultUpcomingPayouts);
+impl ::buffa::MessageName for VaultUpcomingPayouts {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "VaultUpcomingPayouts";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.VaultUpcomingPayouts";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultUpcomingPayouts";
+}
+impl ::buffa::Message for VaultUpcomingPayouts {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.vault_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        for v in &self.upcoming_payouts {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.vault_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
+        }
+        for v in &self.upcoming_payouts {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.vault_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.upcoming_payouts.push(elem);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.vault_account_id = 0u64;
+        self.upcoming_payouts.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for VaultUpcomingPayouts {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.VaultUpcomingPayouts";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for VaultUpcomingPayouts {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __VAULT_UPCOMING_PAYOUTS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.VaultUpcomingPayouts",
+    to_json: ::buffa::type_registry::any_to_json::<VaultUpcomingPayouts>,
+    from_json: ::buffa::type_registry::any_from_json::<VaultUpcomingPayouts>,
     is_wkt: false,
 };
 /// ListUpcomingPayoutsRequest previews the next payout run of the broker's
@@ -32275,17 +32514,16 @@ pub const __LIST_UPCOMING_PAYOUTS_REQUEST_JSON_ANY: ::buffa::type_registry::Json
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ListUpcomingPayoutsResponse {
-    /// One preview per vault, at most limit vaults, vaults without a rule
+    /// The previews of each vault, at most limit vaults, vaults without a rule
     /// included.
     ///
-    /// Field 1: `upcoming_payouts`
+    /// Field 3: `vaults`
     #[serde(
-        rename = "upcomingPayouts",
-        alias = "upcoming_payouts",
+        rename = "vaults",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
-    pub upcoming_payouts: ::buffa::alloc::vec::Vec<UpcomingPayout>,
+    pub vaults: ::buffa::alloc::vec::Vec<VaultUpcomingPayouts>,
     /// Opaque exclusive keyset cursor. Empty when no more results exist.
     ///
     /// Field 2: `next_page_token`
@@ -32303,7 +32541,7 @@ pub struct ListUpcomingPayoutsResponse {
 impl ::core::fmt::Debug for ListUpcomingPayoutsResponse {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("ListUpcomingPayoutsResponse")
-            .field("upcoming_payouts", &self.upcoming_payouts)
+            .field("vaults", &self.vaults)
             .field("next_page_token", &self.next_page_token)
             .finish()
     }
@@ -32333,18 +32571,18 @@ impl ::buffa::Message for ListUpcomingPayoutsResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        for v in &self.upcoming_payouts {
+        if !self.next_page_token.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
+        }
+        for v in &self.vaults {
             let __slot = __cache.reserve();
             let inner_size = v.compute_size(__cache);
             __cache.set(__slot, inner_size);
             size
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
-        }
-        if !self.next_page_token.is_empty() {
-            size
-                += 1u32
-                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -32356,12 +32594,12 @@ impl ::buffa::Message for ListUpcomingPayoutsResponse {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        for v in &self.upcoming_payouts {
-            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
-            v.write_to(__cache, buf);
-        }
         if !self.next_page_token.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+        }
+        for v in &self.vaults {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -32376,21 +32614,21 @@ impl ::buffa::Message for ListUpcomingPayoutsResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                let mut elem = ::core::default::Default::default();
-                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
-                self.upcoming_payouts.push(elem);
-            }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::types::merge_string(&mut self.next_page_token, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.vaults.push(elem);
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -32400,8 +32638,8 @@ impl ::buffa::Message for ListUpcomingPayoutsResponse {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.upcoming_payouts.clear();
         self.next_page_token.clear();
+        self.vaults.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32434,7 +32672,7 @@ pub const __LIST_UPCOMING_PAYOUTS_RESPONSE_JSON_ANY: ::buffa::type_registry::Jso
     from_json: ::buffa::type_registry::any_from_json::<ListUpcomingPayoutsResponse>,
     is_wkt: false,
 };
-/// PayoutRuleDestination pays one asset of a vault, in kind, to one address.
+/// PayoutRuleDestination pays one asset of a vault to one address.
 /// Amounts are in base units of 18 decimals.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -32522,6 +32760,17 @@ pub struct PayoutRuleDestination {
     pub estimated_network_fee_sampled_at: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
+    /// A payout sends only what is above this amount when it is calculated;
+    /// unset keeps nothing. The vault's other activity between the calculation
+    /// and the payout can leave less in the vault.
+    ///
+    /// Field 9: `keep_at_least`
+    #[serde(
+        rename = "keepAtLeast",
+        alias = "keep_at_least",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub keep_at_least: ::buffa::MessageField<TokenAmount>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -32540,6 +32789,7 @@ impl ::core::fmt::Debug for PayoutRuleDestination {
                 "estimated_network_fee_sampled_at",
                 &self.estimated_network_fee_sampled_at,
             )
+            .field("keep_at_least", &self.keep_at_least)
             .finish()
     }
 }
@@ -32623,6 +32873,14 @@ impl ::buffa::Message for PayoutRuleDestination {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.keep_at_least.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.keep_at_least.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -32661,6 +32919,10 @@ impl ::buffa::Message for PayoutRuleDestination {
         if self.estimated_network_fee_sampled_at.is_set() {
             ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
             self.estimated_network_fee_sampled_at.write_to(__cache, buf);
+        }
+        if self.keep_at_least.is_set() {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            self.keep_at_least.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -32751,6 +33013,17 @@ impl ::buffa::Message for PayoutRuleDestination {
                     ctx,
                 )?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.keep_at_least.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -32767,6 +33040,7 @@ impl ::buffa::Message for PayoutRuleDestination {
         self.min_floor = ::buffa::MessageField::none();
         self.estimated_network_fee = ::buffa::MessageField::none();
         self.estimated_network_fee_sampled_at = ::buffa::MessageField::none();
+        self.keep_at_least = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32800,7 +33074,8 @@ pub const __PAYOUT_RULE_DESTINATION_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
     is_wkt: false,
 };
 /// AssetWithoutDestination is an asset a vault holds or was ever credited
-/// in, which its rule pays no destination for, so no run pays it out in kind.
+/// in, which no rule of the vault pays a destination for, so no run pays it
+/// out in kind.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -32964,24 +33239,587 @@ pub const __ASSET_WITHOUT_DESTINATION_JSON_ANY: ::buffa::type_registry::JsonAnyE
     from_json: ::buffa::type_registry::any_from_json::<AssetWithoutDestination>,
     is_wkt: false,
 };
-/// VaultPayoutRule is one broker vault's payout rule and the assets it leaves
-/// in the vault.
+/// PayoutRuleSweep pays each destination's balance above what it keeps, up
+/// to its maximum.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
-pub struct VaultPayoutRule {
-    /// Public sub-account ID of the vault.
+pub struct PayoutRuleSweep {
+    /// One destination per paid asset, in asset_id order.
     ///
-    /// Field 1: `vault_account_id`
+    /// Field 1: `destinations`
     #[serde(
-        rename = "vaultAccountId",
-        alias = "vault_account_id",
+        rename = "destinations",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub destinations: ::buffa::alloc::vec::Vec<PayoutRuleDestination>,
+    /// Least USD value one payout of the rule pays, in base units of 18
+    /// decimals; unset when the rule has no USD minimum.
+    ///
+    /// Field 2: `min_usd_value`
+    #[serde(
+        rename = "minUsdValue",
+        alias = "min_usd_value",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub min_usd_value: ::buffa::MessageField<TokenAmount>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PayoutRuleSweep {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PayoutRuleSweep")
+            .field("destinations", &self.destinations)
+            .field("min_usd_value", &self.min_usd_value)
+            .finish()
+    }
+}
+impl PayoutRuleSweep {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleSweep";
+}
+::buffa::impl_default_instance!(PayoutRuleSweep);
+impl ::buffa::MessageName for PayoutRuleSweep {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "PayoutRuleSweep";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleSweep";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleSweep";
+}
+impl ::buffa::Message for PayoutRuleSweep {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.destinations {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.min_usd_value.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.min_usd_value.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.destinations {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.min_usd_value.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.min_usd_value.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.destinations.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.min_usd_value.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.destinations.clear();
+        self.min_usd_value = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PayoutRuleSweep {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.PayoutRuleSweep";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PayoutRuleSweep {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PAYOUT_RULE_SWEEP_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.PayoutRuleSweep",
+    to_json: ::buffa::type_registry::any_to_json::<PayoutRuleSweep>,
+    from_json: ::buffa::type_registry::any_from_json::<PayoutRuleSweep>,
+    is_wkt: false,
+};
+/// PayoutRuleConversionSource describes the sale limits for one vault asset.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PayoutRuleConversionSource {
+    /// Source asset ID.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Balance kept when the run is sized, in base units of 18 decimals.
+    /// Unset keeps nothing.
+    ///
+    /// Field 2: `keep_at_least`
+    #[serde(
+        rename = "keepAtLeast",
+        alias = "keep_at_least",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub keep_at_least: ::buffa::MessageField<TokenAmount>,
+    /// Maximum sale when the run is sized, in base units of 18 decimals.
+    /// Unset means no cap.
+    ///
+    /// Field 3: `max_per_run`
+    #[serde(
+        rename = "maxPerRun",
+        alias = "max_per_run",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub max_per_run: ::buffa::MessageField<TokenAmount>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PayoutRuleConversionSource {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PayoutRuleConversionSource")
+            .field("asset_id", &self.asset_id)
+            .field("keep_at_least", &self.keep_at_least)
+            .field("max_per_run", &self.max_per_run)
+            .finish()
+    }
+}
+impl PayoutRuleConversionSource {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversionSource";
+}
+::buffa::impl_default_instance!(PayoutRuleConversionSource);
+impl ::buffa::MessageName for PayoutRuleConversionSource {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "PayoutRuleConversionSource";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleConversionSource";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversionSource";
+}
+impl ::buffa::Message for PayoutRuleConversionSource {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        if self.keep_at_least.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.keep_at_least.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.max_per_run.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.max_per_run.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        if self.keep_at_least.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.keep_at_least.write_to(__cache, buf);
+        }
+        if self.max_per_run.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.max_per_run.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.keep_at_least.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.max_per_run.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.keep_at_least = ::buffa::MessageField::none();
+        self.max_per_run = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PayoutRuleConversionSource {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.PayoutRuleConversionSource";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PayoutRuleConversionSource {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PAYOUT_RULE_CONVERSION_SOURCE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversionSource",
+    to_json: ::buffa::type_registry::any_to_json::<PayoutRuleConversionSource>,
+    from_json: ::buffa::type_registry::any_from_json::<PayoutRuleConversionSource>,
+    is_wkt: false,
+};
+/// PayoutRuleConversion converts the listed assets into one payout asset,
+/// through Swaps placed from the vault, before a run pays. An asset it does
+/// not list is never converted.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PayoutRuleConversion {
+    /// Asset the listed assets are converted into, and the asset of the rule's
+    /// one destination, as an AssetConfig.ledger_id from
+    /// GET /v1/chain/deposit-withdraw/config.
+    ///
+    /// Field 1: `payout_asset_id`
+    #[serde(
+        rename = "payoutAssetId",
+        alias = "payout_asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub payout_asset_id: u32,
+    /// Assets converted, in asset ID order.
+    ///
+    /// Field 2: `sources`
+    #[serde(
+        rename = "sources",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub sources: ::buffa::alloc::vec::Vec<PayoutRuleConversionSource>,
+    /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
+    /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
+    /// its quoted price impact exceeds 0.5%, otherwise at market.
+    ///
+    /// Field 3: `twap_duration_ms`
+    #[serde(
+        rename = "twapDurationMs",
+        alias = "twap_duration_ms",
         with = "::buffa::json_helpers::uint64",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
-    pub vault_account_id: u64,
-    /// The rule's latest version; zero when the vault has no rule, and every
-    /// other rule field is then unset.
+    pub twap_duration_ms: u64,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PayoutRuleConversion {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PayoutRuleConversion")
+            .field("payout_asset_id", &self.payout_asset_id)
+            .field("sources", &self.sources)
+            .field("twap_duration_ms", &self.twap_duration_ms)
+            .finish()
+    }
+}
+impl PayoutRuleConversion {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversion";
+}
+::buffa::impl_default_instance!(PayoutRuleConversion);
+impl ::buffa::MessageName for PayoutRuleConversion {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "PayoutRuleConversion";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleConversion";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversion";
+}
+impl ::buffa::Message for PayoutRuleConversion {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.payout_asset_id != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.payout_asset_id) as u32;
+        }
+        for v in &self.sources {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.twap_duration_ms != 0u64 {
+            size
+                += 1u32
+                    + ::buffa::types::uint64_encoded_len(self.twap_duration_ms) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.payout_asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.payout_asset_id, buf);
+        }
+        for v in &self.sources {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.twap_duration_ms != 0u64 {
+            ::buffa::types::put_uint64_field(3u32, self.twap_duration_ms, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.payout_asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.sources.push(elem);
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.twap_duration_ms = ::buffa::types::decode_uint64(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.payout_asset_id = 0u32;
+        self.sources.clear();
+        self.twap_duration_ms = 0u64;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PayoutRuleConversion {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.PayoutRuleConversion";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PayoutRuleConversion {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PAYOUT_RULE_CONVERSION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversion",
+    to_json: ::buffa::type_registry::any_to_json::<PayoutRuleConversion>,
+    from_json: ::buffa::type_registry::any_from_json::<PayoutRuleConversion>,
+    is_wkt: false,
+};
+/// VaultPayoutRule is the latest version of one of a broker vault's payout
+/// rules.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
+#[serde(default)]
+pub struct VaultPayoutRule {
+    /// Public ID of the rule, as chain.withdraw.v1.AutoWithdrawRule.rule_id.
+    ///
+    /// Field 12: `rule_id`
+    #[serde(
+        rename = "ruleId",
+        alias = "rule_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub rule_id: u64,
+    /// The rule's latest version.
     ///
     /// Field 2: `rule_version`
     #[serde(
@@ -32991,6 +33829,15 @@ pub struct VaultPayoutRule {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub rule_version: u32,
+    /// The rule's label; empty when it has none.
+    ///
+    /// Field 13: `name`
+    #[serde(
+        rename = "name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub name: ::buffa::alloc::string::String,
     /// Whether the rule runs: it runs only while enabled and without a pause.
     ///
     /// Field 3: `enabled`
@@ -33010,15 +33857,15 @@ pub struct VaultPayoutRule {
     pub schedule: ::buffa::MessageField<
         super::super::super::chain::withdraw::v1::AutoWithdrawSchedule,
     >,
-    /// One destination per paid asset, in asset_id order.
+    /// Set on a rule that converts assets into one payout asset before it
+    /// pays; unset pays every asset in kind.
     ///
-    /// Field 5: `destinations`
+    /// Field 15: `conversion`
     #[serde(
-        rename = "destinations",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-        deserialize_with = "::buffa::json_helpers::null_as_default"
+        rename = "conversion",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
-    pub destinations: ::buffa::alloc::vec::Vec<PayoutRuleDestination>,
+    pub conversion: ::buffa::MessageField<PayoutRuleConversion>,
     /// Set when the rule paused itself; an Owner or Finance member resumes it.
     ///
     /// Field 6: `pause`
@@ -33029,16 +33876,6 @@ pub struct VaultPayoutRule {
     pub pause: ::buffa::MessageField<
         super::super::super::chain::withdraw::v1::AutoWithdrawPause,
     >,
-    /// Least USD value one payout of the rule pays, in base units of 18
-    /// decimals; unset when the rule has no USD minimum.
-    ///
-    /// Field 7: `min_usd_value`
-    #[serde(
-        rename = "minUsdValue",
-        alias = "min_usd_value",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
-    )]
-    pub min_usd_value: ::buffa::MessageField<TokenAmount>,
     /// When the rule's latest version was set.
     ///
     /// Field 8: `updated_at`
@@ -33048,46 +33885,8 @@ pub struct VaultPayoutRule {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub updated_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Every asset the vault holds or was ever credited in that the rule pays
-    /// no destination for, in asset_id order; every such asset when the vault
-    /// has no rule. On a rule with a payout asset, each run converts those with
-    /// a balance into the payout asset before it pays (see payout_asset_id).
-    ///
-    /// Field 9: `assets_without_destination`
-    #[serde(
-        rename = "assetsWithoutDestination",
-        alias = "assets_without_destination",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-        deserialize_with = "::buffa::json_helpers::null_as_default"
-    )]
-    pub assets_without_destination: ::buffa::alloc::vec::Vec<AssetWithoutDestination>,
-    /// Asset every other asset with a balance is converted into, through a
-    /// Swap placed from the vault, before a run pays it, as an
-    /// AssetConfig.ledger_id from GET /v1/chain/deposit-withdraw/config; zero
-    /// when the rule pays every asset in kind. When set, destinations has
-    /// exactly one entry, for this asset.
-    ///
-    /// Field 10: `payout_asset_id`
-    #[serde(
-        rename = "payoutAssetId",
-        alias = "payout_asset_id",
-        with = "::buffa::json_helpers::uint32",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
-    )]
-    pub payout_asset_id: u32,
-    /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
-    /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
-    /// its quoted price impact exceeds 0.5%, otherwise at market. Zero when
-    /// the rule has no payout asset.
-    ///
-    /// Field 11: `conversion_twap_duration_ms`
-    #[serde(
-        rename = "conversionTwapDurationMs",
-        alias = "conversion_twap_duration_ms",
-        with = "::buffa::json_helpers::uint64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
-    )]
-    pub conversion_twap_duration_ms: u64,
+    #[serde(flatten)]
+    pub payout: ::core::option::Option<__buffa::oneof::vault_payout_rule::Payout>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -33095,17 +33894,15 @@ pub struct VaultPayoutRule {
 impl ::core::fmt::Debug for VaultPayoutRule {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("VaultPayoutRule")
-            .field("vault_account_id", &self.vault_account_id)
+            .field("rule_id", &self.rule_id)
             .field("rule_version", &self.rule_version)
+            .field("name", &self.name)
             .field("enabled", &self.enabled)
             .field("schedule", &self.schedule)
-            .field("destinations", &self.destinations)
+            .field("conversion", &self.conversion)
             .field("pause", &self.pause)
-            .field("min_usd_value", &self.min_usd_value)
             .field("updated_at", &self.updated_at)
-            .field("assets_without_destination", &self.assets_without_destination)
-            .field("payout_asset_id", &self.payout_asset_id)
-            .field("conversion_twap_duration_ms", &self.conversion_twap_duration_ms)
+            .field("payout", &self.payout)
             .finish()
     }
 }
@@ -33134,9 +33931,6 @@ impl ::buffa::Message for VaultPayoutRule {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if self.vault_account_id != 0u64 {
-            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
-        }
         if self.rule_version != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.rule_version) as u32;
         }
@@ -33151,25 +33945,9 @@ impl ::buffa::Message for VaultPayoutRule {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
-        for v in &self.destinations {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                    + inner_size;
-        }
         if self.pause.is_set() {
             let __slot = __cache.reserve();
             let inner_size = self.pause.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                    + inner_size;
-        }
-        if self.min_usd_value.is_set() {
-            let __slot = __cache.reserve();
-            let inner_size = self.min_usd_value.compute_size(__cache);
             __cache.set(__slot, inner_size);
             size
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
@@ -33183,25 +33961,31 @@ impl ::buffa::Message for VaultPayoutRule {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
-        for v in &self.assets_without_destination {
+        if self.rule_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+        }
+        if let ::core::option::Option::Some(ref v) = self.payout {
+            match v {
+                __buffa::oneof::vault_payout_rule::Payout::Sweep(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+            }
+        }
+        if self.conversion.is_set() {
             let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
+            let inner_size = self.conversion.compute_size(__cache);
             __cache.set(__slot, inner_size);
             size
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
-        }
-        if self.payout_asset_id != 0u32 {
-            size
-                += 1u32
-                    + ::buffa::types::uint32_encoded_len(self.payout_asset_id) as u32;
-        }
-        if self.conversion_twap_duration_ms != 0u64 {
-            size
-                += 1u32
-                    + ::buffa::types::uint64_encoded_len(
-                        self.conversion_twap_duration_ms,
-                    ) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -33213,9 +33997,6 @@ impl ::buffa::Message for VaultPayoutRule {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if self.vault_account_id != 0u64 {
-            ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
-        }
         if self.rule_version != 0u32 {
             ::buffa::types::put_uint32_field(2u32, self.rule_version, buf);
         }
@@ -33226,35 +34007,35 @@ impl ::buffa::Message for VaultPayoutRule {
             ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
             self.schedule.write_to(__cache, buf);
         }
-        for v in &self.destinations {
-            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
-            v.write_to(__cache, buf);
-        }
         if self.pause.is_set() {
             ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
             self.pause.write_to(__cache, buf);
-        }
-        if self.min_usd_value.is_set() {
-            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
-            self.min_usd_value.write_to(__cache, buf);
         }
         if self.updated_at.is_set() {
             ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
             self.updated_at.write_to(__cache, buf);
         }
-        for v in &self.assets_without_destination {
-            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
-            v.write_to(__cache, buf);
+        if self.rule_id != 0u64 {
+            ::buffa::types::put_fixed64_field(12u32, self.rule_id, buf);
         }
-        if self.payout_asset_id != 0u32 {
-            ::buffa::types::put_uint32_field(10u32, self.payout_asset_id, buf);
+        if !self.name.is_empty() {
+            ::buffa::types::put_string_field(13u32, &self.name, buf);
         }
-        if self.conversion_twap_duration_ms != 0u64 {
-            ::buffa::types::put_uint64_field(
-                11u32,
-                self.conversion_twap_duration_ms,
-                buf,
-            );
+        if let ::core::option::Option::Some(ref v) = self.payout {
+            match v {
+                __buffa::oneof::vault_payout_rule::Payout::Sweep(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+            }
+        }
+        if self.conversion.is_set() {
+            ::buffa::types::put_len_delimited_header(15u32, __cache.consume_next(), buf);
+            self.conversion.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33269,13 +34050,6 @@ impl ::buffa::Message for VaultPayoutRule {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Fixed64,
-                )?;
-                self.vault_account_id = ::buffa::types::decode_fixed64(buf)?;
-            }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
@@ -33301,15 +34075,6 @@ impl ::buffa::Message for VaultPayoutRule {
                     ctx,
                 )?;
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                let mut elem = ::core::default::Default::default();
-                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
-                self.destinations.push(elem);
-            }
             6u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
@@ -33317,17 +34082,6 @@ impl ::buffa::Message for VaultPayoutRule {
                 )?;
                 ::buffa::Message::merge_length_delimited(
                     self.pause.get_or_insert_default(),
-                    buf,
-                    ctx,
-                )?;
-            }
-            7u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                ::buffa::Message::merge_length_delimited(
-                    self.min_usd_value.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
@@ -33343,28 +34097,50 @@ impl ::buffa::Message for VaultPayoutRule {
                     ctx,
                 )?;
             }
-            9u32 => {
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.rule_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            13u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                let mut elem = ::core::default::Default::default();
-                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
-                self.assets_without_destination.push(elem);
+                ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            10u32 => {
+            14u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
-                    ::buffa::encoding::WireType::Varint,
+                    ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                self.payout_asset_id = ::buffa::types::decode_uint32(buf)?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::vault_payout_rule::Payout::Sweep(ref mut existing),
+                ) = self.payout
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payout = ::core::option::Option::Some(
+                        __buffa::oneof::vault_payout_rule::Payout::Sweep(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
             }
-            11u32 => {
+            15u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
-                    ::buffa::encoding::WireType::Varint,
+                    ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                self.conversion_twap_duration_ms = ::buffa::types::decode_uint64(buf)?;
+                ::buffa::Message::merge_length_delimited(
+                    self.conversion.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -33374,17 +34150,15 @@ impl ::buffa::Message for VaultPayoutRule {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.vault_account_id = 0u64;
         self.rule_version = 0u32;
         self.enabled = false;
         self.schedule = ::buffa::MessageField::none();
-        self.destinations.clear();
         self.pause = ::buffa::MessageField::none();
-        self.min_usd_value = ::buffa::MessageField::none();
         self.updated_at = ::buffa::MessageField::none();
-        self.assets_without_destination.clear();
-        self.payout_asset_id = 0u32;
-        self.conversion_twap_duration_ms = 0u64;
+        self.rule_id = 0u64;
+        self.name.clear();
+        self.payout = ::core::option::Option::None;
+        self.conversion = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -33395,6 +34169,210 @@ impl ::buffa::ExtensionSet for VaultPayoutRule {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for VaultPayoutRule {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = VaultPayoutRule;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct VaultPayoutRule")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<VaultPayoutRule, A::Error> {
+                let mut __f_rule_id: ::core::option::Option<u64> = None;
+                let mut __f_rule_version: ::core::option::Option<u32> = None;
+                let mut __f_name: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_enabled: ::core::option::Option<bool> = None;
+                let mut __f_schedule: ::core::option::Option<
+                    ::buffa::MessageField<
+                        super::super::super::chain::withdraw::v1::AutoWithdrawSchedule,
+                    >,
+                > = None;
+                let mut __f_conversion: ::core::option::Option<
+                    ::buffa::MessageField<PayoutRuleConversion>,
+                > = None;
+                let mut __f_pause: ::core::option::Option<
+                    ::buffa::MessageField<
+                        super::super::super::chain::withdraw::v1::AutoWithdrawPause,
+                    >,
+                > = None;
+                let mut __f_updated_at: ::core::option::Option<
+                    ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+                > = None;
+                let mut __oneof_payout: ::core::option::Option<
+                    __buffa::oneof::vault_payout_rule::Payout,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "ruleId" | "rule_id" => {
+                            __f_rule_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "ruleVersion" | "rule_version" => {
+                            __f_rule_version = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "name" => {
+                            __f_name = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "enabled" => {
+                            __f_enabled = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "schedule" => {
+                            __f_schedule = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<
+                                            super::super::super::chain::withdraw::v1::AutoWithdrawSchedule,
+                                        >,
+                                    >()?,
+                            );
+                        }
+                        "conversion" => {
+                            __f_conversion = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<PayoutRuleConversion>,
+                                    >()?,
+                            );
+                        }
+                        "pause" => {
+                            __f_pause = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<
+                                            super::super::super::chain::withdraw::v1::AutoWithdrawPause,
+                                        >,
+                                    >()?,
+                            );
+                        }
+                        "updatedAt" | "updated_at" => {
+                            __f_updated_at = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<
+                                            ::buffa_types::google::protobuf::Timestamp,
+                                        >,
+                                    >()?,
+                            );
+                        }
+                        "sweep" => {
+                            let v: ::core::option::Option<PayoutRuleSweep> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            PayoutRuleSweep,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payout.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payout'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payout = Some(
+                                    __buffa::oneof::vault_payout_rule::Payout::Sweep(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <VaultPayoutRule as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_rule_id {
+                    __r.rule_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_rule_version {
+                    __r.rule_version = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_name {
+                    __r.name = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_enabled {
+                    __r.enabled = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_schedule {
+                    __r.schedule = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_conversion {
+                    __r.conversion = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_pause {
+                    __r.pause = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_updated_at {
+                    __r.updated_at = v;
+                }
+                __r.payout = __oneof_payout;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for VaultPayoutRule {
@@ -33415,6 +34393,213 @@ pub const __VAULT_PAYOUT_RULE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = :
     type_url: "type.googleapis.com/swap.quickswap.v1.VaultPayoutRule",
     to_json: ::buffa::type_registry::any_to_json::<VaultPayoutRule>,
     from_json: ::buffa::type_registry::any_from_json::<VaultPayoutRule>,
+    is_wkt: false,
+};
+pub mod vault_payout_rule {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::vault_payout_rule::Payout;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::vault_payout_rule::Payout as PayoutView;
+}
+/// VaultPayoutRules is one broker vault's payout rules and the assets they
+/// leave in the vault.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct VaultPayoutRules {
+    /// Public sub-account ID of the vault.
+    ///
+    /// Field 1: `vault_account_id`
+    #[serde(
+        rename = "vaultAccountId",
+        alias = "vault_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub vault_account_id: u64,
+    /// The latest version of each rule of the vault that is not deleted,
+    /// oldest rule first; empty when the vault has no rule. A vault holds at
+    /// most one rule.
+    ///
+    /// Field 2: `rules`
+    #[serde(
+        rename = "rules",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub rules: ::buffa::alloc::vec::Vec<VaultPayoutRule>,
+    /// Every asset the vault holds or was ever credited in that no rule pays a
+    /// destination for, in asset_id order; every such asset when the vault has
+    /// no rule. A rule's conversion converts those of its source assets with a
+    /// balance into its payout asset before it pays.
+    ///
+    /// Field 3: `assets_without_destination`
+    #[serde(
+        rename = "assetsWithoutDestination",
+        alias = "assets_without_destination",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub assets_without_destination: ::buffa::alloc::vec::Vec<AssetWithoutDestination>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for VaultPayoutRules {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("VaultPayoutRules")
+            .field("vault_account_id", &self.vault_account_id)
+            .field("rules", &self.rules)
+            .field("assets_without_destination", &self.assets_without_destination)
+            .finish()
+    }
+}
+impl VaultPayoutRules {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultPayoutRules";
+}
+::buffa::impl_default_instance!(VaultPayoutRules);
+impl ::buffa::MessageName for VaultPayoutRules {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "VaultPayoutRules";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.VaultPayoutRules";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultPayoutRules";
+}
+impl ::buffa::Message for VaultPayoutRules {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.vault_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        for v in &self.rules {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.assets_without_destination {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.vault_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
+        }
+        for v in &self.rules {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.assets_without_destination {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.vault_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.rules.push(elem);
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.assets_without_destination.push(elem);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.vault_account_id = 0u64;
+        self.rules.clear();
+        self.assets_without_destination.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for VaultPayoutRules {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.VaultPayoutRules";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for VaultPayoutRules {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __VAULT_PAYOUT_RULES_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.VaultPayoutRules",
+    to_json: ::buffa::type_registry::any_to_json::<VaultPayoutRules>,
+    from_json: ::buffa::type_registry::any_from_json::<VaultPayoutRules>,
     is_wkt: false,
 };
 /// ListVaultPayoutRulesRequest reads the payout rules of the broker's vaults.
@@ -33631,13 +34816,13 @@ pub struct ListVaultPayoutRulesResponse {
     /// One entry per vault, at most limit vaults, vaults without a rule
     /// included.
     ///
-    /// Field 1: `rules`
+    /// Field 3: `vaults`
     #[serde(
-        rename = "rules",
+        rename = "vaults",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
-    pub rules: ::buffa::alloc::vec::Vec<VaultPayoutRule>,
+    pub vaults: ::buffa::alloc::vec::Vec<VaultPayoutRules>,
     /// Opaque exclusive keyset cursor. Empty when no more results exist.
     ///
     /// Field 2: `next_page_token`
@@ -33655,7 +34840,7 @@ pub struct ListVaultPayoutRulesResponse {
 impl ::core::fmt::Debug for ListVaultPayoutRulesResponse {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("ListVaultPayoutRulesResponse")
-            .field("rules", &self.rules)
+            .field("vaults", &self.vaults)
             .field("next_page_token", &self.next_page_token)
             .finish()
     }
@@ -33685,18 +34870,18 @@ impl ::buffa::Message for ListVaultPayoutRulesResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        for v in &self.rules {
+        if !self.next_page_token.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
+        }
+        for v in &self.vaults {
             let __slot = __cache.reserve();
             let inner_size = v.compute_size(__cache);
             __cache.set(__slot, inner_size);
             size
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
-        }
-        if !self.next_page_token.is_empty() {
-            size
-                += 1u32
-                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -33708,12 +34893,12 @@ impl ::buffa::Message for ListVaultPayoutRulesResponse {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        for v in &self.rules {
-            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
-            v.write_to(__cache, buf);
-        }
         if !self.next_page_token.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+        }
+        for v in &self.vaults {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33728,21 +34913,21 @@ impl ::buffa::Message for ListVaultPayoutRulesResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                let mut elem = ::core::default::Default::default();
-                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
-                self.rules.push(elem);
-            }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::types::merge_string(&mut self.next_page_token, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.vaults.push(elem);
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -33752,8 +34937,8 @@ impl ::buffa::Message for ListVaultPayoutRulesResponse {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.rules.clear();
         self.next_page_token.clear();
+        self.vaults.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -35831,9 +37016,9 @@ pub struct VaultAllowlistEntry {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub cooling_down: bool,
-    /// Whether the latest version of the vault's payout rule pays this
-    /// destination, enabled or paused. A destination a rule pays cannot be
-    /// removed: change the rule first.
+    /// Whether the latest version of one of the vault's payout rules that is
+    /// not deleted pays this destination, enabled or paused. A destination a
+    /// rule pays cannot be removed: change or delete the rule first.
     ///
     /// Field 8: `used_by_payout_rule`
     #[serde(
@@ -59425,7 +60610,9 @@ pub mod __buffa {
             /// destination output); REASON_UNSPECIFIED otherwise. When a payout
             /// completes but a refund or return was NOT_SENT, the status follows the
             /// paid withdrawals (for example COMPLETED) and the reason is
-            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+            /// REFUND_BELOW_MINIMUM. A destination below its configured minimum takes
+            /// precedence over an unpaid refund or return (DESTINATION_BELOW_MINIMUM).
+            /// A FAILED withdrawal of the consuming deposit's
             /// funds takes precedence: the status is HELD and the reason
             /// WITHDRAWAL_FAILED (see WithdrawalState).
             ///
@@ -59553,7 +60740,8 @@ pub mod __buffa {
             /// When the QuickSwap ended; unset while not terminal. It is when the last
             /// decision that made status terminal was taken, never when that decision
             /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
-            /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+            /// REFUNDED, RETURNED, or CLOSED with DESTINATION_BELOW_MINIMUM) it is
+            /// the latest of: when its execution finished
             /// (execution.finished_at, when execution is present), when each of those
             /// withdrawals became final (finalized_at), and when a queued withdrawal
             /// was decided without being sent: left unsent (NOT_SENT), or removed from
@@ -60960,7 +62148,9 @@ pub mod __buffa {
             /// destination output); REASON_UNSPECIFIED otherwise. When a payout
             /// completes but a refund or return was NOT_SENT, the status follows the
             /// paid withdrawals (for example COMPLETED) and the reason is
-            /// REFUND_BELOW_MINIMUM. A FAILED withdrawal of the consuming deposit's
+            /// REFUND_BELOW_MINIMUM. A destination below its configured minimum takes
+            /// precedence over an unpaid refund or return (DESTINATION_BELOW_MINIMUM).
+            /// A FAILED withdrawal of the consuming deposit's
             /// funds takes precedence: the status is HELD and the reason
             /// WITHDRAWAL_FAILED (see WithdrawalState).
             ///
@@ -61166,7 +62356,8 @@ pub mod __buffa {
             /// When the QuickSwap ended; unset while not terminal. It is when the last
             /// decision that made status terminal was taken, never when that decision
             /// was observed. For a QuickSwap that ends on its withdrawals (COMPLETED,
-            /// REFUNDED, RETURNED) it is the latest of: when its execution finished
+            /// REFUNDED, RETURNED, or CLOSED with DESTINATION_BELOW_MINIMUM) it is
+            /// the latest of: when its execution finished
             /// (execution.finished_at, when execution is present), when each of those
             /// withdrawals became final (finalized_at), and when a queued withdrawal
             /// was decided without being sent: left unsent (NOT_SENT), or removed from
@@ -91138,15 +92329,21 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::PayoutStepView<'a>,
             >,
-            /// On a rule with a payout asset, each other asset the run converts into
-            /// it before its one payout step, in source_asset_id order; empty for an
-            /// in-kind run and while the run is planning.
+            /// On a rule with a conversion, each source asset the run converts into
+            /// its payout asset before its one payout step, in source_asset_id order;
+            /// empty for an in-kind run and while the run is planning.
             ///
             /// Field 12: `conversions`
             pub conversions: ::buffa::RepeatedView<
                 'a,
                 super::super::__buffa::view::PayoutConversionView<'a>,
             >,
+            /// Public ID of the payout rule the run executed, as
+            /// chain.withdraw.v1.AutoWithdrawRule.rule_id. A deleted rule's ID keeps
+            /// naming its runs.
+            ///
+            /// Field 13: `rule_id`
+            pub rule_id: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PayoutView<'a> {
@@ -91328,6 +92525,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.rule_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
                     11u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -91429,6 +92633,7 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    rule_id: self.rule_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -91520,6 +92725,9 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.rule_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -91602,6 +92810,9 @@ pub mod __buffa {
                         buf,
                     );
                     v.write_to(__cache, buf);
+                }
+                if self.rule_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(13u32, self.rule_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -91691,6 +92902,13 @@ pub mod __buffa {
                 }
                 if !self.conversions.is_empty() {
                     __map.serialize_entry("conversions", &*self.conversions)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.rule_id) {
+                    __map
+                        .serialize_entry(
+                            "ruleId",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_id),
+                        )?;
                 }
                 __map.end()
             }
@@ -91885,9 +93103,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().steps
             }
-            /// On a rule with a payout asset, each other asset the run converts into
-            /// it before its one payout step, in source_asset_id order; empty for an
-            /// in-kind run and while the run is planning.
+            /// On a rule with a conversion, each source asset the run converts into
+            /// its payout asset before its one payout step, in source_asset_id order;
+            /// empty for an in-kind run and while the run is planning.
             ///
             /// Field 12: `conversions`
             #[must_use]
@@ -91898,6 +93116,15 @@ pub mod __buffa {
                 super::super::__buffa::view::PayoutConversionView<'_>,
             > {
                 &self.0.reborrow().conversions
+            }
+            /// Public ID of the payout rule the run executed, as
+            /// chain.withdraw.v1.AutoWithdrawRule.rule_id. A deleted rule's ID keeps
+            /// naming its runs.
+            ///
+            /// Field 13: `rule_id`
+            #[must_use]
+            pub fn rule_id(&self) -> u64 {
+                self.0.reborrow().rule_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<PayoutView<'static>>>
@@ -94390,8 +95617,7 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// What of the asset would stay in the vault, in the asset's own units:
-            /// available minus payable. Zero on an asset that converts (hold_reason
-            /// converts): its whole balance leaves the vault through the conversion.
+            /// available less the sized sale for a conversion source, or less payable for a payout.
             ///
             /// Field 6: `held_back`
             pub held_back: ::buffa::MessageFieldView<
@@ -94457,7 +95683,7 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Set on an asset the rule converts into its payout asset: what converting
-            /// its whole available balance is quoted to deliver now. Such an asset pays
+            /// its sized sale is quoted to deliver now. Such an asset pays
             /// nothing in kind (payable zero); its hold_reason is converts, or why it
             /// would stay in the vault.
             ///
@@ -95390,8 +96616,7 @@ pub mod __buffa {
                 &self.0.reborrow().payable
             }
             /// What of the asset would stay in the vault, in the asset's own units:
-            /// available minus payable. Zero on an asset that converts (hold_reason
-            /// converts): its whole balance leaves the vault through the conversion.
+            /// available less the sized sale for a conversion source, or less payable for a payout.
             ///
             /// Field 6: `held_back`
             #[must_use]
@@ -95495,7 +96720,7 @@ pub mod __buffa {
                 &self.0.reborrow().payable_from
             }
             /// Set on an asset the rule converts into its payout asset: what converting
-            /// its whole available balance is quoted to deliver now. Such an asset pays
+            /// its sized sale is quoted to deliver now. Such an asset pays
             /// nothing in kind (payable zero); its hold_reason is converts, or why it
             /// would stay in the vault.
             ///
@@ -95572,7 +96797,7 @@ pub mod __buffa {
             /// Field 4: `price_impact_bps`
             pub price_impact_bps: u32,
             /// How the run would execute the conversion: market, or TWAP over the
-            /// rule's conversion duration (VaultPayoutRule.conversion_twap_duration_ms)
+            /// rule's conversion duration (PayoutRuleConversion.twap_duration_ms)
             /// when its USD value exceeds 10,000 or its price impact exceeds 0.5%. A
             /// TWAP whose slices would fall below the route's minimum runs in fewer,
             /// longer slices, never fewer than two; otherwise the asset is skipped with
@@ -95585,11 +96810,17 @@ pub mod __buffa {
             /// Why the asset would not be converted now: route_unsupported (no route
             /// converts it into the payout asset), below_minimum, above_maximum,
             /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now) or price_unavailable (no current price values
-            /// it); empty when it would. Its balance stays in the vault.
+            /// slippage protection now), price_unavailable (no current price values
+            /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
             ///
             /// Field 6: `skip_reason`
             pub skip_reason: &'a str,
+            /// Source amount the run would sell, in base units of 18 decimals. Zero when skipped.
+            ///
+            /// Field 7: `sell_amount`
+            pub sell_amount: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for UpcomingPayoutConversionView<'a> {
@@ -95719,6 +96950,31 @@ pub mod __buffa {
                         )?;
                         view.skip_reason = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.sell_amount.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.sell_amount = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -95775,6 +97031,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     skip_reason: self.skip_reason.to_string(),
+                    sell_amount: match self.sell_amount.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -95831,6 +97095,14 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.skip_reason)
                                 as u32;
                 }
+                if self.sell_amount.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.sell_amount.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -95874,6 +97146,14 @@ pub mod __buffa {
                 }
                 if !self.skip_reason.is_empty() {
                     ::buffa::types::put_string_field(6u32, &self.skip_reason, buf);
+                }
+                if self.sell_amount.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.sell_amount.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -95934,6 +97214,14 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.skip_reason) {
                     __map.serialize_entry("skipReason", self.skip_reason)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .sell_amount
+                        .as_option()
+                    {
+                        __map.serialize_entry("sellAmount", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -96075,7 +97363,7 @@ pub mod __buffa {
                 self.0.reborrow().price_impact_bps
             }
             /// How the run would execute the conversion: market, or TWAP over the
-            /// rule's conversion duration (VaultPayoutRule.conversion_twap_duration_ms)
+            /// rule's conversion duration (PayoutRuleConversion.twap_duration_ms)
             /// when its USD value exceeds 10,000 or its price impact exceeds 0.5%. A
             /// TWAP whose slices would fall below the route's minimum runs in fewer,
             /// longer slices, never fewer than two; otherwise the asset is skipped with
@@ -96093,13 +97381,24 @@ pub mod __buffa {
             /// Why the asset would not be converted now: route_unsupported (no route
             /// converts it into the payout asset), below_minimum, above_maximum,
             /// conversion_unavailable (the route's depth cannot meet the conversion's
-            /// slippage protection now) or price_unavailable (no current price values
-            /// it); empty when it would. Its balance stays in the vault.
+            /// slippage protection now), price_unavailable (no current price values
+            /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
             ///
             /// Field 6: `skip_reason`
             #[must_use]
             pub fn skip_reason(&self) -> &'_ str {
                 self.0.reborrow().skip_reason
+            }
+            /// Source amount the run would sell, in base units of 18 decimals. Zero when skipped.
+            ///
+            /// Field 7: `sell_amount`
+            #[must_use]
+            pub fn sell_amount(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().sell_amount
             }
         }
         impl ::core::convert::From<
@@ -96138,15 +97437,15 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// UpcomingPayout previews one vault's next payout run from its balances now.
-        /// It plans exactly as the run does; balances, prices and fees can change
-        /// before the run starts.
+        /// UpcomingPayout previews the next payout run of one of a vault's payout
+        /// rules from the vault's balances now. It plans exactly as the run does;
+        /// balances, prices and fees can change before the run starts.
         #[derive(Clone, Debug, Default)]
         pub struct UpcomingPayoutView<'a> {
-            /// Public sub-account ID of the vault.
+            /// Public ID of the payout rule.
             ///
-            /// Field 1: `vault_account_id`
-            pub vault_account_id: u64,
+            /// Field 9: `rule_id`
+            pub rule_id: u64,
             /// Whether the next run would pay.
             ///
             /// Field 2: `status`
@@ -96155,13 +97454,13 @@ pub mod __buffa {
             >,
             /// When the next run starts: its UTC slot, or, while a due slot waits to
             /// start, that slot. For an hourly rule, the next hourly check. Unset when
-            /// the vault has no rule or the rule is paused.
+            /// the rule is paused.
             ///
             /// Field 3: `next_run_at`
             pub next_run_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// The rule's latest version; zero when the vault has no rule.
+            /// The rule's latest version.
             ///
             /// Field 4: `rule_version`
             pub rule_version: u32,
@@ -96174,15 +97473,14 @@ pub mod __buffa {
                 >,
             >,
             /// The rule's least USD value of one payout, in base units of 18 decimals;
-            /// unset when the vault has no rule or the rule has no USD minimum.
+            /// unset when the rule has no USD minimum.
             ///
             /// Field 6: `min_usd_value`
             pub min_usd_value: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// One entry per destination of the rule, then per other asset with a
-            /// positive balance, in asset_id order. Empty when the vault has no rule or
-            /// the rule is paused.
+            /// positive balance, in asset_id order. Empty when the rule is paused.
             ///
             /// Field 7: `assets`
             pub assets: ::buffa::RepeatedView<
@@ -96228,14 +97526,12 @@ pub mod __buffa {
                 let view = self;
                 let mut cur = cur;
                 match tag.field_number() {
-                    1u32 => {
+                    9u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::Fixed64,
                         )?;
-                        view.vault_account_id = ::buffa::types::decode_fixed64(
-                            &mut cur,
-                        )?;
+                        view.rule_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -96397,7 +97693,7 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::UpcomingPayout {
-                    vault_account_id: self.vault_account_id,
+                    rule_id: self.rule_id,
                     status: self.status,
                     next_run_at: match self.next_run_at.as_option() {
                         Some(v) => {
@@ -96451,9 +97747,6 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if self.vault_account_id != 0u64 {
-                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
-                }
                 {
                     let val = self.status.to_i32();
                     if val != 0 {
@@ -96506,6 +97799,9 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.rule_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -96517,9 +97813,6 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if self.vault_account_id != 0u64 {
-                    ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
-                }
                 {
                     let val = self.status.to_i32();
                     if val != 0 {
@@ -96569,6 +97862,9 @@ pub mod __buffa {
                     );
                     self.computed_at.write_to(__cache, buf);
                 }
+                if self.rule_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(9u32, self.rule_id, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -96590,11 +97886,11 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.vault_account_id) {
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.rule_id) {
                     __map
                         .serialize_entry(
-                            "vaultAccountId",
-                            &::buffa::json_helpers::ProtoJson(&self.vault_account_id),
+                            "ruleId",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_id),
                         )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.status) {
@@ -96735,12 +98031,12 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Public sub-account ID of the vault.
+            /// Public ID of the payout rule.
             ///
-            /// Field 1: `vault_account_id`
+            /// Field 9: `rule_id`
             #[must_use]
-            pub fn vault_account_id(&self) -> u64 {
-                self.0.reborrow().vault_account_id
+            pub fn rule_id(&self) -> u64 {
+                self.0.reborrow().rule_id
             }
             /// Whether the next run would pay.
             ///
@@ -96755,7 +98051,7 @@ pub mod __buffa {
             }
             /// When the next run starts: its UTC slot, or, while a due slot waits to
             /// start, that slot. For an hourly rule, the next hourly check. Unset when
-            /// the vault has no rule or the rule is paused.
+            /// the rule is paused.
             ///
             /// Field 3: `next_run_at`
             #[must_use]
@@ -96766,7 +98062,7 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().next_run_at
             }
-            /// The rule's latest version; zero when the vault has no rule.
+            /// The rule's latest version.
             ///
             /// Field 4: `rule_version`
             #[must_use]
@@ -96787,7 +98083,7 @@ pub mod __buffa {
                 &self.0.reborrow().pause
             }
             /// The rule's least USD value of one payout, in base units of 18 decimals;
-            /// unset when the vault has no rule or the rule has no USD minimum.
+            /// unset when the rule has no USD minimum.
             ///
             /// Field 6: `min_usd_value`
             #[must_use]
@@ -96799,8 +98095,7 @@ pub mod __buffa {
                 &self.0.reborrow().min_usd_value
             }
             /// One entry per destination of the rule, then per other asset with a
-            /// positive balance, in asset_id order. Empty when the vault has no rule or
-            /// the rule is paused.
+            /// positive balance, in asset_id order. Empty when the rule is paused.
             ///
             /// Field 7: `assets`
             #[must_use]
@@ -96847,6 +98142,346 @@ pub mod __buffa {
             type ViewHandle = UpcomingPayoutOwnedView;
         }
         impl ::serde::Serialize for UpcomingPayoutOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// VaultUpcomingPayouts previews the next payout run of each payout rule of
+        /// one vault.
+        #[derive(Clone, Debug, Default)]
+        pub struct VaultUpcomingPayoutsView<'a> {
+            /// Public sub-account ID of the vault.
+            ///
+            /// Field 1: `vault_account_id`
+            pub vault_account_id: u64,
+            /// One preview per payout rule of the vault that is not deleted, oldest
+            /// rule first; empty when the vault has no rule. Each preview sizes its
+            /// rule from the balances now: when rules have different next runs, an
+            /// earlier run may spend a balance first and leave less for a later one.
+            ///
+            /// Field 2: `upcoming_payouts`
+            pub upcoming_payouts: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::UpcomingPayoutView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for VaultUpcomingPayoutsView<'a> {
+            type Owned = super::super::VaultUpcomingPayouts;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.vault_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.upcoming_payouts
+                            .push(
+                                <super::super::__buffa::view::UpcomingPayoutView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::VaultUpcomingPayouts,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::VaultUpcomingPayouts,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::VaultUpcomingPayouts {
+                    vault_account_id: self.vault_account_id,
+                    upcoming_payouts: self
+                        .upcoming_payouts
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for VaultUpcomingPayoutsView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.vault_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                for v in &self.upcoming_payouts {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.vault_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
+                }
+                for v in &self.upcoming_payouts {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for VaultUpcomingPayoutsView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.vault_account_id) {
+                    __map
+                        .serialize_entry(
+                            "vaultAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.vault_account_id),
+                        )?;
+                }
+                if !self.upcoming_payouts.is_empty() {
+                    __map.serialize_entry("upcomingPayouts", &*self.upcoming_payouts)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for VaultUpcomingPayoutsView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "VaultUpcomingPayouts";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.VaultUpcomingPayouts";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultUpcomingPayouts";
+        }
+        ::buffa::impl_default_view_instance!(VaultUpcomingPayoutsView);
+        ::buffa::impl_view_reborrow!(VaultUpcomingPayoutsView);
+        /** Self-contained, `'static` owned view of a `VaultUpcomingPayouts` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`VaultUpcomingPayoutsView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`VaultUpcomingPayoutsView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct VaultUpcomingPayoutsOwnedView(
+            ::buffa::OwnedView<VaultUpcomingPayoutsView<'static>>,
+        );
+        impl VaultUpcomingPayoutsOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultUpcomingPayoutsOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultUpcomingPayoutsOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::VaultUpcomingPayouts,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultUpcomingPayoutsOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`VaultUpcomingPayoutsView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &VaultUpcomingPayoutsView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::VaultUpcomingPayouts,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public sub-account ID of the vault.
+            ///
+            /// Field 1: `vault_account_id`
+            #[must_use]
+            pub fn vault_account_id(&self) -> u64 {
+                self.0.reborrow().vault_account_id
+            }
+            /// One preview per payout rule of the vault that is not deleted, oldest
+            /// rule first; empty when the vault has no rule. Each preview sizes its
+            /// rule from the balances now: when rules have different next runs, an
+            /// earlier run may spend a balance first and leave less for a later one.
+            ///
+            /// Field 2: `upcoming_payouts`
+            #[must_use]
+            pub fn upcoming_payouts(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::UpcomingPayoutView<'_>,
+            > {
+                &self.0.reborrow().upcoming_payouts
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<VaultUpcomingPayoutsView<'static>>>
+        for VaultUpcomingPayoutsOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<VaultUpcomingPayoutsView<'static>>,
+            ) -> Self {
+                VaultUpcomingPayoutsOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<VaultUpcomingPayoutsOwnedView>
+        for ::buffa::OwnedView<VaultUpcomingPayoutsView<'static>> {
+            fn from(wrapper: VaultUpcomingPayoutsOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<VaultUpcomingPayoutsView<'static>>,
+        > for VaultUpcomingPayoutsOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<VaultUpcomingPayoutsView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::VaultUpcomingPayouts {
+            type View<'a> = VaultUpcomingPayoutsView<'a>;
+            type ViewHandle = VaultUpcomingPayoutsOwnedView;
+        }
+        impl ::serde::Serialize for VaultUpcomingPayoutsOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -97241,13 +98876,13 @@ pub mod __buffa {
         /// fails the entire page; it is never shown as having nothing to pay.
         #[derive(Clone, Debug, Default)]
         pub struct ListUpcomingPayoutsResponseView<'a> {
-            /// One preview per vault, at most limit vaults, vaults without a rule
+            /// The previews of each vault, at most limit vaults, vaults without a rule
             /// included.
             ///
-            /// Field 1: `upcoming_payouts`
-            pub upcoming_payouts: ::buffa::RepeatedView<
+            /// Field 3: `vaults`
+            pub vaults: ::buffa::RepeatedView<
                 'a,
-                super::super::__buffa::view::UpcomingPayoutView<'a>,
+                super::super::__buffa::view::VaultUpcomingPayoutsView<'a>,
             >,
             /// Opaque exclusive keyset cursor. Empty when no more results exist.
             ///
@@ -97293,16 +98928,16 @@ pub mod __buffa {
                         )?;
                         view.next_page_token = ::buffa::types::borrow_str(&mut cur)?;
                     }
-                    1u32 => {
+                    3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
                         let __sub_ctx = ctx.descend()?;
                         let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        view.upcoming_payouts
+                        view.vaults
                             .push(
-                                <super::super::__buffa::view::UpcomingPayoutView as ::buffa::MessageView>::decode_view_ctx(
+                                <super::super::__buffa::view::VaultUpcomingPayoutsView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,
                                     __sub_ctx,
                                 )?,
@@ -97337,8 +98972,8 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ListUpcomingPayoutsResponse {
-                    upcoming_payouts: self
-                        .upcoming_payouts
+                    vaults: self
+                        .vaults
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
@@ -97357,19 +98992,19 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                for v in &self.upcoming_payouts {
+                if !self.next_page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.next_page_token)
+                                as u32;
+                }
+                for v in &self.vaults {
                     let __slot = __cache.reserve();
                     let inner_size = v.compute_size(__cache);
                     __cache.set(__slot, inner_size);
                     size
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
-                }
-                if !self.next_page_token.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(&self.next_page_token)
-                                as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -97382,16 +99017,16 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                for v in &self.upcoming_payouts {
+                if !self.next_page_token.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+                }
+                for v in &self.vaults {
                     ::buffa::types::put_len_delimited_header(
-                        1u32,
+                        3u32,
                         __cache.consume_next(),
                         buf,
                     );
                     v.write_to(__cache, buf);
-                }
-                if !self.next_page_token.is_empty() {
-                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -97414,8 +99049,8 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !self.upcoming_payouts.is_empty() {
-                    __map.serialize_entry("upcomingPayouts", &*self.upcoming_payouts)?;
+                if !self.vaults.is_empty() {
+                    __map.serialize_entry("vaults", &*self.vaults)?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.next_page_token) {
                     __map.serialize_entry("nextPageToken", self.next_page_token)?;
@@ -97520,18 +99155,18 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// One preview per vault, at most limit vaults, vaults without a rule
+            /// The previews of each vault, at most limit vaults, vaults without a rule
             /// included.
             ///
-            /// Field 1: `upcoming_payouts`
+            /// Field 3: `vaults`
             #[must_use]
-            pub fn upcoming_payouts(
+            pub fn vaults(
                 &self,
             ) -> &::buffa::RepeatedView<
                 '_,
-                super::super::__buffa::view::UpcomingPayoutView<'_>,
+                super::super::__buffa::view::VaultUpcomingPayoutsView<'_>,
             > {
-                &self.0.reborrow().upcoming_payouts
+                &self.0.reborrow().vaults
             }
             /// Opaque exclusive keyset cursor. Empty when no more results exist.
             ///
@@ -97577,7 +99212,7 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// PayoutRuleDestination pays one asset of a vault, in kind, to one address.
+        /// PayoutRuleDestination pays one asset of a vault to one address.
         /// Amounts are in base units of 18 decimals.
         #[derive(Clone, Debug, Default)]
         pub struct PayoutRuleDestinationView<'a> {
@@ -97627,6 +99262,14 @@ pub mod __buffa {
             /// Field 8: `estimated_network_fee_sampled_at`
             pub estimated_network_fee_sampled_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// A payout sends only what is above this amount when it is calculated;
+            /// unset keeps nothing. The vault's other activity between the calculation
+            /// and the payout can leave less in the vault.
+            ///
+            /// Field 9: `keep_at_least`
+            pub keep_at_least: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -97809,6 +99452,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.keep_at_least.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.keep_at_least = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -97880,6 +99548,14 @@ pub mod __buffa {
                         Some(v) => {
                             ::buffa::MessageField::<
                                 ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    keep_at_least: match self.keep_at_least.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
@@ -97959,6 +99635,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.keep_at_least.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.keep_at_least.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -98026,6 +99710,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.estimated_network_fee_sampled_at.write_to(__cache, buf);
+                }
+                if self.keep_at_least.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.keep_at_least.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -98109,6 +99801,14 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("estimatedNetworkFeeSampledAt", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .keep_at_least
+                        .as_option()
+                    {
+                        __map.serialize_entry("keepAtLeast", __v)?;
                     }
                 }
                 __map.end()
@@ -98288,6 +99988,19 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().estimated_network_fee_sampled_at
             }
+            /// A payout sends only what is above this amount when it is calculated;
+            /// unset keeps nothing. The vault's other activity between the calculation
+            /// and the payout can leave less in the vault.
+            ///
+            /// Field 9: `keep_at_least`
+            #[must_use]
+            pub fn keep_at_least(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().keep_at_least
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<PayoutRuleDestinationView<'static>>,
@@ -98324,7 +100037,8 @@ pub mod __buffa {
             }
         }
         /// AssetWithoutDestination is an asset a vault holds or was ever credited
-        /// in, which its rule pays no destination for, so no run pays it out in kind.
+        /// in, which no rule of the vault pays a destination for, so no run pays it
+        /// out in kind.
         #[derive(Clone, Debug, Default)]
         pub struct AssetWithoutDestinationView<'a> {
             /// Asset, as an AssetConfig.ledger_id from
@@ -98681,19 +100395,1208 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// VaultPayoutRule is one broker vault's payout rule and the assets it leaves
-        /// in the vault.
+        /// PayoutRuleSweep pays each destination's balance above what it keeps, up
+        /// to its maximum.
+        #[derive(Clone, Debug, Default)]
+        pub struct PayoutRuleSweepView<'a> {
+            /// One destination per paid asset, in asset_id order.
+            ///
+            /// Field 1: `destinations`
+            pub destinations: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::PayoutRuleDestinationView<'a>,
+            >,
+            /// Least USD value one payout of the rule pays, in base units of 18
+            /// decimals; unset when the rule has no USD minimum.
+            ///
+            /// Field 2: `min_usd_value`
+            pub min_usd_value: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PayoutRuleSweepView<'a> {
+            type Owned = super::super::PayoutRuleSweep;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.min_usd_value.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.min_usd_value = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.destinations
+                            .push(
+                                <super::super::__buffa::view::PayoutRuleDestinationView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleSweep,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleSweep,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PayoutRuleSweep {
+                    destinations: self
+                        .destinations
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    min_usd_value: match self.min_usd_value.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PayoutRuleSweepView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.destinations {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.min_usd_value.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.min_usd_value.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.destinations {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.min_usd_value.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.min_usd_value.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PayoutRuleSweepView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.destinations.is_empty() {
+                    __map.serialize_entry("destinations", &*self.destinations)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .min_usd_value
+                        .as_option()
+                    {
+                        __map.serialize_entry("minUsdValue", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PayoutRuleSweepView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "PayoutRuleSweep";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleSweep";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleSweep";
+        }
+        ::buffa::impl_default_view_instance!(PayoutRuleSweepView);
+        ::buffa::impl_view_reborrow!(PayoutRuleSweepView);
+        /** Self-contained, `'static` owned view of a `PayoutRuleSweep` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PayoutRuleSweepView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PayoutRuleSweepView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PayoutRuleSweepOwnedView(
+            ::buffa::OwnedView<PayoutRuleSweepView<'static>>,
+        );
+        impl PayoutRuleSweepOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleSweepOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleSweepOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PayoutRuleSweep,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleSweepOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PayoutRuleSweepView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PayoutRuleSweepView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleSweep,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// One destination per paid asset, in asset_id order.
+            ///
+            /// Field 1: `destinations`
+            #[must_use]
+            pub fn destinations(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::PayoutRuleDestinationView<'_>,
+            > {
+                &self.0.reborrow().destinations
+            }
+            /// Least USD value one payout of the rule pays, in base units of 18
+            /// decimals; unset when the rule has no USD minimum.
+            ///
+            /// Field 2: `min_usd_value`
+            #[must_use]
+            pub fn min_usd_value(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().min_usd_value
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PayoutRuleSweepView<'static>>>
+        for PayoutRuleSweepOwnedView {
+            fn from(inner: ::buffa::OwnedView<PayoutRuleSweepView<'static>>) -> Self {
+                PayoutRuleSweepOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PayoutRuleSweepOwnedView>
+        for ::buffa::OwnedView<PayoutRuleSweepView<'static>> {
+            fn from(wrapper: PayoutRuleSweepOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PayoutRuleSweepView<'static>>>
+        for PayoutRuleSweepOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PayoutRuleSweepView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PayoutRuleSweep {
+            type View<'a> = PayoutRuleSweepView<'a>;
+            type ViewHandle = PayoutRuleSweepOwnedView;
+        }
+        impl ::serde::Serialize for PayoutRuleSweepOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// PayoutRuleConversionSource describes the sale limits for one vault asset.
+        #[derive(Clone, Debug, Default)]
+        pub struct PayoutRuleConversionSourceView<'a> {
+            /// Source asset ID.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Balance kept when the run is sized, in base units of 18 decimals.
+            /// Unset keeps nothing.
+            ///
+            /// Field 2: `keep_at_least`
+            pub keep_at_least: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            /// Maximum sale when the run is sized, in base units of 18 decimals.
+            /// Unset means no cap.
+            ///
+            /// Field 3: `max_per_run`
+            pub max_per_run: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PayoutRuleConversionSourceView<'a> {
+            type Owned = super::super::PayoutRuleConversionSource;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.keep_at_least.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.keep_at_least = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.max_per_run.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.max_per_run = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversionSource,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversionSource,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PayoutRuleConversionSource {
+                    asset_id: self.asset_id,
+                    keep_at_least: match self.keep_at_least.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    max_per_run: match self.max_per_run.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TokenAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PayoutRuleConversionSourceView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                if self.keep_at_least.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.keep_at_least.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.max_per_run.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.max_per_run.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                if self.keep_at_least.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.keep_at_least.write_to(__cache, buf);
+                }
+                if self.max_per_run.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.max_per_run.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PayoutRuleConversionSourceView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .keep_at_least
+                        .as_option()
+                    {
+                        __map.serialize_entry("keepAtLeast", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .max_per_run
+                        .as_option()
+                    {
+                        __map.serialize_entry("maxPerRun", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PayoutRuleConversionSourceView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "PayoutRuleConversionSource";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleConversionSource";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversionSource";
+        }
+        ::buffa::impl_default_view_instance!(PayoutRuleConversionSourceView);
+        ::buffa::impl_view_reborrow!(PayoutRuleConversionSourceView);
+        /** Self-contained, `'static` owned view of a `PayoutRuleConversionSource` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PayoutRuleConversionSourceView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PayoutRuleConversionSourceView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PayoutRuleConversionSourceOwnedView(
+            ::buffa::OwnedView<PayoutRuleConversionSourceView<'static>>,
+        );
+        impl PayoutRuleConversionSourceOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionSourceOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionSourceOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PayoutRuleConversionSource,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionSourceOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`PayoutRuleConversionSourceView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PayoutRuleConversionSourceView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversionSource,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Source asset ID.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Balance kept when the run is sized, in base units of 18 decimals.
+            /// Unset keeps nothing.
+            ///
+            /// Field 2: `keep_at_least`
+            #[must_use]
+            pub fn keep_at_least(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().keep_at_least
+            }
+            /// Maximum sale when the run is sized, in base units of 18 decimals.
+            /// Unset means no cap.
+            ///
+            /// Field 3: `max_per_run`
+            #[must_use]
+            pub fn max_per_run(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TokenAmountView<'_>,
+            > {
+                &self.0.reborrow().max_per_run
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<PayoutRuleConversionSourceView<'static>>,
+        > for PayoutRuleConversionSourceOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<PayoutRuleConversionSourceView<'static>>,
+            ) -> Self {
+                PayoutRuleConversionSourceOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PayoutRuleConversionSourceOwnedView>
+        for ::buffa::OwnedView<PayoutRuleConversionSourceView<'static>> {
+            fn from(wrapper: PayoutRuleConversionSourceOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<PayoutRuleConversionSourceView<'static>>,
+        > for PayoutRuleConversionSourceOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<PayoutRuleConversionSourceView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PayoutRuleConversionSource {
+            type View<'a> = PayoutRuleConversionSourceView<'a>;
+            type ViewHandle = PayoutRuleConversionSourceOwnedView;
+        }
+        impl ::serde::Serialize for PayoutRuleConversionSourceOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// PayoutRuleConversion converts the listed assets into one payout asset,
+        /// through Swaps placed from the vault, before a run pays. An asset it does
+        /// not list is never converted.
+        #[derive(Clone, Debug, Default)]
+        pub struct PayoutRuleConversionView<'a> {
+            /// Asset the listed assets are converted into, and the asset of the rule's
+            /// one destination, as an AssetConfig.ledger_id from
+            /// GET /v1/chain/deposit-withdraw/config.
+            ///
+            /// Field 1: `payout_asset_id`
+            pub payout_asset_id: u32,
+            /// Assets converted, in asset ID order.
+            ///
+            /// Field 2: `sources`
+            pub sources: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::PayoutRuleConversionSourceView<'a>,
+            >,
+            /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
+            /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
+            /// its quoted price impact exceeds 0.5%, otherwise at market.
+            ///
+            /// Field 3: `twap_duration_ms`
+            pub twap_duration_ms: u64,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PayoutRuleConversionView<'a> {
+            type Owned = super::super::PayoutRuleConversion;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.payout_asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.twap_duration_ms = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.sources
+                            .push(
+                                <super::super::__buffa::view::PayoutRuleConversionSourceView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversion,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversion,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PayoutRuleConversion {
+                    payout_asset_id: self.payout_asset_id,
+                    sources: self
+                        .sources
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    twap_duration_ms: self.twap_duration_ms,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PayoutRuleConversionView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.payout_asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.payout_asset_id)
+                                as u32;
+                }
+                for v in &self.sources {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.twap_duration_ms != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.twap_duration_ms)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.payout_asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.payout_asset_id, buf);
+                }
+                for v in &self.sources {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.twap_duration_ms != 0u64 {
+                    ::buffa::types::put_uint64_field(3u32, self.twap_duration_ms, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PayoutRuleConversionView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.payout_asset_id) {
+                    __map
+                        .serialize_entry(
+                            "payoutAssetId",
+                            &::buffa::json_helpers::ProtoJson(&self.payout_asset_id),
+                        )?;
+                }
+                if !self.sources.is_empty() {
+                    __map.serialize_entry("sources", &*self.sources)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.twap_duration_ms) {
+                    __map
+                        .serialize_entry(
+                            "twapDurationMs",
+                            &::buffa::json_helpers::ProtoJson(&self.twap_duration_ms),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PayoutRuleConversionView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "PayoutRuleConversion";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.PayoutRuleConversion";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.PayoutRuleConversion";
+        }
+        ::buffa::impl_default_view_instance!(PayoutRuleConversionView);
+        ::buffa::impl_view_reborrow!(PayoutRuleConversionView);
+        /** Self-contained, `'static` owned view of a `PayoutRuleConversion` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PayoutRuleConversionView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PayoutRuleConversionView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PayoutRuleConversionOwnedView(
+            ::buffa::OwnedView<PayoutRuleConversionView<'static>>,
+        );
+        impl PayoutRuleConversionOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PayoutRuleConversion,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PayoutRuleConversionOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PayoutRuleConversionView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PayoutRuleConversionView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PayoutRuleConversion,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Asset the listed assets are converted into, and the asset of the rule's
+            /// one destination, as an AssetConfig.ledger_id from
+            /// GET /v1/chain/deposit-withdraw/config.
+            ///
+            /// Field 1: `payout_asset_id`
+            #[must_use]
+            pub fn payout_asset_id(&self) -> u32 {
+                self.0.reborrow().payout_asset_id
+            }
+            /// Assets converted, in asset ID order.
+            ///
+            /// Field 2: `sources`
+            #[must_use]
+            pub fn sources(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::PayoutRuleConversionSourceView<'_>,
+            > {
+                &self.0.reborrow().sources
+            }
+            /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
+            /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
+            /// its quoted price impact exceeds 0.5%, otherwise at market.
+            ///
+            /// Field 3: `twap_duration_ms`
+            #[must_use]
+            pub fn twap_duration_ms(&self) -> u64 {
+                self.0.reborrow().twap_duration_ms
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PayoutRuleConversionView<'static>>>
+        for PayoutRuleConversionOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<PayoutRuleConversionView<'static>>,
+            ) -> Self {
+                PayoutRuleConversionOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PayoutRuleConversionOwnedView>
+        for ::buffa::OwnedView<PayoutRuleConversionView<'static>> {
+            fn from(wrapper: PayoutRuleConversionOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<PayoutRuleConversionView<'static>>,
+        > for PayoutRuleConversionOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PayoutRuleConversionView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PayoutRuleConversion {
+            type View<'a> = PayoutRuleConversionView<'a>;
+            type ViewHandle = PayoutRuleConversionOwnedView;
+        }
+        impl ::serde::Serialize for PayoutRuleConversionOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// VaultPayoutRule is the latest version of one of a broker vault's payout
+        /// rules.
         #[derive(Clone, Debug, Default)]
         pub struct VaultPayoutRuleView<'a> {
-            /// Public sub-account ID of the vault.
+            /// Public ID of the rule, as chain.withdraw.v1.AutoWithdrawRule.rule_id.
             ///
-            /// Field 1: `vault_account_id`
-            pub vault_account_id: u64,
-            /// The rule's latest version; zero when the vault has no rule, and every
-            /// other rule field is then unset.
+            /// Field 12: `rule_id`
+            pub rule_id: u64,
+            /// The rule's latest version.
             ///
             /// Field 2: `rule_version`
             pub rule_version: u32,
+            /// The rule's label; empty when it has none.
+            ///
+            /// Field 13: `name`
+            pub name: &'a str,
             /// Whether the rule runs: it runs only while enabled and without a pause.
             ///
             /// Field 3: `enabled`
@@ -98706,12 +101609,12 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// One destination per paid asset, in asset_id order.
+            /// Set on a rule that converts assets into one payout asset before it
+            /// pays; unset pays every asset in kind.
             ///
-            /// Field 5: `destinations`
-            pub destinations: ::buffa::RepeatedView<
-                'a,
-                super::super::__buffa::view::PayoutRuleDestinationView<'a>,
+            /// Field 15: `conversion`
+            pub conversion: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PayoutRuleConversionView<'a>,
             >,
             /// Set when the rule paused itself; an Owner or Finance member resumes it.
             ///
@@ -98721,44 +101624,15 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// Least USD value one payout of the rule pays, in base units of 18
-            /// decimals; unset when the rule has no USD minimum.
-            ///
-            /// Field 7: `min_usd_value`
-            pub min_usd_value: ::buffa::MessageFieldView<
-                super::super::__buffa::view::TokenAmountView<'a>,
-            >,
             /// When the rule's latest version was set.
             ///
             /// Field 8: `updated_at`
             pub updated_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Every asset the vault holds or was ever credited in that the rule pays
-            /// no destination for, in asset_id order; every such asset when the vault
-            /// has no rule. On a rule with a payout asset, each run converts those with
-            /// a balance into the payout asset before it pays (see payout_asset_id).
-            ///
-            /// Field 9: `assets_without_destination`
-            pub assets_without_destination: ::buffa::RepeatedView<
-                'a,
-                super::super::__buffa::view::AssetWithoutDestinationView<'a>,
+            pub payout: ::core::option::Option<
+                super::super::__buffa::view::oneof::vault_payout_rule::Payout<'a>,
             >,
-            /// Asset every other asset with a balance is converted into, through a
-            /// Swap placed from the vault, before a run pays it, as an
-            /// AssetConfig.ledger_id from GET /v1/chain/deposit-withdraw/config; zero
-            /// when the rule pays every asset in kind. When set, destinations has
-            /// exactly one entry, for this asset.
-            ///
-            /// Field 10: `payout_asset_id`
-            pub payout_asset_id: u32,
-            /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
-            /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
-            /// its quoted price impact exceeds 0.5%, otherwise at market. Zero when
-            /// the rule has no payout asset.
-            ///
-            /// Field 11: `conversion_twap_duration_ms`
-            pub conversion_twap_duration_ms: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for VaultPayoutRuleView<'a> {
@@ -98792,14 +101666,12 @@ pub mod __buffa {
                 let view = self;
                 let mut cur = cur;
                 match tag.field_number() {
-                    1u32 => {
+                    12u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::Fixed64,
                         )?;
-                        view.vault_account_id = ::buffa::types::decode_fixed64(
-                            &mut cur,
-                        )?;
+                        view.rule_id = ::buffa::types::decode_fixed64(&mut cur)?;
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -98807,6 +101679,13 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.rule_version = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.name = ::buffa::types::borrow_str(&mut cur)?;
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -98840,6 +101719,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.conversion.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.conversion = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PayoutRuleConversionView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     6u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -98858,31 +101762,6 @@ pub mod __buffa {
                             None => {
                                 view.pause = ::buffa::MessageFieldView::set(
                                     <super::super::super::super::super::chain::withdraw::v1::__buffa::view::AutoWithdrawPauseView as ::buffa::MessageView>::decode_view_ctx(
-                                        sub,
-                                        __sub_ctx,
-                                    )?,
-                                );
-                            }
-                        }
-                    }
-                    7u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        match view.min_usd_value.as_mut() {
-                            Some(existing) => {
-                                ::buffa::MessageView::merge_into_view(
-                                    existing,
-                                    sub,
-                                    __sub_ctx,
-                                )?
-                            }
-                            None => {
-                                view.min_usd_value = ::buffa::MessageFieldView::set(
-                                    <super::super::__buffa::view::TokenAmountView as ::buffa::MessageView>::decode_view_ctx(
                                         sub,
                                         __sub_ctx,
                                     )?,
@@ -98915,51 +101794,36 @@ pub mod __buffa {
                             }
                         }
                     }
-                    10u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.payout_asset_id = ::buffa::types::decode_uint32(&mut cur)?;
-                    }
-                    11u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.conversion_twap_duration_ms = ::buffa::types::decode_uint64(
-                            &mut cur,
-                        )?;
-                    }
-                    5u32 => {
+                    14u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
                         let __sub_ctx = ctx.descend()?;
                         let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        view.destinations
-                            .push(
-                                <super::super::__buffa::view::PayoutRuleDestinationView as ::buffa::MessageView>::decode_view_ctx(
-                                    sub,
-                                    __sub_ctx,
-                                )?,
+                        if let Some(
+                            super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                                ref mut existing,
+                            ),
+                        ) = view.payout
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payout = Some(
+                                super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::PayoutRuleSweepView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
                             );
-                    }
-                    9u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        view.assets_without_destination
-                            .push(
-                                <super::super::__buffa::view::AssetWithoutDestinationView as ::buffa::MessageView>::decode_view_ctx(
-                                    sub,
-                                    __sub_ctx,
-                                )?,
-                            );
+                        }
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -98990,8 +101854,9 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::VaultPayoutRule {
-                    vault_account_id: self.vault_account_id,
+                    rule_id: self.rule_id,
                     rule_version: self.rule_version,
+                    name: self.name.to_string(),
                     enabled: self.enabled,
                     schedule: match self.schedule.as_option() {
                         Some(v) => {
@@ -99001,23 +101866,18 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
-                    destinations: self
-                        .destinations
-                        .iter()
-                        .map(|v| v.to_owned_from_source(__buffa_src))
-                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
-                    pause: match self.pause.as_option() {
+                    conversion: match self.conversion.as_option() {
                         Some(v) => {
                             ::buffa::MessageField::<
-                                super::super::super::super::super::chain::withdraw::v1::AutoWithdrawPause,
+                                super::super::PayoutRuleConversion,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
                     },
-                    min_usd_value: match self.min_usd_value.as_option() {
+                    pause: match self.pause.as_option() {
                         Some(v) => {
                             ::buffa::MessageField::<
-                                super::super::TokenAmount,
+                                super::super::super::super::super::chain::withdraw::v1::AutoWithdrawPause,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
@@ -99030,13 +101890,24 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
-                    assets_without_destination: self
-                        .assets_without_destination
-                        .iter()
-                        .map(|v| v.to_owned_from_source(__buffa_src))
-                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
-                    payout_asset_id: self.payout_asset_id,
-                    conversion_twap_duration_ms: self.conversion_twap_duration_ms,
+                    payout: match self.payout.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::vault_payout_rule::Payout::Sweep(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -99051,9 +101922,6 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if self.vault_account_id != 0u64 {
-                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
-                }
                 if self.rule_version != 0u32 {
                     size
                         += 1u32
@@ -99071,25 +101939,9 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
-                for v in &self.destinations {
-                    let __slot = __cache.reserve();
-                    let inner_size = v.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
-                    size
-                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                            + inner_size;
-                }
                 if self.pause.is_set() {
                     let __slot = __cache.reserve();
                     let inner_size = self.pause.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
-                    size
-                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
-                            + inner_size;
-                }
-                if self.min_usd_value.is_set() {
-                    let __slot = __cache.reserve();
-                    let inner_size = self.min_usd_value.compute_size(__cache);
                     __cache.set(__slot, inner_size);
                     size
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
@@ -99103,26 +101955,33 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
-                for v in &self.assets_without_destination {
+                if self.rule_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.name.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.name) as u32;
+                }
+                if let ::core::option::Option::Some(ref v) = self.payout {
+                    match v {
+                        super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                    }
+                }
+                if self.conversion.is_set() {
                     let __slot = __cache.reserve();
-                    let inner_size = v.compute_size(__cache);
+                    let inner_size = self.conversion.compute_size(__cache);
                     __cache.set(__slot, inner_size);
                     size
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
-                }
-                if self.payout_asset_id != 0u32 {
-                    size
-                        += 1u32
-                            + ::buffa::types::uint32_encoded_len(self.payout_asset_id)
-                                as u32;
-                }
-                if self.conversion_twap_duration_ms != 0u64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::uint64_encoded_len(
-                                self.conversion_twap_duration_ms,
-                            ) as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -99135,9 +101994,6 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if self.vault_account_id != 0u64 {
-                    ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
-                }
                 if self.rule_version != 0u32 {
                     ::buffa::types::put_uint32_field(2u32, self.rule_version, buf);
                 }
@@ -99152,14 +102008,6 @@ pub mod __buffa {
                     );
                     self.schedule.write_to(__cache, buf);
                 }
-                for v in &self.destinations {
-                    ::buffa::types::put_len_delimited_header(
-                        5u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    v.write_to(__cache, buf);
-                }
                 if self.pause.is_set() {
                     ::buffa::types::put_len_delimited_header(
                         6u32,
@@ -99167,14 +102015,6 @@ pub mod __buffa {
                         buf,
                     );
                     self.pause.write_to(__cache, buf);
-                }
-                if self.min_usd_value.is_set() {
-                    ::buffa::types::put_len_delimited_header(
-                        7u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    self.min_usd_value.write_to(__cache, buf);
                 }
                 if self.updated_at.is_set() {
                     ::buffa::types::put_len_delimited_header(
@@ -99184,23 +102024,33 @@ pub mod __buffa {
                     );
                     self.updated_at.write_to(__cache, buf);
                 }
-                for v in &self.assets_without_destination {
+                if self.rule_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(12u32, self.rule_id, buf);
+                }
+                if !self.name.is_empty() {
+                    ::buffa::types::put_string_field(13u32, &self.name, buf);
+                }
+                if let ::core::option::Option::Some(ref v) = self.payout {
+                    match v {
+                        super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                14u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                    }
+                }
+                if self.conversion.is_set() {
                     ::buffa::types::put_len_delimited_header(
-                        9u32,
+                        15u32,
                         __cache.consume_next(),
                         buf,
                     );
-                    v.write_to(__cache, buf);
-                }
-                if self.payout_asset_id != 0u32 {
-                    ::buffa::types::put_uint32_field(10u32, self.payout_asset_id, buf);
-                }
-                if self.conversion_twap_duration_ms != 0u64 {
-                    ::buffa::types::put_uint64_field(
-                        11u32,
-                        self.conversion_twap_duration_ms,
-                        buf,
-                    );
+                    self.conversion.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -99223,11 +102073,11 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.vault_account_id) {
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.rule_id) {
                     __map
                         .serialize_entry(
-                            "vaultAccountId",
-                            &::buffa::json_helpers::ProtoJson(&self.vault_account_id),
+                            "ruleId",
+                            &::buffa::json_helpers::ProtoJson(&self.rule_id),
                         )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_zero_u32(&self.rule_version) {
@@ -99236,6 +102086,9 @@ pub mod __buffa {
                             "ruleVersion",
                             &::buffa::json_helpers::ProtoJson(&self.rule_version),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+                    __map.serialize_entry("name", self.name)?;
                 }
                 if self.enabled {
                     __map.serialize_entry("enabled", &self.enabled)?;
@@ -99246,20 +102099,17 @@ pub mod __buffa {
                         __map.serialize_entry("schedule", __v)?;
                     }
                 }
-                if !self.destinations.is_empty() {
-                    __map.serialize_entry("destinations", &*self.destinations)?;
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .conversion
+                        .as_option()
+                    {
+                        __map.serialize_entry("conversion", __v)?;
+                    }
                 }
                 {
                     if let ::core::option::Option::Some(__v) = self.pause.as_option() {
                         __map.serialize_entry("pause", __v)?;
-                    }
-                }
-                {
-                    if let ::core::option::Option::Some(__v) = self
-                        .min_usd_value
-                        .as_option()
-                    {
-                        __map.serialize_entry("minUsdValue", __v)?;
                     }
                 }
                 {
@@ -99270,30 +102120,14 @@ pub mod __buffa {
                         __map.serialize_entry("updatedAt", __v)?;
                     }
                 }
-                if !self.assets_without_destination.is_empty() {
-                    __map
-                        .serialize_entry(
-                            "assetsWithoutDestination",
-                            &*self.assets_without_destination,
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.payout_asset_id) {
-                    __map
-                        .serialize_entry(
-                            "payoutAssetId",
-                            &::buffa::json_helpers::ProtoJson(&self.payout_asset_id),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_u64(
-                    &self.conversion_twap_duration_ms,
-                ) {
-                    __map
-                        .serialize_entry(
-                            "conversionTwapDurationMs",
-                            &::buffa::json_helpers::ProtoJson(
-                                &self.conversion_twap_duration_ms,
-                            ),
-                        )?;
+                if let ::core::option::Option::Some(ref __ov) = self.payout {
+                    match __ov {
+                        super::super::__buffa::view::oneof::vault_payout_rule::Payout::Sweep(
+                            v,
+                        ) => {
+                            __map.serialize_entry("sweep", v)?;
+                        }
+                    }
                 }
                 __map.end()
             }
@@ -99391,20 +102225,26 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Public sub-account ID of the vault.
+            /// Public ID of the rule, as chain.withdraw.v1.AutoWithdrawRule.rule_id.
             ///
-            /// Field 1: `vault_account_id`
+            /// Field 12: `rule_id`
             #[must_use]
-            pub fn vault_account_id(&self) -> u64 {
-                self.0.reborrow().vault_account_id
+            pub fn rule_id(&self) -> u64 {
+                self.0.reborrow().rule_id
             }
-            /// The rule's latest version; zero when the vault has no rule, and every
-            /// other rule field is then unset.
+            /// The rule's latest version.
             ///
             /// Field 2: `rule_version`
             #[must_use]
             pub fn rule_version(&self) -> u32 {
                 self.0.reborrow().rule_version
+            }
+            /// The rule's label; empty when it has none.
+            ///
+            /// Field 13: `name`
+            #[must_use]
+            pub fn name(&self) -> &'_ str {
+                self.0.reborrow().name
             }
             /// Whether the rule runs: it runs only while enabled and without a pause.
             ///
@@ -99426,17 +102266,17 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().schedule
             }
-            /// One destination per paid asset, in asset_id order.
+            /// Set on a rule that converts assets into one payout asset before it
+            /// pays; unset pays every asset in kind.
             ///
-            /// Field 5: `destinations`
+            /// Field 15: `conversion`
             #[must_use]
-            pub fn destinations(
+            pub fn conversion(
                 &self,
-            ) -> &::buffa::RepeatedView<
-                '_,
-                super::super::__buffa::view::PayoutRuleDestinationView<'_>,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PayoutRuleConversionView<'_>,
             > {
-                &self.0.reborrow().destinations
+                &self.0.reborrow().conversion
             }
             /// Set when the rule paused itself; an Owner or Finance member resumes it.
             ///
@@ -99451,18 +102291,6 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().pause
             }
-            /// Least USD value one payout of the rule pays, in base units of 18
-            /// decimals; unset when the rule has no USD minimum.
-            ///
-            /// Field 7: `min_usd_value`
-            #[must_use]
-            pub fn min_usd_value(
-                &self,
-            ) -> &::buffa::MessageFieldView<
-                super::super::__buffa::view::TokenAmountView<'_>,
-            > {
-                &self.0.reborrow().min_usd_value
-            }
             /// When the rule's latest version was set.
             ///
             /// Field 8: `updated_at`
@@ -99474,41 +102302,14 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().updated_at
             }
-            /// Every asset the vault holds or was ever credited in that the rule pays
-            /// no destination for, in asset_id order; every such asset when the vault
-            /// has no rule. On a rule with a payout asset, each run converts those with
-            /// a balance into the payout asset before it pays (see payout_asset_id).
-            ///
-            /// Field 9: `assets_without_destination`
+            /// Oneof `payout`.
             #[must_use]
-            pub fn assets_without_destination(
+            pub fn payout(
                 &self,
-            ) -> &::buffa::RepeatedView<
-                '_,
-                super::super::__buffa::view::AssetWithoutDestinationView<'_>,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::vault_payout_rule::Payout<'_>,
             > {
-                &self.0.reborrow().assets_without_destination
-            }
-            /// Asset every other asset with a balance is converted into, through a
-            /// Swap placed from the vault, before a run pays it, as an
-            /// AssetConfig.ledger_id from GET /v1/chain/deposit-withdraw/config; zero
-            /// when the rule pays every asset in kind. When set, destinations has
-            /// exactly one entry, for this asset.
-            ///
-            /// Field 10: `payout_asset_id`
-            #[must_use]
-            pub fn payout_asset_id(&self) -> u32 {
-                self.0.reborrow().payout_asset_id
-            }
-            /// Duration of a conversion that runs as TWAP, in milliseconds, 60000 to
-            /// 3600000. A conversion runs as TWAP when its USD value exceeds 10,000 or
-            /// its quoted price impact exceeds 0.5%, otherwise at market. Zero when
-            /// the rule has no payout asset.
-            ///
-            /// Field 11: `conversion_twap_duration_ms`
-            #[must_use]
-            pub fn conversion_twap_duration_ms(&self) -> u64 {
-                self.0.reborrow().conversion_twap_duration_ms
+                self.0.reborrow().payout.as_ref()
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<VaultPayoutRuleView<'static>>>
@@ -99534,6 +102335,409 @@ pub mod __buffa {
             type ViewHandle = VaultPayoutRuleOwnedView;
         }
         impl ::serde::Serialize for VaultPayoutRuleOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// VaultPayoutRules is one broker vault's payout rules and the assets they
+        /// leave in the vault.
+        #[derive(Clone, Debug, Default)]
+        pub struct VaultPayoutRulesView<'a> {
+            /// Public sub-account ID of the vault.
+            ///
+            /// Field 1: `vault_account_id`
+            pub vault_account_id: u64,
+            /// The latest version of each rule of the vault that is not deleted,
+            /// oldest rule first; empty when the vault has no rule. A vault holds at
+            /// most one rule.
+            ///
+            /// Field 2: `rules`
+            pub rules: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::VaultPayoutRuleView<'a>,
+            >,
+            /// Every asset the vault holds or was ever credited in that no rule pays a
+            /// destination for, in asset_id order; every such asset when the vault has
+            /// no rule. A rule's conversion converts those of its source assets with a
+            /// balance into its payout asset before it pays.
+            ///
+            /// Field 3: `assets_without_destination`
+            pub assets_without_destination: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::AssetWithoutDestinationView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for VaultPayoutRulesView<'a> {
+            type Owned = super::super::VaultPayoutRules;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.vault_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.rules
+                            .push(
+                                <super::super::__buffa::view::VaultPayoutRuleView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.assets_without_destination
+                            .push(
+                                <super::super::__buffa::view::AssetWithoutDestinationView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::VaultPayoutRules,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::VaultPayoutRules,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::VaultPayoutRules {
+                    vault_account_id: self.vault_account_id,
+                    rules: self
+                        .rules
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    assets_without_destination: self
+                        .assets_without_destination
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for VaultPayoutRulesView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.vault_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                for v in &self.rules {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.assets_without_destination {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.vault_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.vault_account_id, buf);
+                }
+                for v in &self.rules {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.assets_without_destination {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for VaultPayoutRulesView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.vault_account_id) {
+                    __map
+                        .serialize_entry(
+                            "vaultAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.vault_account_id),
+                        )?;
+                }
+                if !self.rules.is_empty() {
+                    __map.serialize_entry("rules", &*self.rules)?;
+                }
+                if !self.assets_without_destination.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "assetsWithoutDestination",
+                            &*self.assets_without_destination,
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for VaultPayoutRulesView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "VaultPayoutRules";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.VaultPayoutRules";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.VaultPayoutRules";
+        }
+        ::buffa::impl_default_view_instance!(VaultPayoutRulesView);
+        ::buffa::impl_view_reborrow!(VaultPayoutRulesView);
+        /** Self-contained, `'static` owned view of a `VaultPayoutRules` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`VaultPayoutRulesView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`VaultPayoutRulesView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct VaultPayoutRulesOwnedView(
+            ::buffa::OwnedView<VaultPayoutRulesView<'static>>,
+        );
+        impl VaultPayoutRulesOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultPayoutRulesOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultPayoutRulesOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::VaultPayoutRules,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    VaultPayoutRulesOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`VaultPayoutRulesView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &VaultPayoutRulesView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::VaultPayoutRules,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public sub-account ID of the vault.
+            ///
+            /// Field 1: `vault_account_id`
+            #[must_use]
+            pub fn vault_account_id(&self) -> u64 {
+                self.0.reborrow().vault_account_id
+            }
+            /// The latest version of each rule of the vault that is not deleted,
+            /// oldest rule first; empty when the vault has no rule. A vault holds at
+            /// most one rule.
+            ///
+            /// Field 2: `rules`
+            #[must_use]
+            pub fn rules(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::VaultPayoutRuleView<'_>,
+            > {
+                &self.0.reborrow().rules
+            }
+            /// Every asset the vault holds or was ever credited in that no rule pays a
+            /// destination for, in asset_id order; every such asset when the vault has
+            /// no rule. A rule's conversion converts those of its source assets with a
+            /// balance into its payout asset before it pays.
+            ///
+            /// Field 3: `assets_without_destination`
+            #[must_use]
+            pub fn assets_without_destination(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::AssetWithoutDestinationView<'_>,
+            > {
+                &self.0.reborrow().assets_without_destination
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<VaultPayoutRulesView<'static>>>
+        for VaultPayoutRulesOwnedView {
+            fn from(inner: ::buffa::OwnedView<VaultPayoutRulesView<'static>>) -> Self {
+                VaultPayoutRulesOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<VaultPayoutRulesOwnedView>
+        for ::buffa::OwnedView<VaultPayoutRulesView<'static>> {
+            fn from(wrapper: VaultPayoutRulesOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<VaultPayoutRulesView<'static>>>
+        for VaultPayoutRulesOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<VaultPayoutRulesView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::VaultPayoutRules {
+            type View<'a> = VaultPayoutRulesView<'a>;
+            type ViewHandle = VaultPayoutRulesOwnedView;
+        }
+        impl ::serde::Serialize for VaultPayoutRulesOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -99930,10 +103134,10 @@ pub mod __buffa {
             /// One entry per vault, at most limit vaults, vaults without a rule
             /// included.
             ///
-            /// Field 1: `rules`
-            pub rules: ::buffa::RepeatedView<
+            /// Field 3: `vaults`
+            pub vaults: ::buffa::RepeatedView<
                 'a,
-                super::super::__buffa::view::VaultPayoutRuleView<'a>,
+                super::super::__buffa::view::VaultPayoutRulesView<'a>,
             >,
             /// Opaque exclusive keyset cursor. Empty when no more results exist.
             ///
@@ -99979,16 +103183,16 @@ pub mod __buffa {
                         )?;
                         view.next_page_token = ::buffa::types::borrow_str(&mut cur)?;
                     }
-                    1u32 => {
+                    3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
                         let __sub_ctx = ctx.descend()?;
                         let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        view.rules
+                        view.vaults
                             .push(
-                                <super::super::__buffa::view::VaultPayoutRuleView as ::buffa::MessageView>::decode_view_ctx(
+                                <super::super::__buffa::view::VaultPayoutRulesView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,
                                     __sub_ctx,
                                 )?,
@@ -100023,8 +103227,8 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ListVaultPayoutRulesResponse {
-                    rules: self
-                        .rules
+                    vaults: self
+                        .vaults
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
@@ -100043,19 +103247,19 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                for v in &self.rules {
+                if !self.next_page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.next_page_token)
+                                as u32;
+                }
+                for v in &self.vaults {
                     let __slot = __cache.reserve();
                     let inner_size = v.compute_size(__cache);
                     __cache.set(__slot, inner_size);
                     size
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
-                }
-                if !self.next_page_token.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(&self.next_page_token)
-                                as u32;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -100068,16 +103272,16 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                for v in &self.rules {
+                if !self.next_page_token.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+                }
+                for v in &self.vaults {
                     ::buffa::types::put_len_delimited_header(
-                        1u32,
+                        3u32,
                         __cache.consume_next(),
                         buf,
                     );
                     v.write_to(__cache, buf);
-                }
-                if !self.next_page_token.is_empty() {
-                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -100100,8 +103304,8 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !self.rules.is_empty() {
-                    __map.serialize_entry("rules", &*self.rules)?;
+                if !self.vaults.is_empty() {
+                    __map.serialize_entry("vaults", &*self.vaults)?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.next_page_token) {
                     __map.serialize_entry("nextPageToken", self.next_page_token)?;
@@ -100209,15 +103413,15 @@ pub mod __buffa {
             /// One entry per vault, at most limit vaults, vaults without a rule
             /// included.
             ///
-            /// Field 1: `rules`
+            /// Field 3: `vaults`
             #[must_use]
-            pub fn rules(
+            pub fn vaults(
                 &self,
             ) -> &::buffa::RepeatedView<
                 '_,
-                super::super::__buffa::view::VaultPayoutRuleView<'_>,
+                super::super::__buffa::view::VaultPayoutRulesView<'_>,
             > {
-                &self.0.reborrow().rules
+                &self.0.reborrow().vaults
             }
             /// Opaque exclusive keyset cursor. Empty when no more results exist.
             ///
@@ -103606,9 +106810,9 @@ pub mod __buffa {
             ///
             /// Field 7: `cooling_down`
             pub cooling_down: bool,
-            /// Whether the latest version of the vault's payout rule pays this
-            /// destination, enabled or paused. A destination a rule pays cannot be
-            /// removed: change the rule first.
+            /// Whether the latest version of one of the vault's payout rules that is
+            /// not deleted pays this destination, enabled or paused. A destination a
+            /// rule pays cannot be removed: change or delete the rule first.
             ///
             /// Field 8: `used_by_payout_rule`
             pub used_by_payout_rule: bool,
@@ -104142,9 +107346,9 @@ pub mod __buffa {
             pub fn cooling_down(&self) -> bool {
                 self.0.reborrow().cooling_down
             }
-            /// Whether the latest version of the vault's payout rule pays this
-            /// destination, enabled or paused. A destination a rule pays cannot be
-            /// removed: change the rule first.
+            /// Whether the latest version of one of the vault's payout rules that is
+            /// not deleted pays this destination, enabled or paused. A destination a
+            /// rule pays cannot be removed: change or delete the rule first.
             ///
             /// Field 8: `used_by_payout_rule`
             #[must_use]
@@ -126978,6 +130182,20 @@ pub mod __buffa {
                     Others(bool),
                 }
             }
+            pub mod vault_payout_rule {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Payout<'a> {
+                    Sweep(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::PayoutRuleSweepView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                }
+            }
             pub mod vault_ledger_entry {
                 #[allow(unused_imports)]
                 use super::*;
@@ -127278,6 +130496,42 @@ pub mod __buffa {
                 }
             }
         }
+        pub mod vault_payout_rule {
+            #[allow(unused_imports)]
+            use super::*;
+            /// How the rule's payouts are sized.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Payout {
+                Sweep(::buffa::alloc::boxed::Box<super::super::super::PayoutRuleSweep>),
+            }
+            impl ::buffa::Oneof for Payout {}
+            impl From<super::super::super::PayoutRuleSweep> for Payout {
+                fn from(v: super::super::super::PayoutRuleSweep) -> Self {
+                    Self::Sweep(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::PayoutRuleSweep>
+            for ::core::option::Option<Payout> {
+                fn from(v: super::super::super::PayoutRuleSweep) -> Self {
+                    Self::Some(Payout::from(v))
+                }
+            }
+            impl serde::Serialize for Payout {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::Sweep(v) => {
+                            map.serialize_entry("sweep", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
         pub mod vault_ledger_entry {
             #[allow(unused_imports)]
             use super::*;
@@ -127509,11 +130763,16 @@ pub mod __buffa {
         reg.register_json_any(super::__UPCOMING_PAYOUT_ASSET_JSON_ANY);
         reg.register_json_any(super::__UPCOMING_PAYOUT_CONVERSION_JSON_ANY);
         reg.register_json_any(super::__UPCOMING_PAYOUT_JSON_ANY);
+        reg.register_json_any(super::__VAULT_UPCOMING_PAYOUTS_JSON_ANY);
         reg.register_json_any(super::__LIST_UPCOMING_PAYOUTS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_UPCOMING_PAYOUTS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__PAYOUT_RULE_DESTINATION_JSON_ANY);
         reg.register_json_any(super::__ASSET_WITHOUT_DESTINATION_JSON_ANY);
+        reg.register_json_any(super::__PAYOUT_RULE_SWEEP_JSON_ANY);
+        reg.register_json_any(super::__PAYOUT_RULE_CONVERSION_SOURCE_JSON_ANY);
+        reg.register_json_any(super::__PAYOUT_RULE_CONVERSION_JSON_ANY);
         reg.register_json_any(super::__VAULT_PAYOUT_RULE_JSON_ANY);
+        reg.register_json_any(super::__VAULT_PAYOUT_RULES_JSON_ANY);
         reg.register_json_any(super::__LIST_VAULT_PAYOUT_RULES_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_VAULT_PAYOUT_RULES_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__VAULT_LEDGER_FEE_CREDIT_JSON_ANY);
@@ -127952,6 +131211,10 @@ pub use self::__buffa::view::UpcomingPayoutView;
 #[doc(inline)]
 pub use self::__buffa::view::UpcomingPayoutOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::VaultUpcomingPayoutsView;
+#[doc(inline)]
+pub use self::__buffa::view::VaultUpcomingPayoutsOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::ListUpcomingPayoutsRequestView;
 #[doc(inline)]
 pub use self::__buffa::view::ListUpcomingPayoutsRequestOwnedView;
@@ -127968,9 +131231,25 @@ pub use self::__buffa::view::AssetWithoutDestinationView;
 #[doc(inline)]
 pub use self::__buffa::view::AssetWithoutDestinationOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::PayoutRuleSweepView;
+#[doc(inline)]
+pub use self::__buffa::view::PayoutRuleSweepOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PayoutRuleConversionSourceView;
+#[doc(inline)]
+pub use self::__buffa::view::PayoutRuleConversionSourceOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::PayoutRuleConversionView;
+#[doc(inline)]
+pub use self::__buffa::view::PayoutRuleConversionOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::VaultPayoutRuleView;
 #[doc(inline)]
 pub use self::__buffa::view::VaultPayoutRuleOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::VaultPayoutRulesView;
+#[doc(inline)]
+pub use self::__buffa::view::VaultPayoutRulesOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ListVaultPayoutRulesRequestView;
 #[doc(inline)]

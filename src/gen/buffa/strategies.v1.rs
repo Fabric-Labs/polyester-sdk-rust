@@ -1292,7 +1292,7 @@ pub enum BotRefusalCode {
     /// book side has a quote.
     PRICE_UNKNOWN = 15i32,
     /// A market the bot wasn't approved for, or a shape the exchange never
-    /// takes.
+    /// takes: placing it again unchanged changes nothing.
     INVALID_ORDER = 16i32,
     /// The order request couldn't be read.
     UNREADABLE_REQUEST = 17i32,
@@ -1359,6 +1359,13 @@ pub enum BotRefusalCode {
     /// Not sent: this kind of order, such as an OCO or a native trigger, isn't
     /// enabled yet. Placing it again changes nothing.
     NOT_SENT_NOT_ENABLED = 44i32,
+    /// An order sized as a share of the bot's balances or positions before
+    /// they were read: the bot can place it again once they are.
+    SHARE_BASIS_UNKNOWN = 45i32,
+    /// An order sized as a share of a balance or a position that rounds to
+    /// nothing for the market: the bot can place it again once that balance or
+    /// position grows.
+    SHARE_TOO_SMALL = 46i32,
 }
 impl BotRefusalCode {
     ///Idiomatic alias for [`Self::REFUSAL_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1496,6 +1503,12 @@ impl BotRefusalCode {
     ///Idiomatic alias for [`Self::NOT_SENT_NOT_ENABLED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const NotSentNotEnabled: Self = Self::NOT_SENT_NOT_ENABLED;
+    ///Idiomatic alias for [`Self::SHARE_BASIS_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ShareBasisUnknown: Self = Self::SHARE_BASIS_UNKNOWN;
+    ///Idiomatic alias for [`Self::SHARE_TOO_SMALL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ShareTooSmall: Self = Self::SHARE_TOO_SMALL;
 }
 impl ::core::default::Default for BotRefusalCode {
     fn default() -> Self {
@@ -1638,6 +1651,8 @@ impl ::buffa::Enumeration for BotRefusalCode {
             42i32 => ::core::option::Option::Some(Self::AUTH_REFUSED),
             43i32 => ::core::option::Option::Some(Self::GATEWAY_RATE_LIMITED),
             44i32 => ::core::option::Option::Some(Self::NOT_SENT_NOT_ENABLED),
+            45i32 => ::core::option::Option::Some(Self::SHARE_BASIS_UNKNOWN),
+            46i32 => ::core::option::Option::Some(Self::SHARE_TOO_SMALL),
             _ => ::core::option::Option::None,
         }
     }
@@ -1691,6 +1706,8 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::AUTH_REFUSED => "AUTH_REFUSED",
             Self::GATEWAY_RATE_LIMITED => "GATEWAY_RATE_LIMITED",
             Self::NOT_SENT_NOT_ENABLED => "NOT_SENT_NOT_ENABLED",
+            Self::SHARE_BASIS_UNKNOWN => "SHARE_BASIS_UNKNOWN",
+            Self::SHARE_TOO_SMALL => "SHARE_TOO_SMALL",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1788,6 +1805,10 @@ impl ::buffa::Enumeration for BotRefusalCode {
             "NOT_SENT_NOT_ENABLED" => {
                 ::core::option::Option::Some(Self::NOT_SENT_NOT_ENABLED)
             }
+            "SHARE_BASIS_UNKNOWN" => {
+                ::core::option::Option::Some(Self::SHARE_BASIS_UNKNOWN)
+            }
+            "SHARE_TOO_SMALL" => ::core::option::Option::Some(Self::SHARE_TOO_SMALL),
             _ => ::core::option::Option::None,
         }
     }
@@ -1838,6 +1859,8 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::AUTH_REFUSED,
             Self::GATEWAY_RATE_LIMITED,
             Self::NOT_SENT_NOT_ENABLED,
+            Self::SHARE_BASIS_UNKNOWN,
+            Self::SHARE_TOO_SMALL,
         ]
     }
 }

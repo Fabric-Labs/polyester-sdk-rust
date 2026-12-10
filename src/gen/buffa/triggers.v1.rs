@@ -1300,6 +1300,10 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 254i32,
     /// The POV order's duration was outside 60000 to 86400000 milliseconds.
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 255i32,
+    /// One leg of an OCO placed its fourth order and quantity was still left, so
+    /// that leg ended instead of placing another. The other leg keeps protecting
+    /// the rest.
+    TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 318i32,
     /// The terminal state did not contain a failure reason.
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure caused the trigger to fail.
@@ -1600,6 +1604,9 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PovDurationInvalid: Self = Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LegChildLimit: Self = Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
@@ -2148,6 +2155,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 )
             }
+            318i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+                )
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2453,6 +2465,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID => {
                 "TRIGGER_FAILURE_REASON_POV_DURATION_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT => {
+                "TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT"
             }
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
@@ -2914,6 +2929,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 )
             }
+            "TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+                )
+            }
             "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -3025,6 +3045,7 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
+            Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
         ]
@@ -8051,6 +8072,11 @@ pub const __OCO_LEG_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
 /// has been traded, the leg whose order traded last ends COMPLETED and the
 /// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
 /// CancelOco, cancels both.
+///
+/// Each leg places at most 4 orders. When a leg's fourth order ends and
+/// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
+/// instead of placing another; the other leg keeps protecting the rest. A fire
+/// the exchange refused placed no order and doesn't count.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -25530,6 +25556,11 @@ pub mod __buffa {
         /// has been traded, the leg whose order traded last ends COMPLETED and the
         /// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
         /// CancelOco, cancels both.
+        ///
+        /// Each leg places at most 4 orders. When a leg's fourth order ends and
+        /// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
+        /// instead of placing another; the other leg keeps protecting the rest. A fire
+        /// the exchange refused placed no order and doesn't count.
         #[derive(Clone, Debug, Default)]
         pub struct OcoIntentView<'a> {
             /// Stable numeric pair ID from GetSpotConfig.
