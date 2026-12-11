@@ -1753,8 +1753,11 @@ contract codes (`polyester::errors::alert_codes`): `PRICE_UNAVAILABLE` from
 its ConnectRPC detail changed nothing and is retryable. `SERVICE_UNAVAILABLE`
 can come after the write committed, so under every status, HTTP 503 included,
 it leaves a create, update or cancel outcome unknown and is not retryable
-(`Error::Server`): send it again with the same idempotency key (`cancel` is
-idempotent) or read the alerts back.
+(`mutation_outcome_unknown()` true, `is_retryable()` false). It is an
+`Error::Server`, except at HTTP 504, where it is an `Error::GatewayTimeout`
+(an `Error::Transport` for a ConnectRPC `deadline_exceeded` there). Send it
+again with the same idempotency key (`cancel` is idempotent) or read the
+alerts back.
 
 `AlertChannel::Telegram` needs a Telegram account linked to the account and
 an environment that offers Telegram alerts. Otherwise a `create`, or an
@@ -2766,7 +2769,9 @@ says to retry the code. An answer is read in one order, and the first step that 
    under every status, not retryable: orders and triggers `ERROR_CODE_UNAVAILABLE` and
    `ERROR_CODE_UPSTREAM_ERROR`, `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw,
    internal transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw, internal transfers, swap,
-   the AI assistant, strategies and price alerts (each an `Error::Server`). No backoff hint, field violation,
+   the AI assistant, strategies and price alerts (each an `Error::Server`, except at HTTP 504, where
+   it is an `Error::GatewayTimeout`, or an `Error::Transport` for a ConnectRPC `deadline_exceeded`
+   there). No backoff hint, field violation,
    other detail or status (a REST 401, 403 or 501 included) changes that. Send a write again only
    with the same request or idempotency key, or read it back. A read wrote nothing and may be sent
    again; trigger reads retry them.
