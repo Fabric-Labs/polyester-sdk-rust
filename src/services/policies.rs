@@ -1,9 +1,29 @@
-//! Policy subscriptions (`auth.v1.PolicyService` streams).
+//! Sub-account and API-key policies (`auth.v1.PolicyService`): their list
+//! and get reads, and realtime streams of their updates.
 
-use super::{ServiceContext, scope};
+use super::{ServiceContext, scope, unary};
+use crate::codecs::decode::{
+    api_policies_list_from_proto, get_api_policy_from_proto, get_subaccount_policy_from_proto,
+    require_echoed_id, subaccount_policies_list_from_proto,
+};
+use crate::codecs::scalars::parse_account_id;
+use crate::connect::auth::v1::PolicyServiceClient;
 use crate::errors::Result;
+use crate::models::{
+    ApiPoliciesList, ApiPolicy, SpotMarketRule, SubAccountScope, SubaccountPoliciesList,
+    SubaccountPolicy,
+};
+use crate::proto::auth::v1::{
+    GetApiPolicyRequest, GetSubaccountPolicyRequest, ListApiPoliciesRequest,
+    ListSubaccountPoliciesRequest,
+};
+use crate::transport::SharedTransport;
 
-/// Realtime streams of the account's API-key and sub-account policies.
+/// The account's sub-account and API-key policies: their list and get reads,
+/// with an API key or a session (sub-account policies need
+/// `READ_SUBACCOUNT_POLICIES` on an API key's policy, API-key policies
+/// `READ_API_POLICIES`), and realtime streams of their updates. Policy writes
+/// take an interactive session and are not wrapped.
 #[derive(Clone)]
 pub struct PoliciesService {
     pub(crate) ctx: ServiceContext,
@@ -12,6 +32,143 @@ pub struct PoliciesService {
 impl PoliciesService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
+    }
+
+    fn client(&self) -> PolicyServiceClient<SharedTransport> {
+        PolicyServiceClient::new(
+            self.ctx.factory.transport(),
+            self.ctx.factory.connect_config(),
+        )
+    }
+
+    /// Names each spot market rule's market from the client's catalog.
+    fn name_markets(&self, rules: &mut [SpotMarketRule]) {
+        for rule in rules {
+            rule.symbol = self.ctx.catalogs.display_symbol(rule.symbol_id);
+        }
+    }
+
+    /// The sub-account policies the caller may read, to load them at start-up
+    /// or again after a gap in [`Self::subscribe_subaccount_policies`].
+    /// `subaccount_id` selects the sub-account as the other account reads
+    /// do: without one ([`SubAccountScope::Main`], or no default sub-account)
+    /// it lists the policies the main account owns; with one, a current
+    /// member reads the policy attached to that sub-account, and the owner
+    /// still sees every policy their main account owns. A key scoped to a
+    /// sub-account sees only the policy attached to it. The list is not paged.
+    pub async fn list_subaccount_policies(
+        &self,
+        subaccount_id: SubAccountScope,
+    ) -> Result<SubaccountPoliciesList> {
+        let req = ListSubaccountPoliciesRequest {
+            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            ..Default::default()
+        };
+        let client = self.client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/auth.v1.PolicyService/ListSubaccountPolicies",
+            req,
+            |req, opts| client.list_subaccount_policies_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let mut list = subaccount_policies_list_from_proto(&resp)?;
+        for policy in &mut list.policies {
+            self.name_markets(&mut policy.spot_markets);
+        }
+        Ok(list)
+    }
+
+    /// One sub-account policy by its public ID, with the sub-account selected
+    /// as for [`Self::list_subaccount_policies`]: without one the policy must
+    /// be owned by the main account. A `policy_id` that is no public ID, or
+    /// names 0, is refused with [`crate::Error::Validation`] before sending; a
+    /// reply naming another policy, or none, is an
+    /// [`crate::Error::ResponseContract`].
+    pub async fn get_subaccount_policy(
+        &self,
+        policy_id: &str,
+        subaccount_id: SubAccountScope,
+    ) -> Result<SubaccountPolicy> {
+        let req = GetSubaccountPolicyRequest {
+            policy_id: parse_account_id(policy_id, "policy_id")?,
+            subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
+            ..Default::default()
+        };
+        let client = self.client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/auth.v1.PolicyService/GetSubaccountPolicy",
+            req,
+            |req, opts| client.get_subaccount_policy_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let mut policy = get_subaccount_policy_from_proto(&resp)?;
+        require_echoed_id(
+            "GetSubaccountPolicy",
+            "policy_id",
+            &policy.policy_id,
+            policy_id,
+        )?;
+        self.name_markets(&mut policy.spot_markets);
+        Ok(policy)
+    }
+
+    /// The API-key policies the caller may read, to load them at start-up or
+    /// again after a gap in [`Self::subscribe_api_policies`]. It takes no
+    /// sub-account: without `key_id` it lists the policies the main account
+    /// owns; `key_id` names an API key (`ak_...`) for delegated
+    /// administration and is sent as given, for the server to check. A key
+    /// scoped to a sub-account sees only the policies of that sub-account's
+    /// keys. The list is not paged.
+    pub async fn list_api_policies(&self, key_id: Option<&str>) -> Result<ApiPoliciesList> {
+        let req = ListApiPoliciesRequest {
+            key_id: key_id.map(str::to_owned),
+            ..Default::default()
+        };
+        let client = self.client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/auth.v1.PolicyService/ListApiPolicies",
+            req,
+            |req, opts| client.list_api_policies_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let mut list = api_policies_list_from_proto(&resp)?;
+        for policy in &mut list.policies {
+            self.name_markets(&mut policy.spot_markets);
+        }
+        Ok(list)
+    }
+
+    /// One API-key policy by its public ID, with `key_id` as for
+    /// [`Self::list_api_policies`]: without it the policy must be owned by the
+    /// main account. A `policy_id` that is no public ID, or names 0, is
+    /// refused with [`crate::Error::Validation`] before sending; a reply
+    /// naming another policy, or none, is an
+    /// [`crate::Error::ResponseContract`].
+    pub async fn get_api_policy(&self, policy_id: &str, key_id: Option<&str>) -> Result<ApiPolicy> {
+        let req = GetApiPolicyRequest {
+            policy_id: parse_account_id(policy_id, "policy_id")?,
+            key_id: key_id.map(str::to_owned),
+            ..Default::default()
+        };
+        let client = self.client();
+        let resp = unary::await_auth(
+            &self.ctx.factory,
+            "/auth.v1.PolicyService/GetApiPolicy",
+            req,
+            |req, opts| client.get_api_policy_with_options(req, opts),
+        )
+        .await?
+        .into_owned();
+        let mut policy = get_api_policy_from_proto(&resp)?;
+        require_echoed_id("GetApiPolicy", "policy_id", &policy.policy_id, policy_id)?;
+        self.name_markets(&mut policy.spot_markets);
+        Ok(policy)
     }
 }
 

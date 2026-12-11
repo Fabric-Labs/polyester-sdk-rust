@@ -37,8 +37,9 @@ const CID_CHARSET: &str =
 const CID_LENGTH: &str = "client_order_id must be 1 to 36 characters";
 const UNKNOWN_SYMBOL_MSG: &str =
     "unknown symbol DOGE-USDT; call hydrate_catalogs / get_spot_config first";
-/// A standalone trailing stop's maximum price, as the Triggers API names it.
-const TRAILING_LIMIT: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
+/// A standalone trailing stop's maximum price, as the Triggers API names it
+/// (the request's field path names no oneof).
+const TRAILING_LIMIT: &str = "trigger.trailing_stop.limit_price_ticks";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
@@ -73,7 +74,6 @@ const ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]+$`";
 const OPTIONAL_ID_PATTERN: &str = "does not match regex pattern `^[A-Za-z0-9._:/-]*$`";
 const AT_LEAST_ONE_ITEM: &str = "must contain at least 1 item(s)";
 const UNIQUE_ITEMS: &str = "repeated value must contain unique items";
-const ONEOF_REQUIRED: &str = "exactly one field is required in oneof";
 
 /// `want` whose violation reads `detail`, the API's own text for its rule,
 /// while the refusal keeps the SDK's sentence.
@@ -99,10 +99,16 @@ fn want_at(
 /// `want` as batch create reads it for item `index`: the violation's field,
 /// `order.` in a single create, is named under the item, `items[i].`, as the
 /// contract names a batch item's field when the whole request is refused.
+/// A refusal that names no field names the item before its message,
+/// `items[i]: `.
 fn in_item(want: &Want, index: usize) -> Want {
     Want {
         code: want.code,
-        message: want.message.clone(),
+        message: if want.violation.is_none() {
+            format!("items[{index}]: {}", want.message)
+        } else {
+            want.message.clone()
+        },
         violation: want.violation.as_ref().map(|(path, rule)| {
             let field = path.strip_prefix("order.").unwrap_or(path);
             (format!("items[{index}].{field}"), *rule)
@@ -626,9 +632,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             take_profit: Some(leg(None, CreateOrderType::Market, None)),
             ..Default::default()
         }),
-        want(
+        want_at(
             "TRIGGER_PRICE_INVALID",
             "attached take_profit requires trigger_price",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
         ),
     );
     add(
@@ -637,9 +645,11 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             stop_loss: Some(leg(None, CreateOrderType::Market, None)),
             ..Default::default()
         }),
-        want(
+        want_at(
             "TRIGGER_PRICE_INVALID",
             "attached stop_loss requires trigger_price",
+            "order.attached_risk.stop_loss.trigger_price_ticks",
+            "positive",
         ),
     );
     add(
@@ -648,9 +658,37 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             take_profit: Some(leg(Some(px("110")), CreateOrderType::Limit, None)),
             ..Default::default()
         }),
-        want(
+        want_at(
             "BAD_PRICE",
             "attached_risk LIMIT child requires limit_price",
+            "order.attached_risk.take_profit.child.limit_gtc.price_ticks",
+            "positive",
+        ),
+    );
+    add(
+        "attached stop_loss trigger_price 0",
+        risk(AttachedRisk {
+            stop_loss: Some(RiskLeg::market(px("0"))),
+            ..Default::default()
+        }),
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk stop_loss trigger_price must be positive",
+            "order.attached_risk.stop_loss.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    add(
+        "attached stop_loss limit child price 0",
+        risk(AttachedRisk {
+            stop_loss: Some(leg(Some(px("90")), CreateOrderType::Limit, Some(px("0")))),
+            ..Default::default()
+        }),
+        want_at(
+            "BAD_PRICE",
+            "attached_risk stop_loss limit_price must be positive",
+            "order.attached_risk.stop_loss.child.limit_gtc.price_ticks",
+            "positive",
         ),
     );
     let mark_message =
@@ -690,10 +728,122 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             ..Default::default()
         }),
         want_at(
-            "TRAILING_CHILD_NOT_MARKET",
-            "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
+            TRAILING_MAX_ON_A_BUY,
             "order.attached_risk.trailing_stop.limit_price_ticks",
             "sell_unset",
+        ),
+    );
+    // A selling parent's trailing stop buys back: the rest of its fields
+    // are checked on a sell order with a maximum.
+    let sell_risk = |stop: TrailingStop| {
+        let mut p = market(Sell);
+        p.attached_risk = Some(AttachedRisk {
+            trailing_stop: Some(stop.with_limit_price(px("120"))),
+            ..Default::default()
+        });
+        p
+    };
+    let mut stop = TrailingStop::new(TrailingDistance::Bps(100));
+    stop.distance = None;
+    add(
+        "attached trailing_stop without a distance",
+        sell_risk(stop),
+        want_at(
+            "TRAILING_DISTANCE_INVALID",
+            "attached trailing_stop requires trailing_distance_ticks or trailing_distance_bps",
+            "order.attached_risk.trailing_stop.trailing_distance",
+            "required",
+        ),
+    );
+    add(
+        "attached trailing_stop distance ticks 0",
+        sell_risk(TrailingStop::new(TrailingDistance::Ticks(0))),
+        want_at(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+            "order.attached_risk.trailing_stop.trailing_distance_ticks",
+            "positive",
+        ),
+    );
+    add(
+        "attached trailing_stop distance bps 10001",
+        sell_risk(TrailingStop::new(TrailingDistance::Bps(10_001))),
+        want_at(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_bps must be between 1 and 10000",
+            "order.attached_risk.trailing_stop.trailing_distance_bps",
+            "range",
+        ),
+    );
+    for (name, slippage, code, message, path, rule) in [
+        (
+            "attached trailing_stop cap ticks 0",
+            MaxSlippage::Ticks(0),
+            "SLIPPAGE_TICKS_INVALID",
+            "max_slippage_ticks must be positive",
+            "order.attached_risk.trailing_stop.max_slippage_ticks",
+            "positive",
+        ),
+        (
+            "attached trailing_stop cap bps 0",
+            MaxSlippage::Bps(0),
+            "SLIPPAGE_BPS_INVALID",
+            "max_slippage_bps must be between 1 and 9999",
+            "order.attached_risk.trailing_stop.max_slippage_bps",
+            "range",
+        ),
+        (
+            "attached trailing_stop cap bps 10001",
+            MaxSlippage::Bps(10_001),
+            "MAX_SLIPPAGE_INVALID",
+            "max_slippage_bps must be between 1 and 9999",
+            "order.attached_risk.trailing_stop.max_slippage_bps",
+            "range",
+        ),
+    ] {
+        add(
+            name,
+            sell_risk(TrailingStop::new(TrailingDistance::Bps(100)).with_max_slippage(slippage)),
+            want_at(code, message, path, rule),
+        );
+    }
+    // A cap of 10000, which the account's trading engine refuses, names no
+    // field.
+    add(
+        "attached trailing_stop cap bps 10000",
+        sell_risk(
+            TrailingStop::new(TrailingDistance::Bps(100))
+                .with_max_slippage(MaxSlippage::Bps(10_000)),
+        ),
+        want(
+            "MAX_SLIPPAGE_INVALID",
+            "max_slippage_bps must be between 1 and 9999",
+        ),
+    );
+
+    let mut p = market(Sell);
+    p.fee_asset = Some(FeeAsset::Base);
+    add(
+        "a sell's base fee",
+        p,
+        want_at(
+            "FEE_ASSET_NOT_ALLOWED",
+            "fee_asset=base is only valid for BUY orders",
+            "order.fee_asset",
+            "sell_quote_only",
+        ),
+    );
+    let mut p = market(Buy);
+    p.market_client_ref_price = Some(px("0"));
+    add(
+        "market reference price 0",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "market_client_ref_price must be positive",
+            "order.market_ioc.client_ref_price_ticks",
+            "positive",
         ),
     );
 
@@ -1041,7 +1191,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "selling trailing_stop with a limit_price",
         p,
         want_at(
-            "TRAILING_CHILD_NOT_MARKET",
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
             "limit_price is only valid for a buy trailing_stop (its maximum price)",
             TRAILING_LIMIT,
             "sell_unset",
@@ -1504,7 +1654,46 @@ fn answered_per_item(name: &str) -> bool {
         "quote_proceeds on a buy",
         "zero max_quote_debit on a sell",
     ];
+    // The order check's cases and their pairs of mistakes: a single create
+    // or preview refuses them before sending, in the order check's
+    // precedence, and a batch create item sends them for the API to answer
+    // on the item.
+    const ORDER_CHECK_SENT: &[&str] = &[
+        "a mark source and a maximum on a buy",
+        "a sell's base fee",
+        "a sell's slippage cap of 10000 and a take_profit trigger price of 0",
+        "a sell's slippage cap of 10000 and no size",
+        "a take_profit child price of 0 and a mark source",
+        "a trailing cap of 0 and a maximum on a buy",
+        "a trailing cap of 10000 and a take_profit trigger price of 0",
+        "a trailing distance of 0, a mark source and no maximum on a sell",
+        "a trailing maximum below its activation price and no size",
+        "a trg: client_order_id and a limit price of 0",
+        "a trg: client_order_id and a sell's base fee",
+        "a trg: client_order_id and no size",
+        "attached stop_loss limit child price 0",
+        "attached stop_loss trigger_price 0",
+        "attached trailing_stop cap bps 0",
+        "attached trailing_stop cap bps 10000",
+        "attached trailing_stop cap bps 10001",
+        "attached trailing_stop cap ticks 0",
+        "attached trailing_stop distance bps 10001",
+        "attached trailing_stop distance ticks 0",
+        "attached trailing_stop without a distance",
+        "max_quote_debit on a GTC order and a peg",
+        "max_quote_debit on a GTC sell",
+        "max_quote_debit on a sell and a bad client_order_id",
+        "no size and a bad client_order_id",
+        "no size and a limit price of 0",
+        "no size and a zero slippage on a sell",
+        "oco shape and a take_profit trigger price of 0",
+        "quote_proceeds on a buy and a limit IOC price of 0",
+        "quote_proceeds on a buy with attached risk",
+        "quote_proceeds with attached risk",
+        "quote_proceeds with attached risk and a take_profit trigger price of 0",
+    ];
     SENT.contains(&name)
+        || ORDER_CHECK_SENT.contains(&name)
         || name.starts_with("limit price 0 ")
         || name.starts_with("limit without price ")
 }
@@ -1708,6 +1897,37 @@ async fn a_bad_new_client_order_id_carries_the_api_violation() {
     );
 }
 
+/// A maximum price of 0 is no maximum on the wire, which a trailing stop that
+/// sells may send: neither a SELL trailing stop trigger nor a BUY order's
+/// attached trailing stop is refused `TRAILING_LIMIT_PRICE_BUY_ONLY` for it.
+#[tokio::test]
+async fn a_zero_maximum_on_a_selling_trailing_stop_is_sent() {
+    let (client, seen, _http) = client().await;
+    let mut p = trigger(
+        CreateTriggerType::TrailingStop,
+        CreateSide::Sell,
+        CreateOrderType::Market,
+    );
+    p.limit_price = Some(px("0"));
+    let trigger_result = client.triggers.create(p).await;
+    let mut p = limit(CreateSide::Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(
+            TrailingStop::new(TrailingDistance::Bps(100)).with_limit_price(px("0")),
+        ),
+        ..Default::default()
+    });
+    let order_result = client.orders.create(p).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            "/triggers.v1.TriggersService/CreateTrigger",
+            "/orders.v1.OrdersService/CreateOrder",
+        ],
+        "trigger {trigger_result:?}; order {order_result:?}"
+    );
+}
+
 /// A label no code names stays an uncoded [`Error::Validation`] that names
 /// its field.
 #[tokio::test]
@@ -1739,11 +1959,18 @@ async fn an_unlisted_symbol_is_coded_only_once_the_catalog_lists_pairs() {
         let (client, seen, _http) = client_with(listed).await;
         for (name, call) in unlisted_calls(&client) {
             let result = call.await;
+            // A batch create item's market is the item's: its refusal names
+            // the item. A batch replace's market is the whole batch's.
+            let wanted = if name == "orders.batch_create unlisted" {
+                format!("items[0]: {UNKNOWN_SYMBOL_MSG}")
+            } else {
+                UNKNOWN_SYMBOL_MSG.to_owned()
+            };
             let why = if listed {
-                mismatch(result, &want("UNKNOWN_SYMBOL", UNKNOWN_SYMBOL_MSG))
+                mismatch(result, &want("UNKNOWN_SYMBOL", wanted))
             } else {
                 match result {
-                    Err(Error::Validation(message)) if message == UNKNOWN_SYMBOL_MSG => None,
+                    Err(Error::Validation(message)) if message == wanted => None,
                     other => Some(format!("want the uncoded refusal, got {other:?}")),
                 }
             };
@@ -1798,8 +2025,14 @@ async fn a_market_order_with_a_price_is_refused_before_its_price_is_read() {
                     ),
                 ),
             ] {
+                // A batch create item's refusal names the item.
+                let wanted = if path == "batch_create" {
+                    format!("items[0]: {REFUSAL}")
+                } else {
+                    REFUSAL.to_owned()
+                };
                 match result {
-                    Err(Error::Validation(message)) if message == REFUSAL => {}
+                    Err(Error::Validation(message)) if message == wanted => {}
                     other => failures.push(format!("{path} {side:?} {form}: {other:?}")),
                 }
             }
@@ -1908,7 +2141,7 @@ async fn a_batch_create_item_refusal_names_the_item_by_its_index() {
     let cases = create_cases().into_iter().chain(
         schema_create_cases()
             .into_iter()
-            .map(|c| (c.name, c.params, c.create)),
+            .map(|c| (c.name, c.params, c.want)),
     );
     let mut expected_sent = 0;
     for (name, params, want) in cases {
@@ -1980,7 +2213,7 @@ fn order_key_cases<'a>(
                         .await,
                 )
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
         add(
             &format!("cancel_by_order_id {raw:?}"),
@@ -2019,7 +2252,7 @@ fn order_key_cases<'a>(
                 ];
                 done(o.batch_cancel(items, SubAccountScope::Default, None).await)
             }),
-            want("INVALID_ORDER_ID", message),
+            want("INVALID_ORDER_ID", format!("items[1]: {message}")),
         );
     }
 
@@ -2173,6 +2406,8 @@ const BLANK_CID: &str = "client_order_id is required and must remain stable acro
 const OCO_SHAPE: &str =
     "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
 const OCO_RULE: &str = "risk_policy.oco_requires_tp_and_one_stop";
+const NO_ATTACHED_RISK: &str = "quote_proceeds_scaled cannot carry attached_risk";
+const TRAILING_MAX_ON_A_BUY: &str = "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)";
 
 /// A mistake only a validation rule names, refused as the server answers it:
 /// `ERROR_CODE_VALIDATION_ERROR` and the one violation, its field path and
@@ -2181,27 +2416,24 @@ fn rule(message: impl Into<String>, path: impl Into<String>, rule: &'static str)
     want_at("VALIDATION_ERROR", message, path, rule)
 }
 
-/// A create-family mistake only a validation rule names. Create checks its
-/// intent in its own handler, under the handler's rule IDs, and batch create
-/// checks each item there too; preview runs the contract's validation rules
-/// first, under their IDs.
+/// A create-family mistake only a validation rule names, as the API's one
+/// order check answers it: create's handler rule IDs, the same for a create,
+/// a preview and each batch create item.
 struct SchemaCase {
     name: String,
     params: CreateOrderParams,
-    create: Want,
-    preview: Want,
+    want: Want,
 }
 
 fn schema_create_cases() -> Vec<SchemaCase> {
     use CreateSide::{Buy, Sell};
     use CreateTimeInForce::{Fok, Ioc};
     let mut cases = Vec::new();
-    let mut add = |name: &str, params: CreateOrderParams, create: Want, preview: Want| {
+    let mut add = |name: &str, params: CreateOrderParams, want: Want| {
         cases.push(SchemaCase {
             name: name.to_owned(),
             params,
-            create,
-            preview,
+            want,
         });
     };
 
@@ -2212,21 +2444,12 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0",
         p,
         rule(message, "order.symbol_id", "required"),
-        with_detail(
-            rule(message, "order.symbol_id", "uint32.gt"),
-            GREATER_THAN_ZERO,
-        ),
     );
 
     let message = "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
     let mut p = limit(Buy, None);
     p.quantity = None;
-    add(
-        "no size",
-        p,
-        rule(message, "order.sizing", "required"),
-        with_detail(rule(message, "order.sizing", "required"), ONEOF_REQUIRED),
-    );
+    add("no size", p, rule(message, "order.sizing", "required"));
 
     let message = "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders";
     let debit =
@@ -2238,7 +2461,6 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         "max_quote_debit on a sell",
         p,
         rule(message, "order.max_quote_debit_scaled", "buy_only"),
-        rule(message, "order", "order_intent.max_quote_debit_eligibility"),
     );
     for (name, tif) in [
         ("max_quote_debit on a GTC buy", None),
@@ -2251,7 +2473,6 @@ fn schema_create_cases() -> Vec<SchemaCase> {
             name,
             p,
             rule(message, "order.max_quote_debit_scaled", "ioc_only"),
-            rule(message, "order", "order_intent.max_quote_debit_eligibility"),
         );
     }
 
@@ -2266,7 +2487,6 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         "quote_proceeds on a buy",
         p,
         rule(message, "order.quote_proceeds_scaled", "sell_only"),
-        rule(message, "order", "order_intent.quote_proceeds_eligibility"),
     );
     let mut p = limit(Sell, None);
     p.quantity = None;
@@ -2275,7 +2495,23 @@ fn schema_create_cases() -> Vec<SchemaCase> {
         "quote_proceeds on a GTC sell",
         p,
         rule(message, "order.quote_proceeds_scaled", "ioc_only"),
-        rule(message, "order", "order_intent.quote_proceeds_eligibility"),
+    );
+    // A quote proceeds order carries no attached risk.
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.quote_proceeds_scaled = proceeds();
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("90"))),
+        ..Default::default()
+    });
+    add(
+        "quote_proceeds with attached risk",
+        p,
+        rule(
+            NO_ATTACHED_RISK,
+            "order.quote_proceeds_scaled",
+            "no_attached_risk",
+        ),
     );
 
     for (name, risk) in [
@@ -2302,10 +2538,6 @@ fn schema_create_cases() -> Vec<SchemaCase> {
             name,
             p,
             rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-            with_detail(
-                rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
-                "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
-            ),
         );
     }
     cases
@@ -2856,17 +3088,17 @@ async fn a_mistake_only_a_validation_rule_names_is_refused_as_the_server_answers
     let mut expected_sent = 0;
     for case in schema_create_cases() {
         let before = seen.lock().unwrap().len();
-        let item = in_item(&case.create, 0);
+        let item = in_item(&case.want, 0);
         for (path, result, want) in [
             (
                 "create",
                 done(client.orders.create(case.params.clone()).await),
-                &case.create,
+                &case.want,
             ),
             (
                 "preview",
                 done(client.orders.preview(preview(&case.params)).await),
-                &case.preview,
+                &case.want,
             ),
             (
                 "batch_create",
@@ -3006,28 +3238,45 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
     );
 }
 
-/// Create-family requests with two mistakes, refused for the one the server
-/// answers first, with that mistake's own code. Create's handler checks in
-/// its own order (the ID, the size and its side, the client order ID, the
-/// execution, the price, the peg, the attached risk); preview runs request
-/// validation first (the intent's own rules, then its oneofs, then its fields
-/// in declaration order), then the handler's checks.
+/// Create-family requests with two mistakes, refused for the one the API's
+/// one order check answers first, with that mistake's own code, the same on
+/// a create, a preview and a batch create item. It checks the ID, the size
+/// and its side, the client order ID, the fee asset, the execution, the time
+/// in force a quote size needs, the price, the peg, then the attached risk;
+/// a mistake with a precise code answers before one of the order's shape
+/// (`ERROR_CODE_VALIDATION_ERROR`), and a mistake the API checks after the
+/// order check (the trading engine's) answers last.
 fn two_mistake_create_cases() -> Vec<SchemaCase> {
     use CreateSide::{Buy, Sell};
     let mut cases = Vec::new();
-    let mut add = |name: &str, params: CreateOrderParams, create: Want, preview: Want| {
+    let mut add = |name: &str, params: CreateOrderParams, want: Want| {
         cases.push(SchemaCase {
             name: name.to_owned(),
             params,
-            create,
-            preview,
+            want,
         });
     };
-    let debit_message =
-        "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders";
     let sizing_message =
         "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
     let symbol_message = "symbol_id must be non-zero when supplied";
+    let debit =
+        || Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    let zero_slippage = || {
+        want_at(
+            "MAX_SLIPPAGE_INVALID",
+            "market_max_slippage must be positive",
+            "order.market_ioc.max_slippage_ticks",
+            "positive",
+        )
+    };
+    let no_price = |execution: &str| {
+        want_at(
+            "BAD_PRICE",
+            "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
+            format!("order.{execution}.price_ticks"),
+            "positive",
+        )
+    };
 
     let mut p = market(Sell);
     p.quantity = None;
@@ -3041,23 +3290,12 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
             "order.max_quote_debit_scaled",
             "positive",
         ),
-        rule(
-            debit_message,
-            "order",
-            "order_intent.max_quote_debit_eligibility",
-        ),
     );
 
     let mut p = market(Buy);
     p.quantity = None;
     p.market_max_slippage = Some(MaxSlippage::Ticks(0));
-    let w = || rule(sizing_message, "order.sizing", "required");
-    add(
-        "no size and a zero slippage",
-        p,
-        w(),
-        with_detail(w(), ONEOF_REQUIRED),
-    );
+    add("no size and a zero slippage", p, zero_slippage());
 
     let mut p = limit(Buy, None);
     p.symbol_id = Some(0);
@@ -3066,10 +3304,6 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0 and a bad client_order_id",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "uint32.gt"),
-            GREATER_THAN_ZERO,
-        ),
     );
 
     let mut p = limit(Buy, None);
@@ -3079,14 +3313,9 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0 and a zero qty",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "uint32.gt"),
-            GREATER_THAN_ZERO,
-        ),
     );
 
-    // The limit price after the GTD expiry and the time in force a quote
-    // size needs, on create; on preview the quote size rule comes first.
+    // The GTD expiry is the execution's, checked before the limit price.
     let mut p = limit(Buy, Some(CreateTimeInForce::Gtd));
     p.price = None;
     p.expire_at = None;
@@ -3099,29 +3328,19 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
             "order.limit_gtd.expire_at",
             "timestamp",
         ),
-        want_at(
-            "BAD_PRICE",
-            "price is required for limit orders (use Price::from_decimal or Price::from_ticks)",
-            "order.limit_gtd.price_ticks",
-            "positive",
-        ),
     );
     let mut p = limit(Buy, None);
     p.price = None;
     p.quantity = None;
-    p.max_quote_debit_scaled =
-        Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    p.max_quote_debit_scaled = debit();
     add(
         "no price and max_quote_debit on a GTC order",
         p,
-        rule(debit_message, "order.max_quote_debit_scaled", "ioc_only"),
-        rule(
-            debit_message,
-            "order",
-            "order_intent.max_quote_debit_eligibility",
-        ),
+        no_price("limit_gtc"),
     );
 
+    // A trigger price source the account's trading engine refuses answers
+    // after the order's shape.
     let mut p = limit(Buy, None);
     p.attached_risk = Some(AttachedRisk {
         take_profit: Some(mark(leg(Some(px("110")), CreateOrderType::Market, None))),
@@ -3132,26 +3351,16 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "oco shape and a mark source",
         p,
         rule(OCO_SHAPE, "order.attached_risk.oco", "oco_legs"),
-        with_detail(
-            rule(OCO_SHAPE, "order.attached_risk", OCO_RULE),
-            "oco requires take_profit and exactly one stop leg (stop_loss or trailing_stop)",
-        ),
     );
 
     let mut p = market(Sell);
     p.symbol_id = Some(0);
     p.quantity = None;
-    p.max_quote_debit_scaled =
-        Some(Quantity::from_quote_decimal_str("10", 6, Some(PAIR.into()), Some(1)).unwrap());
+    p.max_quote_debit_scaled = debit();
     add(
         "symbol_id 0 and max_quote_debit on a sell",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        rule(
-            debit_message,
-            "order",
-            "order_intent.max_quote_debit_eligibility",
-        ),
     );
 
     let mut p = limit(Buy, None);
@@ -3161,10 +3370,6 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0 and no size",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        with_detail(
-            rule(sizing_message, "order.sizing", "required"),
-            ONEOF_REQUIRED,
-        ),
     );
 
     // A mistake that cannot go on the wire ranks where its field does: the
@@ -3176,23 +3381,20 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0 and a market GTC",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "uint32.gt"),
-            GREATER_THAN_ZERO,
-        ),
     );
     let mut p = market(Buy);
     p.quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
     p.post_only = Some(true);
-    let w = || {
+    add(
+        "zero qty and a market post_only",
+        p,
         want_at(
             "BAD_QTY",
             "qty must be positive",
             "order.base_qty_scaled",
             "positive",
-        )
-    };
-    add("zero qty and a market post_only", p, w(), w());
+        ),
+    );
     let mut p = market(Buy);
     p.symbol_id = Some(0);
     p.display_quantity = Some(qty());
@@ -3200,9 +3402,315 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "symbol_id 0 and a market display",
         p,
         rule(symbol_message, "order.symbol_id", "required"),
-        with_detail(
-            rule(symbol_message, "order.symbol_id", "uint32.gt"),
-            GREATER_THAN_ZERO,
+    );
+
+    // A precise mistake answers before one of the order's shape, wherever
+    // it is: no size, a quote size's side or attached risk, ioc_only, an
+    // OCO without its legs.
+    let mut p = limit(Buy, None);
+    p.quantity = None;
+    p.client_order_id = Some(BAD_CID.into());
+    add(
+        "no size and a bad client_order_id",
+        p,
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "order.client_order_id",
+            "format",
+        ),
+    );
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.market_max_slippage = Some(MaxSlippage::Ticks(0));
+    add("no size and a zero slippage on a sell", p, zero_slippage());
+    let mut p = limit(Buy, None);
+    p.quantity = None;
+    p.price = Some(px("0"));
+    add(
+        "no size and a limit price of 0",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "price must be positive for a limit order",
+            "order.limit_gtc.price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.max_quote_debit_scaled = debit();
+    p.client_order_id = Some(BAD_CID.into());
+    add(
+        "max_quote_debit on a sell and a bad client_order_id",
+        p,
+        want_at(
+            "INVALID_CLIENT_ORDER_ID",
+            CID_CHARSET,
+            "order.client_order_id",
+            "format",
+        ),
+    );
+    let mut p = limit(Buy, Some(CreateTimeInForce::Ioc));
+    p.quantity = None;
+    p.quote_proceeds_scaled = debit();
+    p.price = Some(px("0"));
+    add(
+        "quote_proceeds on a buy and a limit IOC price of 0",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "price must be positive for a limit order",
+            "order.limit_ioc.price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.quote_proceeds_scaled = debit();
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("0"))),
+        ..Default::default()
+    });
+    add(
+        "quote_proceeds with attached risk and a take_profit trigger price of 0",
+        p,
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk take_profit trigger_price must be positive",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = market(Buy);
+    p.quantity = None;
+    p.quote_proceeds_scaled = debit();
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("110"))),
+        ..Default::default()
+    });
+    add(
+        "quote_proceeds on a buy with attached risk",
+        p,
+        rule(
+            "quote_proceeds_scaled is valid only for SELL market IOC or SELL limit IOC orders",
+            "order.quote_proceeds_scaled",
+            "sell_only",
+        ),
+    );
+    let mut p = limit(Buy, None);
+    p.quantity = None;
+    p.max_quote_debit_scaled = debit();
+    p.peg = Some(OrderPeg::new(PegReference::BestBid, 0));
+    add(
+        "max_quote_debit on a GTC order and a peg",
+        p,
+        want_at(
+            "INVALID_PEG",
+            "peg needs base quantity sizing: it cannot be combined with max_quote_debit_scaled or quote_proceeds_scaled",
+            "order.peg",
+            "combination",
+        ),
+    );
+    let mut p = limit(Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("0"))),
+        oco: true,
+        ..Default::default()
+    });
+    add(
+        "oco shape and a take_profit trigger price of 0",
+        p,
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk take_profit trigger_price must be positive",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    // Of two mistakes of the order's shape, the first answers.
+    let mut p = limit(Sell, None);
+    p.quantity = None;
+    p.max_quote_debit_scaled = debit();
+    add(
+        "max_quote_debit on a GTC sell",
+        p,
+        rule(
+            "max_quote_debit_scaled is valid only for BUY market IOC or BUY limit IOC orders",
+            "order.max_quote_debit_scaled",
+            "buy_only",
+        ),
+    );
+
+    // A mistake the API checks after the order check (the trading engine's)
+    // answers last: a sell's slippage cap of 10000, an attached trailing
+    // stop's cap of 10000 or maximum below its activation price, a mark
+    // price source, the reserved `trg:` prefix.
+    let mut p = market(Sell);
+    p.market_max_slippage = Some(MaxSlippage::Bps(10_000));
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(RiskLeg::market(px("0"))),
+        ..Default::default()
+    });
+    add(
+        "a sell's slippage cap of 10000 and a take_profit trigger price of 0",
+        p,
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk take_profit trigger_price must be positive",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = market(Sell);
+    p.market_max_slippage = Some(MaxSlippage::Bps(10_000));
+    p.quantity = None;
+    add(
+        "a sell's slippage cap of 10000 and no size",
+        p,
+        rule(sizing_message, "order.sizing", "required"),
+    );
+    let mut stop = TrailingStop::new(TrailingDistance::Bps(100));
+    stop.max_slippage = Some(MaxSlippage::Bps(10_000));
+    stop.limit_price = Some(px("120"));
+    stop.trigger_price_source = Some(TriggerPriceSourceKind::LastPrice);
+    let mut p = market(Sell);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        take_profit: Some(RiskLeg::market(px("0"))),
+        ..Default::default()
+    });
+    add(
+        "a trailing cap of 10000 and a take_profit trigger price of 0",
+        p,
+        want_at(
+            "TRIGGER_PRICE_INVALID",
+            "attached_risk take_profit trigger_price must be positive",
+            "order.attached_risk.take_profit.trigger_price_ticks",
+            "positive",
+        ),
+    );
+    let mut stop = TrailingStop::new(TrailingDistance::Bps(100));
+    stop.activation_price = Some(px("130"));
+    stop.limit_price = Some(px("120"));
+    let mut p = market(Sell);
+    p.quantity = None;
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        ..Default::default()
+    });
+    add(
+        "a trailing maximum below its activation price and no size",
+        p,
+        rule(sizing_message, "order.sizing", "required"),
+    );
+    let mut p = limit(Buy, None);
+    p.client_order_id = Some("trg:mine".into());
+    p.price = Some(px("0"));
+    add(
+        "a trg: client_order_id and a limit price of 0",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "price must be positive for a limit order",
+            "order.limit_gtc.price_ticks",
+            "positive",
+        ),
+    );
+    let mut p = limit(Buy, None);
+    p.client_order_id = Some("trg:mine".into());
+    p.quantity = None;
+    add(
+        "a trg: client_order_id and no size",
+        p,
+        rule(sizing_message, "order.sizing", "required"),
+    );
+    let mut p = market(Sell);
+    p.client_order_id = Some("trg:mine".into());
+    p.fee_asset = Some(FeeAsset::Base);
+    add(
+        "a trg: client_order_id and a sell's base fee",
+        p,
+        want_at(
+            "FEE_ASSET_NOT_ALLOWED",
+            "fee_asset=base is only valid for BUY orders",
+            "order.fee_asset",
+            "sell_quote_only",
+        ),
+    );
+
+    // An attached leg's fields in declared order: a take-profit's or
+    // stop-loss's trigger price, its child, then its price source; a
+    // trailing stop's distance, cap, activation price, price source, then
+    // its maximum; the trailing stop's side rule after them all.
+    let mut tp = leg(Some(px("110")), CreateOrderType::Limit, Some(px("0")));
+    tp.trigger_price_source = Some(TriggerPriceSourceKind::MarkPrice);
+    let mut p = limit(Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        take_profit: Some(tp),
+        ..Default::default()
+    });
+    add(
+        "a take_profit child price of 0 and a mark source",
+        p,
+        want_at(
+            "BAD_PRICE",
+            "attached_risk take_profit limit_price must be positive",
+            "order.attached_risk.take_profit.child.limit_gtc.price_ticks",
+            "positive",
+        ),
+    );
+    let mut stop = TrailingStop::new(TrailingDistance::Ticks(0));
+    stop.trigger_price_source = Some(TriggerPriceSourceKind::MarkPrice);
+    let mut p = market(Sell);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        ..Default::default()
+    });
+    add(
+        "a trailing distance of 0, a mark source and no maximum on a sell",
+        p,
+        want_at(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+            "order.attached_risk.trailing_stop.trailing_distance_ticks",
+            "positive",
+        ),
+    );
+    let mut stop = TrailingStop::new(TrailingDistance::Bps(100));
+    stop.max_slippage = Some(MaxSlippage::Ticks(0));
+    stop.limit_price = Some(px("120"));
+    let mut p = market(Buy);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        ..Default::default()
+    });
+    add(
+        "a trailing cap of 0 and a maximum on a buy",
+        p,
+        want_at(
+            "SLIPPAGE_TICKS_INVALID",
+            "max_slippage_ticks must be positive",
+            "order.attached_risk.trailing_stop.max_slippage_ticks",
+            "positive",
+        ),
+    );
+    let mut stop = TrailingStop::new(TrailingDistance::Bps(100));
+    stop.trigger_price_source = Some(TriggerPriceSourceKind::MarkPrice);
+    stop.limit_price = Some(px("120"));
+    let mut p = market(Buy);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(stop),
+        ..Default::default()
+    });
+    add(
+        "a mark source and a maximum on a buy",
+        p,
+        want_at(
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
+            TRAILING_MAX_ON_A_BUY,
+            "order.attached_risk.trailing_stop.limit_price_ticks",
+            "sell_unset",
         ),
     );
     cases
@@ -3698,7 +4206,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             ];
             done(o.batch_cancel(items, SubAccountScope::Default, None).await)
         }),
-        want("INVALID_ORDER_ID", ZERO_ORDER_ID),
+        want("INVALID_ORDER_ID", format!("items[0]: {ZERO_ORDER_ID}")),
     );
     add(
         "batch_create item symbol_id 0 and a later item's market FOK",
@@ -4296,17 +4804,17 @@ async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_fir
     let mut expected_sent = 0;
     for case in two_mistake_create_cases() {
         let before = seen.lock().unwrap().len();
-        let item = in_item(&case.create, 0);
+        let item = in_item(&case.want, 0);
         for (path, result, want) in [
             (
                 "create",
                 done(client.orders.create(case.params.clone()).await),
-                &case.create,
+                &case.want,
             ),
             (
                 "preview",
                 done(client.orders.preview(preview(&case.params)).await),
-                &case.preview,
+                &case.want,
             ),
             (
                 "batch_create",
@@ -4341,6 +4849,43 @@ async fn a_request_with_two_mistakes_is_refused_for_the_one_the_server_names_fir
     let sent = seen.lock().unwrap().clone();
     assert!(
         failures.is_empty() && sent.len() == expected_sent,
+        "{} case(s) differ:\n{}\nsent: {sent:?}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// A preview is refused before sending exactly as a create is, with the
+/// same code, message and violation: the API checks a preview with a
+/// create's one order check.
+#[tokio::test]
+async fn a_preview_is_refused_exactly_as_a_create() {
+    let (client, seen, _http) = client().await;
+    let mut orders: Vec<(String, CreateOrderParams)> = create_cases()
+        .into_iter()
+        .map(|(name, params, _)| (name, params))
+        .collect();
+    for case in schema_create_cases()
+        .into_iter()
+        .chain(two_mistake_create_cases())
+    {
+        orders.push((case.name, case.params));
+    }
+    let mut failures = Vec::new();
+    for (name, params) in orders {
+        let created = client.orders.create(params.clone()).await.map(|_| ());
+        let previewed = client.orders.preview(preview(&params)).await.map(|_| ());
+        let (Err(created), Err(previewed)) = (created, previewed) else {
+            failures.push(format!("{name}: not both refused"));
+            continue;
+        };
+        if format!("{created:?}") != format!("{previewed:?}") {
+            failures.push(format!("{name}: preview {previewed:?}, create {created:?}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")
@@ -4384,16 +4929,8 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     let mut p = limit(Buy, None);
     p.quantity = Some(zero_qty(QuantityDomain::OrderBase, 8));
     add("create with a zero qty", create(p.clone()), None);
-    add(
-        "preview with a zero qty",
-        preview_of(p),
-        Some(want_at(
-            "BAD_QTY",
-            "qty must be positive",
-            "order.base_qty_scaled",
-            "positive",
-        )),
-    );
+    // A preview authorizes its sub-account first, as a create does.
+    add("preview with a zero qty", preview_of(p), None);
     let mut p = market(Sell);
     p.market_max_slippage = Some(MaxSlippage::Bps(10_000));
     add("preview a sell with a cap of 10000", preview_of(p), None);

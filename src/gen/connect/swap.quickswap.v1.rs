@@ -194,13 +194,18 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// returned.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
-    /// DECIMALS_MISMATCH, SOURCE_WALLET_INVALID, FEES_INVALID,
-    /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, DECIMALS_MISMATCH,
+    /// REFUND_ADDRESS_INVALID (a supplied
+    /// refund_zipped_asset_id is not a withdraw route, on any route, or on a
+    /// route with an intermediate asset not a route of that asset),
+    /// SOURCE_WALLET_INVALID, FEES_INVALID, REFERRAL_CODE_INVALID or
+    /// REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
     /// PROTECTION_UNACHIEVABLE, AFFILIATE_VAULT_UNKNOWN,
     /// AFFILIATE_VAULT_DISABLED, REFERRAL_CODE_UNKNOWN or
     /// REFERRAL_PARTNER_INACTIVE.
     /// - UNAVAILABLE: QUOTE_UNAVAILABLE; retry later.
+    /// - INTERNAL: an unexpected server error; nothing is bound.
     /// - PERMISSION_DENIED: BROKER_DISABLED, or SOURCE_WALLET_REJECTED when the
     /// source_wallet failed risk screening; nothing is bound.
     /// - RESOURCE_EXHAUSTED: BROKER_LIMIT, the quote request rate of the key.
@@ -236,7 +241,8 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// issued.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
-    /// DECIMALS_MISMATCH, DESTINATION_ADDRESS_INVALID, RETURN_ADDRESS_INVALID,
+    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, DECIMALS_MISMATCH,
+    /// DESTINATION_ADDRESS_INVALID, RETURN_ADDRESS_INVALID,
     /// REFUND_ADDRESS_INVALID, SOURCE_WALLET_INVALID, FEES_INVALID,
     /// REFERRAL_CODE_INVALID or REFERRAL_NOT_SUPPORTED.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, ROUTE_SUSPENDED,
@@ -252,6 +258,9 @@ pub trait QuickSwapService: Send + Sync + 'static {
     /// create a new one with a new idempotency key.
     /// - UNAVAILABLE, DEADLINE_EXCEEDED: unknown outcome or QUOTE_UNAVAILABLE;
     /// retry the same request.
+    /// - INTERNAL: an unexpected server error. The QuickSwap may already be
+    /// bound to the key: repeat the same request with the same idempotency
+    /// key, or look it up with GetQuickSwap by that key.
     /// - PERMISSION_DENIED: BROKER_DISABLED; nothing is bound to the key.
     /// - PERMISSION_DENIED: SOURCE_WALLET_REJECTED when the source_wallet failed
     /// risk screening; the QuickSwap (swap_id in the error) is REJECTED
@@ -2138,8 +2147,9 @@ pub const QUICK_SWAP_BROKER_SERVICE_REQUEST_VAULT_ALLOWLIST_CHANGE_SPEC: ::conne
 /// example` doc.
 #[allow(clippy::type_complexity)]
 pub trait QuickSwapBrokerService: Send + Sync + 'static {
-    /// List recorded broker provisioning, membership, invitation, ownership and
-    /// vault allowlist activity. Requires an Owner, Admin or Finance session.
+    /// List broker provisioning, membership, invitation and ownership events, along
+    /// with changes to vault allowlists, auto-withdraw rules and default deposit
+    /// destinations. Requires an Owner, Admin or Finance session.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2826,7 +2836,8 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListUpcomingPayouts previews the next payout run of each vault.
+    /// ListUpcomingPayouts previews the next payout run of each payout rule of
+    /// each vault.
     /// The preview uses the vault's balances now: when the run starts, whether
     /// it would pay, and per asset what it would pay, what would stay and why,
     /// the expected network fee and, on a rule with a payout asset, the quote
@@ -2859,11 +2870,13 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListVaultPayoutRules reads the payout rule of each of the broker's vaults.
-    /// Each vault also lists the assets it holds or was credited in that its
-    /// rule pays no destination for, and the payout asset its rule converts
-    /// them into, if any. Every broker role and the broker's API keys can read,
-    /// without step-up; only Owner and Finance members change rules.
+    /// ListVaultPayoutRules reads the payout rules of each of the broker's
+    /// vaults.
+    /// Each vault lists the latest version of each of its rules that is not
+    /// deleted, with its rule_id, and the assets it holds or was credited in
+    /// that no rule pays a destination for. Every broker role and the broker's
+    /// API keys can read, without step-up; only Owner and Finance members
+    /// change rules.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or VAULT_NOT_FOUND.
     /// - INVALID_ARGUMENT: a page_token from another broker or vault filter, or
@@ -2933,7 +2946,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// read, without step-up.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or VAULT_NOT_FOUND.
-    /// - UNAVAILABLE: the allowlist or the vault's payout rule cannot be read;
+    /// - UNAVAILABLE: the allowlist or the vault's payout rules cannot be read;
     /// no partial list is returned.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -6557,7 +6570,9 @@ pub trait QuickSwapExplorerService: Send + Sync + 'static {
     /// Errors:
     /// - INVALID_ARGUMENT: no window, or an unknown one.
     /// - INTERNAL: STATS_INCOMPLETE when a completed QuickSwap in the window
-    /// lacks its deposited or delivered amount; the error names its swap_id.
+    /// lacks its deposited or delivered amount, or reports an asset's amount
+    /// in decimals other than the window's other QuickSwaps in that asset; the
+    /// error names its swap_id.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

@@ -26,13 +26,51 @@ pub struct ClientFrame {
     )]
     pub correlation_id: ::buffa::alloc::string::String,
     /// Optional client time the command was sent, in milliseconds since the Unix
-    /// epoch. When set, the command is processed only until timestamp_ms plus
-    /// recv_window_ms: a command that arrives, or waits to be sent on for
-    /// admission, past then is rejected with REQUEST_DEADLINE_EXCEEDED and
-    /// changes nothing, but it has taken its seq, so the next command uses the
-    /// next seq. A timestamp more than 1 second ahead of the server clock is
-    /// rejected with BAD_REQUEST, without taking the seq. Zero sets no
-    /// deadline. Ping ignores it.
+    /// epoch. The command's deadline is timestamp_ms plus recv_window_ms plus 1,
+    /// and three rules apply to it. Each rejection changes nothing, and the
+    /// command has taken its seq, so the next command uses the next seq.
+    /// 1. REQUEST_DEADLINE_EXCEEDED: the command is processed only while the
+    /// ```text
+    /// clock that judges it reads before its deadline: the server clock when
+    /// it arrives and when it is sent on, then the exchange clock reading its
+    /// record carries. So it is processed through the millisecond
+    /// timestamp_ms plus recv_window_ms and rejected from the next one. No
+    /// retry of this deadline can pass: send a new command with a fresh
+    /// timestamp_ms.
+    /// ```
+    /// 2. REQUEST_TIMESTAMP_AHEAD at arrival: the command is rejected when
+    /// ```text
+    /// timestamp_ms is more than 1000 ms ahead of the server clock, whatever
+    /// recv_window_ms is. CommandReject.ts_ns is that clock's reading. With
+    /// now_ms that reading in whole milliseconds, rounded down, the command
+    /// was rejected because timestamp_ms minus now_ms is over 1000.
+    /// ```
+    /// 3. REQUEST_TIMESTAMP_AHEAD when recorded: the command is rejected when
+    /// ```text
+    /// its deadline is more than 61001 ms ahead of the exchange clock reading
+    /// its record would carry. CommandReject.ts_ns is that reading: the
+    /// command was rejected because its deadline minus now_ms is over 61001.
+    /// This clock and the server clock can read a few milliseconds apart, so
+    /// a command stamped close to 1000 ms ahead with a 60000 ms window can
+    /// pass rule 2 and be rejected here.
+    /// ```
+    /// A REQUEST_TIMESTAMP_AHEAD rejection does not say which of rules 2 and 3
+    /// decided, and one computation serves both. Under either rule timestamp_ms
+    /// minus now_ms is over 1000, and the same command passes the check that
+    /// rejected it once that clock reads timestamp_ms minus 1000 or later:
+    /// timestamp_ms minus 1000 minus now_ms milliseconds after the rejection.
+    /// If an earlier attempt of the command has an unknown outcome, send it
+    /// again with the same timestamp_ms and recv_window_ms, never a later
+    /// deadline. Otherwise send the same command again, or a new command
+    /// stamped with a clock corrected against system.v1.SystemService.GetTime.
+    /// Never correct a clock with ts_ns: under rule 3 it is not the clock
+    /// GetTime reads.
+    /// Zero names no timestamp: the command then gets the deadline of one
+    /// stamped at its arrival, to the millisecond, with a 5000 ms window, which
+    /// bounds how long it can wait and gives no retry guarantee. Rule 2 does not
+    /// apply to it, and rule 3 can reject it only while the exchange's own
+    /// clocks read almost a minute apart: send it again. Ping ignores
+    /// timestamp_ms.
     ///
     /// Field 3: `timestamp_ms`
     #[serde(
@@ -2654,6 +2692,18 @@ pub struct CommandReject {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub error: ::buffa::MessageField<super::super::orders::v1::ErrorDetail>,
+    /// Rejection time in nanoseconds since the Unix epoch (UTC). For
+    /// REQUEST_TIMESTAMP_AHEAD it is the clock reading that decided the
+    /// rejection, as ClientFrame.timestamp_ms describes.
+    ///
+    /// Field 4: `ts_ns`
+    #[serde(
+        rename = "tsNs",
+        alias = "ts_ns",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub ts_ns: i64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -2664,6 +2714,7 @@ impl ::core::fmt::Debug for CommandReject {
             .field("code", &self.code)
             .field("detail", &self.detail)
             .field("error", &self.error)
+            .field("ts_ns", &self.ts_ns)
             .finish()
     }
 }
@@ -2706,6 +2757,9 @@ impl ::buffa::Message for CommandReject {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.ts_ns != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.ts_ns) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -2725,6 +2779,9 @@ impl ::buffa::Message for CommandReject {
         if self.error.is_set() {
             ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
             self.error.write_to(__cache, buf);
+        }
+        if self.ts_ns != 0i64 {
+            ::buffa::types::put_int64_field(4u32, self.ts_ns, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -2764,6 +2821,13 @@ impl ::buffa::Message for CommandReject {
                     ctx,
                 )?;
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.ts_ns = ::buffa::types::decode_int64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2775,6 +2839,7 @@ impl ::buffa::Message for CommandReject {
         self.code.clear();
         self.detail.clear();
         self.error = ::buffa::MessageField::none();
+        self.ts_ns = 0i64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3139,13 +3204,51 @@ pub mod __buffa {
             /// Field 2: `correlation_id`
             pub correlation_id: &'a str,
             /// Optional client time the command was sent, in milliseconds since the Unix
-            /// epoch. When set, the command is processed only until timestamp_ms plus
-            /// recv_window_ms: a command that arrives, or waits to be sent on for
-            /// admission, past then is rejected with REQUEST_DEADLINE_EXCEEDED and
-            /// changes nothing, but it has taken its seq, so the next command uses the
-            /// next seq. A timestamp more than 1 second ahead of the server clock is
-            /// rejected with BAD_REQUEST, without taking the seq. Zero sets no
-            /// deadline. Ping ignores it.
+            /// epoch. The command's deadline is timestamp_ms plus recv_window_ms plus 1,
+            /// and three rules apply to it. Each rejection changes nothing, and the
+            /// command has taken its seq, so the next command uses the next seq.
+            /// 1. REQUEST_DEADLINE_EXCEEDED: the command is processed only while the
+            /// ```text
+            /// clock that judges it reads before its deadline: the server clock when
+            /// it arrives and when it is sent on, then the exchange clock reading its
+            /// record carries. So it is processed through the millisecond
+            /// timestamp_ms plus recv_window_ms and rejected from the next one. No
+            /// retry of this deadline can pass: send a new command with a fresh
+            /// timestamp_ms.
+            /// ```
+            /// 2. REQUEST_TIMESTAMP_AHEAD at arrival: the command is rejected when
+            /// ```text
+            /// timestamp_ms is more than 1000 ms ahead of the server clock, whatever
+            /// recv_window_ms is. CommandReject.ts_ns is that clock's reading. With
+            /// now_ms that reading in whole milliseconds, rounded down, the command
+            /// was rejected because timestamp_ms minus now_ms is over 1000.
+            /// ```
+            /// 3. REQUEST_TIMESTAMP_AHEAD when recorded: the command is rejected when
+            /// ```text
+            /// its deadline is more than 61001 ms ahead of the exchange clock reading
+            /// its record would carry. CommandReject.ts_ns is that reading: the
+            /// command was rejected because its deadline minus now_ms is over 61001.
+            /// This clock and the server clock can read a few milliseconds apart, so
+            /// a command stamped close to 1000 ms ahead with a 60000 ms window can
+            /// pass rule 2 and be rejected here.
+            /// ```
+            /// A REQUEST_TIMESTAMP_AHEAD rejection does not say which of rules 2 and 3
+            /// decided, and one computation serves both. Under either rule timestamp_ms
+            /// minus now_ms is over 1000, and the same command passes the check that
+            /// rejected it once that clock reads timestamp_ms minus 1000 or later:
+            /// timestamp_ms minus 1000 minus now_ms milliseconds after the rejection.
+            /// If an earlier attempt of the command has an unknown outcome, send it
+            /// again with the same timestamp_ms and recv_window_ms, never a later
+            /// deadline. Otherwise send the same command again, or a new command
+            /// stamped with a clock corrected against system.v1.SystemService.GetTime.
+            /// Never correct a clock with ts_ns: under rule 3 it is not the clock
+            /// GetTime reads.
+            /// Zero names no timestamp: the command then gets the deadline of one
+            /// stamped at its arrival, to the millisecond, with a 5000 ms window, which
+            /// bounds how long it can wait and gives no retry guarantee. Rule 2 does not
+            /// apply to it, and rule 3 can reject it only while the exchange's own
+            /// clocks read almost a minute apart: send it again. Ping ignores
+            /// timestamp_ms.
             ///
             /// Field 3: `timestamp_ms`
             pub timestamp_ms: i64,
@@ -4200,13 +4303,51 @@ pub mod __buffa {
                 self.0.reborrow().correlation_id
             }
             /// Optional client time the command was sent, in milliseconds since the Unix
-            /// epoch. When set, the command is processed only until timestamp_ms plus
-            /// recv_window_ms: a command that arrives, or waits to be sent on for
-            /// admission, past then is rejected with REQUEST_DEADLINE_EXCEEDED and
-            /// changes nothing, but it has taken its seq, so the next command uses the
-            /// next seq. A timestamp more than 1 second ahead of the server clock is
-            /// rejected with BAD_REQUEST, without taking the seq. Zero sets no
-            /// deadline. Ping ignores it.
+            /// epoch. The command's deadline is timestamp_ms plus recv_window_ms plus 1,
+            /// and three rules apply to it. Each rejection changes nothing, and the
+            /// command has taken its seq, so the next command uses the next seq.
+            /// 1. REQUEST_DEADLINE_EXCEEDED: the command is processed only while the
+            /// ```text
+            /// clock that judges it reads before its deadline: the server clock when
+            /// it arrives and when it is sent on, then the exchange clock reading its
+            /// record carries. So it is processed through the millisecond
+            /// timestamp_ms plus recv_window_ms and rejected from the next one. No
+            /// retry of this deadline can pass: send a new command with a fresh
+            /// timestamp_ms.
+            /// ```
+            /// 2. REQUEST_TIMESTAMP_AHEAD at arrival: the command is rejected when
+            /// ```text
+            /// timestamp_ms is more than 1000 ms ahead of the server clock, whatever
+            /// recv_window_ms is. CommandReject.ts_ns is that clock's reading. With
+            /// now_ms that reading in whole milliseconds, rounded down, the command
+            /// was rejected because timestamp_ms minus now_ms is over 1000.
+            /// ```
+            /// 3. REQUEST_TIMESTAMP_AHEAD when recorded: the command is rejected when
+            /// ```text
+            /// its deadline is more than 61001 ms ahead of the exchange clock reading
+            /// its record would carry. CommandReject.ts_ns is that reading: the
+            /// command was rejected because its deadline minus now_ms is over 61001.
+            /// This clock and the server clock can read a few milliseconds apart, so
+            /// a command stamped close to 1000 ms ahead with a 60000 ms window can
+            /// pass rule 2 and be rejected here.
+            /// ```
+            /// A REQUEST_TIMESTAMP_AHEAD rejection does not say which of rules 2 and 3
+            /// decided, and one computation serves both. Under either rule timestamp_ms
+            /// minus now_ms is over 1000, and the same command passes the check that
+            /// rejected it once that clock reads timestamp_ms minus 1000 or later:
+            /// timestamp_ms minus 1000 minus now_ms milliseconds after the rejection.
+            /// If an earlier attempt of the command has an unknown outcome, send it
+            /// again with the same timestamp_ms and recv_window_ms, never a later
+            /// deadline. Otherwise send the same command again, or a new command
+            /// stamped with a clock corrected against system.v1.SystemService.GetTime.
+            /// Never correct a clock with ts_ns: under rule 3 it is not the clock
+            /// GetTime reads.
+            /// Zero names no timestamp: the command then gets the deadline of one
+            /// stamped at its arrival, to the millisecond, with a 5000 ms window, which
+            /// bounds how long it can wait and gives no retry guarantee. Rule 2 does not
+            /// apply to it, and rule 3 can reject it only while the exchange's own
+            /// clocks read almost a minute apart: send it again. Ping ignores
+            /// timestamp_ms.
             ///
             /// Field 3: `timestamp_ms`
             #[must_use]
@@ -6397,6 +6538,12 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// Rejection time in nanoseconds since the Unix epoch (UTC). For
+            /// REQUEST_TIMESTAMP_AHEAD it is the clock reading that decided the
+            /// rejection, as ClientFrame.timestamp_ms describes.
+            ///
+            /// Field 4: `ts_ns`
+            pub ts_ns: i64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for CommandRejectView<'a> {
@@ -6469,6 +6616,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.ts_ns = ::buffa::types::decode_int64(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -6508,6 +6662,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    ts_ns: self.ts_ns,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -6538,6 +6693,9 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.ts_ns != 0i64 {
+                    size += 1u32 + ::buffa::types::int64_encoded_len(self.ts_ns) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -6562,6 +6720,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.error.write_to(__cache, buf);
+                }
+                if self.ts_ns != 0i64 {
+                    ::buffa::types::put_int64_field(4u32, self.ts_ns, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -6594,6 +6755,13 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.error.as_option() {
                         __map.serialize_entry("error", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.ts_ns) {
+                    __map
+                        .serialize_entry(
+                            "tsNs",
+                            &::buffa::json_helpers::ProtoJson(&self.ts_ns),
+                        )?;
                 }
                 __map.end()
             }
@@ -6717,6 +6885,15 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().error
+            }
+            /// Rejection time in nanoseconds since the Unix epoch (UTC). For
+            /// REQUEST_TIMESTAMP_AHEAD it is the clock reading that decided the
+            /// rejection, as ClientFrame.timestamp_ms describes.
+            ///
+            /// Field 4: `ts_ns`
+            #[must_use]
+            pub fn ts_ns(&self) -> i64 {
+                self.0.reborrow().ts_ns
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<CommandRejectView<'static>>>

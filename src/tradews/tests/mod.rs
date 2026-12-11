@@ -1,3 +1,4 @@
+mod batch_item_index;
 mod client_order_id;
 mod codec;
 mod pin;

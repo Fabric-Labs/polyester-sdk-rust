@@ -1978,15 +1978,17 @@ async fn a_batch_read_or_abandon_mistake_is_refused_as_the_api_answers_it() {
 }
 
 /// Control: a `signer_wallet` the contract's pattern takes, in either case
-/// of hex digit, is sent as given.
+/// of hex digit, is not refused for its wallet. A wallet withdraw is
+/// session-only and this SDK holds only an API key, so each one gets past
+/// every check of its request and is refused at signing as session-only,
+/// with nothing sent; a malformed wallet is refused before that, for its
+/// pattern.
 #[tokio::test]
-async fn a_well_formed_signer_wallet_is_sent_as_given() {
-    use buffa::Message as _;
-    use polyester::proto::chain::withdraw::v1::CreateWalletTradingWithdrawRequest;
-    let bodies = Arc::new(Mutex::new(Vec::new()));
-    let recorded = bodies.clone();
-    let http = MockHttpServer::spawn(move |req| {
-        recorded.lock().unwrap().push(req.body.clone());
+async fn a_well_formed_signer_wallet_is_not_refused_for_its_wallet() {
+    let requests = Arc::new(Mutex::new(0usize));
+    let counted = requests.clone();
+    let http = MockHttpServer::spawn(move |_| {
+        *counted.lock().unwrap() += 1;
         HttpScript::NotFound
     })
     .await;
@@ -1998,28 +2000,29 @@ async fn a_well_formed_signer_wallet_is_sent_as_given() {
         ..Default::default()
     })
     .expect("client");
-    let signers = [
+    for signer in [
         "0x00000000000000000000000000000000000000a1",
         "0xABCDEF0123456789ABCDEF0123456789ABCDEF01",
         "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
-    ];
-    for signer in signers {
+    ] {
         let w = Withdraw {
             signer,
             ..withdraw()
         };
-        // The server answers no withdraw: only the request counts.
-        let _ = withdraw_call(&client, Via::Wallet, To::Funding, w).await;
+        let result = withdraw_call(&client, Via::Wallet, To::Funding, w).await;
+        assert!(
+            matches!(result, Err(Error::SessionRequired { answer: None, .. })),
+            "{signer}: {result:?}"
+        );
     }
-    let sent: Vec<String> = bodies
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|body| {
-            CreateWalletTradingWithdrawRequest::decode_from_slice(body)
-                .expect("a wallet withdraw request")
-                .signer_wallet
-        })
-        .collect();
-    assert_eq!(sent, signers);
+    let malformed = Withdraw {
+        signer: "0x00000000000000000000000000000000000000g1",
+        ..withdraw()
+    };
+    let result = withdraw_call(&client, Via::Wallet, To::Funding, malformed).await;
+    assert!(
+        matches!(&result, Err(Error::Api { code, .. }) if code == INVALID_REQUEST),
+        "{result:?}"
+    );
+    assert_eq!(*requests.lock().unwrap(), 0, "nothing was sent");
 }
