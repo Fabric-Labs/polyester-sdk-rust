@@ -7269,10 +7269,10 @@ async fn trigger_execution_applicability() {
                     let code = match field {
                         "post_only" => Some("ERROR_CODE_INVALID_ORDER_FLAGS"),
                         "time_in_force" => Some("ERROR_CODE_INVALID_TIME_IN_FORCE"),
-                        // These trailing stops sell: "A trailing stop that
-                        // sells must have a MARKET child order."
+                        // These trailing stops sell: only a trailing stop
+                        // that buys takes a maximum price.
                         "limit_price" if kind == CreateTriggerType::TrailingStop => {
-                            Some("ERROR_CODE_TRAILING_CHILD_NOT_MARKET")
+                            Some("ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY")
                         }
                         "max_slippage_ticks" | "max_slippage_bps"
                             if kind == CreateTriggerType::Twap =>

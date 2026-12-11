@@ -37,8 +37,9 @@ const CID_CHARSET: &str =
 const CID_LENGTH: &str = "client_order_id must be 1 to 36 characters";
 const UNKNOWN_SYMBOL_MSG: &str =
     "unknown symbol DOGE-USDT; call hydrate_catalogs / get_spot_config first";
-/// A standalone trailing stop's maximum price, as the Triggers API names it.
-const TRAILING_LIMIT: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
+/// A standalone trailing stop's maximum price, as the Triggers API names it
+/// (the request's field path names no oneof).
+const TRAILING_LIMIT: &str = "trigger.trailing_stop.limit_price_ticks";
 
 type Call<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + 'a>>;
 
@@ -727,7 +728,7 @@ fn create_cases() -> Vec<(String, CreateOrderParams, Want)> {
             ..Default::default()
         }),
         want_at(
-            "BAD_PRICE",
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
             TRAILING_MAX_ON_A_BUY,
             "order.attached_risk.trailing_stop.limit_price_ticks",
             "sell_unset",
@@ -1174,7 +1175,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "selling trailing_stop with a limit_price",
         p,
         want_at(
-            "TRAILING_CHILD_NOT_MARKET",
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
             "limit_price is only valid for a buy trailing_stop (its maximum price)",
             TRAILING_LIMIT,
             "sell_unset",
@@ -1792,6 +1793,37 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
         failures.join("\n")
+    );
+}
+
+/// A maximum price of 0 is no maximum on the wire, which a trailing stop that
+/// sells may send: neither a SELL trailing stop trigger nor a BUY order's
+/// attached trailing stop is refused `TRAILING_LIMIT_PRICE_BUY_ONLY` for it.
+#[tokio::test]
+async fn a_zero_maximum_on_a_selling_trailing_stop_is_sent() {
+    let (client, seen, _http) = client().await;
+    let mut p = trigger(
+        CreateTriggerType::TrailingStop,
+        CreateSide::Sell,
+        CreateOrderType::Market,
+    );
+    p.limit_price = Some(px("0"));
+    let trigger_result = client.triggers.create(p).await;
+    let mut p = limit(CreateSide::Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(
+            TrailingStop::new(TrailingDistance::Bps(100)).with_limit_price(px("0")),
+        ),
+        ..Default::default()
+    });
+    let order_result = client.orders.create(p).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            "/triggers.v1.TriggersService/CreateTrigger",
+            "/orders.v1.OrdersService/CreateOrder",
+        ],
+        "trigger {trigger_result:?}; order {order_result:?}"
     );
 }
 
@@ -3574,7 +3606,7 @@ fn two_mistake_create_cases() -> Vec<SchemaCase> {
         "a mark source and a maximum on a buy",
         p,
         want_at(
-            "BAD_PRICE",
+            "TRAILING_LIMIT_PRICE_BUY_ONLY",
             TRAILING_MAX_ON_A_BUY,
             "order.attached_risk.trailing_stop.limit_price_ticks",
             "sell_unset",

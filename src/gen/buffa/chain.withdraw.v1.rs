@@ -5151,9 +5151,7 @@ pub struct AutoWithdrawStep {
     /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
     /// the funds stay for a later run), supply_unavailable (the destination
     /// route's supply_status in the deposit and withdraw config is MISSING or
-    /// STALE; the funds stay for a later run), withdrawals_paused
-    /// (withdrawals are paused for scheduled maintenance; the funds stay for a
-    /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+    /// STALE; the funds stay for a later run), authority_revoked, gateway_capacity_insufficient (the funds
     /// stay for a later run), withdrawals_disabled (the environment does not
     /// allow withdrawals; the funds stay on the account),
     /// mandate_format_outdated (the rule was authorized in an earlier rule
@@ -8548,11 +8546,6 @@ pub enum ErrorCode {
     /// deposit address is not affected. On an auto-withdraw destination,
     /// ErrorDetail.field_path names the destination.
     ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS = 51i32,
-    /// Withdrawals from Trading are paused for scheduled maintenance. Nothing
-    /// was reserved and no withdrawal was created. Retry once maintenance has
-    /// ended, with the same idempotency key. A retry of a withdrawal that
-    /// already exists is not refused: it returns that withdrawal.
-    ERROR_CODE_WITHDRAWALS_PAUSED = 52i32,
     /// An auto-withdraw rule with a payout asset converts the account's other
     /// assets through Swaps, whose orders are spot orders, and the
     /// sub-account's policy does not allow spot trading: enable TRADE_SPOT
@@ -8744,9 +8737,6 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const DestinationSwapDepositAddress: Self = Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS;
-    ///Idiomatic alias for [`Self::ERROR_CODE_WITHDRAWALS_PAUSED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const WithdrawalsPaused: Self = Self::ERROR_CODE_WITHDRAWALS_PAUSED;
     ///Idiomatic alias for [`Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SpotTradingNotPermitted: Self = Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED;
@@ -8997,7 +8987,6 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
                 )
             }
-            52i32 => ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWALS_PAUSED),
             53i32 => {
                 ::core::option::Option::Some(Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED)
             }
@@ -9141,7 +9130,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS => {
                 "ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS"
             }
-            Self::ERROR_CODE_WITHDRAWALS_PAUSED => "ERROR_CODE_WITHDRAWALS_PAUSED",
             Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED => {
                 "ERROR_CODE_SPOT_TRADING_NOT_PERMITTED"
             }
@@ -9359,9 +9347,6 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
                 )
             }
-            "ERROR_CODE_WITHDRAWALS_PAUSED" => {
-                ::core::option::Option::Some(Self::ERROR_CODE_WITHDRAWALS_PAUSED)
-            }
             "ERROR_CODE_SPOT_TRADING_NOT_PERMITTED" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED)
             }
@@ -9464,7 +9449,6 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_EXTERNAL_DESTINATION_COOLING_DOWN,
             Self::ERROR_CODE_ROUTE_SUSPENDED,
             Self::ERROR_CODE_DESTINATION_SWAP_DEPOSIT_ADDRESS,
-            Self::ERROR_CODE_WITHDRAWALS_PAUSED,
             Self::ERROR_CODE_SPOT_TRADING_NOT_PERMITTED,
             Self::ERROR_CODE_AUTO_WITHDRAW_RULE_ID_INVALID,
             Self::ERROR_CODE_AUTO_WITHDRAW_RULE_NOT_FOUND,
@@ -20838,9 +20822,7 @@ pub mod __buffa {
             /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
             /// the funds stay for a later run), supply_unavailable (the destination
             /// route's supply_status in the deposit and withdraw config is MISSING or
-            /// STALE; the funds stay for a later run), withdrawals_paused
-            /// (withdrawals are paused for scheduled maintenance; the funds stay for a
-            /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+            /// STALE; the funds stay for a later run), authority_revoked, gateway_capacity_insufficient (the funds
             /// stay for a later run), withdrawals_disabled (the environment does not
             /// allow withdrawals; the funds stay on the account),
             /// mandate_format_outdated (the rule was authorized in an earlier rule
@@ -21561,9 +21543,7 @@ pub mod __buffa {
             /// its withdrawal_status SUSPENDED in the deposit and withdraw config shows;
             /// the funds stay for a later run), supply_unavailable (the destination
             /// route's supply_status in the deposit and withdraw config is MISSING or
-            /// STALE; the funds stay for a later run), withdrawals_paused
-            /// (withdrawals are paused for scheduled maintenance; the funds stay for a
-            /// later run), authority_revoked, gateway_capacity_insufficient (the funds
+            /// STALE; the funds stay for a later run), authority_revoked, gateway_capacity_insufficient (the funds
             /// stay for a later run), withdrawals_disabled (the environment does not
             /// allow withdrawals; the funds stay on the account),
             /// mandate_format_outdated (the rule was authorized in an earlier rule

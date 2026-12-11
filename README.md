@@ -873,8 +873,9 @@ highest price and fires a market-IOC child; it takes no `limit_price`. A BUY
 trailing stop tracks the lowest price and requires `limit_price`: its maximum
 price, the most its child pays per unit, fixed at create. The SDK refuses a
 mistake with it before sending, as an `Error::Api` with the violation
-`trigger.strategy.trailing_stop.limit_price_ticks`: a SELL one with a
-`limit_price`, `ERROR_CODE_TRAILING_CHILD_NOT_MARKET` (rule `sell_unset`); a BUY
+`trigger.trailing_stop.limit_price_ticks`: a SELL one with a nonzero
+`limit_price`, `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` (rule `sell_unset`; 0 is no
+maximum and is sent as none); a BUY
 one without one or with zero, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` (rule
 `buy_required`). Attached
 trailing-stop risk takes the side opposite the parent. Trigger reads project
@@ -953,7 +954,7 @@ The SDK checks the trailing stop's maximum before sending and refuses a
 mistake with the code, field path and rule ID the server answers, as an
 `Error::Api` with one entry in `Error::violations()`
 (`order.attached_risk.trailing_stop.limit_price_ticks`): set on a BUY parent,
-`ERROR_CODE_BAD_PRICE` / `sell_unset` (a trailing stop that sells has a market
+`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset` (a trailing stop that sells has a market
 child and no maximum; a `limit_price` of 0 is no maximum and is sent as none);
 missing on a SELL parent, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
 `buy_required`; below the activation price, `ERROR_CODE_BAD_PRICE` /
@@ -961,9 +962,13 @@ missing on a SELL parent, `ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` /
 mistakes, and a maximum below the activation price, which the account's
 trading engine refuses, after every mistake of the order. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so
-the server applies the side rule and answers `ERROR_CODE_BAD_PRICE` with no
-violation. A batch create item's is sent as given, and the API answers it on
-the item. A maximum of 0 reads as none: a batch create item's is refused before
+the server applies the side rule and answers its code
+(`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset` or
+`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`) with the violation
+`new_attached_risk.trailing_stop.limit_price_ticks` on a modify and
+`items[i].new_attached_risk.trailing_stop.limit_price_ticks` on a batch
+replace item. A batch create item's is sent as given, and the API answers it
+on the item. A maximum of 0 reads as none: a batch create item's is refused before
 sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code

@@ -117,6 +117,7 @@ mod refusal_codes {
     pub const STP_MODE_NOT_ALLOWED: &str = "ERROR_CODE_STP_MODE_NOT_ALLOWED";
     pub const TRAILING_CHILD_NOT_MARKET: &str = "ERROR_CODE_TRAILING_CHILD_NOT_MARKET";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
+    pub const TRAILING_LIMIT_PRICE_BUY_ONLY: &str = "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY";
     pub const TRIGGER_ACTIVATION_PRICE_INVALID: &str =
         "ERROR_CODE_TRIGGER_ACTIVATION_PRICE_INVALID";
     pub const TRIGGER_BUY_REQUIRES_LIMIT: &str = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT";
@@ -1267,7 +1268,8 @@ impl TriggersService {
         };
         // A refused maximum names its field, under the server's rule
         // for the side.
-        const LIMIT_PATH: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
+        // The request's field path, which names no oneof.
+        const LIMIT_PATH: &str = "trigger.trailing_stop.limit_price_ticks";
         match (params.side, params.limit_price.as_ref()) {
             (CreateSide::Buy, Some(max_price)) => {
                 max_price.compatible_with(Some(&params.symbol))?;
@@ -1305,20 +1307,20 @@ impl TriggersService {
                     ),
                 );
             }
-            // "A trailing stop that sells must have a MARKET child
-            // order."
-            (CreateSide::Sell, Some(_)) => {
+            // Only a trailing stop that buys takes a maximum price; 0 is
+            // none on the wire.
+            (CreateSide::Sell, Some(max_price)) if max_price.as_ticks() != 0 => {
                 hold_handler(
                     held,
                     field_rule_refusal(
-                        codes::TRAILING_CHILD_NOT_MARKET,
+                        codes::TRAILING_LIMIT_PRICE_BUY_ONLY,
                         LIMIT_PATH,
                         "sell_unset",
                         "limit_price is only valid for a buy trailing_stop (its maximum price)",
                     ),
                 );
             }
-            (CreateSide::Sell, None) => {}
+            (CreateSide::Sell, _) => {}
         }
         if params.trailing_distance_ticks.is_none() && params.trailing_distance_bps.is_none() {
             return Err(field_refusal(
@@ -3021,11 +3023,11 @@ mod tests {
         params.limit_price =
             Some(crate::Price::from_decimal_str("85000.25", Some("BTC-USDT".into())).unwrap());
         let err = client.triggers.encode_create_params(&params).unwrap_err();
-        // "A trailing stop that sells must have a MARKET child order."
+        // Only a trailing stop that buys takes a maximum price.
         assert!(
             is_coded_at(
                 &err,
-                "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+                "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
                 TRAILING_LIMIT,
                 "sell_unset"
             ),
@@ -3835,7 +3837,7 @@ mod tests {
             && !err.mutation_outcome_unknown()
     }
 
-    const TRAILING_LIMIT: &str = "trigger.strategy.trailing_stop.limit_price_ticks";
+    const TRAILING_LIMIT: &str = "trigger.trailing_stop.limit_price_ticks";
 
     /// The TWAP limits are the contract's: the generated field docs state the
     /// same bounds, so a contract change that regenerates them breaks this.
@@ -4403,7 +4405,7 @@ mod tests {
         expect_refusal(
             &client,
             &sell_with_maximum,
-            "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+            "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
             "only valid for a buy trailing_stop",
             "sell trailing with maximum",
         );
