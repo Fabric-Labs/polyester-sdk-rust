@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub mod v1;

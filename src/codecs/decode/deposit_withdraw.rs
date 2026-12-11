@@ -9,15 +9,18 @@ use crate::models::{
     UnavailableWalletAsset, WalletBalance, WalletBalances, WithdrawDestinationValidation,
     WithdrawIntentResult,
 };
+#[cfg(feature = "deposit")]
 use crate::proto::chain::deposit::v1::{
     CreateDepositAddressResponse, DepositAddress as ProtoDepositAddress,
     ListDepositAddressesResponse,
 };
+#[cfg(feature = "withdraw")]
 use crate::proto::chain::withdraw::v1::{
     CreateTradingWithdrawResponse, CreateWalletTradingWithdrawResponse, GetWalletBalancesResponse,
     ValidateWithdrawDestinationResponse, WalletBalance as ProtoWalletBalance,
     WithdrawDestinationValidationCode,
 };
+#[cfg(feature = "transfers")]
 use crate::proto::transfer::v1::{
     AbandonInternalTransferBatchResponse, BatchCreateInternalTransfersResponse,
     CreateInternalTransferResponse, GetInternalTransferBatchResponse,
@@ -26,6 +29,7 @@ use crate::proto::transfer::v1::{
 };
 use crate::types::QuantityDomain;
 
+#[cfg(feature = "withdraw")]
 fn withdraw_destination_validation_code_label(
     value: &buffa::EnumValue<WithdrawDestinationValidationCode>,
 ) -> String {
@@ -50,6 +54,8 @@ fn withdraw_destination_validation_code_label(
     }
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub fn withdraw_destination_validation_from_proto(
     msg: &ValidateWithdrawDestinationResponse,
 ) -> WithdrawDestinationValidation {
@@ -61,6 +67,8 @@ pub fn withdraw_destination_validation_from_proto(
     }
 }
 
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 pub fn deposit_address_from_proto(msg: &ProtoDepositAddress) -> DepositAddress {
     DepositAddress {
         chain_id: msg.chain_id,
@@ -68,6 +76,8 @@ pub fn deposit_address_from_proto(msg: &ProtoDepositAddress) -> DepositAddress {
     }
 }
 
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 pub fn deposit_addresses_list_from_proto(
     msg: &ListDepositAddressesResponse,
 ) -> DepositAddressesList {
@@ -80,6 +90,8 @@ pub fn deposit_addresses_list_from_proto(
     }
 }
 
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 pub fn create_deposit_address_from_proto(
     msg: &CreateDepositAddressResponse,
 ) -> Result<DepositAddress> {
@@ -94,6 +106,8 @@ pub fn create_deposit_address_from_proto(
     Ok(deposit_address_from_proto(address))
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub fn withdraw_intent_from_proto(
     msg: &CreateTradingWithdrawResponse,
 ) -> Result<WithdrawIntentResult> {
@@ -109,6 +123,8 @@ pub fn withdraw_intent_from_proto(
     })
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub fn withdraw_intent_from_wallet_proto(
     msg: &CreateWalletTradingWithdrawResponse,
 ) -> Result<WithdrawIntentResult> {
@@ -124,6 +140,7 @@ pub fn withdraw_intent_from_wallet_proto(
     })
 }
 
+#[cfg(feature = "transfers")]
 fn internal_transfer_status_label(status: &buffa::EnumValue<InternalTransferStatus>) -> String {
     match status.as_known() {
         Some(InternalTransferStatus::Accepted) => "accepted".to_owned(),
@@ -134,6 +151,8 @@ fn internal_transfer_status_label(status: &buffa::EnumValue<InternalTransferStat
     }
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub fn internal_transfer_from_proto(
     msg: &CreateInternalTransferResponse,
 ) -> Result<InternalTransferResult> {
@@ -163,6 +182,7 @@ pub fn internal_transfer_from_proto(
     })
 }
 
+#[cfg(feature = "transfers")]
 /// A credited leg's resolved destination: its root account as a canonical
 /// base58 public ID, its sub-account, when it names one, the same way, and
 /// its smart-account address as `0x` and 40 hex digits.
@@ -202,6 +222,8 @@ fn credited_destination(
     Ok(())
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// Decode a batch of internal transfers sent with `requested_legs` legs.
 ///
 /// Refused with [`Error::ResponseContract`] for a batch status that is unset
@@ -226,6 +248,8 @@ pub fn internal_transfer_batch_from_proto(
     internal_transfer_batch(OP, &msg.request_id, &msg.status, &msg.legs, false)
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// Decode a batch of internal transfers read back by its request ID.
 ///
 /// Refused with [`Error::ResponseContract`] for a batch's status and legs as
@@ -241,6 +265,8 @@ pub fn internal_transfer_batch_from_get_response(
     internal_transfer_batch(OP, &msg.request_id, &msg.status, &msg.legs, true)
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// Decode a batch of internal transfers read back by its idempotency key.
 ///
 /// `BATCH_ABANDONED` is status `abandoned` with no request ID, no legs and no
@@ -289,6 +315,8 @@ pub fn internal_transfer_batch_from_get_by_key_response(
     Ok(out)
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// Decode the answer to abandoning a batch's idempotency key.
 ///
 /// `BATCH_ABANDONED` is status `abandoned` with no request ID and no legs:
@@ -326,6 +354,7 @@ pub fn internal_transfer_batch_from_abandon_response(
     internal_transfer_batch(OP, &msg.request_id, &msg.status, &msg.legs, false)
 }
 
+#[cfg(feature = "transfers")]
 /// A batch's outcome. Refused with [`Error::ResponseContract`]: a batch
 /// status that is unset or unknown to this SDK; an accepted or processing
 /// batch without its request ID (any batch without one when `read`); leg
@@ -439,6 +468,7 @@ fn internal_transfer_batch(
     })
 }
 
+#[cfg(feature = "withdraw")]
 fn wallet_balance_from_proto(msg: &ProtoWalletBalance) -> Result<WalletBalance> {
     let amount = msg.amount_e18.as_option().ok_or_else(|| {
         Error::response_contract(
@@ -461,6 +491,8 @@ fn wallet_balance_from_proto(msg: &ProtoWalletBalance) -> Result<WalletBalance> 
     })
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub fn wallet_balances_from_proto(msg: &GetWalletBalancesResponse) -> Result<WalletBalances> {
     Ok(WalletBalances {
         smart_account_address: msg.smart_account_address.clone(),

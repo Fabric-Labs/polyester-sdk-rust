@@ -7,31 +7,71 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "ai")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ai")))]
 pub mod ai;
+#[cfg(feature = "alerts")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alerts")))]
 pub mod alerts;
 pub mod auth;
 pub mod chain;
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub mod changelog;
+#[cfg(feature = "checkpoints")]
+#[cfg_attr(docsrs, doc(cfg(feature = "checkpoints")))]
 pub mod checkpoints;
+#[cfg(feature = "claims")]
+#[cfg_attr(docsrs, doc(cfg(feature = "claims")))]
 pub mod claims;
+#[cfg(feature = "fees")]
+#[cfg_attr(docsrs, doc(cfg(feature = "fees")))]
 pub mod fees;
+#[cfg(feature = "integrators")]
+#[cfg_attr(docsrs, doc(cfg(feature = "integrators")))]
 pub mod integrators;
 pub mod ledger;
+#[cfg(feature = "lending")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lending")))]
 pub mod lending;
 pub mod marketdata;
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 pub mod marketoverview;
+#[cfg(feature = "notifications")]
+#[cfg_attr(docsrs, doc(cfg(feature = "notifications")))]
 pub mod notifications;
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 pub mod orderbook;
 pub mod orders;
+#[cfg(feature = "pnl")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
 pub mod pnl;
 pub mod polyester;
+#[cfg(feature = "privatews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
 pub mod privatews;
 pub mod ratelimit;
+#[cfg(feature = "rewards")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rewards")))]
 pub mod rewards;
+#[cfg(feature = "strategies")]
+#[cfg_attr(docsrs, doc(cfg(feature = "strategies")))]
 pub mod strategies;
+#[cfg(any(feature = "quickswap", feature = "swap"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "quickswap", feature = "swap"))))]
 pub mod swap;
 pub mod system;
+#[cfg(feature = "tradews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tradews")))]
 pub mod tradews;
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub mod transfer;
+#[cfg(feature = "triggers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 pub mod triggers;
+#[cfg(feature = "vip")]
+#[cfg_attr(docsrs, doc(cfg(feature = "vip")))]
 pub mod vip;

@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "vip")]
+#[cfg_attr(docsrs, doc(cfg(feature = "vip")))]
 pub mod v1;

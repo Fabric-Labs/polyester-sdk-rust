@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 pub mod v1;

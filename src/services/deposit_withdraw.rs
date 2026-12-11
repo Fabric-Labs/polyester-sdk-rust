@@ -2,14 +2,19 @@ use super::ServiceContext;
 use super::held_rule::{HeldRule, Place, Stage};
 use super::scope;
 use super::unary;
+#[cfg(feature = "zipper")]
+use crate::codecs::decode::deposit_withdraw_config_from_proto;
+#[cfg(feature = "deposit")]
+use crate::codecs::decode::{create_deposit_address_from_proto, deposit_addresses_list_from_proto};
+#[cfg(feature = "withdraw")]
 use crate::codecs::decode::{
-    create_deposit_address_from_proto, deposit_addresses_list_from_proto,
-    deposit_withdraw_config_from_proto, wallet_balances_from_proto,
-    withdraw_destination_validation_from_proto, withdraw_intent_from_proto,
-    withdraw_intent_from_wallet_proto,
+    wallet_balances_from_proto, withdraw_destination_validation_from_proto,
+    withdraw_intent_from_proto, withdraw_intent_from_wallet_proto,
 };
 use crate::codecs::scalars::{LEDGER_SCALE, i128_to_u128, u128_to_proto};
+#[cfg(feature = "deposit")]
 use crate::connect::chain::deposit::v1::DepositAddressServiceClient;
+#[cfg(feature = "withdraw")]
 use crate::connect::chain::withdraw::v1::WithdrawServiceClient;
 use crate::connect::chain::zipper::v1::ZipperServiceClient;
 use crate::errors::{Error, Result, withdraw_codes};
@@ -20,7 +25,9 @@ use crate::models::{
     CreateWalletTradingWithdrawParams, DepositAddress, DepositAddressesList, DepositWithdrawConfig,
     WalletBalances, WithdrawDestinationValidation, WithdrawIntentResult,
 };
+#[cfg(feature = "deposit")]
 use crate::proto::chain::deposit::v1::{CreateDepositAddressRequest, ListDepositAddressesRequest};
+#[cfg(feature = "withdraw")]
 use crate::proto::chain::withdraw::v1::{
     CreateTradingWithdrawRequest, CreateWalletTradingWithdrawRequest, GetWalletBalancesRequest,
     TradingWithdrawAction, TradingWithdrawIntentPayload, ValidateWithdrawDestinationRequest,
@@ -29,6 +36,8 @@ use crate::proto::chain::zipper::v1::GetDepositWithdrawConfigRequest;
 use crate::types::{AssetAmount, QuantityDomain, resolve_positive_asset_amount};
 use buffa::Message;
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 /// Generate a cryptographically random withdrawal idempotency key.
 ///
 /// Generate this once per logical withdrawal, persist it with the signed
@@ -40,6 +49,8 @@ pub fn new_trading_withdraw_idempotency_key() -> Result<String> {
     Ok(format!("wd-{}", hex::encode(random)))
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 /// Generate a cryptographically random, non-zero withdrawal nonce.
 ///
 /// Generate and persist this alongside the idempotency key before signing the
@@ -59,6 +70,7 @@ pub fn new_trading_withdraw_nonce() -> Result<u128> {
     ))
 }
 
+#[cfg(feature = "withdraw")]
 struct EncodeWithdrawPayload<'a> {
     action: TradingWithdrawAction,
     asset_id: u32,
@@ -72,6 +84,7 @@ struct EncodeWithdrawPayload<'a> {
     nonce: u128,
 }
 
+#[cfg(feature = "withdraw")]
 /// Where the withdraw API refuses each mistake. Its request schema checks
 /// the payload's fields in declaration order, then `payload_signature`. Its
 /// handler then decodes a wallet withdraw's sub-account, checks the
@@ -96,9 +109,12 @@ mod place {
     pub(super) const ADDRESS: Place = (Stage::Handler, (4, 0, 0));
 }
 
+#[cfg(feature = "withdraw")]
 const SIGNATURE_MISSING: &str = "payload_signature is required for trading withdraw";
+#[cfg(feature = "withdraw")]
 const ADDRESS_MISSING: &str = "destination_address is required for external-chain withdraw";
 
+#[cfg(feature = "withdraw")]
 /// A mistake the withdraw API's request schema refuses:
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation, whose message is
 /// `detail`, the API's text for the rule.
@@ -112,12 +128,14 @@ fn schema_refusal(message: &str, path: &str, rule_id: &str, detail: impl Into<St
     )
 }
 
+#[cfg(feature = "withdraw")]
 /// The message of the refusal of a wallet withdraw's `signer_wallet` that
 /// breaks the contract's pattern, worded as the Go and Python SDKs word it.
 /// Its violation carries the API's own text for the rule, protovalidate's
 /// "does not match regex pattern `^0x[0-9a-fA-F]{40}$`".
 const SIGNER_WALLET_MISMATCH: &str = "signer_wallet must match ^0x[0-9a-fA-F]{40}$";
 
+#[cfg(feature = "withdraw")]
 /// Whether `wallet` matches the contract's pattern on a wallet withdraw's
 /// `signer_wallet`, `^0x[0-9a-fA-F]{40}$`: `0x` and exactly 40 hex digits,
 /// in either case, with nothing after them, a newline included.
@@ -127,11 +145,13 @@ fn is_signer_wallet(wallet: &str) -> bool {
         && wallet[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[cfg(feature = "withdraw")]
 /// The refusal held, if any.
 fn refuse(mut held: HeldRule) -> Result<()> {
     held.take_refusal().map_or(Ok(()), Err)
 }
 
+#[cfg(feature = "withdraw")]
 /// Refuse a prepared request the withdraw API would refuse, for the first
 /// mistake it meets: its schema (the payload's fields, then the signature;
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation), then its
@@ -231,12 +251,15 @@ fn validate_prepared(request: &CreateTradingWithdrawRequest) -> Result<()> {
     Err(refusal)
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 /// Exact API-key signed withdraw request prepared for durable persistence and retry.
 #[derive(Clone)]
 pub struct PreparedTradingWithdraw {
     request: CreateTradingWithdrawRequest,
 }
 
+#[cfg(feature = "withdraw")]
 impl std::fmt::Debug for PreparedTradingWithdraw {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PreparedTradingWithdraw")
@@ -246,6 +269,7 @@ impl std::fmt::Debug for PreparedTradingWithdraw {
     }
 }
 
+#[cfg(feature = "withdraw")]
 impl PreparedTradingWithdraw {
     /// Restore a prepared request previously persisted with [`Self::request_bytes`].
     ///
@@ -291,11 +315,14 @@ impl PreparedTradingWithdraw {
     }
 }
 
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 #[derive(Clone)]
 pub struct DepositService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "deposit")]
 impl DepositService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -359,11 +386,14 @@ impl DepositService {
     }
 }
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 #[derive(Clone)]
 pub struct WithdrawService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "withdraw")]
 impl WithdrawService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -884,11 +914,14 @@ impl WithdrawService {
     }
 }
 
+#[cfg(feature = "zipper")]
+#[cfg_attr(docsrs, doc(cfg(feature = "zipper")))]
 #[derive(Clone)]
 pub struct ZipperService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "zipper")]
 impl ZipperService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }

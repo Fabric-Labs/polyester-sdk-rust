@@ -3,16 +3,26 @@ use super::limits::{
     CANDLES_LIMIT_MAX, MARKET_OVERVIEW_LIMIT_MAX, MARKET_TRADES_LIMIT_MAX, check_limit,
 };
 use super::unary;
+#[cfg(feature = "orderbook")]
 use crate::codecs::decode::{
-    DEPTH_TIERS, asset_info_list_from_proto, candles_columns_from_proto, candles_from_proto,
-    currency_conversion_config_from_proto, currency_conversion_rates_from_proto,
-    depth_tier_for_levels, index_price_candles_from_proto, market_overview_list_from_proto,
-    market_trades_from_proto, orderbook_from_proto, orderbook_snapshot_depth,
-    orderbook_stream_tier, require_published_stream_depth, spot_config_from_proto,
-    spot_volume_history_from_proto,
+    DEPTH_TIERS, depth_tier_for_levels, orderbook_from_proto, orderbook_snapshot_depth,
+    orderbook_stream_tier, require_published_stream_depth,
 };
+#[cfg(feature = "marketdata")]
+use crate::codecs::decode::{
+    asset_info_list_from_proto, candles_columns_from_proto, candles_from_proto,
+    index_price_candles_from_proto, market_trades_from_proto, spot_config_from_proto,
+};
+#[cfg(feature = "marketoverview")]
+use crate::codecs::decode::{
+    currency_conversion_config_from_proto, currency_conversion_rates_from_proto,
+    market_overview_list_from_proto, spot_volume_history_from_proto,
+};
+#[cfg(feature = "marketdata")]
 use crate::connect::marketdata::v1::MarketDataServiceClient;
+#[cfg(feature = "marketoverview")]
 use crate::connect::marketoverview::v1::MarketOverviewServiceClient;
+#[cfg(feature = "orderbook")]
 use crate::connect::orderbook::v1::OrderbookServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::{
@@ -25,21 +35,26 @@ use crate::proto::marketdata::v1::{
     GetCandlesColumnsRequest, GetCandlesRequest, GetIndexPriceCandlesRequest, GetSpotConfigRequest,
     GetTradesRequest, ListAssetInfoRequest, Timeframe,
 };
+#[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
     GetCurrencyConversionConfigRequest, GetCurrencyConversionRatesRequest,
     GetSpotVolumeHistoryRequest, ListMarketOverviewRequest, MarketOrderBy, SortDirection,
     SparklineInterval,
 };
+#[cfg(feature = "orderbook")]
 use crate::proto::orderbook::v1::GetOrderBookRequest;
 use crate::proto::polyester::r#type::v1::DepthTier;
 use crate::types::money::Quantity;
 use buffa_types::google::protobuf::Timestamp;
 
+#[cfg(feature = "marketdata")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
 #[derive(Clone)]
 pub struct MarketDataService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "marketdata")]
 impl MarketDataService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -575,6 +590,7 @@ impl MarketDataService {
     }
 }
 
+#[cfg(feature = "marketdata")]
 /// Every accepted candle timeframe, exactly as written: a documented label
 /// (`"1s"`, `"1m"`, `"3m"`, … `"1w"`, `"1mo"`) or a `Timeframe` enum name
 /// (`"SEC_1"`, `"MIN_1"`, … `"MONTH_1"`). The Go and Python SDKs accept the
@@ -598,6 +614,7 @@ const CANDLE_TIMEFRAMES: [(&str, &str, Timeframe); 16] = [
     ("1mo", "MONTH_1", Timeframe::Month1),
 ];
 
+#[cfg(feature = "marketdata")]
 /// Reads a candle timeframe exactly as written (see [`CANDLE_TIMEFRAMES`]).
 /// No other case, spelling or padding is read, so `"1M"` is never taken for
 /// `"1m"` (one minute) nor for `"1mo"` (one month); anything else is a
@@ -614,6 +631,7 @@ fn parse_timeframe(interval: &str) -> Result<Timeframe> {
         })
 }
 
+#[cfg(feature = "marketdata")]
 /// The timeframe a candles call reads: [`GetCandlesOpts::timeframe`] exactly
 /// as written. An empty one is refused like any other unknown label; leaving
 /// the field out through [`GetCandlesOpts::default`] asks for `"1m"`.
@@ -621,6 +639,7 @@ fn candle_timeframe(opts: &GetCandlesOpts) -> Result<Timeframe> {
     parse_timeframe(&opts.timeframe)
 }
 
+#[cfg(feature = "marketdata")]
 /// The timeframe an index price candles call reads: any candle timeframe
 /// [`parse_timeframe`] reads except one second, which has no index price
 /// candles.
@@ -633,10 +652,12 @@ fn parse_index_price_timeframe(interval: &str) -> Result<Timeframe> {
     }
 }
 
+#[cfg(feature = "marketdata")]
 fn newest_candle(result: CandlesResult) -> Option<Candle> {
     result.candles.into_iter().next()
 }
 
+#[cfg(feature = "marketoverview")]
 /// Fills each row's symbol and formatted base volume from the catalogs, for
 /// list rows and live rows alike.
 fn enrich_market_overview_rows(
@@ -681,6 +702,7 @@ fn enrich_market_overview_rows(
     Ok(())
 }
 
+#[cfg(feature = "marketoverview")]
 /// Decodes a live overview batch and enriches its rows like list rows.
 fn enriched_market_overview_batch(
     catalogs: &crate::catalogs::Manager,
@@ -691,6 +713,7 @@ fn enriched_market_overview_batch(
     Ok(batch)
 }
 
+#[cfg(feature = "marketoverview")]
 fn market_order_by(order_by: crate::models::MarketOverviewOrderBy) -> MarketOrderBy {
     use crate::models::MarketOverviewOrderBy as By;
     match order_by {
@@ -701,6 +724,7 @@ fn market_order_by(order_by: crate::models::MarketOverviewOrderBy) -> MarketOrde
     }
 }
 
+#[cfg(feature = "marketoverview")]
 fn sort_direction(sort: crate::models::MarketOverviewSort) -> SortDirection {
     match sort {
         crate::models::MarketOverviewSort::Asc => SortDirection::SORT_ASC,
@@ -708,6 +732,7 @@ fn sort_direction(sort: crate::models::MarketOverviewSort) -> SortDirection {
     }
 }
 
+#[cfg(feature = "marketoverview")]
 fn sparkline_interval(
     interval: crate::models::MarketOverviewSparklineInterval,
 ) -> SparklineInterval {
@@ -720,10 +745,13 @@ fn sparkline_interval(
     }
 }
 
+#[cfg(feature = "marketoverview")]
 type OverviewRows =
     std::sync::Arc<std::sync::Mutex<std::collections::HashMap<u32, MarketOverviewEntry>>>;
+#[cfg(feature = "marketoverview")]
 type OverviewBatchesFn = std::sync::Arc<dyn Fn(Vec<MarketOverviewList>) + Send + Sync>;
 
+#[cfg(feature = "marketoverview")]
 /// The callbacks a managed market overview gives its snapshot coordinator.
 struct OverviewCallbacks {
     apply_snapshot:
@@ -732,6 +760,7 @@ struct OverviewCallbacks {
     apply_live: OverviewBatchesFn,
 }
 
+#[cfg(feature = "marketoverview")]
 /// Builds the callbacks that merge a managed market overview into `rows`,
 /// calling `emit` after each merge. The snapshot replaces the set; the
 /// publications buffered while it loaded, and the ones the coordinator drains
@@ -784,6 +813,7 @@ fn overview_stream_callbacks(
     }
 }
 
+#[cfg(feature = "marketoverview")]
 /// Merges `rows` into a managed market overview's set, keeping only the
 /// markets in `symbol_ids` (all when empty). With `guard`, while a snapshot is
 /// merged, a row whose last trade is older than the row it would replace was
@@ -816,12 +846,14 @@ fn merge_overview_rows(
     }
 }
 
+#[cfg(feature = "marketoverview")]
 /// A row's last-trade time in epoch nanoseconds; 0 when the market has no
 /// trade.
 fn trade_ts_ns(row: &MarketOverviewEntry) -> u64 {
     row.last_trade_ts_ns.parse().unwrap_or(0)
 }
 
+#[cfg(feature = "marketoverview")]
 /// Refuse a blank entry of a market name filter: it would resolve to no
 /// market, and an empty filter reads as every market. It needs no catalogs.
 fn check_blank_symbols(op: &str, symbols: Option<&[String]>) -> Result<()> {
@@ -837,6 +869,8 @@ fn check_blank_symbols(op: &str, symbols: Option<&[String]>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 /// Options for [`MarketOverviewService::list`].
 #[derive(Debug, Clone, Default)]
 pub struct ListMarketOverviewOptions {
@@ -859,6 +893,7 @@ pub struct ListMarketOverviewOptions {
     pub sparkline_intervals: Vec<crate::models::MarketOverviewSparklineInterval>,
 }
 
+#[cfg(feature = "marketoverview")]
 impl From<Option<u32>> for ListMarketOverviewOptions {
     fn from(limit: Option<u32>) -> Self {
         Self {
@@ -868,6 +903,8 @@ impl From<Option<u32>> for ListMarketOverviewOptions {
     }
 }
 
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 /// Options for managed market-overview subscriptions.
 #[derive(Debug, Clone, Default)]
 pub struct MarketOverviewCreateSubscriptionOptions {
@@ -878,11 +915,14 @@ pub struct MarketOverviewCreateSubscriptionOptions {
     pub include_sparklines: bool,
 }
 
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 #[derive(Clone)]
 pub struct MarketOverviewService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "marketoverview")]
 impl MarketOverviewService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -1195,6 +1235,8 @@ impl MarketOverviewService {
     }
 }
 
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 /// Options for managed orderbook subscriptions.
 #[derive(Debug, Clone, Default)]
 pub struct CreateSubscriptionOptions {
@@ -1204,11 +1246,14 @@ pub struct CreateSubscriptionOptions {
     pub bucket: Option<String>,
 }
 
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 #[derive(Clone)]
 pub struct OrderbookService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "orderbook")]
 impl OrderbookService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -1654,6 +1699,7 @@ impl OrderbookService {
     }
 }
 
+#[cfg(feature = "orderbook")]
 struct BookState {
     bids: crate::orderbook::BookSide,
     asks: crate::orderbook::BookSide,
@@ -1677,9 +1723,11 @@ struct BookState {
     recheck_generation: u64,
 }
 
+#[cfg(feature = "orderbook")]
 /// A snapshot that came back unavailable is requested again after these delays:
 /// the first delay doubles up to the limit, for as long as the stream runs.
 const UNAVAILABLE_SNAPSHOT_INITIAL_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+#[cfg(feature = "orderbook")]
 const UNAVAILABLE_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[cfg(test)]

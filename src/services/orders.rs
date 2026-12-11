@@ -3480,6 +3480,8 @@ impl OrdersService {
         })
     }
 
+    #[cfg(feature = "privatews")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
     /// Streams the account's live orders over the private WebSocket.
     ///
     /// `account_id` defaults to the configured account. Events arrive as

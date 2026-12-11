@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "analytics")]
+#[cfg_attr(docsrs, doc(cfg(feature = "analytics")))]
 pub mod v1;

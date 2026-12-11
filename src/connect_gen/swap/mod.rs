@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "swap")]
+#[cfg_attr(docsrs, doc(cfg(feature = "swap")))]
 pub mod v1;

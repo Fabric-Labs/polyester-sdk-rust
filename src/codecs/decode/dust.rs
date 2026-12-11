@@ -1,14 +1,17 @@
 //! Dust conversion decoders (`transfer.v1.DustConversionService`).
 
+#[cfg(feature = "transfers")]
 use crate::codecs::decode::common::require_str_id;
 use crate::codecs::decode::money::decode_asset_amount_u128;
 use crate::codecs::scalars::LEDGER_SCALE;
 use crate::errors::{Error, Result};
+#[cfg(feature = "transfers")]
 use crate::models::{
     DustAssetPrice, DustBalance, DustBalances, DustConversion, DustConversionsList, DustQuote,
     DustSource,
 };
 use crate::proto::polyester::r#type::v1::U128;
+#[cfg(feature = "transfers")]
 use crate::proto::transfer::v1::{
     CreateDustConversionResponse, DustAssetEligibility, DustAssetPrice as ProtoDustAssetPrice,
     DustBalance as ProtoDustBalance, DustConversion as ProtoDustConversion, DustConversionState,
@@ -35,6 +38,7 @@ pub(crate) fn prefixed_label<T: Enumeration>(value: &buffa::EnumValue<T>, prefix
     }
 }
 
+#[cfg(feature = "transfers")]
 /// A `transfer.v1.ErrorCode` given as a reason, as an order's reject reason
 /// is spelled: lowercase without `ERROR_CODE_` (`dust_price_moved`),
 /// `UNKNOWN_ERROR_CODE(<n>)` for a code this SDK does not know, `None` when
@@ -70,6 +74,7 @@ pub(crate) fn e18_amount(
     .ok_or_else(|| Error::response_contract(operation, format!("{field} is out of range")))
 }
 
+#[cfg(feature = "transfers")]
 fn optional_e18_amount(
     operation: &str,
     field: &str,
@@ -81,6 +86,7 @@ fn optional_e18_amount(
         .transpose()
 }
 
+#[cfg(feature = "transfers")]
 fn dust_balance(operation: &str, msg: &ProtoDustBalance) -> Result<DustBalance> {
     Ok(DustBalance {
         asset_id: msg.asset_id,
@@ -103,6 +109,7 @@ fn dust_balance(operation: &str, msg: &ProtoDustBalance) -> Result<DustBalance> 
     })
 }
 
+#[cfg(feature = "transfers")]
 fn dust_price(operation: &str, msg: &ProtoDustAssetPrice) -> Result<DustAssetPrice> {
     let price = rust_decimal::Decimal::try_from_i128_with_scale(
         i128::from(msg.price_ticks),
@@ -126,6 +133,8 @@ fn dust_price(operation: &str, msg: &ProtoDustAssetPrice) -> Result<DustAssetPri
     })
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub fn dust_balances_from_proto(msg: &ListDustBalancesResponse) -> Result<DustBalances> {
     const OP: &str = "ListDustBalances";
     Ok(DustBalances {
@@ -148,6 +157,8 @@ pub fn dust_balances_from_proto(msg: &ListDustBalancesResponse) -> Result<DustBa
     })
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub fn dust_quote_from_proto(msg: &QuoteDustConversionResponse) -> Result<DustQuote> {
     const OP: &str = "QuoteDustConversion";
     Ok(DustQuote {
@@ -175,6 +186,7 @@ pub fn dust_quote_from_proto(msg: &QuoteDustConversionResponse) -> Result<DustQu
     })
 }
 
+#[cfg(feature = "transfers")]
 /// A conversion, refused with [`Error::ResponseContract`] without its
 /// conversion ID.
 fn dust_conversion(operation: &str, msg: &ProtoDustConversion) -> Result<DustConversion> {
@@ -215,6 +227,8 @@ fn dust_conversion(operation: &str, msg: &ProtoDustConversion) -> Result<DustCon
     })
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// The conversion a `CreateDustConversion` reply returns; a reply without it
 /// is an [`Error::ResponseContract`].
 pub fn dust_conversion_from_create_response(
@@ -228,6 +242,8 @@ pub fn dust_conversion_from_create_response(
     dust_conversion(OP, conversion)
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 /// The conversion a `GetDustConversion` reply returns; a reply without it is
 /// an [`Error::ResponseContract`].
 pub fn dust_conversion_from_get_response(
@@ -241,6 +257,8 @@ pub fn dust_conversion_from_get_response(
     dust_conversion(OP, conversion)
 }
 
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub fn dust_conversions_list_from_proto(
     msg: &ListDustConversionsResponse,
 ) -> Result<DustConversionsList> {

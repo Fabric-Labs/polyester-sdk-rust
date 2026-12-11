@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub mod v1;

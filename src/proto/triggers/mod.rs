@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "triggers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 pub mod v1;

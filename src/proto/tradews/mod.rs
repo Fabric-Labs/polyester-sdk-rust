@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "tradews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tradews")))]
 pub mod v1;

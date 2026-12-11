@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "rewards")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rewards")))]
 pub mod v1;

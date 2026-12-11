@@ -32,6 +32,9 @@
 //! Floats and bare integers are rejected.
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// Without every service feature, helpers that only the left-out services use
+// stay compiled and unused; the full build keeps these lints.
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
 #![allow(clippy::module_inception)]
 
 /// Generated Buffa message types (`crate::proto` for Connect stubs).
@@ -55,6 +58,8 @@ mod crypto_golden_tests;
 pub mod environment;
 pub mod errors;
 pub mod marketoverview;
+#[cfg(feature = "marketdata")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
 pub mod marketstream;
 pub mod models;
 pub mod orderbook;
@@ -69,6 +74,8 @@ pub mod services;
 #[cfg(test)]
 mod signing_deadline_tests;
 mod tls;
+#[cfg(feature = "tradews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "tradews")))]
 pub mod tradews;
 pub mod transport;
 pub mod types;
@@ -98,6 +105,8 @@ pub use errors::{
 /// version, with no direct `k256` dependency to keep in step.
 pub use k256;
 pub use reconnect::ReconnectLimiter;
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub use services::{
     PreparedTradingWithdraw, new_trading_withdraw_idempotency_key, new_trading_withdraw_nonce,
 };

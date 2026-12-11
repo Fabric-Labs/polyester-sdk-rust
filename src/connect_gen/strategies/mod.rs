@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "strategies")]
+#[cfg_attr(docsrs, doc(cfg(feature = "strategies")))]
 pub mod v1;

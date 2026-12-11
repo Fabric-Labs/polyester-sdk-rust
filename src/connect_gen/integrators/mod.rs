@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "integrators")]
+#[cfg_attr(docsrs, doc(cfg(feature = "integrators")))]
 pub mod v1;
