@@ -453,6 +453,7 @@ mod leg_codes {
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
+    pub const TRAILING_LIMIT_PRICE_BUY_ONLY: &str = "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY";
     pub const TRIGGER_BUY_REQUIRES_LIMIT: &str = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT";
     pub const TRIGGER_PRICE_INVALID: &str = "ERROR_CODE_TRIGGER_PRICE_INVALID";
     pub const TRIGGER_PRICE_SOURCE_UNSUPPORTED: &str =
@@ -1917,12 +1918,12 @@ impl OrdersService {
             .transpose()?;
         match (parent_side, limit_ticks) {
             // A buy order's trailing stop sells at market and takes no
-            // maximum: the order check's `ERROR_CODE_BAD_PRICE`.
+            // maximum: `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`.
             (Some(CreateSide::Buy), Some(ticks)) if ticks != 0 => {
                 held.hold_at(
                     places.side,
                     refuse(
-                        leg_codes::BAD_PRICE,
+                        leg_codes::TRAILING_LIMIT_PRICE_BUY_ONLY,
                         "sell_unset",
                         "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
                     ),
@@ -4855,7 +4856,7 @@ mod tests {
         assert_eq!(
             refusal(&err),
             (
-                "ERROR_CODE_BAD_PRICE",
+                "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
                 ATTACHED_TRAILING_LIMIT,
                 "sell_unset"
             )
