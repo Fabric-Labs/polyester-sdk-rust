@@ -39,6 +39,35 @@ jobs:
       - name: Audit fuzz/Cargo.lock
         run: cargo audit --file fuzz/Cargo.lock --deny unsound --deny yanked
 
+  # The library builds with only the always-on core, with a narrow service
+  # set (the one the strategy runtime uses), and with the default. Every
+  # other job builds with all features.
+  features:
+    name: Feature sets
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.90 toolchain
+        uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Core only
+        run: cargo clippy --lib --no-default-features -- -D warnings
+
+      - name: marketdata, orderbook and triggers
+        run: cargo clippy --lib --no-default-features --features marketdata,orderbook,triggers -- -D warnings
+
+      - name: Default features
+        run: cargo clippy --lib -- -D warnings
+
   rust:
     name: Rust checks
     runs-on: blacksmith-4vcpu-ubuntu-2404
