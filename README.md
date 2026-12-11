@@ -2989,8 +2989,14 @@ ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
 catalog does not list; on a create it answers first, and on a cancel-all
 after the markets are resolved. A trigger create checks its shape first: a
-TWAP's duration and slice interval, and a POV's fee asset and STP mode. A
-mistake that cannot be put on the wire, such as a label
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. The
+Triggers API codes a request validation refusal with its first violation that
+has a precise code, and `ERROR_CODE_VALIDATION_ERROR` only when none has one,
+so on a trigger create, OCO create, modify or batch cancel a later field's
+precise code answers before an earlier field's `ERROR_CODE_VALIDATION_ERROR`:
+a modify whose `trigger_id` decodes to 0 and whose `trigger_price` is 0
+answers `ERROR_CODE_TRIGGER_PRICE_INVALID`. A mistake that cannot be put on
+the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
 does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
 trailing stop's or OCO leg's trigger price source label, which the schema

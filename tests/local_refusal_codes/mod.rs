@@ -4364,6 +4364,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             GREATER_THAN_ZERO,
         ),
     );
+    // The Triggers API codes a request validation refusal with its first
+    // violation that has a precise code: a later field's precise code
+    // answers before the trigger ID's `ERROR_CODE_VALIDATION_ERROR`.
     add(
         "triggers.modify trigger_id 0 and a zero trigger_price",
         Box::pin(async move {
@@ -4372,9 +4375,59 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trigger_price = Some(px("0"));
             done(t.modify(p).await)
         }),
-        with_detail(
-            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
-            GREATER_THAN_ZERO,
+        want("TRIGGER_PRICE_INVALID", "trigger_price must be positive"),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a trailing distance of 0 ticks",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.trailing_distance_bps = None;
+            p.trailing_distance_ticks = Some(0);
+            done(t.modify(p).await)
+        }),
+        want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a trailing distance of 0 bps",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.trailing_distance_bps = Some(0);
+            done(t.modify(p).await)
+        }),
+        want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_bps must be between 1 and 10000",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a slippage cap of 10001 bps",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.max_slippage_bps = Some(10_001);
+            done(t.modify(p).await)
+        }),
+        want(
+            "SLIPPAGE_BPS_INVALID",
+            "max_slippage_bps must be between 1 and 10000",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a negative slippage cap in ticks",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.max_slippage_ticks = Some(-1);
+            done(t.modify(p).await)
+        }),
+        want(
+            "SLIPPAGE_TICKS_INVALID",
+            "max_slippage_ticks must be non-negative",
         ),
     );
     add(
