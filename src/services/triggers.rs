@@ -1307,8 +1307,9 @@ impl TriggersService {
                     ),
                 );
             }
-            // Only a trailing stop that buys takes a maximum price.
-            (CreateSide::Sell, Some(_)) => {
+            // Only a trailing stop that buys takes a maximum price; 0 is
+            // none on the wire.
+            (CreateSide::Sell, Some(max_price)) if max_price.as_ticks() != 0 => {
                 hold_handler(
                     held,
                     field_rule_refusal(
@@ -1319,7 +1320,7 @@ impl TriggersService {
                     ),
                 );
             }
-            (CreateSide::Sell, None) => {}
+            (CreateSide::Sell, _) => {}
         }
         if params.trailing_distance_ticks.is_none() && params.trailing_distance_bps.is_none() {
             return Err(field_refusal(

@@ -1796,6 +1796,37 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
     );
 }
 
+/// A maximum price of 0 is no maximum on the wire, which a trailing stop that
+/// sells may send: neither a SELL trailing stop trigger nor a BUY order's
+/// attached trailing stop is refused `TRAILING_LIMIT_PRICE_BUY_ONLY` for it.
+#[tokio::test]
+async fn a_zero_maximum_on_a_selling_trailing_stop_is_sent() {
+    let (client, seen, _http) = client().await;
+    let mut p = trigger(
+        CreateTriggerType::TrailingStop,
+        CreateSide::Sell,
+        CreateOrderType::Market,
+    );
+    p.limit_price = Some(px("0"));
+    let trigger_result = client.triggers.create(p).await;
+    let mut p = limit(CreateSide::Buy, None);
+    p.attached_risk = Some(AttachedRisk {
+        trailing_stop: Some(
+            TrailingStop::new(TrailingDistance::Bps(100)).with_limit_price(px("0")),
+        ),
+        ..Default::default()
+    });
+    let order_result = client.orders.create(p).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            "/triggers.v1.TriggersService/CreateTrigger",
+            "/orders.v1.OrdersService/CreateOrder",
+        ],
+        "trigger {trigger_result:?}; order {order_result:?}"
+    );
+}
+
 /// A label no code names stays an uncoded [`Error::Validation`] that names
 /// its field.
 #[tokio::test]
