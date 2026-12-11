@@ -2249,8 +2249,11 @@ impl OrdersService {
                 req.behavior = behavior.into();
             }
         }
-        let ncid =
-            optional_client_order_id(params.new_client_order_id.as_deref(), "new_client_order_id");
+        let ncid = optional_client_order_id(
+            params.new_client_order_id.as_deref(),
+            "new_client_order_id",
+            "new_client_order_id",
+        );
         if let Some(ncid) = held.note((0, 0, 8), ncid)?.flatten() {
             req.new_client_order_id = ncid;
         }
@@ -2778,6 +2781,7 @@ impl OrdersService {
             let ncid = optional_client_order_id(
                 item.new_client_order_id.as_deref(),
                 "new_client_order_id",
+                &format!("items[{index}].new_client_order_id"),
             );
             if let Some(ncid) = held.note(rank(6), ncid)?.flatten() {
                 proto.new_client_order_id = ncid;

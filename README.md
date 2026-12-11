@@ -740,8 +740,11 @@ cancel's or batch replace's key, blank included, with the violation the server
 gives on that path (`client_order_id` or `items[i].client_order_id`, rule
 `string.min_len`, `string.max_len` or `string.pattern`; a blank cancel key
 names no order, which the request's own `cancel_order.key_required` rule
-refuses first, with no field path); a
-`new_client_order_id` or an `orders.get` key with none. An order ID key that is
+refuses first, with no field path); a modify's or batch replace item's
+`new_client_order_id` with the violation request validation gives it
+(`new_client_order_id` or `items[i].new_client_order_id`, rule
+`string.max_len` or `string.pattern`; a blank one is sent as none); an
+`orders.get` key with none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create or preview, over REST or the trade WebSocket, with
 a client order ID that starts with it fails locally as `Error::Api` with code
@@ -2989,8 +2992,14 @@ ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
 catalog does not list; on a create it answers first, and on a cancel-all
 after the markets are resolved. A trigger create checks its shape first: a
-TWAP's duration and slice interval, and a POV's fee asset and STP mode. A
-mistake that cannot be put on the wire, such as a label
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. The
+Triggers API codes a request validation refusal with its first violation that
+has a precise code, and `ERROR_CODE_VALIDATION_ERROR` only when none has one,
+so on a trigger create, OCO create, modify or batch cancel a later field's
+precise code answers before an earlier field's `ERROR_CODE_VALIDATION_ERROR`:
+a modify whose `trigger_id` decodes to 0 and whose `trigger_price` is 0
+answers `ERROR_CODE_TRIGGER_PRICE_INVALID`. A mistake that cannot be put on
+the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
 does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
 trailing stop's or OCO leg's trigger price source label, which the schema

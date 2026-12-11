@@ -951,7 +951,15 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             p.new_client_order_id = Some("x".repeat(37));
             done(o.modify(p).await)
         }),
-        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_LENGTH}")),
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                format!("new_{CID_LENGTH}"),
+                "new_client_order_id",
+                "string.max_len",
+            ),
+            CID_TOO_LONG,
+        ),
     );
     add(
         "batch_replace key",
@@ -982,7 +990,15 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
                     .await,
             )
         }),
-        want("INVALID_CLIENT_ORDER_ID", format!("new_{CID_CHARSET}")),
+        with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                format!("new_{CID_CHARSET}"),
+                "items[0].new_client_order_id",
+                "string.pattern",
+            ),
+            ID_PATTERN,
+        ),
     );
     add(
         "cancel by client order ID",
@@ -1792,6 +1808,91 @@ async fn order_and_trigger_refusals_carry_the_contract_code_before_sending() {
         failures.is_empty() && sent.len() == expected_sent,
         "{} case(s) differ:\n{}\nsent: {sent:?}",
         failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// A modify's or batch replace item's new client order ID that is too long
+/// or breaks the pattern is refused as request validation answers it:
+/// `ERROR_CODE_INVALID_CLIENT_ORDER_ID` with the violation
+/// `new_client_order_id`, or `items[i].new_client_order_id`, under
+/// `string.max_len` (counted in characters, checked first) or
+/// `string.pattern`, in protovalidate's words. The refusal keeps the SDK's
+/// sentence. Nothing is sent.
+#[tokio::test]
+async fn a_bad_new_client_order_id_carries_the_api_violation() {
+    let (client, seen, _http) = client().await;
+    let o = &client.orders;
+    let new_length = format!("new_{CID_LENGTH}");
+    let new_charset = format!("new_{CID_CHARSET}");
+    // Trimmed before it is checked, as before it is sent.
+    let cases = [
+        ("x".repeat(37), "string.max_len", &new_length, CID_TOO_LONG),
+        (
+            format!(" {} ", "x".repeat(37)),
+            "string.max_len",
+            &new_length,
+            CID_TOO_LONG,
+        ),
+        // Too long and outside the pattern: the length answers first.
+        (
+            format!("{}!", "x".repeat(36)),
+            "string.max_len",
+            &new_length,
+            CID_TOO_LONG,
+        ),
+        (
+            "bad id".to_owned(),
+            "string.pattern",
+            &new_charset,
+            ID_PATTERN,
+        ),
+        ("id!".to_owned(), "string.pattern", &new_charset, ID_PATTERN),
+        // 36 characters, over 36 bytes: only the pattern breaks, though the
+        // SDK's sentence counts bytes.
+        ("é".repeat(36), "string.pattern", &new_length, ID_PATTERN),
+    ];
+    let mut failures = Vec::new();
+    for (id, rule_id, message, detail) in &cases {
+        let mut p = modify(OrderKey::OrderId("9".into()));
+        p.new_client_order_id = Some(id.clone());
+        let want = with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message.as_str(),
+                "new_client_order_id",
+                rule_id,
+            ),
+            detail,
+        );
+        if let Some(why) = mismatch(done(o.modify(p).await), &want) {
+            failures.push(format!("modify {id:?}: {why}"));
+        }
+
+        let mut second = replace_item(OrderKey::OrderId("8".into()));
+        second.new_client_order_id = Some(id.clone());
+        let items = vec![replace_item(OrderKey::OrderId("9".into())), second];
+        let want = with_detail(
+            want_at(
+                "INVALID_CLIENT_ORDER_ID",
+                message.as_str(),
+                "items[1].new_client_order_id",
+                rule_id,
+            ),
+            detail,
+        );
+        let result = done(
+            o.batch_replace(items, PAIR, SubAccountScope::Default, None)
+                .await,
+        );
+        if let Some(why) = mismatch(result, &want) {
+            failures.push(format!("batch_replace {id:?}: {why}"));
+        }
+    }
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        failures.is_empty() && sent.is_empty(),
+        "{}\nsent: {sent:?}",
         failures.join("\n")
     );
 }
@@ -4364,6 +4465,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             GREATER_THAN_ZERO,
         ),
     );
+    // The Triggers API codes a request validation refusal with its first
+    // violation that has a precise code: a later field's precise code
+    // answers before the trigger ID's `ERROR_CODE_VALIDATION_ERROR`.
     add(
         "triggers.modify trigger_id 0 and a zero trigger_price",
         Box::pin(async move {
@@ -4372,9 +4476,59 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
             p.trigger_price = Some(px("0"));
             done(t.modify(p).await)
         }),
-        with_detail(
-            rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
-            GREATER_THAN_ZERO,
+        want("TRIGGER_PRICE_INVALID", "trigger_price must be positive"),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a trailing distance of 0 ticks",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.trailing_distance_bps = None;
+            p.trailing_distance_ticks = Some(0);
+            done(t.modify(p).await)
+        }),
+        want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_ticks must be positive",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a trailing distance of 0 bps",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.trailing_distance_bps = Some(0);
+            done(t.modify(p).await)
+        }),
+        want(
+            "TRAILING_DISTANCE_INVALID",
+            "trailing_distance_bps must be between 1 and 10000",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a slippage cap of 10001 bps",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.max_slippage_bps = Some(10_001);
+            done(t.modify(p).await)
+        }),
+        want(
+            "SLIPPAGE_BPS_INVALID",
+            "max_slippage_bps must be between 1 and 10000",
+        ),
+    );
+    add(
+        "triggers.modify trigger_id 0 and a negative slippage cap in ticks",
+        Box::pin(async move {
+            let mut p = modify_trigger();
+            p.trigger_id = "1".into();
+            p.max_slippage_ticks = Some(-1);
+            done(t.modify(p).await)
+        }),
+        want(
+            "SLIPPAGE_TICKS_INVALID",
+            "max_slippage_ticks must be non-negative",
         ),
     );
     add(
