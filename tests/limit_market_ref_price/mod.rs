@@ -145,6 +145,6 @@ async fn market_orders_send_market_client_ref_price() {
             }
             other => panic!("{side:?}: expected market_ioc, got {other:?}"),
         };
-        assert_eq!(ticks, 100_000_000_000, "{side:?}");
+        assert_eq!(ticks, Some(100_000_000_000), "{side:?}");
     }
 }

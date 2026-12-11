@@ -1440,13 +1440,19 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             true,
         ),
         (
+            reject_code::RejectCode::REQUEST_TIMESTAMP_AHEAD,
+            Command::CancelOrder,
+            false,
+            true,
+        ),
+        (
             reject_code::RejectCode::RATE_LIMIT_EXCEEDED,
             Command::CancelAllOrders,
             false,
             true,
         ),
     ] {
-        let (url, _) = stand_in(vec![Script {
+        let (url, record) = stand_in(vec![Script {
             reject: Some(code),
             ..serve()
         }])
@@ -1478,6 +1484,22 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
         );
         if code == reject_code::RejectCode::REQUEST_DEADLINE_EXCEEDED {
             assert!(err.is_request_deadline_exceeded());
+        }
+        if code == reject_code::RejectCode::REQUEST_TIMESTAMP_AHEAD {
+            assert!(err.is_request_timestamp_ahead() && !err.is_request_deadline_exceeded());
+            // The refused command took its seq: the next one takes the next.
+            let again = session.cancel_order(7, &OrderRef::Id(1), within(500)).await;
+            assert!(
+                again.as_ref().is_err_and(Error::is_request_timestamp_ahead),
+                "{again:?}"
+            );
+            let frames = record.lock().unwrap()[0].frames.clone();
+            let seqs: Vec<u64> = frames.iter().map(|(_, seq, _)| *seq).collect();
+            assert_eq!(
+                seqs,
+                (1..=seqs.len() as u64).collect::<Vec<_>>(),
+                "{frames:?}"
+            );
         }
         if code == reject_code::RejectCode::RATE_LIMIT_EXCEEDED {
             assert_eq!(err.retry_after(), Some(0.25));
@@ -1740,7 +1762,7 @@ async fn a_full_event_queue_stops_the_session() {
     })
     .await
     .expect("stopped");
-    assert!(matches!(session.err(), Some(Error::QueueOverflow(_))));
+    assert!(matches!(session.err(), Some(Error::QueueOverflow { .. })));
     // Queued events stay readable, then the stream ends.
     while session.recv().await.is_some() {}
     assert_eq!(
@@ -2667,9 +2689,10 @@ async fn a_quantity_at_another_scale_than_the_pairs_is_refused_not_sent() {
     modify.qty = Some(at_8.clone());
     refused_as(session.modify_order(&modify, within(500)).await, mismatch);
     let batch = BatchCreateOrders::new(vec![order("fine"), wrong.clone()]);
+    // A batch names the refused item.
     refused_as(
         session.batch_create_orders(&batch, within(500)).await,
-        mismatch,
+        &format!("items[1]: {mismatch}"),
     );
     let replace = BatchReplaceOrders::new(
         7,
@@ -2681,7 +2704,7 @@ async fn a_quantity_at_another_scale_than_the_pairs_is_refused_not_sent() {
     );
     refused_as(
         session.batch_replace_orders(&replace, within(500)).await,
-        mismatch,
+        &format!("items[0]: {mismatch}"),
     );
     assert_eq!(
         commands_seen(&record),
@@ -2940,7 +2963,7 @@ async fn a_tagged_value_on_a_pair_without_a_known_symbol_is_refused_not_sent() {
     let batch = BatchCreateOrders::new(vec![order("fine"), eth_qty.clone()]);
     refused_as(
         session.batch_create_orders(&batch, within(500)).await,
-        qty_unchecked,
+        &format!("items[1]: {qty_unchecked}"),
     );
     assert_eq!(
         commands_seen(&record),

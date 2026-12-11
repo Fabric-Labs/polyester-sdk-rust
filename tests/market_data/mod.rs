@@ -14,8 +14,8 @@ use polyester::proto::marketdata::v1::{
     PairConfig, PairMarketdataConfig, Timeframe,
 };
 use polyester::proto::marketoverview::v1::{
-    ListMarketOverviewRequest, ListMarketOverviewResponse, MarketOverview, MarketOverviewBatch,
-    Sparkline, SparklineInterval,
+    GetSpotVolumeHistoryRequest, GetSpotVolumeHistoryResponse, ListMarketOverviewRequest,
+    ListMarketOverviewResponse, MarketOverview, MarketOverviewBatch, Sparkline, SparklineInterval,
 };
 use polyester::services::{ListMarketOverviewOptions, MarketOverviewCreateSubscriptionOptions};
 use polyester::{Client, Config, Error};
@@ -27,6 +27,7 @@ const SPOT_CONFIG: &str = "/marketdata.v1.MarketDataService/GetSpotConfig";
 const ZIPPER_CONFIG: &str = "/chain.zipper.v1.ZipperService/GetDepositWithdrawConfig";
 const HEATMAP: &str = "/marketdata.v1.HeatmapService/GetOrderbookHeatmap";
 const OVERVIEW: &str = "/marketoverview.v1.MarketOverviewService/ListMarketOverview";
+const VOLUME_HISTORY: &str = "/marketoverview.v1.MarketOverviewService/GetSpotVolumeHistory";
 const OVERVIEW_CHANNEL: &str = "public:spot:market_overview:updates:proto";
 
 fn spot_config() -> GetSpotConfigResponse {
@@ -81,19 +82,23 @@ fn zipper_config() -> GetDepositWithdrawConfigResponse {
     }
 }
 
-/// An API answering catalogs, heatmap reads (echoing the requested depth) and
-/// overview lists; it records every heatmap and overview request.
+/// An API answering catalogs, heatmap reads (echoing the requested depth),
+/// overview lists and volume history reads; it records every heatmap,
+/// overview and volume history request.
 struct Api {
     http: MockHttpServer,
     heatmap: Arc<Mutex<Vec<GetOrderbookHeatmapRequest>>>,
     overview: Arc<Mutex<Vec<ListMarketOverviewRequest>>>,
+    volume_history: Arc<Mutex<Vec<GetSpotVolumeHistoryRequest>>>,
 }
 
 impl Api {
     async fn spawn(snapshot: ListMarketOverviewResponse) -> Self {
         let heatmap: Arc<Mutex<Vec<GetOrderbookHeatmapRequest>>> = Arc::default();
         let overview: Arc<Mutex<Vec<ListMarketOverviewRequest>>> = Arc::default();
+        let volume_history: Arc<Mutex<Vec<GetSpotVolumeHistoryRequest>>> = Arc::default();
         let (heatmap_sink, overview_sink) = (heatmap.clone(), overview.clone());
+        let volume_history_sink = volume_history.clone();
         let http = MockHttpServer::spawn(move |request| match request.path.as_str() {
             SPOT_CONFIG => connect_proto_ok(&spot_config()),
             ZIPPER_CONFIG => connect_proto_ok(&zipper_config()),
@@ -118,6 +123,12 @@ impl Api {
                 overview_sink.lock().unwrap().push(message);
                 connect_proto_ok(&response)
             }
+            VOLUME_HISTORY => {
+                let message =
+                    GetSpotVolumeHistoryRequest::decode_from_slice(&request.body).unwrap();
+                volume_history_sink.lock().unwrap().push(message);
+                connect_proto_ok(&GetSpotVolumeHistoryResponse::default())
+            }
             _ => HttpScript::NotFound,
         })
         .await;
@@ -125,6 +136,7 @@ impl Api {
             http,
             heatmap,
             overview,
+            volume_history,
         }
     }
 
@@ -368,6 +380,109 @@ async fn overview_list_exposes_requested_sparklines_and_the_24h_change() {
     assert_eq!(sparkline_ticks(&with.markets[0]), expected_sparklines());
     assert!(without.markets[0].sparklines.is_empty());
     assert_eq!(without.markets[0].change_24h_bps, -14);
+}
+
+/// The volume history reads one selector: an empty slice is no selector, so
+/// names beside an empty ID slice are resolved and sent, an unknown name
+/// beside one is refused before sending, and IDs beside an empty name slice
+/// are sent. Two selectors that both select pairs are refused.
+#[tokio::test]
+async fn volume_history_reads_an_empty_selector_as_absent() {
+    let api = Api::spawn(overview_snapshot()).await;
+    let client = api.client("ws://127.0.0.1:9".into()).await;
+    let btc = ["BTC-USDT".to_owned()];
+    let overview = &client.market_overview;
+    overview
+        .get_spot_volume_history(Some(&btc), Some(&[]))
+        .await
+        .unwrap();
+    overview
+        .get_spot_volume_history(Some(&[]), Some(&[7]))
+        .await
+        .unwrap();
+    overview
+        .get_spot_volume_history(Some(&[]), Some(&[]))
+        .await
+        .unwrap();
+    let sent: Vec<Vec<u32>> = std::mem::take(&mut *api.volume_history.lock().unwrap())
+        .into_iter()
+        .map(|r| r.symbol_id)
+        .collect();
+    assert_eq!(sent, [vec![1], vec![7], vec![]]);
+
+    let unknown = overview
+        .get_spot_volume_history(Some(&["NOPE-USDT".to_owned()]), Some(&[]))
+        .await
+        .unwrap_err();
+    assert!(matches!(unknown, Error::Validation(_)), "{unknown:?}");
+    assert!(unknown.to_string().contains("NOPE-USDT"), "{unknown}");
+    let both = overview
+        .get_spot_volume_history(Some(&btc), Some(&[7]))
+        .await
+        .unwrap_err();
+    assert!(matches!(both, Error::Validation(_)), "{both:?}");
+    assert!(api.volume_history.lock().unwrap().is_empty());
+}
+
+/// A blank market name never reads as every market: the volume history, the
+/// overview list and the managed overview refuse a blank entry, by its
+/// index, before anything is sent.
+#[tokio::test]
+async fn overview_reads_refuse_a_blank_market_name_before_sending() {
+    let api = Api::spawn(overview_snapshot()).await;
+    let client = api.client("ws://127.0.0.1:9".into()).await;
+    for names in [vec![""], vec!["   "], vec!["BTC-USDT", " \t"]] {
+        let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        let index = names.len() - 1;
+        let want = |op: &str| {
+            format!(
+                "{op} symbols[{index}] must not be blank; leave symbols empty to match every market"
+            )
+        };
+        for ids in [None, Some(&[][..])] {
+            let err = client
+                .market_overview
+                .get_spot_volume_history(Some(&names), ids)
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+            assert!(
+                err.to_string()
+                    .contains(&want("market_overview.get_spot_volume_history")),
+                "{err}"
+            );
+        }
+        let err = client
+            .market_overview
+            .list(ListMarketOverviewOptions {
+                symbols: Some(names.clone()),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+        assert!(
+            err.to_string().contains(&want("market_overview.list")),
+            "{err}"
+        );
+        let err = client
+            .market_overview
+            .create_subscription(MarketOverviewCreateSubscriptionOptions {
+                symbols: Some(names.clone()),
+                ..Default::default()
+            })
+            .await
+            .err()
+            .expect("a blank name is refused");
+        assert!(matches!(err, Error::Validation(_)), "{names:?}: {err:?}");
+        assert!(
+            err.to_string()
+                .contains(&want("market_overview.create_subscription")),
+            "{err}"
+        );
+    }
+    assert!(api.volume_history.lock().unwrap().is_empty());
+    assert!(api.overview.lock().unwrap().is_empty());
 }
 
 // A live update keeps the symbol and the formatted base volume, and the
@@ -959,5 +1074,64 @@ async fn index_price_candles_refuse_misaligned_columns() {
         err.to_string()
             .contains("GetIndexPriceCandles response lengths"),
         "{err}"
+    );
+}
+
+const TRADES: &str = "/marketdata.v1.MarketDataService/GetTrades";
+
+/// A market data refusal the caller can correct carries a
+/// `marketdata.v1.ErrorDetail`: over the wire, its reason reaches the error,
+/// for display, while the error reads as it did (the stable code in its
+/// message, its ConnectRPC code as its code).
+#[tokio::test]
+async fn a_market_data_refusal_exposes_its_reason() {
+    use base64::Engine as _;
+    const REASON: &str = "page_token does not match request";
+    let detail = polyester::proto::marketdata::v1::ErrorDetail {
+        reason: REASON.into(),
+        ..Default::default()
+    };
+    let body = serde_json::json!({
+        "code": "invalid_argument",
+        "message": "PAGE_TOKEN_INVALID",
+        "details": [{
+            "type": "marketdata.v1.ErrorDetail",
+            "value": base64::engine::general_purpose::STANDARD_NO_PAD.encode(detail.encode_to_vec()),
+        }],
+    })
+    .to_string();
+    let http = MockHttpServer::spawn(move |request| match request.path.as_str() {
+        SPOT_CONFIG => connect_proto_ok(&spot_config()),
+        ZIPPER_CONFIG => connect_proto_ok(&zipper_config()),
+        TRADES => HttpScript::Raw {
+            status: 400,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: body.clone().into_bytes(),
+        },
+        _ => HttpScript::NotFound,
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        hydrate_catalogs: true,
+        timeout: Duration::from_secs(2),
+        ..Default::default()
+    })
+    .unwrap();
+    client.wait_for_catalogs().await.unwrap();
+    let err = client
+        .market_data
+        .get_trades_with(polyester::models::GetTradesOpts {
+            symbol: Some("BTC-USDT".into()),
+            page_token: Some("stale".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.market_data_reason(), Some(REASON), "{err:?}");
+    assert!(err.to_string().contains("PAGE_TOKEN_INVALID"), "{err}");
+    assert!(
+        !err.is_retryable() && !err.mutation_outcome_unknown(),
+        "{err:?}"
     );
 }

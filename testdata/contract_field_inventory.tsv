@@ -21,13 +21,19 @@ auth.v1.ActivityAutoWithdrawRuleDetails.pause_asset_id	covered	ActivityAutoWithd
 auth.v1.ActivityAutoWithdrawRuleDetails.pause_reason	covered	ActivityAutoWithdrawRuleDetails.pause_reason
 auth.v1.ActivityAutoWithdrawRuleDetails.schedule_changed	covered	ActivityAutoWithdrawRuleDetails.schedule_changed
 auth.v1.ActivityAutoWithdrawRuleDetails.version	covered	ActivityAutoWithdrawRuleDetails.version
+auth.v1.ActivityAutoWithdrawRuleDetails.name	covered	ActivityAutoWithdrawRuleDetails.name
+auth.v1.ActivityAutoWithdrawRuleDetails.rule_id	covered	ActivityAutoWithdrawRuleDetails.rule_id
 auth.v1.ActivityBridgeDepositsDetails.chain	covered	ActivityBridgeDepositsDetails.chain
+auth.v1.ActivityDepositDestinationDetails.chain	covered	ActivityDepositDestinationDetails.chain
+auth.v1.ActivityDepositDestinationDetails.destination	covered	ActivityDepositDestinationDetails.destination
+auth.v1.ActivityDepositDestinationDetails.previous_destination	covered	ActivityDepositDestinationDetails.previous_destination
 auth.v1.ActivityChainConfirmation.block_time	covered	ActivityChainConfirmation.block_time
 auth.v1.ActivityChainConfirmation.transaction_hash	covered	ActivityChainConfirmation.transaction_hash
 auth.v1.ActivityDetails.account	covered	ActivityDetails::Account
 auth.v1.ActivityDetails.api_key	covered	ActivityDetails::ApiKey
 auth.v1.ActivityDetails.auto_withdraw_rule	covered	ActivityDetails::AutoWithdrawRule
 auth.v1.ActivityDetails.bridge_deposits	covered	ActivityDetails::BridgeDeposits
+auth.v1.ActivityDetails.deposit_destination	covered	ActivityDetails::DepositDestination
 auth.v1.ActivityDetails.broker_allowlist	covered	ActivityDetails::BrokerAllowlist
 auth.v1.ActivityDetails.destination	covered	ActivityDetails::Destination
 auth.v1.ActivityDetails.guard_signer	covered	ActivityDetails::GuardSigner
@@ -138,6 +144,8 @@ chain.lifecycle.v1.ListAccountFlowsRequest.subaccount_id	covered	ListAccountFlow
 chain.lifecycle.v1.ListAccountFlowsRequest.tx_ref	covered	ListAccountFlowsRequest.tx_ref (lifecycle.list_account_flows takes the request)
 chain.lifecycle.v1.ListAccountFlowsRequest.unified_asset_ids	covered	ListAccountFlowsRequest.unified_asset_ids (lifecycle.list_account_flows takes the request)
 chain.lifecycle.v1.ListAccountFlowsRequest.zipped_asset_ids	covered	ListAccountFlowsRequest.zipped_asset_ids (lifecycle.list_account_flows takes the request)
+chain.lifecycle.v1.ListAccountFlowsRequest.end_ms	covered	ListAccountFlowsRequest.end_ms (lifecycle.list_account_flows takes the request; a range over 31 days is refused before sending)
+chain.lifecycle.v1.ListAccountFlowsRequest.start_ms	covered	ListAccountFlowsRequest.start_ms (lifecycle.list_account_flows takes the request; a range over 31 days is refused before sending)
 chain.lifecycle.v1.ListAccountFlowsResponse.flows	covered	LifecycleFlowsList.flows
 chain.lifecycle.v1.ListAccountFlowsResponse.next_page_token	covered	LifecycleFlowsList.next_page_token
 chain.lifecycle.v1.ListFlowsRequest.flow_kinds	covered	ListFlowsRequest.flow_kinds (lifecycle.list_flows takes the request; checked before sending)
@@ -153,6 +161,8 @@ chain.lifecycle.v1.ListFlowsRequest.sort	covered	ListFlowsRequest.sort (lifecycl
 chain.lifecycle.v1.ListFlowsRequest.tx_ref	covered	ListFlowsRequest.tx_ref (lifecycle.list_flows takes the request)
 chain.lifecycle.v1.ListFlowsRequest.unified_asset_ids	covered	ListFlowsRequest.unified_asset_ids (lifecycle.list_flows takes the request)
 chain.lifecycle.v1.ListFlowsRequest.zipped_asset_ids	covered	ListFlowsRequest.zipped_asset_ids (lifecycle.list_flows takes the request)
+chain.lifecycle.v1.ListFlowsRequest.end_ms	covered	ListFlowsRequest.end_ms (lifecycle.list_flows takes the request; a range over 31 days is refused before sending)
+chain.lifecycle.v1.ListFlowsRequest.start_ms	covered	ListFlowsRequest.start_ms (lifecycle.list_flows takes the request; a range over 31 days is refused before sending)
 chain.lifecycle.v1.RequestFee.amount_e18	covered	LifecycleRequestFee.amount
 chain.lifecycle.v1.RequestFee.asset_ids	covered	LifecycleRequestFee.zipped_asset_id, unified_asset_id
 chain.lifecycle.v1.RequestFee.recipient_address	covered	LifecycleRequestFee.recipient_address
@@ -184,6 +194,7 @@ ledger.read.v1.BalanceSeries.asset_id	covered	BalanceHistorySeries.asset_id
 ledger.read.v1.BalanceSeries.balance	covered	BalanceHistorySeries.balance
 ledger.read.v1.CancelStatementExportRequest.export_id	covered	cancel_export(export_id)
 ledger.read.v1.CancelStatementExportResponse.export	covered	StatementExport (cancel_export result)
+ledger.read.v1.GetStatementHistoryResponse.history_available_from	covered	StatementHistory.history_available_from (statements.get_history)
 ledger.read.v1.CreateStatementExportRequest.asset_id	covered	CreateStatementExportOptions.asset_id
 ledger.read.v1.CreateStatementExportRequest.end_time	covered	CreateStatementExportOptions.end_time
 ledger.read.v1.CreateStatementExportRequest.format	covered	CreateStatementExportOptions.format
@@ -267,6 +278,7 @@ orders.v1.CancelAllOrdersResponse.ts	omitted	the answer's time, unchanged by thi
 orders.v1.CancelAllOrdersResponse.ts_ns	omitted	the answer's time, unchanged by this contract and not exposed; each order's final state arrives on the order stream
 orders.v1.ErrorDetail.cause_code	covered	Error::cause_code
 orders.v1.ErrorDetail.code	covered	Error::Api.code / Error::RateLimit.code
+orders.v1.ErrorDetail.deadline_horizon	covered	Error::deadline_horizon
 orders.v1.ErrorDetail.existing_order_id	covered	Error::existing_order_id
 orders.v1.ErrorDetail.level_index	covered	Error::level_index
 orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail::price_band_limit (preview rejection)

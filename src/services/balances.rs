@@ -1,5 +1,7 @@
 use super::ServiceContext;
-use super::limits::{LIST_TRANSFERS_LIMIT_MAX, check_limit, check_transfer_code};
+use super::limits::{
+    LIST_TRANSFERS_LIMIT_MAX, check_limit, check_transfer_code, check_transfer_range,
+};
 use super::scope;
 use super::unary;
 use crate::codecs::decode::{
@@ -101,6 +103,15 @@ impl BalancesService {
     /// the filters it was returned for: continue with the same subaccount,
     /// `transfer_code`, time bounds and `reversed`. An empty
     /// `next_page_token` ends paging.
+    ///
+    /// One call reads at most 31 days, `ts_min_us` to `ts_max_us`, both
+    /// inclusive microseconds. Without `ts_min_us` (or with 0) it reads the
+    /// 7 days before `ts_max_us`, and without `ts_max_us` it ends at the
+    /// server's clock; an explicit `ts_max_us` of 0 answers an empty page.
+    /// Bounds further apart than 31 days are refused before sending with
+    /// `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a
+    /// `ts_min_us` alone more than 31 days back with the same code. Read
+    /// older transfers by stepping the range back.
     pub async fn list_transfers(
         &self,
         mut req: crate::proto::ledger::read::v1::ListTransfersRequest,
@@ -112,6 +123,7 @@ impl BalancesService {
         )?;
         check_transfer_code("balances.list_transfers", req.transfer_code)?;
         req.subaccount_id = scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
+        check_transfer_range("balances.list_transfers", req.ts_min_us, req.ts_max_us)?;
         let client = self.client();
         let resp = unary::await_auth(
             &self.ctx.factory,

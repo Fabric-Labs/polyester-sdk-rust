@@ -60,6 +60,27 @@ where
     }
 }
 
+/// The call's input is accepted, and it reaches signing, where a
+/// session-only method is refused (the SDK signs only with an API key):
+/// `Error::SessionRequired`, not a validation error, and nothing is sent.
+async fn assert_valid_for_a_session_only_method<T, F>(label: &str, http: &MockHttpServer, call: F)
+where
+    F: Future<Output = polyester::Result<T>>,
+{
+    let before = http.requests.load(Ordering::SeqCst);
+    match tokio::time::timeout(Duration::from_secs(2), call).await {
+        Ok(Err(Error::SessionRequired { answer: None, .. })) => {}
+        Ok(Err(other)) => panic!("{label}: want Error::SessionRequired, got {other:?}"),
+        Ok(Ok(_)) => panic!("{label}: want Error::SessionRequired, the call went ahead"),
+        Err(_) => panic!("{label}: want Error::SessionRequired, the call went ahead and waited"),
+    }
+    assert_eq!(
+        http.requests.load(Ordering::SeqCst),
+        before,
+        "{label}: a session-only method was sent"
+    );
+}
+
 /// The call goes ahead: here it reaches the local server and fails there,
 /// but it is no validation error.
 async fn assert_sent<T, F>(label: &str, http: &MockHttpServer, call: F)
@@ -80,7 +101,8 @@ where
 
 /// A provider that names none, `""` included, is refused on every social
 /// verification call, never sent as the unspecified provider; a method that
-/// names none is refused, never sent as the server's default.
+/// names none is refused, never sent as the server's default. A valid
+/// `start` passes on to the session-only refusal, which comes after its input.
 #[tokio::test]
 async fn social_verification_refuses_an_unknown_provider_or_method() {
     let http = server().await;
@@ -110,13 +132,13 @@ async fn social_verification_refuses_an_unknown_provider_or_method() {
         .await;
     }
     assert_eq!(http.requests.load(Ordering::SeqCst), 0, "nothing was sent");
-    assert_sent(
+    assert_valid_for_a_session_only_method(
         "start(twitter, default method)",
         &http,
         c.social_verification.start("Twitter", "", "@alice"),
     )
     .await;
-    assert_sent(
+    assert_valid_for_a_session_only_method(
         "start(discord, dm)",
         &http,
         c.social_verification.start("discord", "DM", ""),

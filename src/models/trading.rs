@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 /// A refused batch replacement carries no order terms. When a
 /// [`crate::services::OrdersService::batch_replace`] item is
 /// admitted and then refused as it applies, the successor order it would
-/// have created never exists, but for 60 seconds from the batch's
+/// have created never exists, but for 90 seconds from the batch's
 /// acceptance `orders.get` of that successor's ID answers it: `status`
 /// `rejected` with the refusal in `reject_reason` (for example
 /// `modify_apply_expired`, an admitted item not applied within 2 seconds),
@@ -23,7 +23,7 @@ use rust_decimal::Decimal;
 /// `cum_qty`, `leaves_qty`, `inherited_cum_qty`, `display_qty` and
 /// `hidden_qty` are zero quantities that name no pair and carry no scale,
 /// `avg_price_e18` and `cum_notional` are `"0"` and `fee_total` is `None`.
-/// Take its terms from the batch you sent. After the 60 seconds it is not found. Open
+/// Take its terms from the batch you sent. After the 90 seconds it is not found. Open
 /// orders, order history and the order streams always carry the terms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {
@@ -471,6 +471,13 @@ pub struct UserTrade {
     /// Proto3 omits false, so sparse wire encoding only sets this for rebates.
     pub fee_is_rebate: bool,
     pub lineage: Option<OrderLineage>,
+    /// Public account ID of the main account of the integrator the order was
+    /// placed for; `None` when the order names no integrator.
+    pub integrator_id: Option<String>,
+    /// Exact integrator fee magnitude in fixed 18-decimal units of
+    /// `fee_asset`, charged on top of `fee_amount_e18` and never part of it;
+    /// `"0"` when the order names no integrator.
+    pub integrator_fee_amount_e18: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1210,6 +1217,17 @@ pub struct ListOpenOrdersOpts {
     /// generation's order ID matches nothing. An ID that is not an order ID,
     /// or zero, is refused before sending.
     pub lineage_id: Option<String>,
+    /// Only the orders on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
+    /// Only the orders of these markets, by name or by ID (not both): at most
+    /// 100, repeats dropped; empty keeps every market. A blank name, a name
+    /// the catalog does not list, a market of 0 and a 101st market are
+    /// refused before sending. A page token is bound to the filters: send the
+    /// same ones with it.
+    pub symbols: Vec<String>,
+    pub symbol_ids: Vec<u32>,
 }
 
 /// Options for [`crate::services::OrdersService::list_history_with`].
@@ -1227,12 +1245,19 @@ pub struct ListOrderHistoryOpts {
     /// When set, only child orders created by this trigger are returned.
     pub trigger_id: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no lower bound.
+    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
+    /// before the end. Every filter reads within the range, and a page token
+    /// keeps its first page's range: send the same bounds with it, and step
+    /// the range back to read older history.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no upper bound; `Some(0)` is sent and the server
-    /// answers an empty page. Any other end earlier than `start_ts_ns` is
-    /// refused with [`crate::Error::Validation`] before sending.
+    /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when
+    /// that is later); `Some(0)` is sent and the server answers an empty page.
+    /// Any other end earlier than `start_ts_ns` is refused with
+    /// [`crate::Error::Validation`] before sending, and one more than 31 days
+    /// after it with `ERROR_CODE_TIME_RANGE_TOO_LONG` (an [`crate::Error::Api`]
+    /// naming `start_ts_ns`), as is, by the server, a start alone more than 31
+    /// days back.
     pub end_ts_ns: Option<u64>,
     /// When set, only the ended generations of this logical order, newest
     /// (highest lineage generation) first: its `Order::lineage` ID. A later
@@ -1241,6 +1266,21 @@ pub struct ListOrderHistoryOpts {
     /// [`crate::services::OrdersService::list_open_with`]. An ID that is not
     /// an order ID, or zero, is refused before sending.
     pub lineage_id: Option<String>,
+    /// Only the orders on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
+    /// Only the orders of these markets, by name or by ID (not both, and neither with `symbol` or `symbol_id`): at most
+    /// 100, repeats dropped; empty keeps every market. A blank name, a name
+    /// the catalog does not list, a market of 0 and a 101st market are
+    /// refused before sending. A page token is bound to the filters: send the
+    /// same ones with it.
+    pub symbols: Vec<String>,
+    pub symbol_ids: Vec<u32>,
+    /// Only the orders that ended so: `"filled"`, `"canceled"` or
+    /// `"rejected"`, in any case; `None` keeps every one. Another value is
+    /// refused before sending.
+    pub status: Option<String>,
 }
 
 /// Options for [`crate::services::TradesService::list_with`].
@@ -1263,13 +1303,24 @@ pub struct ListUserTradesOpts {
     pub limit: Option<u32>,
     pub page_token: Option<String>,
     /// Inclusive start of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no lower bound.
+    /// (UTC). One call reads at most 31 days: `None` (or 0) reads the 7 days
+    /// before the end. Every filter reads within the range, and a page token
+    /// keeps its first page's range: send the same bounds with it, and step
+    /// the range back to read older history.
     pub start_ts_ns: Option<u64>,
     /// Inclusive end of the time range, in nanoseconds since the Unix epoch
-    /// (UTC). `None` sends no upper bound; `Some(0)` is sent and the server
-    /// answers an empty page. Any other end earlier than `start_ts_ns` is
-    /// refused with [`crate::Error::Validation`] before sending.
+    /// (UTC). `None` ends it at the server's clock (or at `start_ts_ns`, when
+    /// that is later); `Some(0)` is sent and the server answers an empty page.
+    /// Any other end earlier than `start_ts_ns` is refused with
+    /// [`crate::Error::Validation`] before sending, and one more than 31 days
+    /// after it with `ERROR_CODE_TIME_RANGE_TOO_LONG` (an [`crate::Error::Api`]
+    /// naming `start_ts_ns`), as is, by the server, a start alone more than 31
+    /// days back.
     pub end_ts_ns: Option<u64>,
+    /// Only the fills on this side, `"buy"` or `"sell"` in any case; `None`
+    /// keeps both. Another value is refused before sending with
+    /// `ERROR_CODE_INVALID_SIDE`.
+    pub side: Option<String>,
 }
 
 /// Options for [`crate::services::OrdersService::get_with`].

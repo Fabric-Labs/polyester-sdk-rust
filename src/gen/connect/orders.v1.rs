@@ -449,7 +449,7 @@ pub trait OrdersService: Send + Sync + 'static {
     /// while an earlier cancel of the order is still in progress is accepted
     /// again and changes nothing.
     /// By client order ID, an ended order returns
-    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least a minute after it ends;
+    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least 90 seconds after it ends;
     /// later the client order ID may name no order, and the cancel returns
     /// ERROR_CODE_ORDER_UNKNOWN.
     /// By order ID, an ended order returns ERROR_CODE_ORDER_ALREADY_TERMINAL
@@ -627,7 +627,7 @@ pub trait OrdersService: Send + Sync + 'static {
     /// ERROR_CODE_ORDER_ALREADY_TERMINAL; one naming no order is refused with
     /// ERROR_CODE_ORDER_UNKNOWN. An ended order is told apart as for
     /// CancelOrder: by client order ID it returns
-    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least a minute after it ends; by
+    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least 90 seconds after it ends; by
     /// order ID it returns ERROR_CODE_ORDER_UNKNOWN once the exchange can no
     /// longer confirm that it placed an order under that ID. Read the order with
     /// OrdersReadService.GetOrder to tell the two apart.
@@ -657,10 +657,17 @@ pub trait OrdersService: Send + Sync + 'static {
     /// admission. A request can be refused as a whole before admission, changing
     /// nothing: for example an invalid request_id or number of items, an item that
     /// names no order, supplies no patch field or breaks a field rule, or a failed
-    /// authentication, permission or receive-window check. Once a request reaches
-    /// admission, each item is admitted or rejected on its own. An item naming an
-    /// ended order is refused with ERROR_CODE_ORDER_ALREADY_TERMINAL or
-    /// ERROR_CODE_ORDER_UNKNOWN as for ModifyOrder.
+    /// authentication, permission or receive-window check. An item's
+    /// new_attached_risk is the exception: an invalid value in it rejects only
+    /// that item, with the code and field of its first invalid value, while the
+    /// other items are still admitted. The request is still refused when the
+    /// policy's shape is invalid: an oco without a take profit and exactly one
+    /// stop leg, a leg without its child execution, a child limit price that is
+    /// not positive, or a trailing activation or maximum price that is negative or
+    /// a maximum below the activation. Once a request reaches admission, each item
+    /// is admitted or rejected on its own. An item naming an ended order is
+    /// refused with ERROR_CODE_ORDER_ALREADY_TERMINAL or ERROR_CODE_ORDER_UNKNOWN
+    /// as for ModifyOrder.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2114,6 +2121,8 @@ pub trait OrdersReadService: Send + Sync + 'static {
     > + Send;
     /// Retrieve terminal order history for an account.
     /// Supports optional subaccount, trigger, logical-order, symbol, side, status, and time-range filters with cursor pagination.
+    /// Each call reads a time range of at most 31 days, the last 7 days when the
+    /// start is omitted; cursors page within it.
     /// While the current state of an order on the page is temporarily unavailable, the call
     /// fails with a retryable UNAVAILABLE rather than returning a stale state; retry the
     /// same request.
@@ -2144,6 +2153,8 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// Retrieve per-user trade fills for an account.
     /// Supports exact physical-order or logical-lineage scope, an inclusive generation
     /// cutoff, and subaccount, symbol, side and time filters with cursor pagination.
+    /// Each call reads a time range of at most 31 days, the last 7 days when the
+    /// start is omitted; cursors page within it.
     /// Costs two units of the account's trading read limit per 100 rows the
     /// limit asks for, rounded up.
     ///
@@ -2169,10 +2180,13 @@ pub trait OrdersReadService: Send + Sync + 'static {
         >,
     > + Send;
     /// Retrieve order state and a bounded page of its lineage executions by order or client order ID.
-    /// Use GetUserTrades for paginated execution history and optional settlement legs.
+    /// Use GetUserTrades for paginated execution history and optional settlement
+    /// legs: start a fresh listing there with lineage_id = order.lineage.id,
+    /// through_generation = order.lineage.generation and a time range of at
+    /// most 31 days; a GetOrder execution cursor does not continue it.
     /// Recent accepted orders may wait briefly for read availability; retry UNAVAILABLE with the same lookup key.
     /// The successor of a BatchReplaceOrders item refused when it applied reads
-    /// REJECTED with the refusal's code, at version 1, for 60 seconds from the
+    /// REJECTED with the refusal's code, at version 1, for 90 seconds from the
     /// batch's acceptance: its order ID, batch_request_id, the batch's admission
     /// as its created time, and its own lineage at generation 1. It has no
     /// terminal time: the refusal's own time is its BatchReplaceItemReject's
@@ -2181,7 +2195,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// prevention mode and fee asset are unset, and its price and quantities read
     /// 0 as placeholders. The client takes its terms from the batch it sent.
     /// When the item named a new client order ID, a read by that ID returns the
-    /// same order for the same 60 seconds, with client_order_id set to it; a
+    /// same order for the same 90 seconds, with client_order_id set to it; a
     /// read by its order ID leaves client_order_id unset. A cancel by that ID
     /// answers ERROR_CODE_ORDER_ALREADY_TERMINAL.
     /// After that window it is not found: see BatchReplaceOrdersRequest.
@@ -2209,7 +2223,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
         >,
     > + Send;
     /// Retrieve the execution status of one accepted batch replacement, retained
-    /// for 60 seconds from its acceptance. Retry UNAVAILABLE with the same
+    /// for 90 seconds from its acceptance. Retry UNAVAILABLE with the same
     /// request; NOT_FOUND means no retained batch, never a rejected replacement.
     /// Costs one unit of the account's trading read limit.
     ///

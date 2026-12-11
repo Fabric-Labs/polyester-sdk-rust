@@ -431,6 +431,12 @@ pub enum IdKind {
     ID_KIND_FUNDING_CHANGE = 44i32,
     /// Auto-withdraw rule identifier.
     ID_KIND_AUTO_WITHDRAW_RULE = 45i32,
+    /// Public liquidation receipt identifier.
+    ID_KIND_LIQUIDATION_RECEIPT = 46i32,
+    /// Lending pool loss identifier: one covering of a loss by a pool.
+    ID_KIND_LENDING_LOSS = 47i32,
+    /// Lending fund holding lot identifier.
+    ID_KIND_FUND_LOT = 48i32,
 }
 impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -571,6 +577,15 @@ impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_AUTO_WITHDRAW_RULE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AutoWithdrawRule: Self = Self::ID_KIND_AUTO_WITHDRAW_RULE;
+    ///Idiomatic alias for [`Self::ID_KIND_LIQUIDATION_RECEIPT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationReceipt: Self = Self::ID_KIND_LIQUIDATION_RECEIPT;
+    ///Idiomatic alias for [`Self::ID_KIND_LENDING_LOSS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingLoss: Self = Self::ID_KIND_LENDING_LOSS;
+    ///Idiomatic alias for [`Self::ID_KIND_FUND_LOT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundLot: Self = Self::ID_KIND_FUND_LOT;
 }
 impl ::core::default::Default for IdKind {
     fn default() -> Self {
@@ -712,6 +727,9 @@ impl ::buffa::Enumeration for IdKind {
             43i32 => ::core::option::Option::Some(Self::ID_KIND_DAILY_CLAIM),
             44i32 => ::core::option::Option::Some(Self::ID_KIND_FUNDING_CHANGE),
             45i32 => ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE),
+            46i32 => ::core::option::Option::Some(Self::ID_KIND_LIQUIDATION_RECEIPT),
+            47i32 => ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS),
+            48i32 => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
             _ => ::core::option::Option::None,
         }
     }
@@ -766,6 +784,9 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DAILY_CLAIM => "ID_KIND_DAILY_CLAIM",
             Self::ID_KIND_FUNDING_CHANGE => "ID_KIND_FUNDING_CHANGE",
             Self::ID_KIND_AUTO_WITHDRAW_RULE => "ID_KIND_AUTO_WITHDRAW_RULE",
+            Self::ID_KIND_LIQUIDATION_RECEIPT => "ID_KIND_LIQUIDATION_RECEIPT",
+            Self::ID_KIND_LENDING_LOSS => "ID_KIND_LENDING_LOSS",
+            Self::ID_KIND_FUND_LOT => "ID_KIND_FUND_LOT",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -870,6 +891,13 @@ impl ::buffa::Enumeration for IdKind {
             "ID_KIND_AUTO_WITHDRAW_RULE" => {
                 ::core::option::Option::Some(Self::ID_KIND_AUTO_WITHDRAW_RULE)
             }
+            "ID_KIND_LIQUIDATION_RECEIPT" => {
+                ::core::option::Option::Some(Self::ID_KIND_LIQUIDATION_RECEIPT)
+            }
+            "ID_KIND_LENDING_LOSS" => {
+                ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS)
+            }
+            "ID_KIND_FUND_LOT" => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
             _ => ::core::option::Option::None,
         }
     }
@@ -921,6 +949,9 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_DAILY_CLAIM,
             Self::ID_KIND_FUNDING_CHANGE,
             Self::ID_KIND_AUTO_WITHDRAW_RULE,
+            Self::ID_KIND_LIQUIDATION_RECEIPT,
+            Self::ID_KIND_LENDING_LOSS,
+            Self::ID_KIND_FUND_LOT,
         ]
     }
 }
@@ -1017,6 +1048,18 @@ Proto enum type: `.polyester.api.AuthenticationMethod`. Cast via `EnumValue::fro
             to_json: ::buffa::extension_registry::helpers::repeated_string_to_json,
             from_json: ::buffa::extension_registry::helpers::repeated_string_from_json,
         };
+        ///Extension `transport_errors_only` on `.google.protobuf.MethodOptions` (field 50006).
+        pub const TRANSPORT_ERRORS_ONLY: ::buffa::Extension<
+            ::buffa::extension::codecs::Bool,
+        > = ::buffa::Extension::new(50006u32, "google.protobuf.MethodOptions");
+        #[doc(hidden)]
+        pub const __TRANSPORT_ERRORS_ONLY_JSON_EXT: ::buffa::type_registry::JsonExtEntry = ::buffa::type_registry::JsonExtEntry {
+            number: 50006u32,
+            full_name: "polyester.api.transport_errors_only",
+            extendee: "google.protobuf.MethodOptions",
+            to_json: ::buffa::extension_registry::helpers::bool_to_json,
+            from_json: ::buffa::extension_registry::helpers::bool_from_json,
+        };
         ///Extension `docs_group` on `.google.protobuf.ServiceOptions` (field 50001).
         pub const DOCS_GROUP: ::buffa::Extension<
             ::buffa::extension::codecs::StringCodec,
@@ -1068,6 +1111,7 @@ Proto enum type: `.polyester.api.IdKind`. Cast via `EnumValue::from_i32`.*/
         reg.register_json_ext(super::__buffa::ext::__MFA_REQUIREMENT_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__AUTHENTICATION_METHODS_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ERROR_CODES_JSON_EXT);
+        reg.register_json_ext(super::__buffa::ext::__TRANSPORT_ERRORS_ONLY_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__DOCS_GROUP_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ID_PREFIX_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ID_KIND_JSON_EXT);
@@ -1083,6 +1127,8 @@ pub use self::__buffa::ext::MFA_REQUIREMENT;
 pub use self::__buffa::ext::AUTHENTICATION_METHODS;
 #[doc(inline)]
 pub use self::__buffa::ext::ERROR_CODES;
+#[doc(inline)]
+pub use self::__buffa::ext::TRANSPORT_ERRORS_ONLY;
 #[doc(inline)]
 pub use self::__buffa::ext::DOCS_GROUP;
 #[doc(inline)]

@@ -1,0 +1,5 @@
+error[E0433]: failed to resolve: could not find `quickswap` in `swap`
+ --> tests/ui/no_quickswap_clients.rs:3:31
+  |
+3 | use polyester::connect::swap::quickswap::v1::QuickSwapServiceClient;
+  |                               ^^^^^^^^^ could not find `quickswap` in `swap`

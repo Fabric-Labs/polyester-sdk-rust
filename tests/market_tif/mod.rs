@@ -136,6 +136,12 @@ async fn market_orders_refuse_every_tif_but_ioc_before_sending() {
                 let result = send_order(&client, method, market_order(side, Some(tif))).await;
                 let sent = seen.lock().unwrap().len();
                 let case = format!("{tif:?} {side:?} {method}");
+                // A batch create item's refusal names the item first.
+                let named = if method == "batch_create" {
+                    format!("items[0]: {named}")
+                } else {
+                    named.clone()
+                };
                 match result {
                     Err(Error::Api { code, message, .. })
                         if code == "ERROR_CODE_INVALID_TIME_IN_FORCE"

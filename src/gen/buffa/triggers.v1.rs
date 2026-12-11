@@ -474,6 +474,21 @@ pub enum TriggerEventType {
     /// self-trade prevention. Read each level's own child order for its
     /// rejection.
     EVENT_FIRE_REFUSED = 7i32,
+    /// The order a take-profit, stop-loss or trailing stop placed when it fired,
+    /// an OCO's leg or one attached to an order, was amended or replaced with
+    /// ModifyOrder and is still working. child_order_id names the leg's working
+    /// order right after the change: the same order after an amend, the
+    /// replacement after a replace. That order may end later, so GetOpenOrders
+    /// with the leg's trigger_id gives the order working now. child_seq is the
+    /// fire's. Not terminal: the leg keeps its
+    /// status, its configuration and qty_scaled, the position it protects.
+    /// Quantity taken off the order stays protected: while the order works, the
+    /// other leg protects it, and once the order ends the leg protects it again,
+    /// at its own configuration. Read the working order's price and
+    /// remaining quantity from the order itself. A repeated delivery of the same
+    /// change publishes no second event, and an order amended to no remaining
+    /// quantity ends instead.
+    EVENT_EXIT_MODIFIED = 8i32,
 }
 impl TriggerEventType {
     ///Idiomatic alias for [`Self::EVENT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -500,6 +515,9 @@ impl TriggerEventType {
     ///Idiomatic alias for [`Self::EVENT_FIRE_REFUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const EventFireRefused: Self = Self::EVENT_FIRE_REFUSED;
+    ///Idiomatic alias for [`Self::EVENT_EXIT_MODIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const EventExitModified: Self = Self::EVENT_EXIT_MODIFIED;
 }
 impl ::core::default::Default for TriggerEventType {
     fn default() -> Self {
@@ -605,6 +623,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             5i32 => ::core::option::Option::Some(Self::EVENT_ACTIVATED),
             6i32 => ::core::option::Option::Some(Self::EVENT_ARMED),
             7i32 => ::core::option::Option::Some(Self::EVENT_FIRE_REFUSED),
+            8i32 => ::core::option::Option::Some(Self::EVENT_EXIT_MODIFIED),
             _ => ::core::option::Option::None,
         }
     }
@@ -621,6 +640,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             Self::EVENT_ACTIVATED => "EVENT_ACTIVATED",
             Self::EVENT_ARMED => "EVENT_ARMED",
             Self::EVENT_FIRE_REFUSED => "EVENT_FIRE_REFUSED",
+            Self::EVENT_EXIT_MODIFIED => "EVENT_EXIT_MODIFIED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -635,6 +655,9 @@ impl ::buffa::Enumeration for TriggerEventType {
             "EVENT_FIRE_REFUSED" => {
                 ::core::option::Option::Some(Self::EVENT_FIRE_REFUSED)
             }
+            "EVENT_EXIT_MODIFIED" => {
+                ::core::option::Option::Some(Self::EVENT_EXIT_MODIFIED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -648,6 +671,7 @@ impl ::buffa::Enumeration for TriggerEventType {
             Self::EVENT_ACTIVATED,
             Self::EVENT_ARMED,
             Self::EVENT_FIRE_REFUSED,
+            Self::EVENT_EXIT_MODIFIED,
         ]
     }
 }
@@ -1276,6 +1300,10 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_POV_RATE_INVALID = 254i32,
     /// The POV order's duration was outside 60000 to 86400000 milliseconds.
     TRIGGER_FAILURE_REASON_POV_DURATION_INVALID = 255i32,
+    /// One leg of an OCO placed its fourth order and quantity was still left, so
+    /// that leg ended instead of placing another. The other leg keeps protecting
+    /// the rest.
+    TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 318i32,
     /// The terminal state did not contain a failure reason.
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure caused the trigger to fail.
@@ -1576,6 +1604,9 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PovDurationInvalid: Self = Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LegChildLimit: Self = Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
@@ -2124,6 +2155,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 )
             }
+            318i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+                )
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2429,6 +2465,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID => {
                 "TRIGGER_FAILURE_REASON_POV_DURATION_INVALID"
+            }
+            Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT => {
+                "TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT"
             }
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
@@ -2890,6 +2929,11 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
                 )
             }
+            "TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+                )
+            }
             "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -3001,6 +3045,7 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
+            Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
         ]
@@ -4709,7 +4754,9 @@ pub struct TrailingStopTrigger {
     /// set aside for it with the child's fee; at least the activation price, or
     /// at least the price it watches (trigger_price_source) when no activation
     /// price is set. A rise that fires above it still fires, and the child fills
-    /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+    /// only at or below it. Only for a trailing stop that buys: must be unset
+    /// when `side` is SELL, or the trigger is rejected with
+    /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
     ///
     /// Field 7: `limit_price_ticks`
     #[serde(
@@ -6658,10 +6705,10 @@ pub struct TriggerIntent {
         super::super::orders::v1::SelfTradePreventionMode,
     >,
     /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-    /// and trigger type. While the trigger is active and for 60 seconds after it
+    /// and trigger type. While the trigger is active and for 90 seconds after it
     /// reaches a terminal status, retrying the create with the identical intent
     /// returns the same trigger, and a different intent with the same ID returns
-    /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+    /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
     /// free: a create that uses it is a new intent and creates a new trigger. To
     /// learn the outcome of an earlier create after that window, find it with
     /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -7822,7 +7869,10 @@ pub struct OcoLeg {
     )]
     pub trigger_price_ticks: i64,
     /// The order the leg places when its trigger price is reached: a market
-    /// order (IOC) or a resting limit order (GTC). Required.
+    /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+    /// leg places it as configured here; once placed, the order itself can be
+    /// amended or replaced with ModifyOrder, which leaves this configuration
+    /// unchanged (EVENT_EXIT_MODIFIED).
     ///
     /// Field 2: `child`
     #[serde(
@@ -8024,6 +8074,11 @@ pub const __OCO_LEG_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::ty
 /// has been traded, the leg whose order traded last ends COMPLETED and the
 /// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
 /// CancelOco, cancels both.
+///
+/// Each leg places at most 4 orders. When a leg's fourth order ends and
+/// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
+/// instead of placing another; the other leg keeps protecting the rest. A fire
+/// the exchange refused placed no order and doesn't count.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -8074,7 +8129,7 @@ pub struct OcoIntent {
         super::super::orders::v1::SelfTradePreventionMode,
     >,
     /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-    /// among OCOs. While the OCO is active and for 60 seconds after both legs
+    /// among OCOs. While the OCO is active and for 90 seconds after both legs
     /// ended, retrying the create with the identical intent returns the same
     /// OCO, and a different intent with the same ID returns
     /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -9583,7 +9638,7 @@ pub struct ListTriggersRequest {
     /// client_trigger_id, running or ended. Use it to find a trigger whose
     /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
     /// sub-account, pair and trigger type only while its trigger is active and
-    /// for 60 seconds after it ends; then a new create can use it again. So the
+    /// for 90 seconds after it ends; then a new create can use it again. So the
     /// filter can match several triggers, newest first: add symbol_id and
     /// trigger_type to keep one ID's scope. The newest of them is the latest
     /// create with the ID, not necessarily the create being resolved, which may
@@ -9619,6 +9674,8 @@ pub struct ListTriggersRequest {
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, and newest
     /// first sort order. At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 12: `page_token`
     #[serde(
@@ -10205,6 +10262,8 @@ pub struct ListTriggerEventsRequest {
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, trigger, sub-account scope, event
     /// filter, and newest-first sort order. At most 512 characters.
+    /// A token that cannot continue this request fails with invalid_argument
+    /// (PAGE_TOKEN_INVALID).
     ///
     /// Field 5: `page_token`
     #[serde(
@@ -10481,7 +10540,8 @@ pub struct TriggerEvent {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
     )]
     pub child_seq: i32,
-    /// Child order ID created by this event, if any.
+    /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+    /// the leg's working order after the amend or replace.
     ///
     /// Field 12: `child_order_id`
     #[serde(
@@ -13465,7 +13525,7 @@ pub mod cancel_all_triggers_response {
 /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
 /// ladder, TWAP or POV supports only cancel and answers
 /// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
-/// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+/// TRIGGER_STATUS_INVALID for at least 90 s after it ends; after that it may
 /// answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
@@ -13526,7 +13586,10 @@ pub struct ModifyTriggerRequest {
     /// this field rejects the whole request with
     /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
     /// and leaves the trigger unchanged; cancel the trigger and create a new one
-    /// to change the child limit price.
+    /// to change the child limit price. A take-profit's, stop-loss's or
+    /// trailing stop's working order, once it fired, is an open order:
+    /// ModifyOrder can change its price or reduce its quantity
+    /// (EVENT_EXIT_MODIFIED).
     ///
     /// Field 11: `limit_price_ticks`
     #[serde(
@@ -14416,7 +14479,7 @@ pub const __MODIFY_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
 /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
 /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
 /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14804,7 +14867,7 @@ pub const __PAUSE_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
 /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
 /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
 /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -16827,7 +16890,12 @@ pub struct Trigger {
     /// pair's quantity step. A leg that ends with
     /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
     /// when its parent order ends shows that rounded filled quantity, the one
-    /// it was checked at.
+    /// it was checked at. While a leg's order is working, an OCO leg and an
+    /// attached leg still show the whole position they protect, the working
+    /// order's part included. Amending or replacing that order with ModifyOrder
+    /// does not change it: quantity taken off the order stays protected
+    /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+    /// quantity are the order's: GetOpenOrders with trigger_id returns it.
     ///
     /// Field 20: `qty_scaled`
     #[serde(
@@ -20791,7 +20859,9 @@ pub mod __buffa {
             /// set aside for it with the child's fee; at least the activation price, or
             /// at least the price it watches (trigger_price_source) when no activation
             /// price is set. A rise that fires above it still fires, and the child fills
-            /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+            /// only at or below it. Only for a trailing stop that buys: must be unset
+            /// when `side` is SELL, or the trigger is rejected with
+            /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
             ///
             /// Field 7: `limit_price_ticks`
             pub limit_price_ticks: i64,
@@ -21337,7 +21407,9 @@ pub mod __buffa {
             /// set aside for it with the child's fee; at least the activation price, or
             /// at least the price it watches (trigger_price_source) when no activation
             /// price is set. A rise that fires above it still fires, and the child fills
-            /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+            /// only at or below it. Only for a trailing stop that buys: must be unset
+            /// when `side` is SELL, or the trigger is rejected with
+            /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
             ///
             /// Field 7: `limit_price_ticks`
             #[must_use]
@@ -23428,10 +23500,10 @@ pub mod __buffa {
                 super::super::super::super::orders::v1::SelfTradePreventionMode,
             >,
             /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-            /// and trigger type. While the trigger is active and for 60 seconds after it
+            /// and trigger type. While the trigger is active and for 90 seconds after it
             /// reaches a terminal status, retrying the create with the identical intent
             /// returns the same trigger, and a different intent with the same ID returns
-            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
             /// free: a create that uses it is a new intent and creates a new trigger. To
             /// learn the outcome of an earlier create after that window, find it with
             /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -24229,10 +24301,10 @@ pub mod __buffa {
                 self.0.reborrow().self_trade_prevention_mode
             }
             /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-            /// and trigger type. While the trigger is active and for 60 seconds after it
+            /// and trigger type. While the trigger is active and for 90 seconds after it
             /// reaches a terminal status, retrying the create with the identical intent
             /// returns the same trigger, and a different intent with the same ID returns
-            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
             /// free: a create that uses it is a new intent and creates a new trigger. To
             /// learn the outcome of an earlier create after that window, find it with
             /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -25078,7 +25150,10 @@ pub mod __buffa {
             /// Field 1: `trigger_price_ticks`
             pub trigger_price_ticks: i64,
             /// The order the leg places when its trigger price is reached: a market
-            /// order (IOC) or a resting limit order (GTC). Required.
+            /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+            /// leg places it as configured here; once placed, the order itself can be
+            /// amended or replaced with ModifyOrder, which leaves this configuration
+            /// unchanged (EVENT_EXIT_MODIFIED).
             ///
             /// Field 2: `child`
             pub child: ::buffa::MessageFieldView<
@@ -25410,7 +25485,10 @@ pub mod __buffa {
                 self.0.reborrow().trigger_price_ticks
             }
             /// The order the leg places when its trigger price is reached: a market
-            /// order (IOC) or a resting limit order (GTC). Required.
+            /// order (IOC) or a resting limit order (GTC). Required. Every fire of the
+            /// leg places it as configured here; once placed, the order itself can be
+            /// amended or replaced with ModifyOrder, which leaves this configuration
+            /// unchanged (EVENT_EXIT_MODIFIED).
             ///
             /// Field 2: `child`
             #[must_use]
@@ -25484,6 +25562,11 @@ pub mod __buffa {
         /// has been traded, the leg whose order traded last ends COMPLETED and the
         /// other ends CANCELED with reason OCO. Cancelling either leg, or the OCO with
         /// CancelOco, cancels both.
+        ///
+        /// Each leg places at most 4 orders. When a leg's fourth order ends and
+        /// quantity is still left, that leg ends FAILED with reason LEG_CHILD_LIMIT
+        /// instead of placing another; the other leg keeps protecting the rest. A fire
+        /// the exchange refused placed no order and doesn't count.
         #[derive(Clone, Debug, Default)]
         pub struct OcoIntentView<'a> {
             /// Stable numeric pair ID from GetSpotConfig.
@@ -25509,7 +25592,7 @@ pub mod __buffa {
                 super::super::super::super::orders::v1::SelfTradePreventionMode,
             >,
             /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-            /// among OCOs. While the OCO is active and for 60 seconds after both legs
+            /// among OCOs. While the OCO is active and for 90 seconds after both legs
             /// ended, retrying the create with the identical intent returns the same
             /// OCO, and a different intent with the same ID returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -25998,7 +26081,7 @@ pub mod __buffa {
                 self.0.reborrow().self_trade_prevention_mode
             }
             /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-            /// among OCOs. While the OCO is active and for 60 seconds after both legs
+            /// among OCOs. While the OCO is active and for 90 seconds after both legs
             /// ended, retrying the create with the identical intent returns the same
             /// OCO, and a different intent with the same ID returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -28322,7 +28405,7 @@ pub mod __buffa {
             /// client_trigger_id, running or ended. Use it to find a trigger whose
             /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
             /// sub-account, pair and trigger type only while its trigger is active and
-            /// for 60 seconds after it ends; then a new create can use it again. So the
+            /// for 90 seconds after it ends; then a new create can use it again. So the
             /// filter can match several triggers, newest first: add symbol_id and
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
@@ -28348,6 +28431,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and newest
             /// first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             pub page_token: &'a str,
@@ -28882,7 +28967,7 @@ pub mod __buffa {
             /// client_trigger_id, running or ended. Use it to find a trigger whose
             /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
             /// sub-account, pair and trigger type only while its trigger is active and
-            /// for 60 seconds after it ends; then a new create can use it again. So the
+            /// for 90 seconds after it ends; then a new create can use it again. So the
             /// filter can match several triggers, newest first: add symbol_id and
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
@@ -28914,6 +28999,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, and newest
             /// first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             #[must_use]
@@ -29313,6 +29400,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, trigger, sub-account scope, event
             /// filter, and newest-first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 5: `page_token`
             pub page_token: &'a str,
@@ -29671,6 +29760,8 @@ pub mod __buffa {
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, trigger, sub-account scope, event
             /// filter, and newest-first sort order. At most 512 characters.
+            /// A token that cannot continue this request fails with invalid_argument
+            /// (PAGE_TOKEN_INVALID).
             ///
             /// Field 5: `page_token`
             #[must_use]
@@ -29745,7 +29836,8 @@ pub mod __buffa {
             ///
             /// Field 11: `child_seq`
             pub child_seq: i32,
-            /// Child order ID created by this event, if any.
+            /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+            /// the leg's working order after the amend or replace.
             ///
             /// Field 12: `child_order_id`
             pub child_order_id: u64,
@@ -30339,7 +30431,8 @@ pub mod __buffa {
             pub fn child_seq(&self) -> i32 {
                 self.0.reborrow().child_seq
             }
-            /// Child order ID created by this event, if any.
+            /// Child order ID created by this event, if any. For EVENT_EXIT_MODIFIED,
+            /// the leg's working order after the amend or replace.
             ///
             /// Field 12: `child_order_id`
             #[must_use]
@@ -34095,7 +34188,7 @@ pub mod __buffa {
         /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
         /// ladder, TWAP or POV supports only cancel and answers
         /// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
-        /// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+        /// TRIGGER_STATUS_INVALID for at least 90 s after it ends; after that it may
         /// answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ModifyTriggerRequestView<'a> {
@@ -34130,7 +34223,10 @@ pub mod __buffa {
             /// this field rejects the whole request with
             /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
             /// and leaves the trigger unchanged; cancel the trigger and create a new one
-            /// to change the child limit price.
+            /// to change the child limit price. A take-profit's, stop-loss's or
+            /// trailing stop's working order, once it fired, is an open order:
+            /// ModifyOrder can change its price or reduce its quantity
+            /// (EVENT_EXIT_MODIFIED).
             ///
             /// Field 11: `limit_price_ticks`
             pub limit_price_ticks: ::core::option::Option<i64>,
@@ -34716,7 +34812,10 @@ pub mod __buffa {
             /// this field rejects the whole request with
             /// ERROR_CODE_TRIGGER_CHILD_PRICE_NOT_MODIFIABLE (InvalidArgument, HTTP 400)
             /// and leaves the trigger unchanged; cancel the trigger and create a new one
-            /// to change the child limit price.
+            /// to change the child limit price. A take-profit's, stop-loss's or
+            /// trailing stop's working order, once it fired, is an open order:
+            /// ModifyOrder can change its price or reduce its quantity
+            /// (EVENT_EXIT_MODIFIED).
             ///
             /// Field 11: `limit_price_ticks`
             #[must_use]
@@ -35206,7 +35305,7 @@ pub mod __buffa {
         /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
         /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
         /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct PauseTriggerRequestView<'a> {
             /// Trigger ID to pause.
@@ -35932,7 +36031,7 @@ pub mod __buffa {
         /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
         /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
         /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ResumeTriggerRequestView<'a> {
             /// Trigger ID to resume.
@@ -39399,7 +39498,12 @@ pub mod __buffa {
             /// pair's quantity step. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
-            /// it was checked at.
+            /// it was checked at. While a leg's order is working, an OCO leg and an
+            /// attached leg still show the whole position they protect, the working
+            /// order's part included. Amending or replacing that order with ModifyOrder
+            /// does not change it: quantity taken off the order stays protected
+            /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+            /// quantity are the order's: GetOpenOrders with trigger_id returns it.
             ///
             /// Field 20: `qty_scaled`
             pub qty_scaled: i64,
@@ -41076,7 +41180,12 @@ pub mod __buffa {
             /// pair's quantity step. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
-            /// it was checked at.
+            /// it was checked at. While a leg's order is working, an OCO leg and an
+            /// attached leg still show the whole position they protect, the working
+            /// order's part included. Amending or replacing that order with ModifyOrder
+            /// does not change it: quantity taken off the order stays protected
+            /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
+            /// quantity are the order's: GetOpenOrders with trigger_id returns it.
             ///
             /// Field 20: `qty_scaled`
             #[must_use]

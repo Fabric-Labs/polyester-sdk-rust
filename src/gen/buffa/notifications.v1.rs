@@ -197,6 +197,16 @@ pub enum NotificationType {
     /// could not cover the amount, and nothing was paid. Category
     /// AUTO_WITHDRAW; detail auto_withdraw.
     AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE = 9i32,
+    /// A bot's orders keep being refused or not sent. Category BOTS; detail
+    /// bot. A bot gets at most one a day, the first once several orders in a
+    /// row were refused or not sent, or one that no retry can fix was.
+    BOT_ORDERS_REFUSED = 10i32,
+    /// A bot that was told its orders kept being refused placed an order the
+    /// exchange accepted again. Category BOTS; detail bot.
+    BOT_ORDERS_RESUMED = 11i32,
+    /// A bot paused. Category BOTS; detail bot. A pause after an environment
+    /// reset is not notified: the reset is announced apart.
+    BOT_PAUSED = 12i32,
 }
 impl NotificationType {
     ///Idiomatic alias for [`Self::TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -229,6 +239,15 @@ impl NotificationType {
     ///Idiomatic alias for [`Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AutoWithdrawPayoutSkippedInsufficientBalance: Self = Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE;
+    ///Idiomatic alias for [`Self::BOT_ORDERS_REFUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotOrdersRefused: Self = Self::BOT_ORDERS_REFUSED;
+    ///Idiomatic alias for [`Self::BOT_ORDERS_RESUMED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotOrdersResumed: Self = Self::BOT_ORDERS_RESUMED;
+    ///Idiomatic alias for [`Self::BOT_PAUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotPaused: Self = Self::BOT_PAUSED;
 }
 impl ::core::default::Default for NotificationType {
     fn default() -> Self {
@@ -340,6 +359,9 @@ impl ::buffa::Enumeration for NotificationType {
                     Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
                 )
             }
+            10i32 => ::core::option::Option::Some(Self::BOT_ORDERS_REFUSED),
+            11i32 => ::core::option::Option::Some(Self::BOT_ORDERS_RESUMED),
+            12i32 => ::core::option::Option::Some(Self::BOT_PAUSED),
             _ => ::core::option::Option::None,
         }
     }
@@ -360,6 +382,9 @@ impl ::buffa::Enumeration for NotificationType {
             Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE => {
                 "AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE"
             }
+            Self::BOT_ORDERS_REFUSED => "BOT_ORDERS_REFUSED",
+            Self::BOT_ORDERS_RESUMED => "BOT_ORDERS_RESUMED",
+            Self::BOT_PAUSED => "BOT_PAUSED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -386,6 +411,13 @@ impl ::buffa::Enumeration for NotificationType {
                     Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
                 )
             }
+            "BOT_ORDERS_REFUSED" => {
+                ::core::option::Option::Some(Self::BOT_ORDERS_REFUSED)
+            }
+            "BOT_ORDERS_RESUMED" => {
+                ::core::option::Option::Some(Self::BOT_ORDERS_RESUMED)
+            }
+            "BOT_PAUSED" => ::core::option::Option::Some(Self::BOT_PAUSED),
             _ => ::core::option::Option::None,
         }
     }
@@ -401,6 +433,9 @@ impl ::buffa::Enumeration for NotificationType {
             Self::AUTO_WITHDRAW_PAYOUT_FAILED,
             Self::AUTO_WITHDRAW_RULE_PAUSED,
             Self::AUTO_WITHDRAW_PAYOUT_SKIPPED_INSUFFICIENT_BALANCE,
+            Self::BOT_ORDERS_REFUSED,
+            Self::BOT_ORDERS_RESUMED,
+            Self::BOT_PAUSED,
         ]
     }
 }
@@ -418,6 +453,8 @@ pub enum NotificationCategory {
     /// Auto-withdraw payouts and rules of the account, its sub-accounts and the
     /// QuickSwap broker vaults the caller manages payouts of.
     AUTO_WITHDRAW = 3i32,
+    /// The caller's trading bots.
+    BOTS = 4i32,
 }
 impl NotificationCategory {
     ///Idiomatic alias for [`Self::CATEGORY_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -432,6 +469,9 @@ impl NotificationCategory {
     ///Idiomatic alias for [`Self::AUTO_WITHDRAW`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AutoWithdraw: Self = Self::AUTO_WITHDRAW;
+    ///Idiomatic alias for [`Self::BOTS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Bots: Self = Self::BOTS;
 }
 impl ::core::default::Default for NotificationCategory {
     fn default() -> Self {
@@ -534,6 +574,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             1i32 => ::core::option::Option::Some(Self::ALERTS),
             2i32 => ::core::option::Option::Some(Self::SECURITY),
             3i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
+            4i32 => ::core::option::Option::Some(Self::BOTS),
             _ => ::core::option::Option::None,
         }
     }
@@ -546,6 +587,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             Self::ALERTS => "ALERTS",
             Self::SECURITY => "SECURITY",
             Self::AUTO_WITHDRAW => "AUTO_WITHDRAW",
+            Self::BOTS => "BOTS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -556,11 +598,18 @@ impl ::buffa::Enumeration for NotificationCategory {
             "ALERTS" => ::core::option::Option::Some(Self::ALERTS),
             "SECURITY" => ::core::option::Option::Some(Self::SECURITY),
             "AUTO_WITHDRAW" => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
+            "BOTS" => ::core::option::Option::Some(Self::BOTS),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::CATEGORY_UNSPECIFIED, Self::ALERTS, Self::SECURITY, Self::AUTO_WITHDRAW]
+        &[
+            Self::CATEGORY_UNSPECIFIED,
+            Self::ALERTS,
+            Self::SECURITY,
+            Self::AUTO_WITHDRAW,
+            Self::BOTS,
+        ]
     }
 }
 /// ReadState filters notifications by whether the caller has read them.
@@ -982,6 +1031,348 @@ impl ::buffa::Enumeration for TelegramApprovalAction {
             Self::RETURN_BOT_FUNDS,
             Self::CLAIM_DAILY_REWARD,
         ]
+    }
+}
+/// TelegramApprovalResult is what happened to an action after it was approved.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum TelegramApprovalResult {
+    /// Not set. Never returned.
+    RESULT_UNSPECIFIED = 0i32,
+    /// The exchange accepted the action. For an order, the order exists; it may
+    /// not have traded yet.
+    ACCEPTED = 1i32,
+    /// The action placed several orders and the exchange accepted some and
+    /// refused others; items says which.
+    PARTLY_ACCEPTED = 2i32,
+    /// The exchange refused the action; nothing changed. items carries its
+    /// reason.
+    REFUSED = 3i32,
+    /// The action was never sent to the exchange; nothing changed.
+    /// not_sent_reason says why.
+    NOT_SENT = 4i32,
+    /// The action was sent and is not confirmed as approved: its outcome could
+    /// not be confirmed, or the exchange answered it with an order ID whose
+    /// order does not match what was approved. An order may exist; when the
+    /// exchange answered with an ID, the item carries it.
+    UNCONFIRMED = 5i32,
+}
+impl TelegramApprovalResult {
+    ///Idiomatic alias for [`Self::RESULT_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ResultUnspecified: Self = Self::RESULT_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::ACCEPTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Accepted: Self = Self::ACCEPTED;
+    ///Idiomatic alias for [`Self::PARTLY_ACCEPTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PartlyAccepted: Self = Self::PARTLY_ACCEPTED;
+    ///Idiomatic alias for [`Self::REFUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Refused: Self = Self::REFUSED;
+    ///Idiomatic alias for [`Self::NOT_SENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NotSent: Self = Self::NOT_SENT;
+    ///Idiomatic alias for [`Self::UNCONFIRMED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unconfirmed: Self = Self::UNCONFIRMED;
+}
+impl ::core::default::Default for TelegramApprovalResult {
+    fn default() -> Self {
+        Self::RESULT_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for TelegramApprovalResult {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TelegramApprovalResult {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = TelegramApprovalResult;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(TelegramApprovalResult)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<TelegramApprovalResult, E> {
+                <TelegramApprovalResult as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<TelegramApprovalResult, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <TelegramApprovalResult as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<TelegramApprovalResult, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <TelegramApprovalResult as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<TelegramApprovalResult, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TelegramApprovalResult {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for TelegramApprovalResult {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::RESULT_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::ACCEPTED),
+            2i32 => ::core::option::Option::Some(Self::PARTLY_ACCEPTED),
+            3i32 => ::core::option::Option::Some(Self::REFUSED),
+            4i32 => ::core::option::Option::Some(Self::NOT_SENT),
+            5i32 => ::core::option::Option::Some(Self::UNCONFIRMED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::RESULT_UNSPECIFIED => "RESULT_UNSPECIFIED",
+            Self::ACCEPTED => "ACCEPTED",
+            Self::PARTLY_ACCEPTED => "PARTLY_ACCEPTED",
+            Self::REFUSED => "REFUSED",
+            Self::NOT_SENT => "NOT_SENT",
+            Self::UNCONFIRMED => "UNCONFIRMED",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "RESULT_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::RESULT_UNSPECIFIED)
+            }
+            "ACCEPTED" => ::core::option::Option::Some(Self::ACCEPTED),
+            "PARTLY_ACCEPTED" => ::core::option::Option::Some(Self::PARTLY_ACCEPTED),
+            "REFUSED" => ::core::option::Option::Some(Self::REFUSED),
+            "NOT_SENT" => ::core::option::Option::Some(Self::NOT_SENT),
+            "UNCONFIRMED" => ::core::option::Option::Some(Self::UNCONFIRMED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::RESULT_UNSPECIFIED,
+            Self::ACCEPTED,
+            Self::PARTLY_ACCEPTED,
+            Self::REFUSED,
+            Self::NOT_SENT,
+            Self::UNCONFIRMED,
+        ]
+    }
+}
+/// TelegramApprovalNotSentReason is why an approved action was never sent.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum TelegramApprovalNotSentReason {
+    /// Not set: the outcome is not NOT_SENT.
+    REASON_UNSPECIFIED = 0i32,
+    /// The approved request expired before it was sent. A new request and a
+    /// new approval are needed to run the action.
+    EXPIRED_BEFORE_SEND = 1i32,
+    /// PLACE_ORDER only: the order's send could not start in time, and the
+    /// account holder then chose to stop tracking the order.
+    SEND_NOT_STARTED = 2i32,
+}
+impl TelegramApprovalNotSentReason {
+    ///Idiomatic alias for [`Self::REASON_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReasonUnspecified: Self = Self::REASON_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::EXPIRED_BEFORE_SEND`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExpiredBeforeSend: Self = Self::EXPIRED_BEFORE_SEND;
+    ///Idiomatic alias for [`Self::SEND_NOT_STARTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SendNotStarted: Self = Self::SEND_NOT_STARTED;
+}
+impl ::core::default::Default for TelegramApprovalNotSentReason {
+    fn default() -> Self {
+        Self::REASON_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for TelegramApprovalNotSentReason {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TelegramApprovalNotSentReason {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = TelegramApprovalNotSentReason;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(TelegramApprovalNotSentReason)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<TelegramApprovalNotSentReason, E> {
+                <TelegramApprovalNotSentReason as ::buffa::Enumeration>::from_proto_name(
+                        v,
+                    )
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<TelegramApprovalNotSentReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <TelegramApprovalNotSentReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<TelegramApprovalNotSentReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <TelegramApprovalNotSentReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<TelegramApprovalNotSentReason, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TelegramApprovalNotSentReason {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for TelegramApprovalNotSentReason {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::REASON_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::EXPIRED_BEFORE_SEND),
+            2i32 => ::core::option::Option::Some(Self::SEND_NOT_STARTED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::REASON_UNSPECIFIED => "REASON_UNSPECIFIED",
+            Self::EXPIRED_BEFORE_SEND => "EXPIRED_BEFORE_SEND",
+            Self::SEND_NOT_STARTED => "SEND_NOT_STARTED",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "REASON_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::REASON_UNSPECIFIED)
+            }
+            "EXPIRED_BEFORE_SEND" => {
+                ::core::option::Option::Some(Self::EXPIRED_BEFORE_SEND)
+            }
+            "SEND_NOT_STARTED" => ::core::option::Option::Some(Self::SEND_NOT_STARTED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::REASON_UNSPECIFIED, Self::EXPIRED_BEFORE_SEND, Self::SEND_NOT_STARTED]
     }
 }
 /// BrokerAllowlistEvent is what happened to a broker vault payout address
@@ -1525,6 +1916,10 @@ pub enum AutoWithdrawFundsLocation {
     /// sent: Zipper reviews it and settles it outside Polyester Chain; nothing
     /// is returned to the account.
     FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN = 3i32,
+    /// The withdrawal was accepted, but how it ended, and so where its funds
+    /// are, could not be confirmed. No later notice updates it: check the
+    /// account's Funding and Trading balances.
+    FUNDS_LOCATION_UNCONFIRMED = 4i32,
 }
 impl AutoWithdrawFundsLocation {
     ///Idiomatic alias for [`Self::FUNDS_LOCATION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1539,6 +1934,9 @@ impl AutoWithdrawFundsLocation {
     ///Idiomatic alias for [`Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FundsSettledOutsidePolyesterChain: Self = Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN;
+    ///Idiomatic alias for [`Self::FUNDS_LOCATION_UNCONFIRMED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FundsLocationUnconfirmed: Self = Self::FUNDS_LOCATION_UNCONFIRMED;
 }
 impl ::core::default::Default for AutoWithdrawFundsLocation {
     fn default() -> Self {
@@ -1647,6 +2045,7 @@ impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
             3i32 => {
                 ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
             }
+            4i32 => ::core::option::Option::Some(Self::FUNDS_LOCATION_UNCONFIRMED),
             _ => ::core::option::Option::None,
         }
     }
@@ -1663,6 +2062,7 @@ impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
             Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN => {
                 "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN"
             }
+            Self::FUNDS_LOCATION_UNCONFIRMED => "FUNDS_LOCATION_UNCONFIRMED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1679,6 +2079,9 @@ impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
             "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN" => {
                 ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
             }
+            "FUNDS_LOCATION_UNCONFIRMED" => {
+                ::core::option::Option::Some(Self::FUNDS_LOCATION_UNCONFIRMED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1688,6 +2091,7 @@ impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
             Self::FUNDS_ON_ACCOUNT,
             Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
             Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN,
+            Self::FUNDS_LOCATION_UNCONFIRMED,
         ]
     }
 }
@@ -2026,6 +2430,14 @@ impl ::buffa::Message for Notification {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::notification::Detail::Bot(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -2112,6 +2524,14 @@ impl ::buffa::Message for Notification {
                 __buffa::oneof::notification::Detail::AutoWithdraw(x) => {
                     ::buffa::types::put_len_delimited_header(
                         15u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::Bot(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        16u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -2314,6 +2734,26 @@ impl ::buffa::Message for Notification {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.detail = ::core::option::Option::Some(
                         __buffa::oneof::notification::Detail::AutoWithdraw(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::Bot(ref mut existing),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::Bot(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -2632,6 +3072,30 @@ impl<'de> serde::Deserialize<'de> for Notification {
                                 }
                                 __oneof_detail = Some(
                                     __buffa::oneof::notification::Detail::AutoWithdraw(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "bot" => {
+                            let v: ::core::option::Option<BotNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            BotNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::Bot(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -3029,6 +3493,16 @@ pub struct NoticeField {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub value: ::buffa::alloc::string::String,
+    /// The value as typed data, set when the value is one amount of one asset:
+    /// a quantity, or a price in the quote asset. value states the same amount
+    /// as text. Omitted for any other value.
+    ///
+    /// Field 3: `amount`
+    #[serde(
+        rename = "amount",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub amount: ::buffa::MessageField<AssetAmount>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3038,6 +3512,7 @@ impl ::core::fmt::Debug for NoticeField {
         f.debug_struct("NoticeField")
             .field("label", &self.label)
             .field("value", &self.value)
+            .field("amount", &self.amount)
             .finish()
     }
 }
@@ -3062,7 +3537,7 @@ impl ::buffa::Message for NoticeField {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -3072,12 +3547,20 @@ impl ::buffa::Message for NoticeField {
         if !self.value.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
         }
+        if self.amount.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.amount.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -3087,6 +3570,10 @@ impl ::buffa::Message for NoticeField {
         }
         if !self.value.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.value, buf);
+        }
+        if self.amount.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.amount.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3115,6 +3602,17 @@ impl ::buffa::Message for NoticeField {
                 )?;
                 ::buffa::types::merge_string(&mut self.value, buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.amount.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3125,6 +3623,7 @@ impl ::buffa::Message for NoticeField {
     fn clear(&mut self) {
         self.label.clear();
         self.value.clear();
+        self.amount = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3155,6 +3654,157 @@ pub const __NOTICE_FIELD_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     type_url: "type.googleapis.com/notifications.v1.NoticeField",
     to_json: ::buffa::type_registry::any_to_json::<NoticeField>,
     from_json: ::buffa::type_registry::any_from_json::<NoticeField>,
+    is_wkt: false,
+};
+/// AssetAmount is an exact amount of one asset.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct AssetAmount {
+    /// The amount, an exact decimal string, for example "0.5": 1 to 64 bytes.
+    ///
+    /// Field 1: `value`
+    #[serde(
+        rename = "value",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub value: ::buffa::alloc::string::String,
+    /// Asset code, for example "SOL": 1 to 32 bytes.
+    ///
+    /// Field 2: `asset`
+    #[serde(
+        rename = "asset",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub asset: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for AssetAmount {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("AssetAmount")
+            .field("value", &self.value)
+            .field("asset", &self.asset)
+            .finish()
+    }
+}
+impl AssetAmount {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AssetAmount";
+}
+::buffa::impl_default_instance!(AssetAmount);
+impl ::buffa::MessageName for AssetAmount {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "AssetAmount";
+    const FULL_NAME: &'static str = "notifications.v1.AssetAmount";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AssetAmount";
+}
+impl ::buffa::Message for AssetAmount {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.value.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
+        }
+        if !self.asset.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.asset) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.value.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.value, buf);
+        }
+        if !self.asset.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.asset, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.value, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.asset, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.value.clear();
+        self.asset.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for AssetAmount {
+    const PROTO_FQN: &'static str = "notifications.v1.AssetAmount";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for AssetAmount {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ASSET_AMOUNT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.AssetAmount",
+    to_json: ::buffa::type_registry::any_to_json::<AssetAmount>,
+    from_json: ::buffa::type_registry::any_from_json::<AssetAmount>,
     is_wkt: false,
 };
 /// TelegramApprovalNotice is an action approved from the Telegram account
@@ -3220,6 +3870,47 @@ pub struct TelegramApprovalNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub approved_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Label of the trading account when the notification was recorded, at most
+    /// 128 bytes; empty when it had none.
+    ///
+    /// Field 7: `account_label`
+    #[serde(
+        rename = "accountLabel",
+        alias = "account_label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub account_label: ::buffa::alloc::string::String,
+    /// Numeric spot market identifier of the action; 0 when it names no single
+    /// market.
+    ///
+    /// Field 8: `symbol_id`
+    #[serde(
+        rename = "symbolId",
+        alias = "symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub symbol_id: u32,
+    /// Market symbol, for example "SOL-USDT", at most 32 bytes; empty when
+    /// symbol_id is 0.
+    ///
+    /// Field 9: `symbol`
+    #[serde(
+        rename = "symbol",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub symbol: ::buffa::alloc::string::String,
+    /// What happened after the approval. Not set until the action ends. It is
+    /// not part of the approval's record: read the notification again for it.
+    ///
+    /// Field 10: `outcome`
+    #[serde(
+        rename = "outcome",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub outcome: ::buffa::MessageField<TelegramApprovalOutcome>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3233,6 +3924,10 @@ impl ::core::fmt::Debug for TelegramApprovalNotice {
             .field("summary", &self.summary)
             .field("parameters", &self.parameters)
             .field("approved_at", &self.approved_at)
+            .field("account_label", &self.account_label)
+            .field("symbol_id", &self.symbol_id)
+            .field("symbol", &self.symbol)
+            .field("outcome", &self.outcome)
             .finish()
     }
 }
@@ -3292,6 +3987,24 @@ impl ::buffa::Message for TelegramApprovalNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.account_label.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.account_label) as u32;
+        }
+        if self.symbol_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+        }
+        if !self.symbol.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.symbol) as u32;
+        }
+        if self.outcome.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.outcome.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3324,6 +4037,19 @@ impl ::buffa::Message for TelegramApprovalNotice {
         if self.approved_at.is_set() {
             ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
             self.approved_at.write_to(__cache, buf);
+        }
+        if !self.account_label.is_empty() {
+            ::buffa::types::put_string_field(7u32, &self.account_label, buf);
+        }
+        if self.symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(8u32, self.symbol_id, buf);
+        }
+        if !self.symbol.is_empty() {
+            ::buffa::types::put_string_field(9u32, &self.symbol, buf);
+        }
+        if self.outcome.is_set() {
+            ::buffa::types::put_len_delimited_header(10u32, __cache.consume_next(), buf);
+            self.outcome.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3388,6 +4114,38 @@ impl ::buffa::Message for TelegramApprovalNotice {
                     ctx,
                 )?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.account_label, buf)?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.symbol, buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.outcome.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3402,6 +4160,10 @@ impl ::buffa::Message for TelegramApprovalNotice {
         self.summary.clear();
         self.parameters.clear();
         self.approved_at = ::buffa::MessageField::none();
+        self.account_label.clear();
+        self.symbol_id = 0u32;
+        self.symbol.clear();
+        self.outcome = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3432,6 +4194,439 @@ pub const __TELEGRAM_APPROVAL_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEn
     type_url: "type.googleapis.com/notifications.v1.TelegramApprovalNotice",
     to_json: ::buffa::type_registry::any_to_json::<TelegramApprovalNotice>,
     from_json: ::buffa::type_registry::any_from_json::<TelegramApprovalNotice>,
+    is_wkt: false,
+};
+/// TelegramApprovalOutcomeItem is what happened to one order of an approved
+/// action, or to the one request of an action that sends no order.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct TelegramApprovalOutcomeItem {
+    /// Client order ID the action sent for the order; empty when it sent none.
+    ///
+    /// Field 1: `client_order_id`
+    #[serde(
+        rename = "clientOrderId",
+        alias = "client_order_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub client_order_id: ::buffa::alloc::string::String,
+    /// Public ID of the order: for a placement, the order the exchange answered
+    /// the send with; for a cancellation, the order the approval cancels. 0 when
+    /// there is none. For UNCONFIRMED it is not proven to be the approved order:
+    /// read the order to see what the exchange holds under it.
+    ///
+    /// Field 2: `order_id`
+    #[serde(
+        rename = "orderId",
+        alias = "order_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub order_id: u64,
+    /// Why it was refused: the exchange's refusal code, as the exchange
+    /// answered, or NOT_SENT_UNLISTED_TRIGGER when the cancel of this order or
+    /// trigger was not sent, because it would end a trigger the approval did not
+    /// list, or because that could not be ruled out, or NOT_SENT_ALREADY_ENDED
+    /// when the cancel of this order was not sent because the order had already
+    /// ended, so there was nothing to cancel. A code of letters, digits and
+    /// _.:- of at most 128 bytes; UNREADABLE_REFUSAL_CODE when the exchange's
+    /// code was not one. Empty when it was not refused. An order the exchange
+    /// acknowledged and then rejected keeps its order_id.
+    ///
+    /// Field 3: `reject_reason`
+    #[serde(
+        rename = "rejectReason",
+        alias = "reject_reason",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub reject_reason: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for TelegramApprovalOutcomeItem {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("TelegramApprovalOutcomeItem")
+            .field("client_order_id", &self.client_order_id)
+            .field("order_id", &self.order_id)
+            .field("reject_reason", &self.reject_reason)
+            .finish()
+    }
+}
+impl TelegramApprovalOutcomeItem {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcomeItem";
+}
+::buffa::impl_default_instance!(TelegramApprovalOutcomeItem);
+impl ::buffa::MessageName for TelegramApprovalOutcomeItem {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "TelegramApprovalOutcomeItem";
+    const FULL_NAME: &'static str = "notifications.v1.TelegramApprovalOutcomeItem";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcomeItem";
+}
+impl ::buffa::Message for TelegramApprovalOutcomeItem {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.client_order_id.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.client_order_id) as u32;
+        }
+        if self.order_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.reject_reason.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.reject_reason) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.client_order_id.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.client_order_id, buf);
+        }
+        if self.order_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.order_id, buf);
+        }
+        if !self.reject_reason.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.reject_reason, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.client_order_id, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.order_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.reject_reason, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.client_order_id.clear();
+        self.order_id = 0u64;
+        self.reject_reason.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for TelegramApprovalOutcomeItem {
+    const PROTO_FQN: &'static str = "notifications.v1.TelegramApprovalOutcomeItem";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TelegramApprovalOutcomeItem {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __TELEGRAM_APPROVAL_OUTCOME_ITEM_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.TelegramApprovalOutcomeItem",
+    to_json: ::buffa::type_registry::any_to_json::<TelegramApprovalOutcomeItem>,
+    from_json: ::buffa::type_registry::any_from_json::<TelegramApprovalOutcomeItem>,
+    is_wkt: false,
+};
+/// TelegramApprovalOutcome is what happened after an approval was given,
+/// recorded once when the action ends.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct TelegramApprovalOutcome {
+    /// What happened.
+    ///
+    /// Field 1: `result`
+    #[serde(
+        rename = "result",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub result: ::buffa::EnumValue<TelegramApprovalResult>,
+    /// NOT_SENT only: why the action was never sent.
+    ///
+    /// Field 2: `not_sent_reason`
+    #[serde(
+        rename = "notSentReason",
+        alias = "not_sent_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub not_sent_reason: ::buffa::EnumValue<TelegramApprovalNotSentReason>,
+    /// One item per order the action sent, in the order it sent them; an
+    /// action that sends no order has one item, for its one request. An item
+    /// with a reject_reason was refused. ACCEPTED has no refused item;
+    /// PARTLY_ACCEPTED has refused items and others; REFUSED has only refused
+    /// items; UNCONFIRMED has at least one item that was not refused, whose
+    /// outcome is not confirmed, and may have refused ones. Empty for NOT_SENT.
+    ///
+    /// Field 3: `items`
+    #[serde(
+        rename = "items",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub items: ::buffa::alloc::vec::Vec<TelegramApprovalOutcomeItem>,
+    /// When the outcome was recorded.
+    ///
+    /// Field 4: `recorded_at`
+    #[serde(
+        rename = "recordedAt",
+        alias = "recorded_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub recorded_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for TelegramApprovalOutcome {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("TelegramApprovalOutcome")
+            .field("result", &self.result)
+            .field("not_sent_reason", &self.not_sent_reason)
+            .field("items", &self.items)
+            .field("recorded_at", &self.recorded_at)
+            .finish()
+    }
+}
+impl TelegramApprovalOutcome {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcome";
+}
+::buffa::impl_default_instance!(TelegramApprovalOutcome);
+impl ::buffa::MessageName for TelegramApprovalOutcome {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "TelegramApprovalOutcome";
+    const FULL_NAME: &'static str = "notifications.v1.TelegramApprovalOutcome";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcome";
+}
+impl ::buffa::Message for TelegramApprovalOutcome {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.not_sent_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        for v in &self.items {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.recorded_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.recorded_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        {
+            let val = self.not_sent_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        for v in &self.items {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.recorded_at.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.recorded_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.result = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.not_sent_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.items.push(elem);
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.recorded_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.result = ::buffa::EnumValue::from(0);
+        self.not_sent_reason = ::buffa::EnumValue::from(0);
+        self.items.clear();
+        self.recorded_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for TelegramApprovalOutcome {
+    const PROTO_FQN: &'static str = "notifications.v1.TelegramApprovalOutcome";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for TelegramApprovalOutcome {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __TELEGRAM_APPROVAL_OUTCOME_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.TelegramApprovalOutcome",
+    to_json: ::buffa::type_registry::any_to_json::<TelegramApprovalOutcome>,
+    from_json: ::buffa::type_registry::any_from_json::<TelegramApprovalOutcome>,
     is_wkt: false,
 };
 /// BrokerAllowlistNotice is a change of a QuickSwap broker vault's payout
@@ -3527,6 +4722,40 @@ pub struct BrokerAllowlistNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub requested_by_account_id: u64,
+    /// The vault's label when the change was requested; empty when it had none.
+    ///
+    /// Field 10: `vault_label`
+    #[serde(
+        rename = "vaultLabel",
+        alias = "vault_label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub vault_label: ::buffa::alloc::string::String,
+    /// Username of the member who requested the change, when it was requested;
+    /// empty when the member had none.
+    ///
+    /// Field 11: `requested_by_username`
+    #[serde(
+        rename = "requestedByUsername",
+        alias = "requested_by_username",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub requested_by_username: ::buffa::alloc::string::String,
+    /// Where the change stands as of this response, on every notification of
+    /// the change. Unlike the other fields it is not frozen: read the
+    /// notification again for the latest. Not set when the caller may no longer
+    /// read the broker, for example a member who has left it: the rest of the
+    /// notification is unchanged.
+    ///
+    /// Field 12: `current_state`
+    #[serde(
+        rename = "currentState",
+        alias = "current_state",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub current_state: ::buffa::MessageField<BrokerAllowlistChangeState>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3543,6 +4772,9 @@ impl ::core::fmt::Debug for BrokerAllowlistNotice {
             .field("destination_address", &self.destination_address)
             .field("label", &self.label)
             .field("requested_by_account_id", &self.requested_by_account_id)
+            .field("vault_label", &self.vault_label)
+            .field("requested_by_username", &self.requested_by_username)
+            .field("current_state", &self.current_state)
             .finish()
     }
 }
@@ -3567,7 +4799,7 @@ impl ::buffa::Message for BrokerAllowlistNotice {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -3610,12 +4842,29 @@ impl ::buffa::Message for BrokerAllowlistNotice {
         if self.requested_by_account_id != 0u64 {
             size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
         }
+        if !self.vault_label.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.vault_label) as u32;
+        }
+        if !self.requested_by_username.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.requested_by_username)
+                        as u32;
+        }
+        if self.current_state.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.current_state.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -3652,6 +4901,16 @@ impl ::buffa::Message for BrokerAllowlistNotice {
         }
         if self.requested_by_account_id != 0u64 {
             ::buffa::types::put_fixed64_field(9u32, self.requested_by_account_id, buf);
+        }
+        if !self.vault_label.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.vault_label, buf);
+        }
+        if !self.requested_by_username.is_empty() {
+            ::buffa::types::put_string_field(11u32, &self.requested_by_username, buf);
+        }
+        if self.current_state.is_set() {
+            ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
+            self.current_state.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3733,6 +4992,31 @@ impl ::buffa::Message for BrokerAllowlistNotice {
                 )?;
                 self.requested_by_account_id = ::buffa::types::decode_fixed64(buf)?;
             }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.vault_label, buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.requested_by_username, buf)?;
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.current_state.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -3750,6 +5034,9 @@ impl ::buffa::Message for BrokerAllowlistNotice {
         self.destination_address.clear();
         self.label.clear();
         self.requested_by_account_id = 0u64;
+        self.vault_label.clear();
+        self.requested_by_username.clear();
+        self.current_state = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3782,10 +5069,256 @@ pub const __BROKER_ALLOWLIST_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
     from_json: ::buffa::type_registry::any_from_json::<BrokerAllowlistNotice>,
     is_wkt: false,
 };
+/// BrokerAllowlistChangeState is where a broker vault payout address change
+/// stands.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BrokerAllowlistChangeState {
+    /// PENDING, APPLIED or NOT_APPLIED, as ListVaultAllowlistChanges reports
+    /// the change. A change whose outcome is still being confirmed is PENDING.
+    ///
+    /// Field 1: `status`
+    #[serde(
+        rename = "status",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub status: ::buffa::EnumValue<
+        super::super::swap::quickswap::v1::AllowlistChangeStatus,
+    >,
+    /// NOT_APPLIED only: why.
+    ///
+    /// Field 2: `failure`
+    #[serde(
+        rename = "failure",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub failure: ::buffa::EnumValue<
+        super::super::swap::quickswap::v1::AllowlistChangeFailure,
+    >,
+    /// When the change became APPLIED or NOT_APPLIED; not set while PENDING.
+    ///
+    /// Field 3: `closed_at`
+    #[serde(
+        rename = "closedAt",
+        alias = "closed_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub closed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// ADD_DESTINATION and APPLIED only: when payouts and withdrawals to the
+    /// address become possible, 24 hours after it was listed, as
+    /// VaultAllowlistEntry.payable_from. It follows the address's current
+    /// listing: after the address was removed and listed again, it is the new
+    /// listing's time. Not set while the listing time is not known, and once
+    /// the address is no longer on the allowlist.
+    ///
+    /// Field 4: `payable_from`
+    #[serde(
+        rename = "payableFrom",
+        alias = "payable_from",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub payable_from: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BrokerAllowlistChangeState {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BrokerAllowlistChangeState")
+            .field("status", &self.status)
+            .field("failure", &self.failure)
+            .field("closed_at", &self.closed_at)
+            .field("payable_from", &self.payable_from)
+            .finish()
+    }
+}
+impl BrokerAllowlistChangeState {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BrokerAllowlistChangeState";
+}
+::buffa::impl_default_instance!(BrokerAllowlistChangeState);
+impl ::buffa::MessageName for BrokerAllowlistChangeState {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "BrokerAllowlistChangeState";
+    const FULL_NAME: &'static str = "notifications.v1.BrokerAllowlistChangeState";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BrokerAllowlistChangeState";
+}
+impl ::buffa::Message for BrokerAllowlistChangeState {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.status.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.failure.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.closed_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.closed_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.payable_from.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.payable_from.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.status.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        {
+            let val = self.failure.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if self.closed_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.closed_at.write_to(__cache, buf);
+        }
+        if self.payable_from.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.payable_from.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.status = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.failure = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.closed_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.payable_from.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.status = ::buffa::EnumValue::from(0);
+        self.failure = ::buffa::EnumValue::from(0);
+        self.closed_at = ::buffa::MessageField::none();
+        self.payable_from = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BrokerAllowlistChangeState {
+    const PROTO_FQN: &'static str = "notifications.v1.BrokerAllowlistChangeState";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BrokerAllowlistChangeState {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BROKER_ALLOWLIST_CHANGE_STATE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.BrokerAllowlistChangeState",
+    to_json: ::buffa::type_registry::any_to_json::<BrokerAllowlistChangeState>,
+    from_json: ::buffa::type_registry::any_from_json::<BrokerAllowlistChangeState>,
+    is_wkt: false,
+};
 /// AdminKeyActionNotice is one change an admin API key of the main account
 /// made. The account's activity shows the same change.
 #[derive(Clone, PartialEq, Default)]
-#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[derive(::serde::Serialize)]
 #[serde(default)]
 pub struct AdminKeyActionNotice {
     /// Opaque identifier of the admin API key that made the change, formatted
@@ -3861,6 +5394,94 @@ pub struct AdminKeyActionNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub changed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Label of the admin key when it made the change; empty when it had none.
+    /// Each name of this notice holds at most 64 characters: a longer one is
+    /// cut to its first 63 characters followed by "…".
+    ///
+    /// Field 8: `admin_key_label`
+    #[serde(
+        rename = "adminKeyLabel",
+        alias = "admin_key_label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub admin_key_label: ::buffa::alloc::string::String,
+    /// Label of the API key changed, after the change; for DELETE_API_KEY, its
+    /// label when it was revoked. Empty for a sub-account policy change, or a
+    /// key without a label. At most 64 characters, cut as admin_key_label.
+    ///
+    /// Field 9: `key_label`
+    #[serde(
+        rename = "keyLabel",
+        alias = "key_label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub key_label: ::buffa::alloc::string::String,
+    /// Label of the sub-account when the change was made; empty when
+    /// subaccount_id is 0 or it had none. At most 64 characters, cut as
+    /// admin_key_label.
+    ///
+    /// Field 10: `subaccount_label`
+    #[serde(
+        rename = "subaccountLabel",
+        alias = "subaccount_label",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub subaccount_label: ::buffa::alloc::string::String,
+    /// Name of the policy policy_id names, when the change was made; empty when
+    /// policy_id is 0. At most 64 characters, cut as admin_key_label.
+    ///
+    /// Field 11: `policy_name`
+    #[serde(
+        rename = "policyName",
+        alias = "policy_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub policy_name: ::buffa::alloc::string::String,
+    /// SET_API_KEY_POLICY and SET_SUBACCOUNT_POLICY: name of the policy the
+    /// change replaced, whose ID is the change's from_id below, as it was when
+    /// the notification was recorded; empty when none was bound or the same
+    /// policy was bound again. At most 64 characters, cut as admin_key_label.
+    ///
+    /// Field 12: `previous_policy_name`
+    #[serde(
+        rename = "previousPolicyName",
+        alias = "previous_policy_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub previous_policy_name: ::buffa::alloc::string::String,
+    /// How many IP allowlist entries the change added that
+    /// api_key_changes.ip_allowlist.added leaves out: it lists the first 64.
+    /// 0 when it lists them all.
+    ///
+    /// Field 15: `ip_allowlist_added_not_shown`
+    #[serde(
+        rename = "ipAllowlistAddedNotShown",
+        alias = "ip_allowlist_added_not_shown",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub ip_allowlist_added_not_shown: u32,
+    /// How many IP allowlist entries the change removed that
+    /// api_key_changes.ip_allowlist.removed leaves out: it lists the first 64.
+    /// 0 when it lists them all.
+    ///
+    /// Field 16: `ip_allowlist_removed_not_shown`
+    #[serde(
+        rename = "ipAllowlistRemovedNotShown",
+        alias = "ip_allowlist_removed_not_shown",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub ip_allowlist_removed_not_shown: u32,
+    #[serde(flatten)]
+    pub changes: ::core::option::Option<
+        __buffa::oneof::admin_key_action_notice::Changes,
+    >,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -3875,6 +5496,17 @@ impl ::core::fmt::Debug for AdminKeyActionNotice {
             .field("policy_id", &self.policy_id)
             .field("source_ip", &self.source_ip)
             .field("changed_at", &self.changed_at)
+            .field("admin_key_label", &self.admin_key_label)
+            .field("key_label", &self.key_label)
+            .field("subaccount_label", &self.subaccount_label)
+            .field("policy_name", &self.policy_name)
+            .field("previous_policy_name", &self.previous_policy_name)
+            .field("ip_allowlist_added_not_shown", &self.ip_allowlist_added_not_shown)
+            .field(
+                "ip_allowlist_removed_not_shown",
+                &self.ip_allowlist_removed_not_shown,
+            )
+            .field("changes", &self.changes)
             .finish()
     }
 }
@@ -3932,6 +5564,62 @@ impl ::buffa::Message for AdminKeyActionNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.admin_key_label.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.admin_key_label) as u32;
+        }
+        if !self.key_label.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.key_label) as u32;
+        }
+        if !self.subaccount_label.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.subaccount_label) as u32;
+        }
+        if !self.policy_name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.policy_name) as u32;
+        }
+        if !self.previous_policy_name.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.previous_policy_name)
+                        as u32;
+        }
+        if let ::core::option::Option::Some(ref v) = self.changes {
+            match v {
+                __buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+            }
+        }
+        if self.ip_allowlist_added_not_shown != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(
+                        self.ip_allowlist_added_not_shown,
+                    ) as u32;
+        }
+        if self.ip_allowlist_removed_not_shown != 0u32 {
+            size
+                += 2u32
+                    + ::buffa::types::uint32_encoded_len(
+                        self.ip_allowlist_removed_not_shown,
+                    ) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -3966,6 +5654,55 @@ impl ::buffa::Message for AdminKeyActionNotice {
         if self.changed_at.is_set() {
             ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
             self.changed_at.write_to(__cache, buf);
+        }
+        if !self.admin_key_label.is_empty() {
+            ::buffa::types::put_string_field(8u32, &self.admin_key_label, buf);
+        }
+        if !self.key_label.is_empty() {
+            ::buffa::types::put_string_field(9u32, &self.key_label, buf);
+        }
+        if !self.subaccount_label.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.subaccount_label, buf);
+        }
+        if !self.policy_name.is_empty() {
+            ::buffa::types::put_string_field(11u32, &self.policy_name, buf);
+        }
+        if !self.previous_policy_name.is_empty() {
+            ::buffa::types::put_string_field(12u32, &self.previous_policy_name, buf);
+        }
+        if let ::core::option::Option::Some(ref v) = self.changes {
+            match v {
+                __buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        13u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+            }
+        }
+        if self.ip_allowlist_added_not_shown != 0u32 {
+            ::buffa::types::put_uint32_field(
+                15u32,
+                self.ip_allowlist_added_not_shown,
+                buf,
+            );
+        }
+        if self.ip_allowlist_removed_not_shown != 0u32 {
+            ::buffa::types::put_uint32_field(
+                16u32,
+                self.ip_allowlist_removed_not_shown,
+                buf,
+            );
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4035,6 +5772,101 @@ impl ::buffa::Message for AdminKeyActionNotice {
                     ctx,
                 )?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.admin_key_label, buf)?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.key_label, buf)?;
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.subaccount_label, buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.policy_name, buf)?;
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.previous_policy_name, buf)?;
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                        ref mut existing,
+                    ),
+                ) = self.changes
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.changes = ::core::option::Option::Some(
+                        __buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                        ref mut existing,
+                    ),
+                ) = self.changes
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.changes = ::core::option::Option::Some(
+                        __buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.ip_allowlist_added_not_shown = ::buffa::types::decode_uint32(buf)?;
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.ip_allowlist_removed_not_shown = ::buffa::types::decode_uint32(
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4050,6 +5882,14 @@ impl ::buffa::Message for AdminKeyActionNotice {
         self.policy_id = 0u64;
         self.source_ip.clear();
         self.changed_at = ::buffa::MessageField::none();
+        self.admin_key_label.clear();
+        self.key_label.clear();
+        self.subaccount_label.clear();
+        self.policy_name.clear();
+        self.previous_policy_name.clear();
+        self.changes = ::core::option::Option::None;
+        self.ip_allowlist_added_not_shown = 0u32;
+        self.ip_allowlist_removed_not_shown = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -4060,6 +5900,402 @@ impl ::buffa::ExtensionSet for AdminKeyActionNotice {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for AdminKeyActionNotice {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = AdminKeyActionNotice;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct AdminKeyActionNotice")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<AdminKeyActionNotice, A::Error> {
+                let mut __f_admin_key_id: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_action: ::core::option::Option<
+                    ::buffa::EnumValue<AdminKeyAction>,
+                > = None;
+                let mut __f_key_id: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_subaccount_id: ::core::option::Option<u64> = None;
+                let mut __f_policy_id: ::core::option::Option<u64> = None;
+                let mut __f_source_ip: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_changed_at: ::core::option::Option<
+                    ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+                > = None;
+                let mut __f_admin_key_label: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_key_label: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_subaccount_label: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_policy_name: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_previous_policy_name: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_ip_allowlist_added_not_shown: ::core::option::Option<u32> = None;
+                let mut __f_ip_allowlist_removed_not_shown: ::core::option::Option<
+                    u32,
+                > = None;
+                let mut __oneof_changes: ::core::option::Option<
+                    __buffa::oneof::admin_key_action_notice::Changes,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "adminKeyId" | "admin_key_id" => {
+                            __f_admin_key_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "action" => {
+                            __f_action = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<AdminKeyAction>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<AdminKeyAction>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "keyId" | "key_id" => {
+                            __f_key_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "subaccountId" | "subaccount_id" => {
+                            __f_subaccount_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "policyId" | "policy_id" => {
+                            __f_policy_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "sourceIp" | "source_ip" => {
+                            __f_source_ip = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "changedAt" | "changed_at" => {
+                            __f_changed_at = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<
+                                            ::buffa_types::google::protobuf::Timestamp,
+                                        >,
+                                    >()?,
+                            );
+                        }
+                        "adminKeyLabel" | "admin_key_label" => {
+                            __f_admin_key_label = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "keyLabel" | "key_label" => {
+                            __f_key_label = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "subaccountLabel" | "subaccount_label" => {
+                            __f_subaccount_label = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "policyName" | "policy_name" => {
+                            __f_policy_name = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "previousPolicyName" | "previous_policy_name" => {
+                            __f_previous_policy_name = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "ipAllowlistAddedNotShown" | "ip_allowlist_added_not_shown" => {
+                            __f_ip_allowlist_added_not_shown = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "ipAllowlistRemovedNotShown"
+                        | "ip_allowlist_removed_not_shown" => {
+                            __f_ip_allowlist_removed_not_shown = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "apiKeyChanges" | "api_key_changes" => {
+                            let v: ::core::option::Option<
+                                super::super::auth::v1::ActivityApiKeyDetails,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::auth::v1::ActivityApiKeyDetails,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_changes.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'changes'",
+                                        ),
+                                    );
+                                }
+                                __oneof_changes = Some(
+                                    __buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "policyChanges" | "policy_changes" => {
+                            let v: ::core::option::Option<
+                                super::super::auth::v1::ActivityPolicyDetails,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::auth::v1::ActivityPolicyDetails,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_changes.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'changes'",
+                                        ),
+                                    );
+                                }
+                                __oneof_changes = Some(
+                                    __buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <AdminKeyActionNotice as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_admin_key_id {
+                    __r.admin_key_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_action {
+                    __r.action = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_key_id {
+                    __r.key_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_subaccount_id {
+                    __r.subaccount_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_policy_id {
+                    __r.policy_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_source_ip {
+                    __r.source_ip = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_changed_at {
+                    __r.changed_at = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_admin_key_label {
+                    __r.admin_key_label = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_key_label {
+                    __r.key_label = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_subaccount_label {
+                    __r.subaccount_label = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_policy_name {
+                    __r.policy_name = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_previous_policy_name {
+                    __r.previous_policy_name = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_ip_allowlist_added_not_shown {
+                    __r.ip_allowlist_added_not_shown = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_ip_allowlist_removed_not_shown {
+                    __r.ip_allowlist_removed_not_shown = v;
+                }
+                __r.changes = __oneof_changes;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for AdminKeyActionNotice {
@@ -4080,6 +6316,681 @@ pub const __ADMIN_KEY_ACTION_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
     type_url: "type.googleapis.com/notifications.v1.AdminKeyActionNotice",
     to_json: ::buffa::type_registry::any_to_json::<AdminKeyActionNotice>,
     from_json: ::buffa::type_registry::any_from_json::<AdminKeyActionNotice>,
+    is_wkt: false,
+};
+pub mod admin_key_action_notice {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::admin_key_action_notice::Changes;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::admin_key_action_notice::Changes as ChangesView;
+}
+/// BotNotice is what happened to one of the caller's trading bots, as it was
+/// when the notification was created. It carries typed values only: codes,
+/// reasons, times, counts and markets, never words a bot or service wrote. Read the bot with strategies.v1.StrategiesService.GetBot for
+/// where it stands now, the latest refusal's message included.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BotNotice {
+    /// Public bot ID.
+    ///
+    /// Field 1: `bot_id`
+    #[serde(
+        rename = "botId",
+        alias = "bot_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub bot_id: u64,
+    /// The name the caller gave the bot, when the notification was created: 1
+    /// to 64 characters. It is the owner's own label from the bot's record,
+    /// shown only in the owner's notification center, as the bot's page shows
+    /// it.
+    ///
+    /// Field 2: `bot_name`
+    #[serde(
+        rename = "botName",
+        alias = "bot_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub bot_name: ::buffa::alloc::string::String,
+    /// Public ID of the bot's own subaccount.
+    ///
+    /// Field 3: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub subaccount_id: u64,
+    /// BOT_ORDERS_REFUSED: the bot's orders refused or not sent so far.
+    /// BOT_ORDERS_RESUMED: those the accepted order ended, the last of them
+    /// included. Not set for BOT_PAUSED.
+    ///
+    /// Field 4: `refusals`
+    #[serde(
+        rename = "refusals",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub refusals: ::buffa::MessageField<BotNoticeRefusals>,
+    /// BOT_ORDERS_REFUSED only: true when an earlier notification already
+    /// reported these refusals, and they still continue a day or more later.
+    ///
+    /// Field 5: `continuing`
+    #[serde(
+        rename = "continuing",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub continuing: bool,
+    /// BOT_ORDERS_RESUMED only: when the exchange accepted the bot's order.
+    ///
+    /// Field 6: `resumed_at`
+    #[serde(
+        rename = "resumedAt",
+        alias = "resumed_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub resumed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+    ///
+    /// Field 7: `pause_reason`
+    #[serde(
+        rename = "pauseReason",
+        alias = "pause_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pause_reason: ::buffa::EnumValue<super::super::strategies::v1::bot::PauseReason>,
+    /// BOT_PAUSED only: when the bot paused.
+    ///
+    /// Field 8: `paused_at`
+    #[serde(
+        rename = "pausedAt",
+        alias = "paused_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub paused_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BotNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BotNotice")
+            .field("bot_id", &self.bot_id)
+            .field("bot_name", &self.bot_name)
+            .field("subaccount_id", &self.subaccount_id)
+            .field("refusals", &self.refusals)
+            .field("continuing", &self.continuing)
+            .field("resumed_at", &self.resumed_at)
+            .field("pause_reason", &self.pause_reason)
+            .field("paused_at", &self.paused_at)
+            .finish()
+    }
+}
+impl BotNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNotice";
+}
+::buffa::impl_default_instance!(BotNotice);
+impl ::buffa::MessageName for BotNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "BotNotice";
+    const FULL_NAME: &'static str = "notifications.v1.BotNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNotice";
+}
+impl ::buffa::Message for BotNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.bot_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if !self.bot_name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.bot_name) as u32;
+        }
+        if self.subaccount_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.refusals.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.refusals.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.continuing {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.resumed_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.resumed_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.pause_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.paused_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.paused_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.bot_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.bot_id, buf);
+        }
+        if !self.bot_name.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.bot_name, buf);
+        }
+        if self.subaccount_id != 0u64 {
+            ::buffa::types::put_fixed64_field(3u32, self.subaccount_id, buf);
+        }
+        if self.refusals.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.refusals.write_to(__cache, buf);
+        }
+        if self.continuing {
+            ::buffa::types::put_bool_field(5u32, self.continuing, buf);
+        }
+        if self.resumed_at.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.resumed_at.write_to(__cache, buf);
+        }
+        {
+            let val = self.pause_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(7u32, val, buf);
+            }
+        }
+        if self.paused_at.is_set() {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            self.paused_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.bot_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.bot_name, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.refusals.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.continuing = ::buffa::types::decode_bool(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.resumed_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pause_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.paused_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.bot_id = 0u64;
+        self.bot_name.clear();
+        self.subaccount_id = 0u64;
+        self.refusals = ::buffa::MessageField::none();
+        self.continuing = false;
+        self.resumed_at = ::buffa::MessageField::none();
+        self.pause_reason = ::buffa::EnumValue::from(0);
+        self.paused_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BotNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.BotNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BotNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BOT_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.BotNotice",
+    to_json: ::buffa::type_registry::any_to_json::<BotNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<BotNotice>,
+    is_wkt: false,
+};
+/// BotNoticeRefusals is a run of a bot's orders refused or not sent, as
+/// Bot.attention reported it.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BotNoticeRefusals {
+    /// How many of the bot's orders were refused or not sent since the first of
+    /// them: at least 1.
+    ///
+    /// Field 1: `refused_orders`
+    #[serde(
+        rename = "refusedOrders",
+        alias = "refused_orders",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub refused_orders: u32,
+    /// When the first of them was refused or not sent.
+    ///
+    /// Field 2: `since`
+    #[serde(
+        rename = "since",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub since: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// What refused the latest, as Bot.attention.latest.code: a refusal this
+    /// version doesn't name is REFUSAL_CODE_UNSPECIFIED.
+    ///
+    /// Field 3: `latest_code`
+    #[serde(
+        rename = "latestCode",
+        alias = "latest_code",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub latest_code: ::buffa::EnumValue<super::super::strategies::v1::BotRefusalCode>,
+    /// The exchange's error code, set exactly when latest_code is
+    /// EXCHANGE_REFUSED, as Bot.attention.latest.exchange_code: it keeps the
+    /// exchange's number even when this version doesn't name it.
+    ///
+    /// Field 4: `latest_exchange_code`
+    #[serde(
+        rename = "latestExchangeCode",
+        alias = "latest_exchange_code",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub latest_exchange_code: ::buffa::EnumValue<super::super::orders::v1::ErrorCode>,
+    /// Numeric spot market identifier of the latest's market.
+    ///
+    /// Field 5: `latest_symbol_id`
+    #[serde(
+        rename = "latestSymbolId",
+        alias = "latest_symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub latest_symbol_id: u32,
+    /// Its market symbol, for example BTC-USDT, at most 64 characters, as the
+    /// exchange's market catalog named latest_symbol_id when the notification
+    /// was created.
+    ///
+    /// Field 6: `latest_symbol`
+    #[serde(
+        rename = "latestSymbol",
+        alias = "latest_symbol",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub latest_symbol: ::buffa::alloc::string::String,
+    /// When the latest was refused or not sent.
+    ///
+    /// Field 7: `latest_at`
+    #[serde(
+        rename = "latestAt",
+        alias = "latest_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub latest_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BotNoticeRefusals {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BotNoticeRefusals")
+            .field("refused_orders", &self.refused_orders)
+            .field("since", &self.since)
+            .field("latest_code", &self.latest_code)
+            .field("latest_exchange_code", &self.latest_exchange_code)
+            .field("latest_symbol_id", &self.latest_symbol_id)
+            .field("latest_symbol", &self.latest_symbol)
+            .field("latest_at", &self.latest_at)
+            .finish()
+    }
+}
+impl BotNoticeRefusals {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeRefusals";
+}
+::buffa::impl_default_instance!(BotNoticeRefusals);
+impl ::buffa::MessageName for BotNoticeRefusals {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "BotNoticeRefusals";
+    const FULL_NAME: &'static str = "notifications.v1.BotNoticeRefusals";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeRefusals";
+}
+impl ::buffa::Message for BotNoticeRefusals {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.refused_orders != 0u32 {
+            size
+                += 1u32 + ::buffa::types::uint32_encoded_len(self.refused_orders) as u32;
+        }
+        if self.since.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.since.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.latest_code.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.latest_exchange_code.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.latest_symbol_id != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.latest_symbol_id) as u32;
+        }
+        if !self.latest_symbol.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.latest_symbol) as u32;
+        }
+        if self.latest_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.latest_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.refused_orders != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.refused_orders, buf);
+        }
+        if self.since.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.since.write_to(__cache, buf);
+        }
+        {
+            let val = self.latest_code.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        {
+            let val = self.latest_exchange_code.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(4u32, val, buf);
+            }
+        }
+        if self.latest_symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(5u32, self.latest_symbol_id, buf);
+        }
+        if !self.latest_symbol.is_empty() {
+            ::buffa::types::put_string_field(6u32, &self.latest_symbol, buf);
+        }
+        if self.latest_at.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.latest_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.refused_orders = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.since.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.latest_code = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.latest_exchange_code = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.latest_symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.latest_symbol, buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.latest_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.refused_orders = 0u32;
+        self.since = ::buffa::MessageField::none();
+        self.latest_code = ::buffa::EnumValue::from(0);
+        self.latest_exchange_code = ::buffa::EnumValue::from(0);
+        self.latest_symbol_id = 0u32;
+        self.latest_symbol.clear();
+        self.latest_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BotNoticeRefusals {
+    const PROTO_FQN: &'static str = "notifications.v1.BotNoticeRefusals";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BotNoticeRefusals {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BOT_NOTICE_REFUSALS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.BotNoticeRefusals",
+    to_json: ::buffa::type_registry::any_to_json::<BotNoticeRefusals>,
+    from_json: ::buffa::type_registry::any_from_json::<BotNoticeRefusals>,
     is_wkt: false,
 };
 /// ListNotificationsRequest lists the caller's notifications.
@@ -4127,7 +7038,9 @@ pub struct ListNotificationsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub end_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Maximum number of notifications to return: default 25, max 100.
+    /// Maximum number of notifications to return: default 25, max 100. A page
+    /// may hold fewer when its notifications are large, at least one; follow
+    /// next_page_token for the rest.
     ///
     /// Field 5: `limit`
     #[serde(
@@ -6245,8 +9158,8 @@ pub const __MARK_ALL_NOTIFICATIONS_READ_RESPONSE_JSON_ANY: ::buffa::type_registr
 /// AutoWithdrawNotice is one auto-withdraw payout outcome or rule pause, as
 /// the auto-withdraw records show it. The notification's type says which.
 /// Read the rule with chain.withdraw.v1.AutoWithdrawService.GetAutoWithdrawRule
-/// for the account it belongs to (subaccount_id, or the main account) and its
-/// runs with ListAutoWithdrawRuns; for a QuickSwap broker vault, read the run
+/// (rule_id) and its runs with ListAutoWithdrawRuns (subaccount_id, or the
+/// main account, and rule_id); for a QuickSwap broker vault, read the run
 /// with swap.quickswap.v1.QuickSwapBrokerService.GetPayout (broker and run_id)
 /// and the rule with ListVaultPayoutRules.
 #[derive(Clone, PartialEq, Default)]
@@ -6368,9 +9281,11 @@ pub struct AutoWithdrawNotice {
     )]
     pub destination_address: ::buffa::alloc::string::String,
     /// Destination-network transaction hash: the delivery for
-    /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
-    /// destination transaction of a withdrawal whose execution failed after it
-    /// was sent; empty otherwise.
+    /// AUTO_WITHDRAW_PAYOUT_SENT, empty when the payout's withdrawal flow
+    /// reported none; for AUTO_WITHDRAW_PAYOUT_FAILED, the destination
+    /// transaction of a withdrawal whose execution failed after it was sent;
+    /// empty otherwise, and when it is longer than 256 bytes (the run's steps
+    /// show it).
     ///
     /// Field 11: `tx_hash`
     #[serde(
@@ -6395,9 +9310,7 @@ pub struct AutoWithdrawNotice {
     /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
     /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
     /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
-    /// destination_invalid, authority_revoked, or reauthorization_required when
-    /// the rule's signed authorization expired and a person who may manage the
-    /// rule must sign it again with a fresh step-up; empty otherwise.
+    /// destination_invalid or authority_revoked; empty otherwise.
     ///
     /// Field 13: `reason`
     #[serde(
@@ -6773,13 +9686,72 @@ pub struct TelegramLinkNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub linked_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Numeric Telegram user ID of the linked account, as a decimal string, as
+    /// SocialVerification.provider_user_id names it.
+    ///
+    /// Field 2: `telegram_user_id`
+    #[serde(
+        rename = "telegramUserId",
+        alias = "telegram_user_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub telegram_user_id: ::buffa::alloc::string::String,
+    /// Telegram username of that account when it was linked, without "@";
+    /// empty when it had none. A Telegram username can change afterwards.
+    ///
+    /// Field 3: `telegram_username`
+    #[serde(
+        rename = "telegramUsername",
+        alias = "telegram_username",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub telegram_username: ::buffa::alloc::string::String,
+    /// Name of that account as Telegram reported it when it was linked.
+    ///
+    /// Field 4: `telegram_display_name`
+    #[serde(
+        rename = "telegramDisplayName",
+        alias = "telegram_display_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub telegram_display_name: ::buffa::alloc::string::String,
+    /// IP address of the signed-in session that confirmed the link.
+    ///
+    /// Field 5: `source_ip`
+    #[serde(
+        rename = "sourceIp",
+        alias = "source_ip",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub source_ip: ::buffa::alloc::string::String,
+    /// User agent of that session, when it sent one.
+    ///
+    /// Field 6: `user_agent`
+    #[serde(
+        rename = "userAgent",
+        alias = "user_agent",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub user_agent: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
 impl ::core::fmt::Debug for TelegramLinkNotice {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("TelegramLinkNotice").field("linked_at", &self.linked_at).finish()
+        f.debug_struct("TelegramLinkNotice")
+            .field("linked_at", &self.linked_at)
+            .field("telegram_user_id", &self.telegram_user_id)
+            .field("telegram_username", &self.telegram_username)
+            .field("telegram_display_name", &self.telegram_display_name)
+            .field("source_ip", &self.source_ip)
+            .field("user_agent", &self.user_agent)
+            .finish()
     }
 }
 impl TelegramLinkNotice {
@@ -6815,6 +9787,28 @@ impl ::buffa::Message for TelegramLinkNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.telegram_user_id.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.telegram_user_id) as u32;
+        }
+        if !self.telegram_username.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.telegram_username) as u32;
+        }
+        if !self.telegram_display_name.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.telegram_display_name)
+                        as u32;
+        }
+        if !self.source_ip.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.source_ip) as u32;
+        }
+        if !self.user_agent.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.user_agent) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6828,6 +9822,21 @@ impl ::buffa::Message for TelegramLinkNotice {
         if self.linked_at.is_set() {
             ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
             self.linked_at.write_to(__cache, buf);
+        }
+        if !self.telegram_user_id.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.telegram_user_id, buf);
+        }
+        if !self.telegram_username.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.telegram_username, buf);
+        }
+        if !self.telegram_display_name.is_empty() {
+            ::buffa::types::put_string_field(4u32, &self.telegram_display_name, buf);
+        }
+        if !self.source_ip.is_empty() {
+            ::buffa::types::put_string_field(5u32, &self.source_ip, buf);
+        }
+        if !self.user_agent.is_empty() {
+            ::buffa::types::put_string_field(6u32, &self.user_agent, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6853,6 +9862,41 @@ impl ::buffa::Message for TelegramLinkNotice {
                     ctx,
                 )?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.telegram_user_id, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.telegram_username, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.telegram_display_name, buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.source_ip, buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.user_agent, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6862,6 +9906,11 @@ impl ::buffa::Message for TelegramLinkNotice {
     }
     fn clear(&mut self) {
         self.linked_at = ::buffa::MessageField::none();
+        self.telegram_user_id.clear();
+        self.telegram_username.clear();
+        self.telegram_display_name.clear();
+        self.source_ip.clear();
+        self.user_agent.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -7532,6 +10581,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::Bot(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::Bot(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::BotNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -7635,6 +10715,15 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::notification::Detail::AutoWithdraw(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::Bot(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::Bot(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -7759,6 +10848,16 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::Bot(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -7871,6 +10970,16 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::Bot(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                16u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -7959,6 +11068,11 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("autoWithdraw", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::Bot(
+                            v,
+                        ) => {
+                            __map.serialize_entry("bot", v)?;
                         }
                     }
                 }
@@ -8716,6 +11830,14 @@ pub mod __buffa {
             ///
             /// Field 2: `value`
             pub value: &'a str,
+            /// The value as typed data, set when the value is one amount of one asset:
+            /// a quantity, or a price in the quote asset. value states the same amount
+            /// as text. Omitted for any other value.
+            ///
+            /// Field 3: `amount`
+            pub amount: ::buffa::MessageFieldView<
+                super::super::__buffa::view::AssetAmountView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for NoticeFieldView<'a> {
@@ -8763,6 +11885,31 @@ pub mod __buffa {
                         )?;
                         view.value = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.amount.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.amount = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::AssetAmountView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -8794,6 +11941,14 @@ pub mod __buffa {
                 ::core::result::Result::Ok(super::super::NoticeField {
                     label: self.label.to_string(),
                     value: self.value.to_string(),
+                    amount: match self.amount.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::AssetAmount,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -8804,7 +11959,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for NoticeFieldView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -8816,13 +11971,21 @@ pub mod __buffa {
                     size
                         += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
                 }
+                if self.amount.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.amount.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -8832,6 +11995,14 @@ pub mod __buffa {
                 }
                 if !self.value.is_empty() {
                     ::buffa::types::put_string_field(2u32, &self.value, buf);
+                }
+                if self.amount.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.amount.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -8859,6 +12030,11 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.value) {
                     __map.serialize_entry("value", self.value)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.amount.as_option() {
+                        __map.serialize_entry("amount", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -8969,6 +12145,19 @@ pub mod __buffa {
             pub fn value(&self) -> &'_ str {
                 self.0.reborrow().value
             }
+            /// The value as typed data, set when the value is one amount of one asset:
+            /// a quantity, or a price in the quote asset. value states the same amount
+            /// as text. Omitted for any other value.
+            ///
+            /// Field 3: `amount`
+            #[must_use]
+            pub fn amount(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::AssetAmountView<'_>,
+            > {
+                &self.0.reborrow().amount
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<NoticeFieldView<'static>>>
         for NoticeFieldOwnedView {
@@ -8993,6 +12182,300 @@ pub mod __buffa {
             type ViewHandle = NoticeFieldOwnedView;
         }
         impl ::serde::Serialize for NoticeFieldOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// AssetAmount is an exact amount of one asset.
+        #[derive(Clone, Debug, Default)]
+        pub struct AssetAmountView<'a> {
+            /// The amount, an exact decimal string, for example "0.5": 1 to 64 bytes.
+            ///
+            /// Field 1: `value`
+            pub value: &'a str,
+            /// Asset code, for example "SOL": 1 to 32 bytes.
+            ///
+            /// Field 2: `asset`
+            pub asset: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for AssetAmountView<'a> {
+            type Owned = super::super::AssetAmount;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.value = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.asset = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AssetAmount,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::AssetAmount,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::AssetAmount {
+                    value: self.value.to_string(),
+                    asset: self.asset.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for AssetAmountView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.value.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.value) as u32;
+                }
+                if !self.asset.is_empty() {
+                    size
+                        += 1u32 + ::buffa::types::string_encoded_len(&self.asset) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.value.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.value, buf);
+                }
+                if !self.asset.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.asset, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for AssetAmountView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.value) {
+                    __map.serialize_entry("value", self.value)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.asset) {
+                    __map.serialize_entry("asset", self.asset)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for AssetAmountView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "AssetAmount";
+            const FULL_NAME: &'static str = "notifications.v1.AssetAmount";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.AssetAmount";
+        }
+        ::buffa::impl_default_view_instance!(AssetAmountView);
+        ::buffa::impl_view_reborrow!(AssetAmountView);
+        /** Self-contained, `'static` owned view of a `AssetAmount` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`AssetAmountView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`AssetAmountView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct AssetAmountOwnedView(::buffa::OwnedView<AssetAmountView<'static>>);
+        impl AssetAmountOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AssetAmountOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AssetAmountOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::AssetAmount,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    AssetAmountOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`AssetAmountView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &AssetAmountView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::AssetAmount,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The amount, an exact decimal string, for example "0.5": 1 to 64 bytes.
+            ///
+            /// Field 1: `value`
+            #[must_use]
+            pub fn value(&self) -> &'_ str {
+                self.0.reborrow().value
+            }
+            /// Asset code, for example "SOL": 1 to 32 bytes.
+            ///
+            /// Field 2: `asset`
+            #[must_use]
+            pub fn asset(&self) -> &'_ str {
+                self.0.reborrow().asset
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<AssetAmountView<'static>>>
+        for AssetAmountOwnedView {
+            fn from(inner: ::buffa::OwnedView<AssetAmountView<'static>>) -> Self {
+                AssetAmountOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<AssetAmountOwnedView>
+        for ::buffa::OwnedView<AssetAmountView<'static>> {
+            fn from(wrapper: AssetAmountOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<AssetAmountView<'static>>>
+        for AssetAmountOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<AssetAmountView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::AssetAmount {
+            type View<'a> = AssetAmountView<'a>;
+            type ViewHandle = AssetAmountOwnedView;
+        }
+        impl ::serde::Serialize for AssetAmountOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -9033,6 +12516,28 @@ pub mod __buffa {
             /// Field 6: `approved_at`
             pub approved_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Label of the trading account when the notification was recorded, at most
+            /// 128 bytes; empty when it had none.
+            ///
+            /// Field 7: `account_label`
+            pub account_label: &'a str,
+            /// Numeric spot market identifier of the action; 0 when it names no single
+            /// market.
+            ///
+            /// Field 8: `symbol_id`
+            pub symbol_id: u32,
+            /// Market symbol, for example "SOL-USDT", at most 32 bytes; empty when
+            /// symbol_id is 0.
+            ///
+            /// Field 9: `symbol`
+            pub symbol: &'a str,
+            /// What happened after the approval. Not set until the action ends. It is
+            /// not part of the approval's record: read the notification again for it.
+            ///
+            /// Field 10: `outcome`
+            pub outcome: ::buffa::MessageFieldView<
+                super::super::__buffa::view::TelegramApprovalOutcomeView<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -9122,6 +12627,52 @@ pub mod __buffa {
                             }
                         }
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.account_label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.symbol = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.outcome.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.outcome = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::TelegramApprovalOutcomeView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     5u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -9183,6 +12734,17 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    account_label: self.account_label.to_string(),
+                    symbol_id: self.symbol_id,
+                    symbol: self.symbol.to_string(),
+                    outcome: match self.outcome.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::TelegramApprovalOutcome,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -9230,6 +12792,30 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.account_label.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.account_label)
+                                as u32;
+                }
+                if self.symbol_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+                }
+                if !self.symbol.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.symbol) as u32;
+                }
+                if self.outcome.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.outcome.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -9271,6 +12857,23 @@ pub mod __buffa {
                         buf,
                     );
                     self.approved_at.write_to(__cache, buf);
+                }
+                if !self.account_label.is_empty() {
+                    ::buffa::types::put_string_field(7u32, &self.account_label, buf);
+                }
+                if self.symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(8u32, self.symbol_id, buf);
+                }
+                if !self.symbol.is_empty() {
+                    ::buffa::types::put_string_field(9u32, &self.symbol, buf);
+                }
+                if self.outcome.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        10u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.outcome.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -9322,6 +12925,24 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("approvedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.account_label) {
+                    __map.serialize_entry("accountLabel", self.account_label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "symbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.symbol_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.symbol) {
+                    __map.serialize_entry("symbol", self.symbol)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.outcome.as_option() {
+                        __map.serialize_entry("outcome", __v)?;
                     }
                 }
                 __map.end()
@@ -9474,6 +13095,42 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().approved_at
             }
+            /// Label of the trading account when the notification was recorded, at most
+            /// 128 bytes; empty when it had none.
+            ///
+            /// Field 7: `account_label`
+            #[must_use]
+            pub fn account_label(&self) -> &'_ str {
+                self.0.reborrow().account_label
+            }
+            /// Numeric spot market identifier of the action; 0 when it names no single
+            /// market.
+            ///
+            /// Field 8: `symbol_id`
+            #[must_use]
+            pub fn symbol_id(&self) -> u32 {
+                self.0.reborrow().symbol_id
+            }
+            /// Market symbol, for example "SOL-USDT", at most 32 bytes; empty when
+            /// symbol_id is 0.
+            ///
+            /// Field 9: `symbol`
+            #[must_use]
+            pub fn symbol(&self) -> &'_ str {
+                self.0.reborrow().symbol
+            }
+            /// What happened after the approval. Not set until the action ends. It is
+            /// not part of the approval's record: read the notification again for it.
+            ///
+            /// Field 10: `outcome`
+            #[must_use]
+            pub fn outcome(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::TelegramApprovalOutcomeView<'_>,
+            > {
+                &self.0.reborrow().outcome
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<TelegramApprovalNoticeView<'static>>,
@@ -9504,6 +13161,840 @@ pub mod __buffa {
             type ViewHandle = TelegramApprovalNoticeOwnedView;
         }
         impl ::serde::Serialize for TelegramApprovalNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// TelegramApprovalOutcomeItem is what happened to one order of an approved
+        /// action, or to the one request of an action that sends no order.
+        #[derive(Clone, Debug, Default)]
+        pub struct TelegramApprovalOutcomeItemView<'a> {
+            /// Client order ID the action sent for the order; empty when it sent none.
+            ///
+            /// Field 1: `client_order_id`
+            pub client_order_id: &'a str,
+            /// Public ID of the order: for a placement, the order the exchange answered
+            /// the send with; for a cancellation, the order the approval cancels. 0 when
+            /// there is none. For UNCONFIRMED it is not proven to be the approved order:
+            /// read the order to see what the exchange holds under it.
+            ///
+            /// Field 2: `order_id`
+            pub order_id: u64,
+            /// Why it was refused: the exchange's refusal code, as the exchange
+            /// answered, or NOT_SENT_UNLISTED_TRIGGER when the cancel of this order or
+            /// trigger was not sent, because it would end a trigger the approval did not
+            /// list, or because that could not be ruled out, or NOT_SENT_ALREADY_ENDED
+            /// when the cancel of this order was not sent because the order had already
+            /// ended, so there was nothing to cancel. A code of letters, digits and
+            /// _.:- of at most 128 bytes; UNREADABLE_REFUSAL_CODE when the exchange's
+            /// code was not one. Empty when it was not refused. An order the exchange
+            /// acknowledged and then rejected keeps its order_id.
+            ///
+            /// Field 3: `reject_reason`
+            pub reject_reason: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for TelegramApprovalOutcomeItemView<'a> {
+            type Owned = super::super::TelegramApprovalOutcomeItem;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.client_order_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.order_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.reject_reason = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcomeItem,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcomeItem,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::TelegramApprovalOutcomeItem {
+                    client_order_id: self.client_order_id.to_string(),
+                    order_id: self.order_id,
+                    reject_reason: self.reject_reason.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for TelegramApprovalOutcomeItemView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.client_order_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.client_order_id)
+                                as u32;
+                }
+                if self.order_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.reject_reason.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.reject_reason)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.client_order_id.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.client_order_id, buf);
+                }
+                if self.order_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.order_id, buf);
+                }
+                if !self.reject_reason.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.reject_reason, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for TelegramApprovalOutcomeItemView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.client_order_id) {
+                    __map.serialize_entry("clientOrderId", self.client_order_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.order_id) {
+                    __map
+                        .serialize_entry(
+                            "orderId",
+                            &::buffa::json_helpers::ProtoJson(&self.order_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.reject_reason) {
+                    __map.serialize_entry("rejectReason", self.reject_reason)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for TelegramApprovalOutcomeItemView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "TelegramApprovalOutcomeItem";
+            const FULL_NAME: &'static str = "notifications.v1.TelegramApprovalOutcomeItem";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcomeItem";
+        }
+        ::buffa::impl_default_view_instance!(TelegramApprovalOutcomeItemView);
+        ::buffa::impl_view_reborrow!(TelegramApprovalOutcomeItemView);
+        /** Self-contained, `'static` owned view of a `TelegramApprovalOutcomeItem` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`TelegramApprovalOutcomeItemView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`TelegramApprovalOutcomeItemView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct TelegramApprovalOutcomeItemOwnedView(
+            ::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>>,
+        );
+        impl TelegramApprovalOutcomeItemOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeItemOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeItemOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::TelegramApprovalOutcomeItem,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeItemOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`TelegramApprovalOutcomeItemView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &TelegramApprovalOutcomeItemView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcomeItem,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Client order ID the action sent for the order; empty when it sent none.
+            ///
+            /// Field 1: `client_order_id`
+            #[must_use]
+            pub fn client_order_id(&self) -> &'_ str {
+                self.0.reborrow().client_order_id
+            }
+            /// Public ID of the order: for a placement, the order the exchange answered
+            /// the send with; for a cancellation, the order the approval cancels. 0 when
+            /// there is none. For UNCONFIRMED it is not proven to be the approved order:
+            /// read the order to see what the exchange holds under it.
+            ///
+            /// Field 2: `order_id`
+            #[must_use]
+            pub fn order_id(&self) -> u64 {
+                self.0.reborrow().order_id
+            }
+            /// Why it was refused: the exchange's refusal code, as the exchange
+            /// answered, or NOT_SENT_UNLISTED_TRIGGER when the cancel of this order or
+            /// trigger was not sent, because it would end a trigger the approval did not
+            /// list, or because that could not be ruled out, or NOT_SENT_ALREADY_ENDED
+            /// when the cancel of this order was not sent because the order had already
+            /// ended, so there was nothing to cancel. A code of letters, digits and
+            /// _.:- of at most 128 bytes; UNREADABLE_REFUSAL_CODE when the exchange's
+            /// code was not one. Empty when it was not refused. An order the exchange
+            /// acknowledged and then rejected keeps its order_id.
+            ///
+            /// Field 3: `reject_reason`
+            #[must_use]
+            pub fn reject_reason(&self) -> &'_ str {
+                self.0.reborrow().reject_reason
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>>,
+        > for TelegramApprovalOutcomeItemOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>>,
+            ) -> Self {
+                TelegramApprovalOutcomeItemOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<TelegramApprovalOutcomeItemOwnedView>
+        for ::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>> {
+            fn from(wrapper: TelegramApprovalOutcomeItemOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>>,
+        > for TelegramApprovalOutcomeItemOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<TelegramApprovalOutcomeItemView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::TelegramApprovalOutcomeItem {
+            type View<'a> = TelegramApprovalOutcomeItemView<'a>;
+            type ViewHandle = TelegramApprovalOutcomeItemOwnedView;
+        }
+        impl ::serde::Serialize for TelegramApprovalOutcomeItemOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// TelegramApprovalOutcome is what happened after an approval was given,
+        /// recorded once when the action ends.
+        #[derive(Clone, Debug, Default)]
+        pub struct TelegramApprovalOutcomeView<'a> {
+            /// What happened.
+            ///
+            /// Field 1: `result`
+            pub result: ::buffa::EnumValue<super::super::TelegramApprovalResult>,
+            /// NOT_SENT only: why the action was never sent.
+            ///
+            /// Field 2: `not_sent_reason`
+            pub not_sent_reason: ::buffa::EnumValue<
+                super::super::TelegramApprovalNotSentReason,
+            >,
+            /// One item per order the action sent, in the order it sent them; an
+            /// action that sends no order has one item, for its one request. An item
+            /// with a reject_reason was refused. ACCEPTED has no refused item;
+            /// PARTLY_ACCEPTED has refused items and others; REFUSED has only refused
+            /// items; UNCONFIRMED has at least one item that was not refused, whose
+            /// outcome is not confirmed, and may have refused ones. Empty for NOT_SENT.
+            ///
+            /// Field 3: `items`
+            pub items: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::TelegramApprovalOutcomeItemView<'a>,
+            >,
+            /// When the outcome was recorded.
+            ///
+            /// Field 4: `recorded_at`
+            pub recorded_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for TelegramApprovalOutcomeView<'a> {
+            type Owned = super::super::TelegramApprovalOutcome;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.result = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.not_sent_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.recorded_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.recorded_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.items
+                            .push(
+                                <super::super::__buffa::view::TelegramApprovalOutcomeItemView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcome,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcome,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::TelegramApprovalOutcome {
+                    result: self.result,
+                    not_sent_reason: self.not_sent_reason,
+                    items: self
+                        .items
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    recorded_at: match self.recorded_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for TelegramApprovalOutcomeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.not_sent_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                for v in &self.items {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.recorded_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.recorded_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.not_sent_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                for v in &self.items {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.recorded_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.recorded_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for TelegramApprovalOutcomeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.result) {
+                    __map.serialize_entry("result", &self.result)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.not_sent_reason,
+                ) {
+                    __map.serialize_entry("notSentReason", &self.not_sent_reason)?;
+                }
+                if !self.items.is_empty() {
+                    __map.serialize_entry("items", &*self.items)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .recorded_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("recordedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for TelegramApprovalOutcomeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "TelegramApprovalOutcome";
+            const FULL_NAME: &'static str = "notifications.v1.TelegramApprovalOutcome";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.TelegramApprovalOutcome";
+        }
+        ::buffa::impl_default_view_instance!(TelegramApprovalOutcomeView);
+        ::buffa::impl_view_reborrow!(TelegramApprovalOutcomeView);
+        /** Self-contained, `'static` owned view of a `TelegramApprovalOutcome` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`TelegramApprovalOutcomeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`TelegramApprovalOutcomeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct TelegramApprovalOutcomeOwnedView(
+            ::buffa::OwnedView<TelegramApprovalOutcomeView<'static>>,
+        );
+        impl TelegramApprovalOutcomeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::TelegramApprovalOutcome,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    TelegramApprovalOutcomeOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`TelegramApprovalOutcomeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &TelegramApprovalOutcomeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::TelegramApprovalOutcome,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// What happened.
+            ///
+            /// Field 1: `result`
+            #[must_use]
+            pub fn result(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::TelegramApprovalResult> {
+                self.0.reborrow().result
+            }
+            /// NOT_SENT only: why the action was never sent.
+            ///
+            /// Field 2: `not_sent_reason`
+            #[must_use]
+            pub fn not_sent_reason(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::TelegramApprovalNotSentReason> {
+                self.0.reborrow().not_sent_reason
+            }
+            /// One item per order the action sent, in the order it sent them; an
+            /// action that sends no order has one item, for its one request. An item
+            /// with a reject_reason was refused. ACCEPTED has no refused item;
+            /// PARTLY_ACCEPTED has refused items and others; REFUSED has only refused
+            /// items; UNCONFIRMED has at least one item that was not refused, whose
+            /// outcome is not confirmed, and may have refused ones. Empty for NOT_SENT.
+            ///
+            /// Field 3: `items`
+            #[must_use]
+            pub fn items(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::TelegramApprovalOutcomeItemView<'_>,
+            > {
+                &self.0.reborrow().items
+            }
+            /// When the outcome was recorded.
+            ///
+            /// Field 4: `recorded_at`
+            #[must_use]
+            pub fn recorded_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().recorded_at
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<TelegramApprovalOutcomeView<'static>>,
+        > for TelegramApprovalOutcomeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<TelegramApprovalOutcomeView<'static>>,
+            ) -> Self {
+                TelegramApprovalOutcomeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<TelegramApprovalOutcomeOwnedView>
+        for ::buffa::OwnedView<TelegramApprovalOutcomeView<'static>> {
+            fn from(wrapper: TelegramApprovalOutcomeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<TelegramApprovalOutcomeView<'static>>,
+        > for TelegramApprovalOutcomeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<TelegramApprovalOutcomeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::TelegramApprovalOutcome {
+            type View<'a> = TelegramApprovalOutcomeView<'a>;
+            type ViewHandle = TelegramApprovalOutcomeOwnedView;
+        }
+        impl ::serde::Serialize for TelegramApprovalOutcomeOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -9552,6 +14043,25 @@ pub mod __buffa {
             ///
             /// Field 9: `requested_by_account_id`
             pub requested_by_account_id: u64,
+            /// The vault's label when the change was requested; empty when it had none.
+            ///
+            /// Field 10: `vault_label`
+            pub vault_label: &'a str,
+            /// Username of the member who requested the change, when it was requested;
+            /// empty when the member had none.
+            ///
+            /// Field 11: `requested_by_username`
+            pub requested_by_username: &'a str,
+            /// Where the change stands as of this response, on every notification of
+            /// the change. Unlike the other fields it is not frozen: read the
+            /// notification again for the latest. Not set when the caller may no longer
+            /// read the broker, for example a member who has left it: the rest of the
+            /// notification is unchanged.
+            ///
+            /// Field 12: `current_state`
+            pub current_state: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BrokerAllowlistChangeStateView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BrokerAllowlistNoticeView<'a> {
@@ -9658,6 +14168,47 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.vault_label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.requested_by_username = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.current_state.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.current_state = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BrokerAllowlistChangeStateView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -9696,6 +14247,16 @@ pub mod __buffa {
                     destination_address: self.destination_address.to_string(),
                     label: self.label.to_string(),
                     requested_by_account_id: self.requested_by_account_id,
+                    vault_label: self.vault_label.to_string(),
+                    requested_by_username: self.requested_by_username.to_string(),
+                    current_state: match self.current_state.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BrokerAllowlistChangeState,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -9706,7 +14267,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for BrokerAllowlistNoticeView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -9754,13 +14315,34 @@ pub mod __buffa {
                 if self.requested_by_account_id != 0u64 {
                     size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
                 }
+                if !self.vault_label.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.vault_label)
+                                as u32;
+                }
+                if !self.requested_by_username.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.requested_by_username,
+                            ) as u32;
+                }
+                if self.current_state.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.current_state.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -9809,6 +14391,24 @@ pub mod __buffa {
                         self.requested_by_account_id,
                         buf,
                     );
+                }
+                if !self.vault_label.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.vault_label, buf);
+                }
+                if !self.requested_by_username.is_empty() {
+                    ::buffa::types::put_string_field(
+                        11u32,
+                        &self.requested_by_username,
+                        buf,
+                    );
+                }
+                if self.current_state.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.current_state.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -9885,6 +14485,26 @@ pub mod __buffa {
                                 &self.requested_by_account_id,
                             ),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.vault_label) {
+                    __map.serialize_entry("vaultLabel", self.vault_label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.requested_by_username,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "requestedByUsername",
+                            self.requested_by_username,
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .current_state
+                        .as_option()
+                    {
+                        __map.serialize_entry("currentState", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -10049,6 +14669,36 @@ pub mod __buffa {
             pub fn requested_by_account_id(&self) -> u64 {
                 self.0.reborrow().requested_by_account_id
             }
+            /// The vault's label when the change was requested; empty when it had none.
+            ///
+            /// Field 10: `vault_label`
+            #[must_use]
+            pub fn vault_label(&self) -> &'_ str {
+                self.0.reborrow().vault_label
+            }
+            /// Username of the member who requested the change, when it was requested;
+            /// empty when the member had none.
+            ///
+            /// Field 11: `requested_by_username`
+            #[must_use]
+            pub fn requested_by_username(&self) -> &'_ str {
+                self.0.reborrow().requested_by_username
+            }
+            /// Where the change stands as of this response, on every notification of
+            /// the change. Unlike the other fields it is not frozen: read the
+            /// notification again for the latest. Not set when the caller may no longer
+            /// read the broker, for example a member who has left it: the rest of the
+            /// notification is unchanged.
+            ///
+            /// Field 12: `current_state`
+            #[must_use]
+            pub fn current_state(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BrokerAllowlistChangeStateView<'_>,
+            > {
+                &self.0.reborrow().current_state
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<BrokerAllowlistNoticeView<'static>>,
@@ -10077,6 +14727,499 @@ pub mod __buffa {
             type ViewHandle = BrokerAllowlistNoticeOwnedView;
         }
         impl ::serde::Serialize for BrokerAllowlistNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BrokerAllowlistChangeState is where a broker vault payout address change
+        /// stands.
+        #[derive(Clone, Debug, Default)]
+        pub struct BrokerAllowlistChangeStateView<'a> {
+            /// PENDING, APPLIED or NOT_APPLIED, as ListVaultAllowlistChanges reports
+            /// the change. A change whose outcome is still being confirmed is PENDING.
+            ///
+            /// Field 1: `status`
+            pub status: ::buffa::EnumValue<
+                super::super::super::super::swap::quickswap::v1::AllowlistChangeStatus,
+            >,
+            /// NOT_APPLIED only: why.
+            ///
+            /// Field 2: `failure`
+            pub failure: ::buffa::EnumValue<
+                super::super::super::super::swap::quickswap::v1::AllowlistChangeFailure,
+            >,
+            /// When the change became APPLIED or NOT_APPLIED; not set while PENDING.
+            ///
+            /// Field 3: `closed_at`
+            pub closed_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// ADD_DESTINATION and APPLIED only: when payouts and withdrawals to the
+            /// address become possible, 24 hours after it was listed, as
+            /// VaultAllowlistEntry.payable_from. It follows the address's current
+            /// listing: after the address was removed and listed again, it is the new
+            /// listing's time. Not set while the listing time is not known, and once
+            /// the address is no longer on the allowlist.
+            ///
+            /// Field 4: `payable_from`
+            pub payable_from: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BrokerAllowlistChangeStateView<'a> {
+            type Owned = super::super::BrokerAllowlistChangeState;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.status = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.failure = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.closed_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.closed_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.payable_from.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.payable_from = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BrokerAllowlistChangeState,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::BrokerAllowlistChangeState,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BrokerAllowlistChangeState {
+                    status: self.status,
+                    failure: self.failure,
+                    closed_at: match self.closed_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    payable_from: match self.payable_from.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BrokerAllowlistChangeStateView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.status.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.failure.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.closed_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.closed_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.payable_from.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.payable_from.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.status.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.failure.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if self.closed_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.closed_at.write_to(__cache, buf);
+                }
+                if self.payable_from.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.payable_from.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BrokerAllowlistChangeStateView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.status) {
+                    __map.serialize_entry("status", &self.status)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.failure,
+                ) {
+                    __map.serialize_entry("failure", &self.failure)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.closed_at.as_option()
+                    {
+                        __map.serialize_entry("closedAt", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .payable_from
+                        .as_option()
+                    {
+                        __map.serialize_entry("payableFrom", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BrokerAllowlistChangeStateView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "BrokerAllowlistChangeState";
+            const FULL_NAME: &'static str = "notifications.v1.BrokerAllowlistChangeState";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BrokerAllowlistChangeState";
+        }
+        ::buffa::impl_default_view_instance!(BrokerAllowlistChangeStateView);
+        ::buffa::impl_view_reborrow!(BrokerAllowlistChangeStateView);
+        /** Self-contained, `'static` owned view of a `BrokerAllowlistChangeState` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BrokerAllowlistChangeStateView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BrokerAllowlistChangeStateView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BrokerAllowlistChangeStateOwnedView(
+            ::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>>,
+        );
+        impl BrokerAllowlistChangeStateOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BrokerAllowlistChangeStateOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BrokerAllowlistChangeStateOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BrokerAllowlistChangeState,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BrokerAllowlistChangeStateOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`BrokerAllowlistChangeStateView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BrokerAllowlistChangeStateView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BrokerAllowlistChangeState,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// PENDING, APPLIED or NOT_APPLIED, as ListVaultAllowlistChanges reports
+            /// the change. A change whose outcome is still being confirmed is PENDING.
+            ///
+            /// Field 1: `status`
+            #[must_use]
+            pub fn status(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::swap::quickswap::v1::AllowlistChangeStatus,
+            > {
+                self.0.reborrow().status
+            }
+            /// NOT_APPLIED only: why.
+            ///
+            /// Field 2: `failure`
+            #[must_use]
+            pub fn failure(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::swap::quickswap::v1::AllowlistChangeFailure,
+            > {
+                self.0.reborrow().failure
+            }
+            /// When the change became APPLIED or NOT_APPLIED; not set while PENDING.
+            ///
+            /// Field 3: `closed_at`
+            #[must_use]
+            pub fn closed_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().closed_at
+            }
+            /// ADD_DESTINATION and APPLIED only: when payouts and withdrawals to the
+            /// address become possible, 24 hours after it was listed, as
+            /// VaultAllowlistEntry.payable_from. It follows the address's current
+            /// listing: after the address was removed and listed again, it is the new
+            /// listing's time. Not set while the listing time is not known, and once
+            /// the address is no longer on the allowlist.
+            ///
+            /// Field 4: `payable_from`
+            #[must_use]
+            pub fn payable_from(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().payable_from
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>>,
+        > for BrokerAllowlistChangeStateOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>>,
+            ) -> Self {
+                BrokerAllowlistChangeStateOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BrokerAllowlistChangeStateOwnedView>
+        for ::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>> {
+            fn from(wrapper: BrokerAllowlistChangeStateOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>>,
+        > for BrokerAllowlistChangeStateOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<BrokerAllowlistChangeStateView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BrokerAllowlistChangeState {
+            type View<'a> = BrokerAllowlistChangeStateView<'a>;
+            type ViewHandle = BrokerAllowlistChangeStateOwnedView;
+        }
+        impl ::serde::Serialize for BrokerAllowlistChangeStateOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -10122,6 +15265,51 @@ pub mod __buffa {
             /// Field 7: `changed_at`
             pub changed_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Label of the admin key when it made the change; empty when it had none.
+            /// Each name of this notice holds at most 64 characters: a longer one is
+            /// cut to its first 63 characters followed by "…".
+            ///
+            /// Field 8: `admin_key_label`
+            pub admin_key_label: &'a str,
+            /// Label of the API key changed, after the change; for DELETE_API_KEY, its
+            /// label when it was revoked. Empty for a sub-account policy change, or a
+            /// key without a label. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 9: `key_label`
+            pub key_label: &'a str,
+            /// Label of the sub-account when the change was made; empty when
+            /// subaccount_id is 0 or it had none. At most 64 characters, cut as
+            /// admin_key_label.
+            ///
+            /// Field 10: `subaccount_label`
+            pub subaccount_label: &'a str,
+            /// Name of the policy policy_id names, when the change was made; empty when
+            /// policy_id is 0. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 11: `policy_name`
+            pub policy_name: &'a str,
+            /// SET_API_KEY_POLICY and SET_SUBACCOUNT_POLICY: name of the policy the
+            /// change replaced, whose ID is the change's from_id below, as it was when
+            /// the notification was recorded; empty when none was bound or the same
+            /// policy was bound again. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 12: `previous_policy_name`
+            pub previous_policy_name: &'a str,
+            /// How many IP allowlist entries the change added that
+            /// api_key_changes.ip_allowlist.added leaves out: it lists the first 64.
+            /// 0 when it lists them all.
+            ///
+            /// Field 15: `ip_allowlist_added_not_shown`
+            pub ip_allowlist_added_not_shown: u32,
+            /// How many IP allowlist entries the change removed that
+            /// api_key_changes.ip_allowlist.removed leaves out: it lists the first 64.
+            /// 0 when it lists them all.
+            ///
+            /// Field 16: `ip_allowlist_removed_not_shown`
+            pub ip_allowlist_removed_not_shown: u32,
+            pub changes: ::core::option::Option<
+                super::super::__buffa::view::oneof::admin_key_action_notice::Changes<'a>,
             >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
@@ -10225,6 +15413,123 @@ pub mod __buffa {
                             }
                         }
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.admin_key_label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.key_label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.subaccount_label = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.policy_name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.previous_policy_name = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.ip_allowlist_added_not_shown = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.ip_allowlist_removed_not_shown = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                                ref mut existing,
+                            ),
+                        ) = view.changes
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.changes = Some(
+                                super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::auth::v1::__buffa::view::ActivityApiKeyDetailsView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                                ref mut existing,
+                            ),
+                        ) = view.changes
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.changes = Some(
+                                super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::auth::v1::__buffa::view::ActivityPolicyDetailsView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -10267,6 +15572,40 @@ pub mod __buffa {
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
+                    },
+                    admin_key_label: self.admin_key_label.to_string(),
+                    key_label: self.key_label.to_string(),
+                    subaccount_label: self.subaccount_label.to_string(),
+                    policy_name: self.policy_name.to_string(),
+                    previous_policy_name: self.previous_policy_name.to_string(),
+                    ip_allowlist_added_not_shown: self.ip_allowlist_added_not_shown,
+                    ip_allowlist_removed_not_shown: self.ip_allowlist_removed_not_shown,
+                    changes: match self.changes.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
                     },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
@@ -10318,6 +15657,74 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.admin_key_label.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.admin_key_label)
+                                as u32;
+                }
+                if !self.key_label.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.key_label) as u32;
+                }
+                if !self.subaccount_label.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.subaccount_label)
+                                as u32;
+                }
+                if !self.policy_name.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.policy_name)
+                                as u32;
+                }
+                if !self.previous_policy_name.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.previous_policy_name,
+                            ) as u32;
+                }
+                if let ::core::option::Option::Some(ref v) = self.changes {
+                    match v {
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                    }
+                }
+                if self.ip_allowlist_added_not_shown != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(
+                                self.ip_allowlist_added_not_shown,
+                            ) as u32;
+                }
+                if self.ip_allowlist_removed_not_shown != 0u32 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint32_encoded_len(
+                                self.ip_allowlist_removed_not_shown,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -10357,6 +15764,63 @@ pub mod __buffa {
                         buf,
                     );
                     self.changed_at.write_to(__cache, buf);
+                }
+                if !self.admin_key_label.is_empty() {
+                    ::buffa::types::put_string_field(8u32, &self.admin_key_label, buf);
+                }
+                if !self.key_label.is_empty() {
+                    ::buffa::types::put_string_field(9u32, &self.key_label, buf);
+                }
+                if !self.subaccount_label.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.subaccount_label, buf);
+                }
+                if !self.policy_name.is_empty() {
+                    ::buffa::types::put_string_field(11u32, &self.policy_name, buf);
+                }
+                if !self.previous_policy_name.is_empty() {
+                    ::buffa::types::put_string_field(
+                        12u32,
+                        &self.previous_policy_name,
+                        buf,
+                    );
+                }
+                if let ::core::option::Option::Some(ref v) = self.changes {
+                    match v {
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                13u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                14u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                    }
+                }
+                if self.ip_allowlist_added_not_shown != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        15u32,
+                        self.ip_allowlist_added_not_shown,
+                        buf,
+                    );
+                }
+                if self.ip_allowlist_removed_not_shown != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        16u32,
+                        self.ip_allowlist_removed_not_shown,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -10411,6 +15875,63 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("changedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.admin_key_label) {
+                    __map.serialize_entry("adminKeyLabel", self.admin_key_label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.key_label) {
+                    __map.serialize_entry("keyLabel", self.key_label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.subaccount_label) {
+                    __map.serialize_entry("subaccountLabel", self.subaccount_label)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.policy_name) {
+                    __map.serialize_entry("policyName", self.policy_name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.previous_policy_name,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "previousPolicyName",
+                            self.previous_policy_name,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.ip_allowlist_added_not_shown,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "ipAllowlistAddedNotShown",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.ip_allowlist_added_not_shown,
+                            ),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.ip_allowlist_removed_not_shown,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "ipAllowlistRemovedNotShown",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.ip_allowlist_removed_not_shown,
+                            ),
+                        )?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.changes {
+                    match __ov {
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::ApiKeyChanges(
+                            v,
+                        ) => {
+                            __map.serialize_entry("apiKeyChanges", v)?;
+                        }
+                        super::super::__buffa::view::oneof::admin_key_action_notice::Changes::PolicyChanges(
+                            v,
+                        ) => {
+                            __map.serialize_entry("policyChanges", v)?;
+                        }
                     }
                 }
                 __map.end()
@@ -10567,6 +16088,78 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().changed_at
             }
+            /// Label of the admin key when it made the change; empty when it had none.
+            /// Each name of this notice holds at most 64 characters: a longer one is
+            /// cut to its first 63 characters followed by "…".
+            ///
+            /// Field 8: `admin_key_label`
+            #[must_use]
+            pub fn admin_key_label(&self) -> &'_ str {
+                self.0.reborrow().admin_key_label
+            }
+            /// Label of the API key changed, after the change; for DELETE_API_KEY, its
+            /// label when it was revoked. Empty for a sub-account policy change, or a
+            /// key without a label. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 9: `key_label`
+            #[must_use]
+            pub fn key_label(&self) -> &'_ str {
+                self.0.reborrow().key_label
+            }
+            /// Label of the sub-account when the change was made; empty when
+            /// subaccount_id is 0 or it had none. At most 64 characters, cut as
+            /// admin_key_label.
+            ///
+            /// Field 10: `subaccount_label`
+            #[must_use]
+            pub fn subaccount_label(&self) -> &'_ str {
+                self.0.reborrow().subaccount_label
+            }
+            /// Name of the policy policy_id names, when the change was made; empty when
+            /// policy_id is 0. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 11: `policy_name`
+            #[must_use]
+            pub fn policy_name(&self) -> &'_ str {
+                self.0.reborrow().policy_name
+            }
+            /// SET_API_KEY_POLICY and SET_SUBACCOUNT_POLICY: name of the policy the
+            /// change replaced, whose ID is the change's from_id below, as it was when
+            /// the notification was recorded; empty when none was bound or the same
+            /// policy was bound again. At most 64 characters, cut as admin_key_label.
+            ///
+            /// Field 12: `previous_policy_name`
+            #[must_use]
+            pub fn previous_policy_name(&self) -> &'_ str {
+                self.0.reborrow().previous_policy_name
+            }
+            /// How many IP allowlist entries the change added that
+            /// api_key_changes.ip_allowlist.added leaves out: it lists the first 64.
+            /// 0 when it lists them all.
+            ///
+            /// Field 15: `ip_allowlist_added_not_shown`
+            #[must_use]
+            pub fn ip_allowlist_added_not_shown(&self) -> u32 {
+                self.0.reborrow().ip_allowlist_added_not_shown
+            }
+            /// How many IP allowlist entries the change removed that
+            /// api_key_changes.ip_allowlist.removed leaves out: it lists the first 64.
+            /// 0 when it lists them all.
+            ///
+            /// Field 16: `ip_allowlist_removed_not_shown`
+            #[must_use]
+            pub fn ip_allowlist_removed_not_shown(&self) -> u32 {
+                self.0.reborrow().ip_allowlist_removed_not_shown
+            }
+            /// Oneof `changes`.
+            #[must_use]
+            pub fn changes(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::admin_key_action_notice::Changes<'_>,
+            > {
+                self.0.reborrow().changes.as_ref()
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<AdminKeyActionNoticeView<'static>>>
         for AdminKeyActionNoticeOwnedView {
@@ -10594,6 +16187,1217 @@ pub mod __buffa {
             type ViewHandle = AdminKeyActionNoticeOwnedView;
         }
         impl ::serde::Serialize for AdminKeyActionNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BotNotice is what happened to one of the caller's trading bots, as it was
+        /// when the notification was created. It carries typed values only: codes,
+        /// reasons, times, counts and markets, never words a bot or service wrote. Read the bot with strategies.v1.StrategiesService.GetBot for
+        /// where it stands now, the latest refusal's message included.
+        #[derive(Clone, Debug, Default)]
+        pub struct BotNoticeView<'a> {
+            /// Public bot ID.
+            ///
+            /// Field 1: `bot_id`
+            pub bot_id: u64,
+            /// The name the caller gave the bot, when the notification was created: 1
+            /// to 64 characters. It is the owner's own label from the bot's record,
+            /// shown only in the owner's notification center, as the bot's page shows
+            /// it.
+            ///
+            /// Field 2: `bot_name`
+            pub bot_name: &'a str,
+            /// Public ID of the bot's own subaccount.
+            ///
+            /// Field 3: `subaccount_id`
+            pub subaccount_id: u64,
+            /// BOT_ORDERS_REFUSED: the bot's orders refused or not sent so far.
+            /// BOT_ORDERS_RESUMED: those the accepted order ended, the last of them
+            /// included. Not set for BOT_PAUSED.
+            ///
+            /// Field 4: `refusals`
+            pub refusals: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotNoticeRefusalsView<'a>,
+            >,
+            /// BOT_ORDERS_REFUSED only: true when an earlier notification already
+            /// reported these refusals, and they still continue a day or more later.
+            ///
+            /// Field 5: `continuing`
+            pub continuing: bool,
+            /// BOT_ORDERS_RESUMED only: when the exchange accepted the bot's order.
+            ///
+            /// Field 6: `resumed_at`
+            pub resumed_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+            ///
+            /// Field 7: `pause_reason`
+            pub pause_reason: ::buffa::EnumValue<
+                super::super::super::super::strategies::v1::bot::PauseReason,
+            >,
+            /// BOT_PAUSED only: when the bot paused.
+            ///
+            /// Field 8: `paused_at`
+            pub paused_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BotNoticeView<'a> {
+            type Owned = super::super::BotNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.bot_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.bot_name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.refusals.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.refusals = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotNoticeRefusalsView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.continuing = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.resumed_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.resumed_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pause_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.paused_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.paused_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::BotNotice, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::BotNotice, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BotNotice {
+                    bot_id: self.bot_id,
+                    bot_name: self.bot_name.to_string(),
+                    subaccount_id: self.subaccount_id,
+                    refusals: match self.refusals.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotNoticeRefusals,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    continuing: self.continuing,
+                    resumed_at: match self.resumed_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    pause_reason: self.pause_reason,
+                    paused_at: match self.paused_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BotNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.bot_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if !self.bot_name.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.bot_name) as u32;
+                }
+                if self.subaccount_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.refusals.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.refusals.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.continuing {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.resumed_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.resumed_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.pause_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.paused_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.paused_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.bot_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(1u32, self.bot_id, buf);
+                }
+                if !self.bot_name.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.bot_name, buf);
+                }
+                if self.subaccount_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(3u32, self.subaccount_id, buf);
+                }
+                if self.refusals.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.refusals.write_to(__cache, buf);
+                }
+                if self.continuing {
+                    ::buffa::types::put_bool_field(5u32, self.continuing, buf);
+                }
+                if self.resumed_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.resumed_at.write_to(__cache, buf);
+                }
+                {
+                    let val = self.pause_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(7u32, val, buf);
+                    }
+                }
+                if self.paused_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.paused_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BotNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.bot_id) {
+                    __map
+                        .serialize_entry(
+                            "botId",
+                            &::buffa::json_helpers::ProtoJson(&self.bot_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.bot_name) {
+                    __map.serialize_entry("botName", self.bot_name)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.subaccount_id) {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.subaccount_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.refusals.as_option()
+                    {
+                        __map.serialize_entry("refusals", __v)?;
+                    }
+                }
+                if self.continuing {
+                    __map.serialize_entry("continuing", &self.continuing)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .resumed_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("resumedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pause_reason,
+                ) {
+                    __map.serialize_entry("pauseReason", &self.pause_reason)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.paused_at.as_option()
+                    {
+                        __map.serialize_entry("pausedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BotNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "BotNotice";
+            const FULL_NAME: &'static str = "notifications.v1.BotNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNotice";
+        }
+        ::buffa::impl_default_view_instance!(BotNoticeView);
+        ::buffa::impl_view_reborrow!(BotNoticeView);
+        /** Self-contained, `'static` owned view of a `BotNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BotNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BotNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BotNoticeOwnedView(::buffa::OwnedView<BotNoticeView<'static>>);
+        impl BotNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BotNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`BotNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BotNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::BotNotice, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public bot ID.
+            ///
+            /// Field 1: `bot_id`
+            #[must_use]
+            pub fn bot_id(&self) -> u64 {
+                self.0.reborrow().bot_id
+            }
+            /// The name the caller gave the bot, when the notification was created: 1
+            /// to 64 characters. It is the owner's own label from the bot's record,
+            /// shown only in the owner's notification center, as the bot's page shows
+            /// it.
+            ///
+            /// Field 2: `bot_name`
+            #[must_use]
+            pub fn bot_name(&self) -> &'_ str {
+                self.0.reborrow().bot_name
+            }
+            /// Public ID of the bot's own subaccount.
+            ///
+            /// Field 3: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> u64 {
+                self.0.reborrow().subaccount_id
+            }
+            /// BOT_ORDERS_REFUSED: the bot's orders refused or not sent so far.
+            /// BOT_ORDERS_RESUMED: those the accepted order ended, the last of them
+            /// included. Not set for BOT_PAUSED.
+            ///
+            /// Field 4: `refusals`
+            #[must_use]
+            pub fn refusals(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotNoticeRefusalsView<'_>,
+            > {
+                &self.0.reborrow().refusals
+            }
+            /// BOT_ORDERS_REFUSED only: true when an earlier notification already
+            /// reported these refusals, and they still continue a day or more later.
+            ///
+            /// Field 5: `continuing`
+            #[must_use]
+            pub fn continuing(&self) -> bool {
+                self.0.reborrow().continuing
+            }
+            /// BOT_ORDERS_RESUMED only: when the exchange accepted the bot's order.
+            ///
+            /// Field 6: `resumed_at`
+            #[must_use]
+            pub fn resumed_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().resumed_at
+            }
+            /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+            ///
+            /// Field 7: `pause_reason`
+            #[must_use]
+            pub fn pause_reason(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::strategies::v1::bot::PauseReason,
+            > {
+                self.0.reborrow().pause_reason
+            }
+            /// BOT_PAUSED only: when the bot paused.
+            ///
+            /// Field 8: `paused_at`
+            #[must_use]
+            pub fn paused_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().paused_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<BotNoticeView<'static>>>
+        for BotNoticeOwnedView {
+            fn from(inner: ::buffa::OwnedView<BotNoticeView<'static>>) -> Self {
+                BotNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BotNoticeOwnedView>
+        for ::buffa::OwnedView<BotNoticeView<'static>> {
+            fn from(wrapper: BotNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<BotNoticeView<'static>>>
+        for BotNoticeOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<BotNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BotNotice {
+            type View<'a> = BotNoticeView<'a>;
+            type ViewHandle = BotNoticeOwnedView;
+        }
+        impl ::serde::Serialize for BotNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BotNoticeRefusals is a run of a bot's orders refused or not sent, as
+        /// Bot.attention reported it.
+        #[derive(Clone, Debug, Default)]
+        pub struct BotNoticeRefusalsView<'a> {
+            /// How many of the bot's orders were refused or not sent since the first of
+            /// them: at least 1.
+            ///
+            /// Field 1: `refused_orders`
+            pub refused_orders: u32,
+            /// When the first of them was refused or not sent.
+            ///
+            /// Field 2: `since`
+            pub since: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// What refused the latest, as Bot.attention.latest.code: a refusal this
+            /// version doesn't name is REFUSAL_CODE_UNSPECIFIED.
+            ///
+            /// Field 3: `latest_code`
+            pub latest_code: ::buffa::EnumValue<
+                super::super::super::super::strategies::v1::BotRefusalCode,
+            >,
+            /// The exchange's error code, set exactly when latest_code is
+            /// EXCHANGE_REFUSED, as Bot.attention.latest.exchange_code: it keeps the
+            /// exchange's number even when this version doesn't name it.
+            ///
+            /// Field 4: `latest_exchange_code`
+            pub latest_exchange_code: ::buffa::EnumValue<
+                super::super::super::super::orders::v1::ErrorCode,
+            >,
+            /// Numeric spot market identifier of the latest's market.
+            ///
+            /// Field 5: `latest_symbol_id`
+            pub latest_symbol_id: u32,
+            /// Its market symbol, for example BTC-USDT, at most 64 characters, as the
+            /// exchange's market catalog named latest_symbol_id when the notification
+            /// was created.
+            ///
+            /// Field 6: `latest_symbol`
+            pub latest_symbol: &'a str,
+            /// When the latest was refused or not sent.
+            ///
+            /// Field 7: `latest_at`
+            pub latest_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BotNoticeRefusalsView<'a> {
+            type Owned = super::super::BotNoticeRefusals;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.refused_orders = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.since.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.since = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.latest_code = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.latest_exchange_code = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.latest_symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.latest_symbol = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.latest_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.latest_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeRefusals,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeRefusals,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BotNoticeRefusals {
+                    refused_orders: self.refused_orders,
+                    since: match self.since.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    latest_code: self.latest_code,
+                    latest_exchange_code: self.latest_exchange_code,
+                    latest_symbol_id: self.latest_symbol_id,
+                    latest_symbol: self.latest_symbol.to_string(),
+                    latest_at: match self.latest_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BotNoticeRefusalsView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.refused_orders != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.refused_orders)
+                                as u32;
+                }
+                if self.since.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.since.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.latest_code.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.latest_exchange_code.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.latest_symbol_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.latest_symbol_id)
+                                as u32;
+                }
+                if !self.latest_symbol.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.latest_symbol)
+                                as u32;
+                }
+                if self.latest_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.latest_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.refused_orders != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.refused_orders, buf);
+                }
+                if self.since.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.since.write_to(__cache, buf);
+                }
+                {
+                    let val = self.latest_code.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.latest_exchange_code.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(4u32, val, buf);
+                    }
+                }
+                if self.latest_symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(5u32, self.latest_symbol_id, buf);
+                }
+                if !self.latest_symbol.is_empty() {
+                    ::buffa::types::put_string_field(6u32, &self.latest_symbol, buf);
+                }
+                if self.latest_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.latest_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BotNoticeRefusalsView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.refused_orders) {
+                    __map
+                        .serialize_entry(
+                            "refusedOrders",
+                            &::buffa::json_helpers::ProtoJson(&self.refused_orders),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.since.as_option() {
+                        __map.serialize_entry("since", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.latest_code,
+                ) {
+                    __map.serialize_entry("latestCode", &self.latest_code)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.latest_exchange_code,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "latestExchangeCode",
+                            &self.latest_exchange_code,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.latest_symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "latestSymbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.latest_symbol_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.latest_symbol) {
+                    __map.serialize_entry("latestSymbol", self.latest_symbol)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.latest_at.as_option()
+                    {
+                        __map.serialize_entry("latestAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BotNoticeRefusalsView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "BotNoticeRefusals";
+            const FULL_NAME: &'static str = "notifications.v1.BotNoticeRefusals";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeRefusals";
+        }
+        ::buffa::impl_default_view_instance!(BotNoticeRefusalsView);
+        ::buffa::impl_view_reborrow!(BotNoticeRefusalsView);
+        /** Self-contained, `'static` owned view of a `BotNoticeRefusals` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BotNoticeRefusalsView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BotNoticeRefusalsView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BotNoticeRefusalsOwnedView(
+            ::buffa::OwnedView<BotNoticeRefusalsView<'static>>,
+        );
+        impl BotNoticeRefusalsOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeRefusalsOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeRefusalsOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BotNoticeRefusals,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeRefusalsOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`BotNoticeRefusalsView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BotNoticeRefusalsView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeRefusals,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// How many of the bot's orders were refused or not sent since the first of
+            /// them: at least 1.
+            ///
+            /// Field 1: `refused_orders`
+            #[must_use]
+            pub fn refused_orders(&self) -> u32 {
+                self.0.reborrow().refused_orders
+            }
+            /// When the first of them was refused or not sent.
+            ///
+            /// Field 2: `since`
+            #[must_use]
+            pub fn since(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().since
+            }
+            /// What refused the latest, as Bot.attention.latest.code: a refusal this
+            /// version doesn't name is REFUSAL_CODE_UNSPECIFIED.
+            ///
+            /// Field 3: `latest_code`
+            #[must_use]
+            pub fn latest_code(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::strategies::v1::BotRefusalCode,
+            > {
+                self.0.reborrow().latest_code
+            }
+            /// The exchange's error code, set exactly when latest_code is
+            /// EXCHANGE_REFUSED, as Bot.attention.latest.exchange_code: it keeps the
+            /// exchange's number even when this version doesn't name it.
+            ///
+            /// Field 4: `latest_exchange_code`
+            #[must_use]
+            pub fn latest_exchange_code(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::ErrorCode> {
+                self.0.reborrow().latest_exchange_code
+            }
+            /// Numeric spot market identifier of the latest's market.
+            ///
+            /// Field 5: `latest_symbol_id`
+            #[must_use]
+            pub fn latest_symbol_id(&self) -> u32 {
+                self.0.reborrow().latest_symbol_id
+            }
+            /// Its market symbol, for example BTC-USDT, at most 64 characters, as the
+            /// exchange's market catalog named latest_symbol_id when the notification
+            /// was created.
+            ///
+            /// Field 6: `latest_symbol`
+            #[must_use]
+            pub fn latest_symbol(&self) -> &'_ str {
+                self.0.reborrow().latest_symbol
+            }
+            /// When the latest was refused or not sent.
+            ///
+            /// Field 7: `latest_at`
+            #[must_use]
+            pub fn latest_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().latest_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<BotNoticeRefusalsView<'static>>>
+        for BotNoticeRefusalsOwnedView {
+            fn from(inner: ::buffa::OwnedView<BotNoticeRefusalsView<'static>>) -> Self {
+                BotNoticeRefusalsOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BotNoticeRefusalsOwnedView>
+        for ::buffa::OwnedView<BotNoticeRefusalsView<'static>> {
+            fn from(wrapper: BotNoticeRefusalsOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<BotNoticeRefusalsView<'static>>>
+        for BotNoticeRefusalsOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<BotNoticeRefusalsView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BotNoticeRefusals {
+            type View<'a> = BotNoticeRefusalsView<'a>;
+            type ViewHandle = BotNoticeRefusalsOwnedView;
+        }
+        impl ::serde::Serialize for BotNoticeRefusalsOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -10630,7 +17434,9 @@ pub mod __buffa {
             pub end_time: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Maximum number of notifications to return: default 25, max 100.
+            /// Maximum number of notifications to return: default 25, max 100. A page
+            /// may hold fewer when its notifications are large, at least one; follow
+            /// next_page_token for the rest.
             ///
             /// Field 5: `limit`
             pub limit: u32,
@@ -11132,7 +17938,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().end_time
             }
-            /// Maximum number of notifications to return: default 25, max 100.
+            /// Maximum number of notifications to return: default 25, max 100. A page
+            /// may hold fewer when its notifications are large, at least one; follow
+            /// next_page_token for the rest.
             ///
             /// Field 5: `limit`
             #[must_use]
@@ -14951,8 +21759,8 @@ pub mod __buffa {
         /// AutoWithdrawNotice is one auto-withdraw payout outcome or rule pause, as
         /// the auto-withdraw records show it. The notification's type says which.
         /// Read the rule with chain.withdraw.v1.AutoWithdrawService.GetAutoWithdrawRule
-        /// for the account it belongs to (subaccount_id, or the main account) and its
-        /// runs with ListAutoWithdrawRuns; for a QuickSwap broker vault, read the run
+        /// (rule_id) and its runs with ListAutoWithdrawRuns (subaccount_id, or the
+        /// main account, and rule_id); for a QuickSwap broker vault, read the run
         /// with swap.quickswap.v1.QuickSwapBrokerService.GetPayout (broker and run_id)
         /// and the rule with ListVaultPayoutRules.
         #[derive(Clone, Debug, Default)]
@@ -15018,9 +21826,11 @@ pub mod __buffa {
             /// Field 10: `destination_address`
             pub destination_address: &'a str,
             /// Destination-network transaction hash: the delivery for
-            /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
-            /// destination transaction of a withdrawal whose execution failed after it
-            /// was sent; empty otherwise.
+            /// AUTO_WITHDRAW_PAYOUT_SENT, empty when the payout's withdrawal flow
+            /// reported none; for AUTO_WITHDRAW_PAYOUT_FAILED, the destination
+            /// transaction of a withdrawal whose execution failed after it was sent;
+            /// empty otherwise, and when it is longer than 256 bytes (the run's steps
+            /// show it).
             ///
             /// Field 11: `tx_hash`
             pub tx_hash: &'a str,
@@ -15035,9 +21845,7 @@ pub mod __buffa {
             /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
             /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
             /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
-            /// destination_invalid, authority_revoked, or reauthorization_required when
-            /// the rule's signed authorization expired and a person who may manage the
-            /// rule must sign it again with a fresh step-up; empty otherwise.
+            /// destination_invalid or authority_revoked; empty otherwise.
             ///
             /// Field 13: `reason`
             pub reason: &'a str,
@@ -15738,9 +22546,11 @@ pub mod __buffa {
                 self.0.reborrow().destination_address
             }
             /// Destination-network transaction hash: the delivery for
-            /// AUTO_WITHDRAW_PAYOUT_SENT, and for AUTO_WITHDRAW_PAYOUT_FAILED the
-            /// destination transaction of a withdrawal whose execution failed after it
-            /// was sent; empty otherwise.
+            /// AUTO_WITHDRAW_PAYOUT_SENT, empty when the payout's withdrawal flow
+            /// reported none; for AUTO_WITHDRAW_PAYOUT_FAILED, the destination
+            /// transaction of a withdrawal whose execution failed after it was sent;
+            /// empty otherwise, and when it is longer than 256 bytes (the run's steps
+            /// show it).
             ///
             /// Field 11: `tx_hash`
             #[must_use]
@@ -15761,9 +22571,7 @@ pub mod __buffa {
             /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
             /// AUTO_WITHDRAW_RULE_PAUSED, the pause's reason
             /// (chain.withdraw.v1.AutoWithdrawPause.reason): destination_not_whitelisted,
-            /// destination_invalid, authority_revoked, or reauthorization_required when
-            /// the rule's signed authorization expired and a person who may manage the
-            /// rule must sign it again with a fresh step-up; empty otherwise.
+            /// destination_invalid or authority_revoked; empty otherwise.
             ///
             /// Field 13: `reason`
             #[must_use]
@@ -15823,6 +22631,28 @@ pub mod __buffa {
             pub linked_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// Numeric Telegram user ID of the linked account, as a decimal string, as
+            /// SocialVerification.provider_user_id names it.
+            ///
+            /// Field 2: `telegram_user_id`
+            pub telegram_user_id: &'a str,
+            /// Telegram username of that account when it was linked, without "@";
+            /// empty when it had none. A Telegram username can change afterwards.
+            ///
+            /// Field 3: `telegram_username`
+            pub telegram_username: &'a str,
+            /// Name of that account as Telegram reported it when it was linked.
+            ///
+            /// Field 4: `telegram_display_name`
+            pub telegram_display_name: &'a str,
+            /// IP address of the signed-in session that confirmed the link.
+            ///
+            /// Field 5: `source_ip`
+            pub source_ip: &'a str,
+            /// User agent of that session, when it sent one.
+            ///
+            /// Field 6: `user_agent`
+            pub user_agent: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for TelegramLinkNoticeView<'a> {
@@ -15881,6 +22711,43 @@ pub mod __buffa {
                             }
                         }
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.telegram_user_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.telegram_username = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.telegram_display_name = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.source_ip = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.user_agent = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -15918,6 +22785,11 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    telegram_user_id: self.telegram_user_id.to_string(),
+                    telegram_username: self.telegram_username.to_string(),
+                    telegram_display_name: self.telegram_display_name.to_string(),
+                    source_ip: self.source_ip.to_string(),
+                    user_agent: self.user_agent.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -15940,6 +22812,36 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.telegram_user_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.telegram_user_id)
+                                as u32;
+                }
+                if !self.telegram_username.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.telegram_username)
+                                as u32;
+                }
+                if !self.telegram_display_name.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.telegram_display_name,
+                            ) as u32;
+                }
+                if !self.source_ip.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.source_ip) as u32;
+                }
+                if !self.user_agent.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.user_agent)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -15958,6 +22860,25 @@ pub mod __buffa {
                         buf,
                     );
                     self.linked_at.write_to(__cache, buf);
+                }
+                if !self.telegram_user_id.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.telegram_user_id, buf);
+                }
+                if !self.telegram_username.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.telegram_username, buf);
+                }
+                if !self.telegram_display_name.is_empty() {
+                    ::buffa::types::put_string_field(
+                        4u32,
+                        &self.telegram_display_name,
+                        buf,
+                    );
+                }
+                if !self.source_ip.is_empty() {
+                    ::buffa::types::put_string_field(5u32, &self.source_ip, buf);
+                }
+                if !self.user_agent.is_empty() {
+                    ::buffa::types::put_string_field(6u32, &self.user_agent, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -15985,6 +22906,29 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("linkedAt", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.telegram_user_id) {
+                    __map.serialize_entry("telegramUserId", self.telegram_user_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.telegram_username,
+                ) {
+                    __map.serialize_entry("telegramUsername", self.telegram_username)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.telegram_display_name,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "telegramDisplayName",
+                            self.telegram_display_name,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.source_ip) {
+                    __map.serialize_entry("sourceIp", self.source_ip)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.user_agent) {
+                    __map.serialize_entry("userAgent", self.user_agent)?;
                 }
                 __map.end()
             }
@@ -16093,6 +23037,43 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().linked_at
             }
+            /// Numeric Telegram user ID of the linked account, as a decimal string, as
+            /// SocialVerification.provider_user_id names it.
+            ///
+            /// Field 2: `telegram_user_id`
+            #[must_use]
+            pub fn telegram_user_id(&self) -> &'_ str {
+                self.0.reborrow().telegram_user_id
+            }
+            /// Telegram username of that account when it was linked, without "@";
+            /// empty when it had none. A Telegram username can change afterwards.
+            ///
+            /// Field 3: `telegram_username`
+            #[must_use]
+            pub fn telegram_username(&self) -> &'_ str {
+                self.0.reborrow().telegram_username
+            }
+            /// Name of that account as Telegram reported it when it was linked.
+            ///
+            /// Field 4: `telegram_display_name`
+            #[must_use]
+            pub fn telegram_display_name(&self) -> &'_ str {
+                self.0.reborrow().telegram_display_name
+            }
+            /// IP address of the signed-in session that confirmed the link.
+            ///
+            /// Field 5: `source_ip`
+            #[must_use]
+            pub fn source_ip(&self) -> &'_ str {
+                self.0.reborrow().source_ip
+            }
+            /// User agent of that session, when it sent one.
+            ///
+            /// Field 6: `user_agent`
+            #[must_use]
+            pub fn user_agent(&self) -> &'_ str {
+                self.0.reborrow().user_agent
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<TelegramLinkNoticeView<'static>>>
         for TelegramLinkNoticeOwnedView {
@@ -16174,6 +23155,32 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    Bot(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::BotNoticeView<'a>,
+                        >,
+                    ),
+                }
+            }
+            pub mod admin_key_action_notice {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Changes<'a> {
+                    ApiKeyChanges(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::auth::v1::__buffa::view::ActivityApiKeyDetailsView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    PolicyChanges(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::auth::v1::__buffa::view::ActivityPolicyDetailsView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
         }
@@ -16211,6 +23218,7 @@ pub mod __buffa {
                 AutoWithdraw(
                     ::buffa::alloc::boxed::Box<super::super::super::AutoWithdrawNotice>,
                 ),
+                Bot(::buffa::alloc::boxed::Box<super::super::super::BotNotice>),
             }
             impl ::buffa::Oneof for Detail {}
             impl From<super::super::super::PriceAlertNotice> for Detail {
@@ -16279,6 +23287,17 @@ pub mod __buffa {
                     Self::Some(Detail::from(v))
                 }
             }
+            impl From<super::super::super::BotNotice> for Detail {
+                fn from(v: super::super::super::BotNotice) -> Self {
+                    Self::Bot(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::BotNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::BotNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
             impl serde::Serialize for Detail {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -16305,6 +23324,84 @@ pub mod __buffa {
                         Self::AutoWithdraw(v) => {
                             map.serialize_entry("autoWithdraw", v)?;
                         }
+                        Self::Bot(v) => {
+                            map.serialize_entry("bot", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
+        pub mod admin_key_action_notice {
+            #[allow(unused_imports)]
+            use super::*;
+            /// What the change changed, as the account's activity shows it, with the
+            /// values before and after. IP allowlist entries are shown in full, up to
+            /// 64 added and 64 removed: ip_allowlist_added_not_shown and
+            /// ip_allowlist_removed_not_shown count the rest. Each text value is cut
+            /// as admin_key_label: icons and colors to 32 characters, descriptions to
+            /// 256, every other text to 64. The notification belongs to the main
+            /// account.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Changes {
+                ApiKeyChanges(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::auth::v1::ActivityApiKeyDetails,
+                    >,
+                ),
+                PolicyChanges(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::auth::v1::ActivityPolicyDetails,
+                    >,
+                ),
+            }
+            impl ::buffa::Oneof for Changes {}
+            impl From<super::super::super::super::super::auth::v1::ActivityApiKeyDetails>
+            for Changes {
+                fn from(
+                    v: super::super::super::super::super::auth::v1::ActivityApiKeyDetails,
+                ) -> Self {
+                    Self::ApiKeyChanges(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::super::super::auth::v1::ActivityApiKeyDetails>
+            for ::core::option::Option<Changes> {
+                fn from(
+                    v: super::super::super::super::super::auth::v1::ActivityApiKeyDetails,
+                ) -> Self {
+                    Self::Some(Changes::from(v))
+                }
+            }
+            impl From<super::super::super::super::super::auth::v1::ActivityPolicyDetails>
+            for Changes {
+                fn from(
+                    v: super::super::super::super::super::auth::v1::ActivityPolicyDetails,
+                ) -> Self {
+                    Self::PolicyChanges(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::super::super::auth::v1::ActivityPolicyDetails>
+            for ::core::option::Option<Changes> {
+                fn from(
+                    v: super::super::super::super::super::auth::v1::ActivityPolicyDetails,
+                ) -> Self {
+                    Self::Some(Changes::from(v))
+                }
+            }
+            impl serde::Serialize for Changes {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::ApiKeyChanges(v) => {
+                            map.serialize_entry("apiKeyChanges", v)?;
+                        }
+                        Self::PolicyChanges(v) => {
+                            map.serialize_entry("policyChanges", v)?;
+                        }
                     }
                     map.end()
                 }
@@ -16317,9 +23414,15 @@ pub mod __buffa {
         reg.register_json_any(super::__NOTIFICATION_JSON_ANY);
         reg.register_json_any(super::__PRICE_ALERT_NOTICE_JSON_ANY);
         reg.register_json_any(super::__NOTICE_FIELD_JSON_ANY);
+        reg.register_json_any(super::__ASSET_AMOUNT_JSON_ANY);
         reg.register_json_any(super::__TELEGRAM_APPROVAL_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__TELEGRAM_APPROVAL_OUTCOME_ITEM_JSON_ANY);
+        reg.register_json_any(super::__TELEGRAM_APPROVAL_OUTCOME_JSON_ANY);
         reg.register_json_any(super::__BROKER_ALLOWLIST_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__BROKER_ALLOWLIST_CHANGE_STATE_JSON_ANY);
         reg.register_json_any(super::__ADMIN_KEY_ACTION_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__BOT_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__BOT_NOTICE_REFUSALS_JSON_ANY);
         reg.register_json_any(super::__LIST_NOTIFICATIONS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_NOTIFICATIONS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_NOTIFICATION_REQUEST_JSON_ANY);
@@ -16354,17 +23457,41 @@ pub use self::__buffa::view::NoticeFieldView;
 #[doc(inline)]
 pub use self::__buffa::view::NoticeFieldOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::AssetAmountView;
+#[doc(inline)]
+pub use self::__buffa::view::AssetAmountOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::TelegramApprovalNoticeView;
 #[doc(inline)]
 pub use self::__buffa::view::TelegramApprovalNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::TelegramApprovalOutcomeItemView;
+#[doc(inline)]
+pub use self::__buffa::view::TelegramApprovalOutcomeItemOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::TelegramApprovalOutcomeView;
+#[doc(inline)]
+pub use self::__buffa::view::TelegramApprovalOutcomeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::BrokerAllowlistNoticeView;
 #[doc(inline)]
 pub use self::__buffa::view::BrokerAllowlistNoticeOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::BrokerAllowlistChangeStateView;
+#[doc(inline)]
+pub use self::__buffa::view::BrokerAllowlistChangeStateOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::AdminKeyActionNoticeView;
 #[doc(inline)]
 pub use self::__buffa::view::AdminKeyActionNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeRefusalsView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeRefusalsOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ListNotificationsRequestView;
 #[doc(inline)]
