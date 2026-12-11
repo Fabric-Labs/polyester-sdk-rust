@@ -145,14 +145,29 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
     );
     let mut new_id = replace_item("A");
     new_id.new_client_order_id = Some("a b".into());
-    // The Go SDK names this refusal's field, so it keeps its message.
+    // It names its field, under the item's index, so it keeps its message.
+    let got = replace(new_id).await;
+    let named = match &got {
+        Err(Error::Api {
+            code,
+            message,
+            violations,
+            answer: None,
+            ..
+        }) => {
+            code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID"
+                && message
+                    == "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -"
+                && violations
+                    .iter()
+                    .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+                    .eq([("items[1].new_client_order_id", "string.pattern")])
+        }
+        _ => false,
+    };
     check(
         "batch_replace new_client_order_id keeps its message",
-        mismatch(
-            replace(new_id).await,
-            Some("ERROR_CODE_INVALID_CLIENT_ORDER_ID"),
-            "new_client_order_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -",
-        ),
+        (!named).then(|| format!("got {got:?}")),
     );
 
     let sent = seen.lock().unwrap().clone();
