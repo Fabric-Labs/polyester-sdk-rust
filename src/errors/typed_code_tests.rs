@@ -686,6 +686,12 @@ fn aborted_typed_code_reads_as_the_contract_says() {
             true,
         ),
         (
+            "orders REQUEST_TIMESTAMP_AHEAD",
+            orders("ERROR_CODE_REQUEST_TIMESTAMP_AHEAD"),
+            false,
+            true,
+        ),
+        (
             "orders PAIR_BACKLOGGED",
             orders("ERROR_CODE_PAIR_BACKLOGGED"),
             false,

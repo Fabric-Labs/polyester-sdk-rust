@@ -266,7 +266,7 @@ pub struct CreateOcoParams {
     pub qty: Quantity,
     /// Stable identity for this logical OCO, unique per sub-account and pair
     /// among OCOs. Persist and reuse it on retries: while the OCO is active
-    /// and for 60 seconds after both legs ended, a create with the identical
+    /// and for 90 seconds after both legs ended, a create with the identical
     /// params and the same ID returns the same OCO, and different params with
     /// the same ID are refused with `CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID`.
     /// 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/` or `-`, the client
@@ -365,7 +365,7 @@ pub struct ListTriggersOpts {
     /// used. Use it to find the trigger of a create that failed with
     /// `ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN`. An ID is unique per
     /// sub-account, pair and trigger type only while its trigger is active
-    /// and for 60 seconds after it ends, so it can match several triggers:
+    /// and for 90 seconds after it ends, so it can match several triggers:
     /// add `symbol` and `trigger_type` to keep one ID's scope. An empty
     /// result does not prove a create in flight failed. It follows the
     /// create's rule, 1 to 36 bytes of UTF-8; another ID is refused with

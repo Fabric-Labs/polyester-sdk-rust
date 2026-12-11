@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 /// A refused batch replacement carries no order terms. When a
 /// [`crate::services::OrdersService::batch_replace`] item is
 /// admitted and then refused as it applies, the successor order it would
-/// have created never exists, but for 60 seconds from the batch's
+/// have created never exists, but for 90 seconds from the batch's
 /// acceptance `orders.get` of that successor's ID answers it: `status`
 /// `rejected` with the refusal in `reject_reason` (for example
 /// `modify_apply_expired`, an admitted item not applied within 2 seconds),
@@ -23,7 +23,7 @@ use rust_decimal::Decimal;
 /// `cum_qty`, `leaves_qty`, `inherited_cum_qty`, `display_qty` and
 /// `hidden_qty` are zero quantities that name no pair and carry no scale,
 /// `avg_price_e18` and `cum_notional` are `"0"` and `fee_total` is `None`.
-/// Take its terms from the batch you sent. After the 60 seconds it is not found. Open
+/// Take its terms from the batch you sent. After the 90 seconds it is not found. Open
 /// orders, order history and the order streams always carry the terms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Order {

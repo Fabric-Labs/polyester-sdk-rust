@@ -1516,11 +1516,12 @@ fn integrator_fee_refusals_are_named() {
         assert_eq!(reject.to_string(), name);
         assert!(!reject.outcome_unknown(), "{name}");
     }
-    assert_eq!(RejectCode::from_raw(330).to_string(), "UNKNOWN(330)");
+    assert_eq!(RejectCode::from_raw(332).to_string(), "UNKNOWN(332)");
 }
 
 /// Semantic version 3.3.0 names 329, a maximum price on a trailing stop
-/// that sells: a definite refusal, numbered as the orders error code.
+/// that sells: a definite refusal, numbered as the orders error code. Later
+/// versions keep it.
 #[test]
 fn trailing_limit_price_buy_only_is_named() {
     let reject = RejectCode::from_raw(329);
@@ -1533,7 +1534,22 @@ fn trailing_limit_price_buy_only_is_named() {
         crate::proto::orders::v1::ErrorCode::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY as i32,
         329
     );
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.3.0");
+}
+
+/// Semantic version 3.4.0 names 330, a command stamped too far ahead: it
+/// executed nothing and took its `seq`, a definite refusal numbered as the
+/// orders error code.
+#[test]
+fn request_timestamp_ahead_is_named() {
+    let reject = RejectCode::from_raw(330);
+    assert_eq!(reject, RejectCode::REQUEST_TIMESTAMP_AHEAD);
+    assert_eq!(reject.name().as_deref(), Some("REQUEST_TIMESTAMP_AHEAD"));
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        crate::proto::orders::v1::ErrorCode::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD as i32,
+        330
+    );
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.4.0");
 }
 
 /// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order

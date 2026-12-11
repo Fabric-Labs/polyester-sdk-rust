@@ -89,8 +89,8 @@ pub use environment::{
     environment_from_name,
 };
 pub use errors::{
-    AnswerMeta, CatalogLoadFailure, Error, Result, SubscriptionEndReason, TimestampWindow,
-    auth_codes, order_codes, problem_codes,
+    AnswerMeta, CatalogLoadFailure, DeadlineHorizon, Error, Result, SubscriptionEndReason,
+    TimestampWindow, auth_codes, order_codes, problem_codes,
 };
 /// The `k256` crate this SDK links, for the secp256k1 keys its API takes
 /// (`chain::sign_safe_user_operation` takes a `k256::ecdsa::SigningKey`).
