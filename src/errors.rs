@@ -730,11 +730,14 @@ pub mod alert_codes {
     /// The market's price could not be read; nothing changed. Retryable.
     pub const PRICE_UNAVAILABLE: &str = "PRICE_UNAVAILABLE";
     /// "A required service is temporarily unavailable; retry the same
-    /// request." The service can answer it after its write committed, so it
-    /// is an [`super::Error::Server`] with this code under every status, its
-    /// own `unavailable` (HTTP 503) included: the outcome of a create, update
-    /// or cancel is unknown ([`super::Error::mutation_outcome_unknown`]) and
-    /// it is not retryable. Send it again only with the same idempotency key
+    /// request." The service can answer it after its write committed, so
+    /// under every status, its own `unavailable` (HTTP 503) included, the
+    /// outcome of a create, update or cancel is unknown
+    /// ([`super::Error::mutation_outcome_unknown`]) and it is not retryable.
+    /// It is an [`super::Error::Server`] with this code, except at HTTP 504,
+    /// where it is an [`super::Error::GatewayTimeout`] (an
+    /// [`super::Error::Transport`] when the 504 carries a ConnectRPC
+    /// `deadline_exceeded`). Send it again only with the same idempotency key
     /// (cancel is idempotent), or read the alerts back.
     pub const SERVICE_UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
     /// `expected_revision` is stale: read the alert again.
@@ -1283,10 +1286,12 @@ const ALERTS_PACKAGE: &str = "alerts.v1";
 /// Generic codes that a service can answer after it already sent a write
 /// on, each with the proto package of the service's `ErrorDetail` (the
 /// triggers service answers with the orders codes). The contract gives them
-/// no outcome of their own, so they are an [`Error::Server`] under every
-/// status, read before anything else the answer carries: the outcome of a
-/// mutation is unknown ([`Error::mutation_outcome_unknown`]) and it is not
-/// retryable ([`Error::is_retryable`]). Send the write again only with the
+/// no outcome of their own, so under every status, read before anything else
+/// the answer carries, the outcome of a mutation is unknown
+/// ([`Error::mutation_outcome_unknown`]) and it is not retryable
+/// ([`Error::is_retryable`]). Each is an [`Error::Server`], except at HTTP
+/// 504, where it is an [`Error::GatewayTimeout`] (an [`Error::Transport`]
+/// when the 504 carries a ConnectRPC `deadline_exceeded`). Send the write again only with the
 /// same request or idempotency key, or read it back. A read wrote nothing and
 /// may be sent again; the SDK's trigger reads retry these codes. The same
 /// name from any other service reads as that service's code.
