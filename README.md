@@ -963,9 +963,12 @@ mistakes, and a maximum below the activation price, which the account's
 trading engine refuses, after every mistake of the order. A modify or batch
 replace sends the maximum as given: it does not carry the order's side, so
 the server applies the side rule and answers its code
-(`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` or
-`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT`) with no violation. A batch create
-item's is sent as given, and the API answers it on the item. A maximum of 0 reads as none: a batch create item's is refused before
+(`ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY` / `sell_unset` or
+`ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT` / `buy_required`) with the violation
+`new_attached_risk.trailing_stop.limit_price_ticks` on a modify and
+`items[i].new_attached_risk.trailing_stop.limit_price_ticks` on a batch
+replace item. A batch create item's is sent as given, and the API answers it
+on the item. A maximum of 0 reads as none: a batch create item's is refused before
 sending on a selling parent and sent as none on a buying one.
 
 The other attached-leg values the SDK refuses before sending carry the code
