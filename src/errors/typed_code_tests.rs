@@ -223,7 +223,6 @@ fn typed_unavailable_codes_are_definite_and_retryable() {
             "ERROR_CODE_UPSTREAM_ERROR",
             ledger("ERROR_CODE_UPSTREAM_ERROR"),
         ),
-        ("SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
         ("PRICE_UNAVAILABLE", alerts("PRICE_UNAVAILABLE")),
     ]);
     for (code, detail) in cases {
@@ -495,23 +494,27 @@ fn internal_error_is_unknown_under_every_status() {
     assert!(!err.mutation_outcome_unknown(), "{err:?}");
 }
 
-/// The alert service's `SERVICE_UNAVAILABLE` is definite and retryable when
-/// answered as `unavailable`, its own status, and keeps its unknown outcome
-/// under any other status. It stays an `Error::Api` either way.
+/// The alert service can answer `SERVICE_UNAVAILABLE` after its write
+/// committed, so it leaves a mutation's outcome unknown under every status,
+/// its own `unavailable` included, and is not retryable. `PRICE_UNAVAILABLE`
+/// is decided before any write: a refusal to retry.
 #[test]
-fn alerts_service_unavailable_is_definite_only_as_unavailable() {
-    let err = map(ErrorCode::Unavailable, alerts("SERVICE_UNAVAILABLE"));
-    assert!(matches!(err, Error::Api { .. }), "{err:?}");
+fn alerts_service_unavailable_is_unknown_under_every_status() {
+    for status in [
+        ErrorCode::Unavailable,
+        ErrorCode::Internal,
+        ErrorCode::FailedPrecondition,
+    ] {
+        let err = map(status, alerts("SERVICE_UNAVAILABLE"));
+        assert!(matches!(err, Error::Server { .. }), "{status:?}: {err:?}");
+        assert!(err.mutation_outcome_unknown(), "{status:?}: {err:?}");
+        assert!(!err.is_retryable(), "{status:?}: {err:?}");
+    }
+    let err = map(ErrorCode::Unavailable, alerts("PRICE_UNAVAILABLE"));
     assert!(
         !err.mutation_outcome_unknown() && err.is_retryable(),
         "{err:?}"
     );
-    for status in [ErrorCode::Internal, ErrorCode::FailedPrecondition] {
-        let err = map(status, alerts("SERVICE_UNAVAILABLE"));
-        assert!(matches!(err, Error::Api { .. }), "{status:?}: {err:?}");
-        assert!(err.mutation_outcome_unknown(), "{status:?}: {err:?}");
-        assert!(!err.is_retryable(), "{status:?}: {err:?}");
-    }
 }
 
 /// The generic codes are an unknown outcome before any other reading: a

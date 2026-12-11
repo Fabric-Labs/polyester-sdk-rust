@@ -1750,10 +1750,11 @@ was already used for this request; nothing was applied now): tell a retry
 from a fresh change by `outcome`, never by `revision`. `list` pages newest
 first, up to 200 per page; `all` streams every page. Refusals keep their
 contract codes (`polyester::errors::alert_codes`): `PRICE_UNAVAILABLE` from
-its ConnectRPC detail changed nothing and is retryable. `SERVICE_UNAVAILABLE` answered with HTTP 503 (its
-own status) changed nothing and is retryable; with any other status it leaves
-a create, update or cancel outcome unknown, so send it again with the same
-idempotency key (`cancel` is idempotent) or read the alerts back.
+its ConnectRPC detail changed nothing and is retryable. `SERVICE_UNAVAILABLE`
+can come after the write committed, so under every status, HTTP 503 included,
+it leaves a create, update or cancel outcome unknown and is not retryable
+(`Error::Server`): send it again with the same idempotency key (`cancel` is
+idempotent) or read the alerts back.
 
 `AlertChannel::Telegram` needs a Telegram account linked to the account and
 an environment that offers Telegram alerts. Otherwise a `create`, or an
@@ -2765,7 +2766,7 @@ says to retry the code. An answer is read in one order, and the first step that 
    under every status, not retryable: orders and triggers `ERROR_CODE_UNAVAILABLE` and
    `ERROR_CODE_UPSTREAM_ERROR`, `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw,
    internal transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw, internal transfers, swap,
-   the AI assistant and strategies (each an `Error::Server`). No backoff hint, field violation,
+   the AI assistant, strategies and price alerts (each an `Error::Server`). No backoff hint, field violation,
    other detail or status (a REST 401, 403 or 501 included) changes that. Send a write again only
    with the same request or idempotency key, or read it back. A read wrote nothing and may be sent
    again; trigger reads retry them.
@@ -2791,8 +2792,7 @@ says to retry the code. An answer is read in one order, and the first step that 
    retryable `Error::AdmissionUnavailable`: for example `ERROR_CODE_PAIR_BACKLOGGED`, the QuickSwap
    broker codes, withdraw and internal transfer `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE` and
    `ERROR_CODE_CAPITAL_VIEW_UNAVAILABLE`, withdraw `ERROR_CODE_CHAIN_METADATA_UNAVAILABLE` and ledger
-   `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. The alert service's `SERVICE_UNAVAILABLE` answered
-   with HTTP 503 is retryable too. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
+   `ERROR_CODE_WALLET_RESOLUTION_UNAVAILABLE`. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
    answered `unavailable` or 503 proves nothing.
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
    the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,

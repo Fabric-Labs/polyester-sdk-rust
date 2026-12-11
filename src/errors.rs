@@ -730,12 +730,12 @@ pub mod alert_codes {
     /// The market's price could not be read; nothing changed. Retryable.
     pub const PRICE_UNAVAILABLE: &str = "PRICE_UNAVAILABLE";
     /// "A required service is temporarily unavailable; retry the same
-    /// request." Answered with HTTP 503 (ConnectRPC `unavailable`), its own
-    /// status, nothing changed and it is retryable. Answered as `aborted`
-    /// (HTTP 409) it is a definite refusal. Answered with any other status,
-    /// the outcome of a create, update or cancel is unknown
-    /// ([`super::Error::mutation_outcome_unknown`]): send it again with the
-    /// same idempotency key (cancel is idempotent), or read the alerts back.
+    /// request." The service can answer it after its write committed, so it
+    /// is an [`super::Error::Server`] with this code under every status, its
+    /// own `unavailable` (HTTP 503) included: the outcome of a create, update
+    /// or cancel is unknown ([`super::Error::mutation_outcome_unknown`]) and
+    /// it is not retryable. Send it again only with the same idempotency key
+    /// (cancel is idempotent), or read the alerts back.
     pub const SERVICE_UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
     /// `expected_revision` is stale: read the alert again.
     pub const REVISION_CONFLICT: &str = "REVISION_CONFLICT";
@@ -1290,7 +1290,7 @@ const ALERTS_PACKAGE: &str = "alerts.v1";
 /// same request or idempotency key, or read it back. A read wrote nothing and
 /// may be sent again; the SDK's trigger reads retry these codes. The same
 /// name from any other service reads as that service's code.
-const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
+const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
     (ORDERS_PACKAGE, "UNAVAILABLE"),
     (ORDERS_PACKAGE, "UPSTREAM_ERROR"),
     (ORDERS_PACKAGE, "INTERNAL_ERROR"),
@@ -1302,6 +1302,7 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 11] = [
     ("swap.v1", "SERVICE_UNAVAILABLE"),
     ("ai.v1", "SERVICE_UNAVAILABLE"),
     ("strategies.v1", "SERVICE_UNAVAILABLE"),
+    (ALERTS_PACKAGE, "SERVICE_UNAVAILABLE"),
 ];
 
 /// The names of the codes whose own contract status is `unavailable` (HTTP
@@ -2041,8 +2042,7 @@ impl Error {
     ///   withdraw, internal transfer, ledger or alerts call
     ///   ([`Error::AdmissionUnavailable`]), such as
     ///   `ERROR_CODE_PAIR_BACKLOGGED` or `ERROR_CODE_ACCOUNT_SHARD_UNAVAILABLE`,
-    ///   and the alert service's `SERVICE_UNAVAILABLE` answered with HTTP
-    ///   503, and the price band read's `PRICE_BAND_STALE` and
+    ///   and the price band read's `PRICE_BAND_STALE` and
     ///   `PRICE_BAND_UNKNOWN` (HTTP 503 only); not
     ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included) and timestamp skew;
@@ -2087,12 +2087,6 @@ impl Error {
                     || (code == alert_codes::PRICE_UNAVAILABLE
                         && self.service_is(ALERTS_PACKAGE)
                         && self.http_problem().is_none())
-                    // "A required service is temporarily unavailable; retry
-                    // the same request.", answered as unavailable (HTTP 503),
-                    // its own status.
-                    || (code == alert_codes::SERVICE_UNAVAILABLE
-                        && self.service_is(ALERTS_PACKAGE)
-                        && self.answered_unavailable())
                     // "Please try again later." Nothing was paid.
                     || (code == claim_codes::CLAIM_TEMPORARILY_UNAVAILABLE
                         && self.service_is(CLAIMS_PACKAGE))
@@ -2131,7 +2125,8 @@ impl Error {
     /// `ERROR_CODE_UNAVAILABLE` and `ERROR_CODE_UPSTREAM_ERROR`,
     /// `ERROR_CODE_INTERNAL_ERROR` from orders, triggers, withdraw, internal
     /// transfers and claims, and `SERVICE_UNAVAILABLE` from withdraw,
-    /// internal transfers, swap, the AI assistant and strategies. These are
+    /// internal transfers, swap, the AI assistant, strategies and price
+    /// alerts. These are
     /// read before anything else the answer carries, so no backoff hint,
     /// field violation, other detail or status changes them. None of these
     /// is retryable. On a read they mean nothing was written, and the read
@@ -2156,14 +2151,7 @@ impl Error {
             | Self::Server { .. }
             | Self::GatewayTimeout { .. }
             | Self::RouteNotFound { .. } => true,
-            Self::Api { code, .. } => {
-                is_outcome_unknown_code(code)
-                    // The alert service failing, under any status but its
-                    // own unavailable one, proves no refusal.
-                    || (code == alert_codes::SERVICE_UNAVAILABLE
-                        && self.service_is(ALERTS_PACKAGE)
-                        && !self.answered_unavailable())
-            }
+            Self::Api { code, .. } => is_outcome_unknown_code(code),
             Self::JsonRpc { method, code, .. } => !is_jsonrpc_refusal_code(method, *code),
             #[cfg(feature = "tradews")]
             Self::TradeSession(trade) => trade.mutation_outcome_unknown(),
@@ -2582,10 +2570,6 @@ impl Error {
 
     /// Whether the answer behind this error was HTTP 503, the status of
     /// ConnectRPC `unavailable`.
-    fn answered_unavailable(&self) -> bool {
-        self.answer().is_some_and(|answer| answer.status == 503)
-    }
-
     fn api_metadata(&self, key: &str) -> Option<&str> {
         match self {
             Self::Api { metadata, .. } => metadata
@@ -4140,8 +4124,9 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                     answer: None,
                 };
             }
-            // Its own service named, so its PRICE_UNAVAILABLE and
-            // SERVICE_UNAVAILABLE keep the alert service's meaning.
+            // Its own service named, so its PRICE_UNAVAILABLE keeps the
+            // alert service's meaning. Its SERVICE_UNAVAILABLE, a generic
+            // code, is read before.
             return Error::Api {
                 message: fallback_message.clone(),
                 code,
