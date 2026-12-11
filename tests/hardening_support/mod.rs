@@ -150,7 +150,18 @@ pub struct MockHttpServer {
     base_url: String,
     pub requests: Arc<AtomicUsize>,
     pub in_flight: Arc<AtomicUsize>,
-    _join: tokio::task::JoinHandle<()>,
+    accept: tokio::task::JoinHandle<()>,
+}
+
+// Dropping a JoinHandle detaches its task: without this, every mock a test
+// spawned kept its listening socket open until the test's runtime ended, and
+// a test that spawns a mock per case held hundreds of descriptors at once.
+// Several such tests in parallel passed a 1024 open-file limit, an accept
+// failed, and the mocks spawned after it refused every connection.
+impl Drop for MockHttpServer {
+    fn drop(&mut self) {
+        self.accept.abort();
+    }
 }
 
 impl MockHttpServer {
@@ -385,7 +396,7 @@ impl MockHttpServer {
             base_url: format!("http://{addr}"),
             requests,
             in_flight,
-            _join: join,
+            accept: join,
         }
     }
 
