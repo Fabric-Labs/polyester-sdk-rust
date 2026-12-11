@@ -7,9 +7,19 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "analytics")]
+#[cfg_attr(docsrs, doc(cfg(feature = "analytics")))]
 pub mod analytics;
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 pub mod deposit;
+#[cfg(feature = "guard")]
+#[cfg_attr(docsrs, doc(cfg(feature = "guard")))]
 pub mod guard;
+#[cfg(feature = "lifecycle")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
 pub mod lifecycle;
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub mod withdraw;
 pub mod zipper;

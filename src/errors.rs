@@ -8,29 +8,38 @@ use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use crate::models::{OrderFieldViolation, RateLimitDetail};
+#[cfg(feature = "ai")]
 use crate::proto::ai::v1::{ErrorCode as AiErrorCode, ErrorDetail as AiErrorDetail};
+#[cfg(feature = "alerts")]
 use crate::proto::alerts::v1::{ErrorCode as AlertErrorCode, ErrorDetail as AlertErrorDetail};
 use crate::proto::auth::v1::{AuthErrorCode, AuthErrorDetail, ProfileErrorDetail};
+#[cfg(feature = "withdraw")]
 use crate::proto::chain::withdraw::v1::{
     ErrorCode as WithdrawErrorCode, ErrorDetail as WithdrawErrorDetail,
 };
+#[cfg(feature = "claims")]
 use crate::proto::claims::v1::{ErrorCode as ClaimErrorCode, ErrorDetail as ClaimErrorDetail};
 use crate::proto::ledger::read::v1::{
     ErrorCode as LedgerErrorCode, ErrorDetail as LedgerErrorDetail,
 };
+#[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::{
     ErrorCode as MarketOverviewErrorCode, ErrorDetail as MarketOverviewErrorDetail,
 };
+#[cfg(feature = "notifications")]
 use crate::proto::notifications::v1::{
     ErrorCode as NotificationErrorCode, ErrorDetail as NotificationErrorDetail,
 };
 use crate::proto::orders::v1::{ErrorCode as OrderErrorCode, ErrorDetail as OrderErrorDetail};
 use crate::proto::polyester::api::v1::{RequestErrorCode, RequestErrorDetail};
 use crate::proto::polyester::ratelimit::v1::RateLimitDetail as ProtoRateLimitDetail;
+#[cfg(feature = "strategies")]
 use crate::proto::strategies::v1::{
     ErrorCode as StrategiesErrorCode, ErrorDetail as StrategiesErrorDetail,
 };
+#[cfg(feature = "swap")]
 use crate::proto::swap::v1::{ErrorCode as SwapErrorCode, ErrorDetail as SwapErrorDetail};
+#[cfg(feature = "transfers")]
 use crate::proto::transfer::v1::{
     ErrorCode as TransferErrorCode, ErrorDetail as TransferErrorDetail,
 };
@@ -482,11 +491,13 @@ pub enum Error {
         /// token or subscription answer. See [`Error::answer`].
         answer: Option<Box<AnswerMeta>>,
     },
+    #[cfg(feature = "marketdata")]
     /// The binary market-data stream refused a message: one of another
     /// schema, one whose layout or values break the protocol, or a depth
     /// update its book could not apply.
     #[error(transparent)]
     MarketStream(crate::marketstream::StreamError),
+    #[cfg(feature = "tradews")]
     /// The trading WebSocket refused a command, lost its answer, refused to
     /// send it, or refused the connection. An unknown outcome
     /// ([`crate::tradews::TradeError::OutcomeUnknown`], or a refusal whose code
@@ -1098,6 +1109,7 @@ fn ledger_detail_metadata(detail: &LedgerErrorDetail) -> Vec<(String, String)> {
         .collect()
 }
 
+#[cfg(feature = "withdraw")]
 /// The optional fields of a `chain.withdraw.v1.ErrorDetail`, as
 /// [`Error::Api`] metadata.
 fn withdraw_detail_metadata(detail: &WithdrawErrorDetail) -> Vec<(String, String)> {
@@ -1427,15 +1439,24 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
     }
     match package {
         ORDERS_PACKAGE => named::<OrderErrorCode>(code),
+        #[cfg(feature = "withdraw")]
         WITHDRAW_PACKAGE => named::<WithdrawErrorCode>(code),
+        #[cfg(feature = "transfers")]
         TRANSFER_PACKAGE => named::<TransferErrorCode>(code),
         LEDGER_PACKAGE => named::<LedgerErrorCode>(code),
+        #[cfg(feature = "claims")]
         CLAIMS_PACKAGE => named::<ClaimErrorCode>(code),
+        #[cfg(feature = "alerts")]
         ALERTS_PACKAGE => named::<AlertErrorCode>(code),
+        #[cfg(feature = "ai")]
         "ai.v1" => named::<AiErrorCode>(code),
+        #[cfg(feature = "swap")]
         "swap.v1" => named::<SwapErrorCode>(code),
+        #[cfg(feature = "strategies")]
         "strategies.v1" => named::<StrategiesErrorCode>(code),
+        #[cfg(feature = "notifications")]
         "notifications.v1" => named::<NotificationErrorCode>(code),
+        #[cfg(feature = "marketoverview")]
         "marketoverview.v1" => named::<MarketOverviewErrorCode>(code),
         "marketdata.v1" => MARKETDATA_REST_UNAVAILABLE
             .contains(&code)
@@ -1535,22 +1556,10 @@ fn is_placeholder_detail(detail: &ErrorDetail) -> bool {
                 .as_option()
                 .is_none_or(|rate_limit| rate_limit.encode_to_bytes().is_empty());
     }
-    if let Some(withdraw) = decode_withdraw_error_detail(detail) {
-        return withdraw.code.to_i32() == 0;
-    }
     if let Some(ledger) = decode_ledger_error_detail(detail) {
         return ledger.code.to_i32() == 0;
     }
-    if let Some(transfer) = decode_transfer_error_detail(detail) {
-        return transfer.code.to_i32() == 0;
-    }
-    if let Some(alert) = decode_alert_error_detail(detail) {
-        return alert.code.to_i32() == 0;
-    }
-    if let Some(claim) = decode_claim_error_detail(detail) {
-        return claim.code.to_i32() == 0;
-    }
-    if let Some(service) = decode_service_code(detail) {
+    if let Some(service) = gated_detail_code(detail).or_else(|| decode_service_code(detail)) {
         return service.number == 0;
     }
     false
@@ -1569,29 +1578,14 @@ fn future_code_label(detail: &ErrorDetail) -> Option<String> {
         auth.code.as_known().is_none().then(|| auth.code.to_i32())
     } else if let Some(order) = decode_order_error_detail(detail) {
         order.code.as_known().is_none().then(|| order.code.to_i32())
-    } else if let Some(withdraw) = decode_withdraw_error_detail(detail) {
-        withdraw
-            .code
-            .as_known()
-            .is_none()
-            .then(|| withdraw.code.to_i32())
     } else if let Some(ledger) = decode_ledger_error_detail(detail) {
         ledger
             .code
             .as_known()
             .is_none()
             .then(|| ledger.code.to_i32())
-    } else if let Some(transfer) = decode_transfer_error_detail(detail) {
-        transfer
-            .code
-            .as_known()
-            .is_none()
-            .then(|| transfer.code.to_i32())
-    } else if let Some(alert) = decode_alert_error_detail(detail) {
-        alert.code.as_known().is_none().then(|| alert.code.to_i32())
-    } else if let Some(claim) = decode_claim_error_detail(detail) {
-        claim.code.as_known().is_none().then(|| claim.code.to_i32())
-    } else if let Some(service) = decode_service_code(detail) {
+    } else if let Some(service) = gated_detail_code(detail).or_else(|| decode_service_code(detail))
+    {
         service.name.is_none().then_some(service.number)
     } else {
         None
@@ -1613,11 +1607,8 @@ pub(crate) fn carries_contract_code(detail: &ErrorDetail) -> bool {
     let decodes = decode_auth_error_detail(detail).is_some()
         || decode_rate_limit_detail(detail).is_some()
         || decode_order_error_detail(detail).is_some()
-        || decode_withdraw_error_detail(detail).is_some()
         || decode_ledger_error_detail(detail).is_some()
-        || decode_transfer_error_detail(detail).is_some()
-        || decode_alert_error_detail(detail).is_some()
-        || decode_claim_error_detail(detail).is_some()
+        || gated_detail_code(detail).is_some()
         || decode_service_code(detail).is_some();
     decodes && !is_placeholder_detail(detail) && !has_future_code(detail)
 }
@@ -1658,8 +1649,7 @@ pub(crate) fn is_recognised_rest_code(code: &str) -> bool {
     let auth = format!("AUTH_{code}");
     [code, prefixed.as_str()].iter().any(|name| {
         OrderErrorCode::from_proto_name(name).is_some()
-            || WithdrawErrorCode::from_proto_name(name).is_some()
-            || TransferErrorCode::from_proto_name(name).is_some()
+            || gated_code_named(name)
             || LedgerErrorCode::from_proto_name(name).is_some()
     }) || [code, auth.as_str()]
         .iter()
@@ -1924,7 +1914,9 @@ impl Error {
             },
             // Template IDs, pair IDs and protocol positions only: nothing to
             // redact.
+            #[cfg(feature = "marketdata")]
             Self::MarketStream(err) => Self::MarketStream(err),
+            #[cfg(feature = "tradews")]
             Self::TradeSession(err) => Self::TradeSession(err.redacted()),
             Self::QueueOverflow { message, cause } => Self::QueueOverflow {
                 message: text(message),
@@ -2072,6 +2064,7 @@ impl Error {
             return false;
         }
         match self {
+            #[cfg(feature = "tradews")]
             Self::TradeSession(trade) => trade.is_retryable(),
             Self::RateLimit { .. }
             | Self::AdmissionUnavailable { .. }
@@ -2172,6 +2165,7 @@ impl Error {
                         && !self.answered_unavailable())
             }
             Self::JsonRpc { method, code, .. } => !is_jsonrpc_refusal_code(method, *code),
+            #[cfg(feature = "tradews")]
             Self::TradeSession(trade) => trade.mutation_outcome_unknown(),
             _ => false,
         }
@@ -2206,6 +2200,7 @@ impl Error {
             Self::QueueOverflow {
                 cause: Some(cause), ..
             } => cause.answer(),
+            #[cfg(feature = "tradews")]
             Self::TradeSession(crate::tradews::TradeError::Upgrade { answer, .. }) => {
                 answer.as_deref()
             }
@@ -2228,9 +2223,11 @@ impl Error {
                 retry_after: Some(seconds),
                 ..
             } => Some(*seconds),
+            #[cfg(feature = "tradews")]
             Self::TradeSession(crate::tradews::TradeError::Upgrade { answer, .. }) => {
                 answer.as_deref().and_then(|answer| answer.retry_after)
             }
+            #[cfg(feature = "tradews")]
             Self::TradeSession(trade) => trade.retry_after().map(|d| d.as_secs_f64()),
             Self::QueueOverflow {
                 cause: Some(cause), ..
@@ -2471,6 +2468,7 @@ impl Error {
     pub fn is_request_deadline_exceeded(&self) -> bool {
         match self {
             Self::Api { code, .. } => code == order_codes::REQUEST_DEADLINE_EXCEEDED,
+            #[cfg(feature = "tradews")]
             Self::TradeSession(crate::tradews::TradeError::Rejected(reject)) => {
                 reject.code == crate::tradews::RejectCode::REQUEST_DEADLINE_EXCEEDED
             }
@@ -2485,6 +2483,7 @@ impl Error {
     pub fn is_request_timestamp_ahead(&self) -> bool {
         match self {
             Self::Api { code, .. } => code == order_codes::REQUEST_TIMESTAMP_AHEAD,
+            #[cfg(feature = "tradews")]
             Self::TradeSession(crate::tradews::TradeError::Rejected(reject)) => {
                 reject.code == crate::tradews::RejectCode::REQUEST_TIMESTAMP_AHEAD
             }
@@ -2804,6 +2803,7 @@ fn decode_order_error_detail(detail: &ErrorDetail) -> Option<OrderErrorDetail> {
     OrderErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+#[cfg(feature = "withdraw")]
 fn decode_withdraw_error_detail(detail: &ErrorDetail) -> Option<WithdrawErrorDetail> {
     if !detail.type_url.ends_with("chain.withdraw.v1.ErrorDetail") {
         return None;
@@ -2811,6 +2811,7 @@ fn decode_withdraw_error_detail(detail: &ErrorDetail) -> Option<WithdrawErrorDet
     WithdrawErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+#[cfg(feature = "alerts")]
 fn decode_alert_error_detail(detail: &ErrorDetail) -> Option<AlertErrorDetail> {
     if !detail.type_url.ends_with("alerts.v1.ErrorDetail") {
         return None;
@@ -2818,6 +2819,7 @@ fn decode_alert_error_detail(detail: &ErrorDetail) -> Option<AlertErrorDetail> {
     AlertErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+#[cfg(feature = "claims")]
 /// A daily reward refusal (`claims.v1.ErrorDetail`), keeping its code:
 /// a rate limit is [`Error::RateLimit`], a payout delay and an unknown payout
 /// result (naming the claim, [`Error::claim_id`]) an [`Error::Api`], any
@@ -2922,11 +2924,18 @@ fn problem_claim_id_metadata(err: &ConnectError) -> Vec<(String, String)> {
 /// Whether `detail` is a typed `claims.v1.ErrorDetail` naming
 /// `ERROR_CODE_CLAIM_OUTCOME_UNKNOWN`.
 pub(crate) fn is_claim_outcome_unknown(detail: &ErrorDetail) -> bool {
-    decode_claim_error_detail(detail).is_some_and(|claim| {
+    #[cfg(feature = "claims")]
+    return decode_claim_error_detail(detail).is_some_and(|claim| {
         claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
-    })
+    });
+    #[cfg(not(feature = "claims"))]
+    {
+        let _ = detail;
+        false
+    }
 }
 
+#[cfg(feature = "claims")]
 fn decode_claim_error_detail(detail: &ErrorDetail) -> Option<ClaimErrorDetail> {
     if !detail.type_url.ends_with("claims.v1.ErrorDetail") {
         return None;
@@ -2965,49 +2974,107 @@ fn decode_service_code(detail: &ErrorDetail) -> Option<ServiceCode> {
             number: code.to_i32(),
         })
     }
-    read(detail, "ai.v1", "ai.v1.ErrorDetail", |d: &AiErrorDetail| {
+    // A service's detail is read only when its feature compiles the service.
+    #[cfg(feature = "ai")]
+    if let Some(code) = read(detail, "ai.v1", "ai.v1.ErrorDetail", |d: &AiErrorDetail| {
         &d.code
-    })
-    .or_else(|| {
-        read(
-            detail,
-            "strategies.v1",
-            "strategies.v1.ErrorDetail",
-            |d: &StrategiesErrorDetail| &d.code,
-        )
-    })
-    .or_else(|| {
-        read(
-            detail,
-            "swap.v1",
-            "swap.v1.ErrorDetail",
-            |d: &SwapErrorDetail| &d.code,
-        )
-    })
-    .or_else(|| {
-        read(
-            detail,
-            "notifications.v1",
-            "notifications.v1.ErrorDetail",
-            |d: &NotificationErrorDetail| &d.code,
-        )
-    })
-    .or_else(|| {
-        read(
-            detail,
-            "marketoverview.v1",
-            "marketoverview.v1.ErrorDetail",
-            |d: &MarketOverviewErrorDetail| &d.code,
-        )
-    })
-    .or_else(|| {
-        read(
-            detail,
-            "auth.v1",
-            "auth.v1.ProfileErrorDetail",
-            |d: &ProfileErrorDetail| &d.code,
-        )
-    })
+    }) {
+        return Some(code);
+    }
+    #[cfg(feature = "strategies")]
+    if let Some(code) = read(
+        detail,
+        "strategies.v1",
+        "strategies.v1.ErrorDetail",
+        |d: &StrategiesErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    #[cfg(feature = "swap")]
+    if let Some(code) = read(
+        detail,
+        "swap.v1",
+        "swap.v1.ErrorDetail",
+        |d: &SwapErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    #[cfg(feature = "notifications")]
+    if let Some(code) = read(
+        detail,
+        "notifications.v1",
+        "notifications.v1.ErrorDetail",
+        |d: &NotificationErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    #[cfg(feature = "marketoverview")]
+    if let Some(code) = read(
+        detail,
+        "marketoverview.v1",
+        "marketoverview.v1.ErrorDetail",
+        |d: &MarketOverviewErrorDetail| &d.code,
+    ) {
+        return Some(code);
+    }
+    read(
+        detail,
+        "auth.v1",
+        "auth.v1.ProfileErrorDetail",
+        |d: &ProfileErrorDetail| &d.code,
+    )
+}
+
+/// The code of a withdraw, internal transfer, price alert or daily reward
+/// detail, in [`ServiceCode`]'s shape, when its service's feature compiles
+/// the service; `None` for any other detail.
+fn gated_detail_code(detail: &ErrorDetail) -> Option<ServiceCode> {
+    #[cfg(any(
+        feature = "withdraw",
+        feature = "transfers",
+        feature = "alerts",
+        feature = "claims"
+    ))]
+    fn code<T: Enumeration>(package: &'static str, code: &buffa::EnumValue<T>) -> ServiceCode {
+        ServiceCode {
+            package,
+            name: code.as_known().map(|known| known.proto_name()),
+            number: code.to_i32(),
+        }
+    }
+    #[cfg(feature = "withdraw")]
+    if let Some(d) = decode_withdraw_error_detail(detail) {
+        return Some(code(WITHDRAW_PACKAGE, &d.code));
+    }
+    #[cfg(feature = "transfers")]
+    if let Some(d) = decode_transfer_error_detail(detail) {
+        return Some(code(TRANSFER_PACKAGE, &d.code));
+    }
+    #[cfg(feature = "alerts")]
+    if let Some(d) = decode_alert_error_detail(detail) {
+        return Some(code(ALERTS_PACKAGE, &d.code));
+    }
+    #[cfg(feature = "claims")]
+    if let Some(d) = decode_claim_error_detail(detail) {
+        return Some(code(CLAIMS_PACKAGE, &d.code));
+    }
+    let _ = detail;
+    None
+}
+
+/// Whether the withdraw or internal transfer service, when its feature
+/// compiles it, names the code `name`.
+fn gated_code_named(name: &str) -> bool {
+    #[cfg(feature = "withdraw")]
+    if WithdrawErrorCode::from_proto_name(name).is_some() {
+        return true;
+    }
+    #[cfg(feature = "transfers")]
+    if TransferErrorCode::from_proto_name(name).is_some() {
+        return true;
+    }
+    let _ = name;
+    false
 }
 
 /// The HTTP answer behind `err`: its real status, as the transport recorded
@@ -3066,19 +3133,17 @@ pub(crate) fn typed_detail_code(detail: &ErrorDetail) -> Option<String> {
             decode_order_error_detail(detail)
                 .and_then(|d| (d.code.to_i32() != 0).then(|| order_error_code(d.code)))
         })
-        .or_else(|| decode_transfer_error_detail(detail).and_then(|d| label(&d.code)))
-        .or_else(|| decode_withdraw_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_ledger_error_detail(detail).and_then(|d| label(&d.code)))
-        .or_else(|| decode_alert_error_detail(detail).and_then(|d| label(&d.code)))
-        .or_else(|| decode_claim_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| decode_request_error_detail(detail).and_then(|d| label(&d.code)))
         .or_else(|| {
-            decode_service_code(detail)
+            gated_detail_code(detail)
+                .or_else(|| decode_service_code(detail))
                 .filter(|service| service.number != 0)
                 .map(|service| known_or_unknown_code(service.name, service.number))
         })
 }
 
+#[cfg(feature = "transfers")]
 fn decode_transfer_error_detail(detail: &ErrorDetail) -> Option<TransferErrorDetail> {
     if !detail.type_url.ends_with("transfer.v1.ErrorDetail") {
         return None;
@@ -3185,10 +3250,7 @@ fn error_code_from_name(code: &str) -> String {
     if AuthErrorCode::from_proto_name(&format!("AUTH_{code}")).is_some() {
         return code.to_owned();
     }
-    if WithdrawErrorCode::from_proto_name(&prefixed).is_some()
-        || TransferErrorCode::from_proto_name(&prefixed).is_some()
-        || LedgerErrorCode::from_proto_name(&prefixed).is_some()
-    {
+    if gated_code_named(&prefixed) || LedgerErrorCode::from_proto_name(&prefixed).is_some() {
         prefixed
     } else {
         code.to_owned()
@@ -3586,11 +3648,8 @@ fn is_coded_service_detail(detail: &ErrorDetail) -> bool {
     let code = decode_auth_error_detail(detail)
         .map(|d| d.code.to_i32())
         .or_else(|| decode_order_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| decode_withdraw_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| decode_transfer_error_detail(detail).map(|d| d.code.to_i32()))
         .or_else(|| decode_ledger_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| decode_claim_error_detail(detail).map(|d| d.code.to_i32()))
-        .or_else(|| decode_alert_error_detail(detail).map(|d| d.code.to_i32()))
+        .or_else(|| gated_detail_code(detail).map(|service| service.number))
         .or_else(|| decode_service_code(detail).map(|service| service.number));
     code.is_some_and(|code| code != 0)
 }
@@ -3710,6 +3769,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             answer: None,
         };
     }
+    #[cfg(feature = "claims")]
     if let Some(claim) = err.details.iter().find_map(|detail| {
         decode_claim_error_detail(detail).filter(|claim| {
             claim.code.as_known() == Some(ClaimErrorCode::ERROR_CODE_CLAIM_OUTCOME_UNKNOWN)
@@ -4028,6 +4088,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 answer: None,
             };
         }
+        #[cfg(feature = "withdraw")]
         if let Some(withdraw_detail) = decode_withdraw_error_detail(detail) {
             let code = known_or_unknown_code(
                 withdraw_detail.code.as_known().map(|c| c.proto_name()),
@@ -4062,6 +4123,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 answer: None,
             };
         }
+        #[cfg(feature = "alerts")]
         if let Some(alert_detail) = decode_alert_error_detail(detail) {
             let code = known_or_unknown_code(
                 alert_detail.code.as_known().map(|c| c.proto_name()),
@@ -4089,6 +4151,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             }
             .with_service(ALERTS_SERVICE.to_owned());
         }
+        #[cfg(feature = "claims")]
         if let Some(claim_detail) = decode_claim_error_detail(detail) {
             // "Retry the request." stands as the claims service's own
             // ERROR_CODE_CONFLICT only as the contract answers it, `aborted`.
@@ -4136,6 +4199,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 answer: None,
             };
         }
+        #[cfg(feature = "transfers")]
         if let Some(transfer_detail) = decode_transfer_error_detail(detail) {
             let code = known_or_unknown_code(
                 transfer_detail.code.as_known().map(|c| c.proto_name()),

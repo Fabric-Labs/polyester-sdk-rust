@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 pub mod v1;

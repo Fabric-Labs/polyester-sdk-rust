@@ -792,9 +792,11 @@ impl TriggersService {
     /// A trigger create. The server checks its shape, then its schema, then
     /// authorizes the sub-account, then makes its handler's checks: a
     /// sub-account of 0 is held after the schema's mistakes and before the
-    /// handler's, and before the pair lookup.
+    /// handler's, and before the pair lookup. Among the schema's mistakes, one
+    /// with a precise code answers before one coded
+    /// `ERROR_CODE_VALIDATION_ERROR` ([`HeldRule::precise_first`]).
     fn encode_create_params(&self, params: &CreateTriggerParams) -> Result<CreateTriggerRequest> {
-        let mut held = HeldRule::default();
+        let mut held = HeldRule::precise_first();
         let req = self.check_create_params(params, &mut held);
         held.settle(req)
     }
@@ -1542,9 +1544,10 @@ impl TriggersService {
     }
 
     /// An OCO create. A sub-account of 0 is held after the schema's mistakes
-    /// and before the handler's, and before the pair lookup.
+    /// and before the handler's, and before the pair lookup; a schema mistake
+    /// with a precise code before one coded `ERROR_CODE_VALIDATION_ERROR`.
     fn encode_create_oco_params(&self, params: &CreateOcoParams) -> Result<CreateOcoRequest> {
-        let mut held = HeldRule::default();
+        let mut held = HeldRule::precise_first();
         let req = self.check_create_oco_params(params, &mut held);
         held.settle(req)
     }
@@ -1724,7 +1727,7 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
         request_id: Option<String>,
     ) -> Result<BatchCancelTriggersRequest> {
-        let mut held = HeldRule::default();
+        let mut held = HeldRule::precise_first();
         let req = self.check_batch_cancel(trigger_ids, subaccount_id, request_id, &mut held);
         held.settle(req)
     }
@@ -1794,7 +1797,7 @@ impl TriggersService {
         ) {
             (_, Ok(id)) => id,
             (SubAccountScope::Id(0), Err(Error::Validation(message))) => {
-                held.hold((3, 0, 0), field_refusal(codes::INVALID_ARGUMENT, message));
+                hold_handler(held, field_refusal(codes::INVALID_ARGUMENT, message));
                 None
             }
             (_, Err(err)) => return Err(err),
@@ -1862,10 +1865,12 @@ impl TriggersService {
     }
 
     /// A trigger modify, refused for its first mistake in the server's order:
-    /// request validation's fields, then the sub-account, then the handler's
-    /// checks (the pair lookup, a patch with nothing to change).
+    /// request validation's fields, a precise code before
+    /// `ERROR_CODE_VALIDATION_ERROR` ([`HeldRule::precise_first`]), then the
+    /// sub-account, then the handler's checks (the pair lookup, a patch with
+    /// nothing to change).
     fn encode_modify_params(&self, params: &ModifyTriggerParams) -> Result<ModifyTriggerRequest> {
-        let mut held = HeldRule::default();
+        let mut held = HeldRule::precise_first();
         let req = self.check_modify_params(params, &mut held);
         held.settle(req)
     }

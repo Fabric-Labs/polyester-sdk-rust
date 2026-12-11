@@ -25,17 +25,65 @@ name = "polyester"
 path = "src/lib.rs"
 
 [features]
+# Every service, as before features existed. Turn the default off and pick
+# the services you call to compile less (README, "Cargo features"): the
+# client, its transport, errors, catalogs and market stream, auth, orders and
+# ledger types and market data types are always compiled.
+default = ["full"]
+full = [
+  "ai", "alerts", "analytics", "changelog", "checkpoints", "claims", "deposit",
+  "fees", "guard", "integrators", "ledger-reads", "lending", "lifecycle",
+  "marketdata", "marketoverview", "notifications", "orderbook", "orders-write",
+  "pnl", "privatews", "quickswap", "rewards", "strategies", "swap", "tradews",
+  "transfers", "triggers", "vip", "withdraw", "zipper",
+]
+# One feature per service: its generated types, its Connect client when the
+# crate has one (quickswap has none), and the SDK's wrapper for it. A feature
+# turns on those whose types it uses.
+ai = ["alerts", "deposit", "triggers"]
+alerts = []
+analytics = []
+changelog = []
+checkpoints = []
+claims = []
+deposit = []
+fees = []
+guard = []
+integrators = []
+ledger-reads = []
+lending = []
+lifecycle = []
+marketdata = []
+marketoverview = ["marketdata"]
+notifications = ["alerts", "strategies", "quickswap"]
+orderbook = []
+orders-write = []
+pnl = []
+privatews = ["orders-write", "swap"]
+quickswap = ["withdraw", "swap"]
+rewards = []
+strategies = []
+swap = []
+tradews = ["marketdata", "triggers"]
+transfers = []
+triggers = ["orders-write"]
+vip = []
+withdraw = ["swap"]
+zipper = []
 # For the SDK's own tests only, not a supported API: lets a test time read
 # retries by their backoff waits alone (`polyester::test_util`). Off by default.
 test-util = []
 
+# The tests that call services need every service feature, the default.
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"
+required-features = ["full"]
 
 [[test]]
 name = "hardening"
 path = "tests/hardening.rs"
+required-features = ["full"]
 
 [[test]]
 name = "a7_strict_live"
@@ -44,6 +92,20 @@ path = "tests/a7_strict_live.rs"
 [[test]]
 name = "price_fixtures"
 path = "tests/price_fixtures.rs"
+required-features = ["full"]
+
+[[example]]
+name = "changelog"
+required-features = ["changelog"]
+
+[[example]]
+name = "live_smoke_qa"
+required-features = ["full"]
+
+[[test]]
+name = "server_unsubscribe"
+path = "tests/server_unsubscribe.rs"
+required-features = ["full"]
 
 [dependencies]
 buffa = { version = "0.8.1", features = ["json"] }

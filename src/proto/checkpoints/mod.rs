@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "checkpoints")]
+#[cfg_attr(docsrs, doc(cfg(feature = "checkpoints")))]
 pub mod v1;

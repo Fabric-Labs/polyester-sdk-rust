@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "alerts")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alerts")))]
 pub mod v1;

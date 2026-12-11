@@ -2256,6 +2256,29 @@ async fn late_joiner_schedule(seed: u64) {
             "{kinds:?}; expected the new snapshot last ({detail})"
         );
     }
+
+    // The joiner is told of a stale view the resume carried, whenever it
+    // joined, and of its clearing: at a Ready no Unavailable preceded, or at
+    // an Available. A snapshot clears nothing.
+    let reports: Vec<&OrdersStale> = events
+        .iter()
+        .filter_map(|event| match event {
+            PrivateOrdersEvent::Stale(report) => Some(report),
+            _ => None,
+        })
+        .collect();
+    let view_behind = OrdersStale {
+        stale: true,
+        reason: "view_behind".into(),
+        order_ids: Vec::new(),
+    };
+    let current = OrdersStale::default();
+    let want: Vec<&OrdersStale> = match (stale, after) {
+        (false, _) => Vec::new(),
+        (true, "ready" | "available") => vec![&view_behind, &current],
+        (true, _) => vec![&view_behind],
+    };
+    assert_eq!(reports, want, "{kinds:?} ({detail})");
 }
 
 /// With the catalogs loaded, the stream's orders and fills carry the pair's

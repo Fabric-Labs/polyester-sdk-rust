@@ -173,8 +173,9 @@ crates.io: https://crates.io/crates/polyester-sdk
 polyester-sdk = "0.33.0"
 ```
 
-Realtime (Centrifugo) and on-chain Funding helpers are always included. The crate has no
-Cargo features.
+Realtime (Centrifugo) and on-chain Funding helpers are always included. Every
+service is on by default; see [Cargo features](#cargo-features) to compile
+only the ones you call.
 
 To pin a git tag instead of crates.io:
 
@@ -193,6 +194,58 @@ cargo test --lib
 
 Pin the Connect runtime: this crate depends on `connectrpc` / `buffa` **0.8.x**.
 Review upstream notes before upgrading.
+
+### Cargo features
+
+The default, `full`, compiles every service. Most of the build's time and
+memory goes into the generated code of services an application may never
+call, so set `default-features = false` and pick what you use:
+
+```toml
+[dependencies]
+polyester-sdk = { version = "0.33.0", default-features = false, features = ["marketdata", "orderbook", "triggers"] }
+```
+
+Always compiled, whatever the features: `Client` and `Config`, the transport,
+`errors::Error`, the catalogs, realtime subscriptions, `types`, and the
+authentication, sub-account, API key, policy, address book, social
+verification, rate limit and server time services, with the generated
+`auth`, `orders`, `ledger`, `marketdata`, `chain.zipper`, `ratelimit`, `system`
+and shared `polyester` types they read.
+
+Each feature compiles one service: its generated types and, where the crate
+has them, its Connect client, the SDK's wrapper for it and the `Client` field
+that holds it. A feature turns on the ones whose types it uses.
+
+| Feature | Compiles | Turns on |
+| --- | --- | --- |
+| `orders-write` | `client.orders` and `client.trades` (create, modify, cancel, batch, read orders and fills) | |
+| `triggers` | `client.triggers`, triggers and OCOs | `orders-write` |
+| `tradews` | `polyester::tradews`, the trading WebSocket session | `marketdata`, `triggers` |
+| `privatews` | `client.orders.subscribe`, the private order stream | `orders-write`, `swap` |
+| `marketdata` | `client.market_data`, `client.heatmap` and `polyester::marketstream` | |
+| `orderbook` | `client.orderbook` | |
+| `marketoverview` | `client.market_overview` | `marketdata` |
+| `ledger-reads` | `client.balances`, `client.transfers` (ledger) and `client.statements` | |
+| `transfers` | `client.internal_transfers` and `client.dust` | |
+| `deposit` | `client.deposit` | |
+| `withdraw` | `client.withdraw` and the trading-withdraw helpers | `swap` |
+| `zipper` | `client.zipper` | |
+| `lifecycle` | `client.lifecycle` | |
+| `analytics` | `client.chain_analytics` | |
+| `guard` | `client.guard_signer` | |
+| `pnl` | `client.pnl` | |
+| `alerts` | `client.alerts` | |
+| `claims` | `client.daily_claims` | |
+| `vip` | `client.vip` | |
+| `fees` | `client.fees` | |
+| `changelog` | `client.changelog` | |
+| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap` |
+| `quickswap` | the generated message types only (`polyester::proto::swap::quickswap::v1`), which notifications carry, with no Connect client and no SDK wrapper | `withdraw`, `swap` |
+| `full` (default) | every feature above | |
+
+`Error` reads a service's error details only when its feature compiles the
+service. The tests and the `live_smoke_qa` example need the default features.
 
 ### TLS certificates
 
@@ -2939,8 +2992,14 @@ ID, then its items. A sub-account of 0 answers after a mistake of the
 schema and before one only the handler refuses, such as a market the
 catalog does not list; on a create it answers first, and on a cancel-all
 after the markets are resolved. A trigger create checks its shape first: a
-TWAP's duration and slice interval, and a POV's fee asset and STP mode. A
-mistake that cannot be put on the wire, such as a label
+TWAP's duration and slice interval, and a POV's fee asset and STP mode. The
+Triggers API codes a request validation refusal with its first violation that
+has a precise code, and `ERROR_CODE_VALIDATION_ERROR` only when none has one,
+so on a trigger create, OCO create, modify or batch cancel a later field's
+precise code answers before an earlier field's `ERROR_CODE_VALIDATION_ERROR`:
+a modify whose `trigger_id` decodes to 0 and whose `trigger_price` is 0
+answers `ERROR_CODE_TRIGGER_PRICE_INVALID`. A mistake that cannot be put on
+the wire, such as a label
 or an ID that does not decode, keeps its own code and ranks where its field
 does. A trigger's or an OCO's STP mode label and a stop's, take-profit's,
 trailing stop's or OCO leg's trigger price source label, which the schema
@@ -3835,8 +3894,9 @@ as 0, their null.
 A process that runs many trading sessions or market-data streams, such as one
 trading session per sub-account, can share one `ReconnectLimiter` among them.
 Each session reconnects on its own with jittered backoff and waits at least the
-`Retry-After` of a refused upgrade, up to a day. When many sessions drop together, the jitter
-spreads their reconnects out but does not bound them. A shared limiter does: at
+`Retry-After` of a refused upgrade, up to a day. When many sessions drop
+together, the jitter spreads their reconnects out but does not bound them. A
+shared limiter does: at
 most `max_concurrent_upgrades` upgrades of the sessions that share it are in
 flight at once, and the rest wait their turn.
 
@@ -3844,8 +3904,8 @@ flight at once, and the rest wait their turn.
   `Retry-After` wait have run out, and gives it back as soon as the upgrade
   ends: accepted, refused or timed out. It holds no slot while it waits to
   reconnect or while it is connected.
-- **`Retry-After` is never shortened, up to a day.** The wait for a slot comes after the
-  session's own wait and adds to it. `Event::Disconnected`'s `delay` is the
+- **`Retry-After` is waited in full, up to a day.** The wait for a slot comes
+  after the session's own wait and adds to it. `Event::Disconnected`'s `delay` is the
   session's own wait, without the time spent waiting for a slot.
 - **Fair.** Sessions waiting for a slot get one first in, first out, so none
   starves.
@@ -4010,11 +4070,11 @@ when it cannot resume. The backoff is jittered, 0.5 s doubling to 10 s. A server
 at capacity gets longer: an upgrade, connect token or subscribe token refused
 with `Retry-After` (HTTP 503 at capacity, delta-seconds or an HTTP-date) waits
 that delay when it is longer than the backoff, up to a day, and a connection
-closed with 1013 (Try
-Again Later) waits at least 1 s. If the server does not confirm a subscribe within 30 s, a
-new subscription ends with `Error::RealtimeSetupTimeout`; a confirmed one reports it
-as `Error(error)` and subscribes again with backoff. Several `orders.subscribe` calls for one account share
-one server subscription.
+closed with 1013 (Try Again Later) waits at least 1 s. If the server does not
+confirm a subscribe within 30 s, a new subscription ends with
+`Error::RealtimeSetupTimeout`; a confirmed one reports it as `Error(error)` and
+subscribes again with backoff. Several `orders.subscribe` calls for one account
+share one server subscription.
 
 The reconnect pacing outlives the subscriptions: after every consumer has left,
 the next `orders.subscribe` still waits out the rest of the delay before it

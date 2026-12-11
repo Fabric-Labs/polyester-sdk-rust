@@ -37,12 +37,40 @@ pub(crate) fn is_coded_refusal(err: &Error) -> bool {
     matches!(err, Error::Api { answer: None, .. })
 }
 
+/// Whether `err` is a refusal with no precise code, which request validation
+/// answers only when no violation with a precise code comes with it.
+fn is_generic(err: &Error) -> bool {
+    matches!(err, Error::Api { code, answer: None, .. } if code == "ERROR_CODE_VALIDATION_ERROR")
+}
+
 /// The mistake of a request that the server names first, held while the
 /// other checks run.
 #[derive(Debug, Default)]
-pub(crate) struct HeldRule(Option<(Stage, Rank, Error)>);
+pub(crate) struct HeldRule {
+    held: Option<(Stage, Rank, Error)>,
+    precise_first: bool,
+}
 
 impl HeldRule {
+    /// A [`HeldRule`] for a request whose schema refusal the server codes
+    /// with its first violation that has a precise code: the Orders API's
+    /// request validation, which answers `ERROR_CODE_VALIDATION_ERROR` only
+    /// when none of its violations has one. Among the schema's mistakes, one
+    /// with a precise code answers before every one coded
+    /// `ERROR_CODE_VALIDATION_ERROR`; each kind in the schema's order.
+    pub(crate) fn precise_first() -> Self {
+        Self {
+            held: None,
+            precise_first: true,
+        }
+    }
+
+    /// Where `err`, held at `rank` of `stage`, falls in the server's order.
+    fn order(&self, stage: Stage, rank: Rank, err: &Error) -> (Stage, bool, Rank) {
+        let generic = self.precise_first && stage == Stage::Schema && is_generic(err);
+        (stage, generic, rank)
+    }
+
     /// Hold `err`, a mistake of the request's schema, at `rank`, unless a
     /// mistake the server names earlier is held.
     pub(crate) fn hold(&mut self, rank: Rank, err: Error) {
@@ -52,12 +80,14 @@ impl HeldRule {
     /// Hold `err` at `rank` of `stage`, unless a mistake the server names
     /// earlier is held.
     pub(crate) fn hold_in(&mut self, stage: Stage, rank: Rank, err: Error) {
-        if self
-            .0
+        let earlier = self
+            .held
             .as_ref()
-            .is_none_or(|(held_stage, held, _)| (stage, rank) < (*held_stage, *held))
-        {
-            self.0 = Some((stage, rank, err));
+            .is_none_or(|(held_stage, held, held_err)| {
+                self.order(stage, rank, &err) < self.order(*held_stage, *held, held_err)
+            });
+        if earlier {
+            self.held = Some((stage, rank, err));
         }
     }
 
@@ -108,12 +138,12 @@ impl HeldRule {
     /// Whether a mistake is held: the request is refused whatever else is
     /// checked.
     pub(crate) fn is_holding(&self) -> bool {
-        self.0.is_some()
+        self.held.is_some()
     }
 
     /// The held mistake, its stage and its rank, if any.
     pub(crate) fn into_inner(self) -> Option<(Stage, Rank, Error)> {
-        self.0
+        self.held
     }
 
     /// The refusal of a request whose pair lookup failed with `err`: the
@@ -126,12 +156,12 @@ impl HeldRule {
 
     /// The held mistake's stage, if any.
     pub(crate) fn stage(&self) -> Option<Stage> {
-        self.0.as_ref().map(|(stage, _, _)| *stage)
+        self.held.as_ref().map(|(stage, _, _)| *stage)
     }
 
     /// Take the held mistake's refusal, leaving nothing held.
     pub(crate) fn take_refusal(&mut self) -> Option<Error> {
-        self.0.take().map(|(_, _, held)| held)
+        self.held.take().map(|(_, _, held)| held)
     }
 
     /// The outcome of a request checked with `self` holding its mistakes. A
@@ -140,7 +170,7 @@ impl HeldRule {
     /// own, answers before a held sub-account; any other held mistake
     /// answers before it.
     pub(crate) fn settle<T>(self, result: Result<T>) -> Result<T> {
-        match (result, self.0) {
+        match (result, self.held) {
             (Err(err), _) if is_coded_refusal(&err) => Err(err),
             (Err(err), Some((Stage::Account, _, _))) => Err(err),
             (_, Some((_, _, held))) => Err(held),
@@ -196,6 +226,30 @@ mod tests {
     }
 
     #[test]
+    fn a_precise_code_answers_before_the_schemas_generic_rules() {
+        let mut held = HeldRule::precise_first();
+        held.hold((0, 0, 0), rule("generic"));
+        held.hold((0, 0, 5), coded("ERROR_CODE_BAD_PRICE"));
+        held.hold((0, 0, 9), coded("ERROR_CODE_BAD_QTY"));
+        assert!(matches!(
+            std::mem::take(&mut held).settle(Ok(())),
+            Err(Error::Api { code, .. }) if code == "ERROR_CODE_BAD_PRICE"
+        ));
+        // Of the generic rules alone, the first; after the schema, the
+        // stages' order.
+        let mut held = HeldRule::precise_first();
+        held.hold((0, 0, 3), rule("later"));
+        held.hold((0, 0, 1), rule("first"));
+        held.hold_in(Stage::Handler, (0, 0, 0), coded("ERROR_CODE_BAD_PRICE"));
+        assert_eq!(path(&held.settle(Ok(())).unwrap_err()), "first");
+        // Without it, the first in the schema's order, whatever its code.
+        let mut held = HeldRule::default();
+        held.hold((0, 0, 0), rule("generic"));
+        held.hold((0, 0, 5), coded("ERROR_CODE_BAD_PRICE"));
+        assert_eq!(path(&held.settle(Ok(())).unwrap_err()), "generic");
+    }
+
+    #[test]
     fn the_sub_account_answers_after_the_schema_and_before_the_handler() {
         let mut held = HeldRule::default();
         held.hold_in(
@@ -205,13 +259,13 @@ mod tests {
         );
         held.hold_account(Error::validation("subaccount"));
         assert!(matches!(
-            HeldRule(held.0.take()).settle(Ok(())),
+            std::mem::take(&mut held).settle(Ok(())),
             Err(Error::Validation(message)) if message == "subaccount"
         ));
         held.hold_account(Error::validation("subaccount"));
         held.hold((9, 9, 9), rule("schema"));
         assert_eq!(
-            path(&HeldRule(held.0.take()).settle(Ok(())).unwrap_err()),
+            path(&std::mem::take(&mut held).settle(Ok(())).unwrap_err()),
             "schema"
         );
         // A pair lookup's failure answers after anything held, and alone.
@@ -227,7 +281,7 @@ mod tests {
         // The SDK's own uncoded refusal answers before the sub-account.
         held.hold_account(Error::validation("subaccount"));
         assert!(matches!(
-            HeldRule(held.0.take()).settle::<()>(Err(Error::validation("sdk"))),
+            std::mem::take(&mut held).settle::<()>(Err(Error::validation("sdk"))),
             Err(Error::Validation(message)) if message == "sdk"
         ));
     }

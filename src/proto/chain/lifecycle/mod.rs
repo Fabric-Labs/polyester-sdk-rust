@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "lifecycle")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
 pub mod v1;

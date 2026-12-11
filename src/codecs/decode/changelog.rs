@@ -1,8 +1,12 @@
 //! Decode changelog.v1 responses into public SDK models.
 
+#[cfg(feature = "changelog")]
 use crate::codecs::decode::common::require_id;
+#[cfg(feature = "changelog")]
 use crate::codecs::scalars::format_id;
+#[cfg(feature = "changelog")]
 use crate::errors::{Error, Result};
+#[cfg(feature = "changelog")]
 use crate::models::{
     ChangelogChange, ChangelogChangeEntry, ChangelogChangeException, ChangelogChangesPage,
     ChangelogDeploymentGroup, ChangelogDeploymentGroupAttention, ChangelogDeploymentGroupHighlight,
@@ -10,14 +14,17 @@ use crate::models::{
     ChangelogEnvironmentStatus, ChangelogPost, ChangelogPostArtwork, ChangelogPostSummary,
     ChangelogPostsPage, ChangelogSection,
 };
+#[cfg(feature = "changelog")]
 use crate::proto::changelog::v1::{
     Change, ChangeEntry, ChangeException, DeploymentGroupPost, DeploymentGroupSummary,
     EnvironmentStatus, GetDeploymentGroupResponse, GetPostResponse, ListChangesResponse,
     ListDeploymentGroupsResponse, ListPostsResponse, PostArtwork, PostSummary, Section,
 };
 use buffa::Enumeration;
+#[cfg(feature = "changelog")]
 use buffa_types::google::protobuf::Timestamp;
 
+#[cfg(feature = "changelog")]
 fn clone_timestamp(ts: Option<&Timestamp>) -> Option<Timestamp> {
     ts.map(|t| Timestamp {
         seconds: t.seconds,
@@ -36,6 +43,7 @@ pub fn changelog_enum_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> Stri
     }
 }
 
+#[cfg(feature = "changelog")]
 fn change_from_proto(msg: &Change) -> ChangelogChange {
     ChangelogChange {
         id: format_id(msg.id),
@@ -55,12 +63,14 @@ fn change_from_proto(msg: &Change) -> ChangelogChange {
     }
 }
 
+#[cfg(feature = "changelog")]
 /// A read change, refused with `Error::ResponseContract` without its ID.
 fn required_change(operation: &str, msg: &Change) -> Result<ChangelogChange> {
     require_id(operation, "change.id", msg.id)?;
     Ok(change_from_proto(msg))
 }
 
+#[cfg(feature = "changelog")]
 fn change_exception_from_proto(msg: &ChangeException) -> ChangelogChangeException {
     ChangelogChangeException {
         environment: changelog_enum_label(&msg.environment),
@@ -69,6 +79,7 @@ fn change_exception_from_proto(msg: &ChangeException) -> ChangelogChangeExceptio
     }
 }
 
+#[cfg(feature = "changelog")]
 fn environment_status_from_proto(msg: &EnvironmentStatus) -> ChangelogEnvironmentStatus {
     ChangelogEnvironmentStatus {
         environment: changelog_enum_label(&msg.environment),
@@ -76,6 +87,7 @@ fn environment_status_from_proto(msg: &EnvironmentStatus) -> ChangelogEnvironmen
     }
 }
 
+#[cfg(feature = "changelog")]
 fn section_from_proto(msg: &Section) -> Result<ChangelogSection> {
     Ok(ChangelogSection {
         heading: msg.heading.clone(),
@@ -89,6 +101,7 @@ fn section_from_proto(msg: &Section) -> Result<ChangelogSection> {
     })
 }
 
+#[cfg(feature = "changelog")]
 fn post_summary_from_proto(msg: &PostSummary) -> ChangelogPostSummary {
     ChangelogPostSummary {
         slug: msg.slug.clone(),
@@ -115,6 +128,7 @@ fn post_summary_from_proto(msg: &PostSummary) -> ChangelogPostSummary {
     }
 }
 
+#[cfg(feature = "changelog")]
 fn post_artwork_from_proto(msg: &PostArtwork) -> ChangelogPostArtwork {
     ChangelogPostArtwork {
         preset_id: msg.preset_id.clone(),
@@ -125,6 +139,7 @@ fn post_artwork_from_proto(msg: &PostArtwork) -> ChangelogPostArtwork {
     }
 }
 
+#[cfg(feature = "changelog")]
 fn change_entry_from_proto(msg: &ChangeEntry) -> Result<ChangelogChangeEntry> {
     Ok(ChangelogChangeEntry {
         change: required_change(
@@ -139,6 +154,8 @@ fn change_entry_from_proto(msg: &ChangeEntry) -> Result<ChangelogChangeEntry> {
     })
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub fn changelog_posts_page_from_proto(msg: &ListPostsResponse) -> ChangelogPostsPage {
     ChangelogPostsPage {
         posts: msg.posts.iter().map(post_summary_from_proto).collect(),
@@ -146,6 +163,8 @@ pub fn changelog_posts_page_from_proto(msg: &ListPostsResponse) -> ChangelogPost
     }
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 /// Decode `GetPostResponse`; a response without a post or its summary is a
 /// contract violation.
 pub fn changelog_post_from_proto(msg: &GetPostResponse) -> Result<ChangelogPost> {
@@ -167,6 +186,8 @@ pub fn changelog_post_from_proto(msg: &GetPostResponse) -> Result<ChangelogPost>
     })
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub fn changelog_changes_page_from_proto(
     msg: &ListChangesResponse,
 ) -> Result<ChangelogChangesPage> {
@@ -180,6 +201,7 @@ pub fn changelog_changes_page_from_proto(
     })
 }
 
+#[cfg(feature = "changelog")]
 fn deployment_group_post_from_proto(msg: &DeploymentGroupPost) -> ChangelogDeploymentGroupPost {
     ChangelogDeploymentGroupPost {
         slug: msg.slug.clone(),
@@ -191,6 +213,7 @@ fn deployment_group_post_from_proto(msg: &DeploymentGroupPost) -> ChangelogDeplo
     }
 }
 
+#[cfg(feature = "changelog")]
 fn deployment_group_summary_from_proto(
     msg: &DeploymentGroupSummary,
 ) -> ChangelogDeploymentGroupSummary {
@@ -210,6 +233,8 @@ fn deployment_group_summary_from_proto(
     }
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub fn changelog_deployment_groups_page_from_proto(
     msg: &ListDeploymentGroupsResponse,
 ) -> ChangelogDeploymentGroupsPage {
@@ -223,6 +248,8 @@ pub fn changelog_deployment_groups_page_from_proto(
     }
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 /// Decode `GetDeploymentGroupResponse`; a response without a group, or a
 /// group without its summary, is a contract violation.
 pub fn changelog_deployment_group_from_proto(

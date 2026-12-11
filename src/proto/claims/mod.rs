@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "claims")]
+#[cfg_attr(docsrs, doc(cfg(feature = "claims")))]
 pub mod v1;

@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "lending")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lending")))]
 pub mod v1;

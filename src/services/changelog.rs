@@ -3,20 +3,26 @@
 //! No credentials are needed: every call works on a client without an API
 //! key. The API host decides which environment's changelog is returned.
 
+#[cfg(feature = "changelog")]
 use super::limits::{CHANGELOG_CHANGES_LIMIT_MAX, CHANGELOG_PAGE_LIMIT_MAX, check_limit};
+#[cfg(feature = "changelog")]
 use super::{ServiceContext, unary};
+#[cfg(feature = "changelog")]
 use crate::codecs::decode::{
     changelog_changes_page_from_proto, changelog_deployment_group_from_proto,
     changelog_deployment_groups_page_from_proto, changelog_post_from_proto,
     changelog_posts_page_from_proto,
 };
+#[cfg(feature = "changelog")]
 use crate::connect::changelog::v1::ChangelogServiceClient;
 use crate::errors::{Error, Result};
+#[cfg(feature = "changelog")]
 use crate::models::{
     CHANGELOG_CATEGORY_BREAKING_CHANGE, ChangelogChangeEntry, ChangelogChangesPage,
     ChangelogDeploymentGroup, ChangelogDeploymentGroupSummary, ChangelogDeploymentGroupsPage,
     ChangelogPost, ChangelogPostSummary, ChangelogPostsPage,
 };
+#[cfg(feature = "changelog")]
 use crate::proto::changelog::v1::{
     Audience, ChangeCategory, GetDeploymentGroupRequest, GetPostRequest, ListChangesRequest,
     ListDeploymentGroupsRequest, ListPostsRequest, SortDirection, Surface,
@@ -29,10 +35,13 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "changelog")]
 /// Page size of the `*_since` helpers: the server maximum, so a long history
 /// costs as few rate-limited requests as possible.
 const SINCE_PAGE_SIZE: u32 = 500;
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 /// Options for [`ChangelogService::list_posts`] and [`ChangelogService::posts`].
 #[derive(Debug, Clone, Default)]
 pub struct ListChangelogPostsOptions {
@@ -42,6 +51,8 @@ pub struct ListChangelogPostsOptions {
     pub page_token: Option<String>,
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 /// Options for [`ChangelogService::list_deployment_groups`] and
 /// [`ChangelogService::deployment_groups`].
 #[derive(Debug, Clone, Default)]
@@ -53,6 +64,8 @@ pub struct ListChangelogDeploymentGroupsOptions {
     pub page_token: Option<String>,
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 /// Filters for [`ChangelogService::list_changes`] and
 /// [`ChangelogService::changes`]. Values within one filter combine with OR;
 /// different filters combine with AND. Empty filters send nothing.
@@ -85,11 +98,14 @@ pub struct ListChangelogChangesOptions {
     pub page_token: Option<String>,
 }
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 #[derive(Clone)]
 pub struct ChangelogService {
     ctx: ServiceContext,
 }
 
+#[cfg(feature = "changelog")]
 impl ChangelogService {
     pub fn new(ctx: ServiceContext) -> Self {
         Self { ctx }
@@ -324,6 +340,7 @@ impl ChangelogService {
     }
 }
 
+#[cfg(feature = "changelog")]
 /// Collect one walk, keeping one entry per change `id`: a repeat replaces the
 /// earlier entry in place, so the latest revision's wording wins.
 async fn collect_changes(
@@ -384,9 +401,11 @@ where
     .try_flatten()
 }
 
+#[cfg(feature = "changelog")]
 /// Most `surfaces` a `list_changes` filter takes, one per surface.
 const MAX_SURFACE_FILTERS: usize = 12;
 
+#[cfg(feature = "changelog")]
 fn list_changes_request(opts: ListChangelogChangesOptions) -> Result<ListChangesRequest> {
     if opts.surfaces.len() > MAX_SURFACE_FILTERS {
         return Err(Error::validation(format!(
@@ -411,6 +430,7 @@ fn list_changes_request(opts: ListChangelogChangesOptions) -> Result<ListChanges
     })
 }
 
+#[cfg(feature = "changelog")]
 /// Map lowercase labels (`breaking_change`, `api`, ...) to known enum values.
 /// The unspecified value and unknown labels are rejected.
 fn labels_to_enums<T: Enumeration>(
@@ -440,6 +460,7 @@ pub(crate) fn filter_labels_to_enums<T: Enumeration>(
         .collect()
 }
 
+#[cfg(feature = "changelog")]
 fn sort_direction(sort: Option<&str>) -> Result<SortDirection> {
     match sort.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         // Only an omitted sort leaves the order to the server: "" is refused.

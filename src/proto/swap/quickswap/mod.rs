@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "quickswap")]
+#[cfg_attr(docsrs, doc(cfg(feature = "quickswap")))]
 pub mod v1;

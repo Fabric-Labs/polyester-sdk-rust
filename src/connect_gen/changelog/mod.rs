@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub mod v1;

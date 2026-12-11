@@ -22,12 +22,65 @@ def parse_pkg(filename: str) -> list[str]:
     return filename[:-3].split(".")
 
 
+# The Cargo feature that compiles each generated package. A package not
+# listed is part of the always-on core: the client, its transport, errors,
+# catalogs and market stream read it.
+PACKAGE_FEATURES = {
+    "ai.v1": "ai",
+    "alerts.v1": "alerts",
+    "chain.analytics.v1": "analytics",
+    "chain.deposit.v1": "deposit",
+    "chain.guard.v1": "guard",
+    "chain.lifecycle.v1": "lifecycle",
+    "chain.withdraw.v1": "withdraw",
+    "changelog.v1": "changelog",
+    "checkpoints.v1": "checkpoints",
+    "claims.v1": "claims",
+    "fees.v1": "fees",
+    "integrators.v1": "integrators",
+    "lending.v1": "lending",
+    "marketoverview.v1": "marketoverview",
+    "notifications.v1": "notifications",
+    "orderbook.v1": "orderbook",
+    "pnl.v1": "pnl",
+    "privatews.v1": "privatews",
+    "rewards.v1": "rewards",
+    "strategies.v1": "strategies",
+    "swap.quickswap.v1": "quickswap",
+    "swap.v1": "swap",
+    "tradews.v1": "tradews",
+    "transfer.v1": "transfers",
+    "triggers.v1": "triggers",
+    "vip.v1": "vip",
+}
+
+
 class Node:
     __slots__ = ("file", "children")
 
     def __init__(self) -> None:
         self.file: Path | None = None
         self.children: dict[str, Node] = {}
+
+    def features(self) -> set[str | None]:
+        """The features this subtree's packages need; None for a core one."""
+        found: set[str | None] = set()
+        if self.file is not None:
+            found.add(PACKAGE_FEATURES.get(self.file.name[:-3]))
+        for child in self.children.values():
+            found |= child.features()
+        return found
+
+
+def cfg_lines(node: Node) -> list[str]:
+    """A module's #[cfg] and its docs.rs note: none when a core package is in
+    it, else every feature that compiles a package in it."""
+    features = node.features()
+    if None in features:
+        return []
+    names = sorted(f for f in features if f is not None)
+    pred = f'feature = "{names[0]}"' if len(names) == 1 else "any(" + ", ".join(f'feature = "{n}"' for n in names) + ")"
+    return [f"#[cfg({pred})]", f"#[cfg_attr(docsrs, doc(cfg({pred})))]"]
 
 
 def build_tree(files: list[Path]) -> Node:
@@ -64,6 +117,7 @@ def write_tree(out_dir: Path, node: Node, depth: int, gen_kind: str) -> None:
         child = node.children[name]
         ident = rust_ident(name)
         write_tree(out_dir / name, child, depth + 1, gen_kind)
+        lines.extend(cfg_lines(child))
         if ident.startswith("r#"):
             lines.append(f'#[path = "{name}/mod.rs"]')
         lines.append(f"pub mod {ident};")

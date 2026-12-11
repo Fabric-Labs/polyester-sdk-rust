@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "ai")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ai")))]
 pub mod v1;
