@@ -357,6 +357,19 @@ pub enum PolicyAction {
     /// (integrators.v1 ListIntegratorFeeApprovals). It never approves or
     /// revokes an integrator. Main-account permission.
     READ_INTEGRATOR_FEE_APPROVALS = 54i32,
+    /// Allow reading the account's margin and lending settings and its
+    /// auto-lend setting per pool. It grants no balance read. Like READ_PNL, it
+    /// is part of every sub-account's read floor.
+    READ_LENDING = 55i32,
+    /// Allow changing the account's lending settings: auto-lend and its floor
+    /// per pool, the default maximum borrow APR, the open-order priority, the
+    /// asset ranking, and switching margin off. It never switches margin on,
+    /// which needs ENABLE_MARGIN.
+    MANAGE_LENDING_SETTINGS = 56i32,
+    /// Allow switching margin on for the account, so it may borrow to fund
+    /// orders that allow it. It needs a session login and a fresh step-up, and
+    /// is never available to API keys, whatever their policy lists.
+    ENABLE_MARGIN = 57i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -512,6 +525,15 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::READ_INTEGRATOR_FEE_APPROVALS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadIntegratorFeeApprovals: Self = Self::READ_INTEGRATOR_FEE_APPROVALS;
+    ///Idiomatic alias for [`Self::READ_LENDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReadLending: Self = Self::READ_LENDING;
+    ///Idiomatic alias for [`Self::MANAGE_LENDING_SETTINGS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ManageLendingSettings: Self = Self::MANAGE_LENDING_SETTINGS;
+    ///Idiomatic alias for [`Self::ENABLE_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const EnableMargin: Self = Self::ENABLE_MARGIN;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -658,6 +680,9 @@ impl ::buffa::Enumeration for PolicyAction {
             52i32 => ::core::option::Option::Some(Self::RETURN_STRATEGY_BOT_FUNDS),
             53i32 => ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS),
             54i32 => ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS),
+            55i32 => ::core::option::Option::Some(Self::READ_LENDING),
+            56i32 => ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS),
+            57i32 => ::core::option::Option::Some(Self::ENABLE_MARGIN),
             _ => ::core::option::Option::None,
         }
     }
@@ -717,6 +742,9 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::RETURN_STRATEGY_BOT_FUNDS => "RETURN_STRATEGY_BOT_FUNDS",
             Self::RESUME_STRATEGY_BOTS => "RESUME_STRATEGY_BOTS",
             Self::READ_INTEGRATOR_FEE_APPROVALS => "READ_INTEGRATOR_FEE_APPROVALS",
+            Self::READ_LENDING => "READ_LENDING",
+            Self::MANAGE_LENDING_SETTINGS => "MANAGE_LENDING_SETTINGS",
+            Self::ENABLE_MARGIN => "ENABLE_MARGIN",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -824,6 +852,11 @@ impl ::buffa::Enumeration for PolicyAction {
             "READ_INTEGRATOR_FEE_APPROVALS" => {
                 ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS)
             }
+            "READ_LENDING" => ::core::option::Option::Some(Self::READ_LENDING),
+            "MANAGE_LENDING_SETTINGS" => {
+                ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS)
+            }
+            "ENABLE_MARGIN" => ::core::option::Option::Some(Self::ENABLE_MARGIN),
             _ => ::core::option::Option::None,
         }
     }
@@ -880,6 +913,9 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::RETURN_STRATEGY_BOT_FUNDS,
             Self::RESUME_STRATEGY_BOTS,
             Self::READ_INTEGRATOR_FEE_APPROVALS,
+            Self::READ_LENDING,
+            Self::MANAGE_LENDING_SETTINGS,
+            Self::ENABLE_MARGIN,
         ]
     }
 }
@@ -17923,6 +17959,16 @@ pub enum SubaccountPermission {
     /// Stop the bot that runs on the sub-account, keeping or cancelling its
     /// orders.
     SUBACCOUNT_PERMISSION_STOP_STRATEGIES = 33i32,
+    /// View the sub-account's margin and lending settings and its auto-lend
+    /// setting per pool.
+    SUBACCOUNT_PERMISSION_READ_LENDING = 34i32,
+    /// Change the sub-account's lending settings: auto-lend and its floor per
+    /// pool, the default maximum borrow APR, the open-order priority, the asset
+    /// ranking, and switching margin off.
+    SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS = 35i32,
+    /// Switch margin on for the sub-account. Needs a session login and a fresh
+    /// step-up, and is never available to API keys.
+    SUBACCOUNT_PERMISSION_ENABLE_MARGIN = 36i32,
 }
 impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -18027,6 +18073,15 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const StopStrategies: Self = Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_READ_LENDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReadLending: Self = Self::SUBACCOUNT_PERMISSION_READ_LENDING;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ManageLendingSettings: Self = Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const EnableMargin: Self = Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN;
 }
 impl ::core::default::Default for SubaccountPermission {
     fn default() -> Self {
@@ -18251,6 +18306,17 @@ impl ::buffa::Enumeration for SubaccountPermission {
             33i32 => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES)
             }
+            34i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_READ_LENDING)
+            }
+            35i32 => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS,
+                )
+            }
+            36i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -18352,6 +18418,15 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_READ_PNL => "SUBACCOUNT_PERMISSION_READ_PNL",
             Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES => {
                 "SUBACCOUNT_PERMISSION_STOP_STRATEGIES"
+            }
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING => {
+                "SUBACCOUNT_PERMISSION_READ_LENDING"
+            }
+            Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS => {
+                "SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS"
+            }
+            Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN => {
+                "SUBACCOUNT_PERMISSION_ENABLE_MARGIN"
             }
         }
     }
@@ -18493,6 +18568,17 @@ impl ::buffa::Enumeration for SubaccountPermission {
             "SUBACCOUNT_PERMISSION_STOP_STRATEGIES" => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES)
             }
+            "SUBACCOUNT_PERMISSION_READ_LENDING" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_READ_LENDING)
+            }
+            "SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS,
+                )
+            }
+            "SUBACCOUNT_PERMISSION_ENABLE_MARGIN" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -18532,6 +18618,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_READ_FUNDING_FLOWS,
             Self::SUBACCOUNT_PERMISSION_READ_PNL,
             Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES,
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING,
+            Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS,
+            Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN,
         ]
     }
 }

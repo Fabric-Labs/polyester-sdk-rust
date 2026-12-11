@@ -4754,7 +4754,9 @@ pub struct TrailingStopTrigger {
     /// set aside for it with the child's fee; at least the activation price, or
     /// at least the price it watches (trigger_price_source) when no activation
     /// price is set. A rise that fires above it still fires, and the child fills
-    /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+    /// only at or below it. Only for a trailing stop that buys: must be unset
+    /// when `side` is SELL, or the trigger is rejected with
+    /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
     ///
     /// Field 7: `limit_price_ticks`
     #[serde(
@@ -20857,7 +20859,9 @@ pub mod __buffa {
             /// set aside for it with the child's fee; at least the activation price, or
             /// at least the price it watches (trigger_price_source) when no activation
             /// price is set. A rise that fires above it still fires, and the child fills
-            /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+            /// only at or below it. Only for a trailing stop that buys: must be unset
+            /// when `side` is SELL, or the trigger is rejected with
+            /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
             ///
             /// Field 7: `limit_price_ticks`
             pub limit_price_ticks: i64,
@@ -21403,7 +21407,9 @@ pub mod __buffa {
             /// set aside for it with the child's fee; at least the activation price, or
             /// at least the price it watches (trigger_price_source) when no activation
             /// price is set. A rise that fires above it still fires, and the child fills
-            /// only at or below it. Must be unset when `side` is SELL. Fixed at create.
+            /// only at or below it. Only for a trailing stop that buys: must be unset
+            /// when `side` is SELL, or the trigger is rejected with
+            /// ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. Fixed at create.
             ///
             /// Field 7: `limit_price_ticks`
             #[must_use]

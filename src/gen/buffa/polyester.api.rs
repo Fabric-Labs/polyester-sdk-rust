@@ -1048,6 +1048,18 @@ Proto enum type: `.polyester.api.AuthenticationMethod`. Cast via `EnumValue::fro
             to_json: ::buffa::extension_registry::helpers::repeated_string_to_json,
             from_json: ::buffa::extension_registry::helpers::repeated_string_from_json,
         };
+        ///Extension `transport_errors_only` on `.google.protobuf.MethodOptions` (field 50006).
+        pub const TRANSPORT_ERRORS_ONLY: ::buffa::Extension<
+            ::buffa::extension::codecs::Bool,
+        > = ::buffa::Extension::new(50006u32, "google.protobuf.MethodOptions");
+        #[doc(hidden)]
+        pub const __TRANSPORT_ERRORS_ONLY_JSON_EXT: ::buffa::type_registry::JsonExtEntry = ::buffa::type_registry::JsonExtEntry {
+            number: 50006u32,
+            full_name: "polyester.api.transport_errors_only",
+            extendee: "google.protobuf.MethodOptions",
+            to_json: ::buffa::extension_registry::helpers::bool_to_json,
+            from_json: ::buffa::extension_registry::helpers::bool_from_json,
+        };
         ///Extension `docs_group` on `.google.protobuf.ServiceOptions` (field 50001).
         pub const DOCS_GROUP: ::buffa::Extension<
             ::buffa::extension::codecs::StringCodec,
@@ -1099,6 +1111,7 @@ Proto enum type: `.polyester.api.IdKind`. Cast via `EnumValue::from_i32`.*/
         reg.register_json_ext(super::__buffa::ext::__MFA_REQUIREMENT_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__AUTHENTICATION_METHODS_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ERROR_CODES_JSON_EXT);
+        reg.register_json_ext(super::__buffa::ext::__TRANSPORT_ERRORS_ONLY_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__DOCS_GROUP_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ID_PREFIX_JSON_EXT);
         reg.register_json_ext(super::__buffa::ext::__ID_KIND_JSON_EXT);
@@ -1114,6 +1127,8 @@ pub use self::__buffa::ext::MFA_REQUIREMENT;
 pub use self::__buffa::ext::AUTHENTICATION_METHODS;
 #[doc(inline)]
 pub use self::__buffa::ext::ERROR_CODES;
+#[doc(inline)]
+pub use self::__buffa::ext::TRANSPORT_ERRORS_ONLY;
 #[doc(inline)]
 pub use self::__buffa::ext::DOCS_GROUP;
 #[doc(inline)]

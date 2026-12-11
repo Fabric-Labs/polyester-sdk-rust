@@ -1663,6 +1663,14 @@ pub enum ErrorCode {
     /// that leg ended instead of placing another. The other leg keeps protecting
     /// the rest. Only a trigger's failure reason.
     ERROR_CODE_LEG_CHILD_LIMIT = 331i32,
+    /// A trailing stop's maximum price (limit_price_ticks) was set on a trailing
+    /// stop that sells. Only a trailing stop that buys takes a maximum price; one
+    /// that sells takes no absolute maximum, and its slippage protection bounds
+    /// its exit instead.
+    /// Answered for a SELL trailing stop trigger, and for the trailing stop
+    /// attached to an order that buys, whose exit sells. Nothing changed: unset
+    /// the maximum price and send again.
+    ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY = 329i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2337,6 +2345,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LegChildLimit: Self = Self::ERROR_CODE_LEG_CHILD_LIMIT;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TrailingLimitPriceBuyOnly: Self = Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3028,6 +3039,11 @@ impl ::buffa::Enumeration for ErrorCode {
                 )
             }
             331i32 => ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT),
+            329i32 => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -3502,6 +3518,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED"
             }
             Self::ERROR_CODE_LEG_CHILD_LIMIT => "ERROR_CODE_LEG_CHILD_LIMIT",
+            Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY => {
+                "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4290,6 +4309,11 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_LEG_CHILD_LIMIT" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT)
             }
+            "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY" => {
+                ::core::option::Option::Some(
+                    Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -4519,6 +4543,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTEGRATOR_FEE_INVALID,
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
             Self::ERROR_CODE_LEG_CHILD_LIMIT,
+            Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
         ]
     }
 }
@@ -11223,10 +11248,13 @@ pub struct TrailingStopPolicy {
     pub trigger_price_source: ::buffa::EnumValue<TriggerPriceSource>,
     /// Positive maximum price of a trailing stop that buys back, in quote units
     /// scaled by 1e9: the most its exit pays per unit, at which the quote it may
-    /// spend is reserved with the exit's fee. Required when the parent order
-    /// sells, so the trailing stop buys; must be unset when the parent order
-    /// buys. A rise that fires above it still fires, and the exit fills only at
-    /// or below it. Changing it with ModifyOrder replaces the leg.
+    /// spend is reserved with the exit's fee. Only for a trailing stop that buys:
+    /// required when the parent order sells, so the trailing stop buys
+    /// (ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT when missing). Must be unset when
+    /// the parent order buys, so the trailing stop sells: set, the order or
+    /// modify is rejected with ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. A rise
+    /// that fires above it still fires, and the exit fills only at or below it.
+    /// Changing it with ModifyOrder replaces the leg.
     ///
     /// Field 4: `limit_price_ticks`
     #[serde(
@@ -38030,10 +38058,13 @@ pub mod __buffa {
             >,
             /// Positive maximum price of a trailing stop that buys back, in quote units
             /// scaled by 1e9: the most its exit pays per unit, at which the quote it may
-            /// spend is reserved with the exit's fee. Required when the parent order
-            /// sells, so the trailing stop buys; must be unset when the parent order
-            /// buys. A rise that fires above it still fires, and the exit fills only at
-            /// or below it. Changing it with ModifyOrder replaces the leg.
+            /// spend is reserved with the exit's fee. Only for a trailing stop that buys:
+            /// required when the parent order sells, so the trailing stop buys
+            /// (ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT when missing). Must be unset when
+            /// the parent order buys, so the trailing stop sells: set, the order or
+            /// modify is rejected with ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. A rise
+            /// that fires above it still fires, and the exit fills only at or below it.
+            /// Changing it with ModifyOrder replaces the leg.
             ///
             /// Field 4: `limit_price_ticks`
             pub limit_price_ticks: i64,
@@ -38548,10 +38579,13 @@ pub mod __buffa {
             }
             /// Positive maximum price of a trailing stop that buys back, in quote units
             /// scaled by 1e9: the most its exit pays per unit, at which the quote it may
-            /// spend is reserved with the exit's fee. Required when the parent order
-            /// sells, so the trailing stop buys; must be unset when the parent order
-            /// buys. A rise that fires above it still fires, and the exit fills only at
-            /// or below it. Changing it with ModifyOrder replaces the leg.
+            /// spend is reserved with the exit's fee. Only for a trailing stop that buys:
+            /// required when the parent order sells, so the trailing stop buys
+            /// (ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT when missing). Must be unset when
+            /// the parent order buys, so the trailing stop sells: set, the order or
+            /// modify is rejected with ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY. A rise
+            /// that fires above it still fires, and the exit fills only at or below it.
+            /// Changing it with ModifyOrder replaces the leg.
             ///
             /// Field 4: `limit_price_ticks`
             #[must_use]
