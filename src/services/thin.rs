@@ -23,18 +23,21 @@ macro_rules! thin_service {
     };
 }
 
+#[cfg(feature = "analytics")]
 thin_service!(
     ChainAnalyticsService,
     crate::connect::chain::analytics::v1::ChainAnalyticsServiceClient<
         crate::transport::SharedTransport,
     >
 );
+#[cfg(feature = "lifecycle")]
 thin_service!(
     LifecycleService,
     crate::connect::chain::lifecycle::v1::LifecycleReadServiceClient<
         crate::transport::SharedTransport,
     >
 );
+#[cfg(feature = "marketdata")]
 thin_service!(
     HeatmapService,
     crate::connect::marketdata::v1::HeatmapServiceClient<crate::transport::SharedTransport>
@@ -51,22 +54,27 @@ thin_service!(
     SocialVerificationService,
     crate::connect::auth::v1::SocialVerificationServiceClient<crate::transport::SharedTransport>
 );
+#[cfg(feature = "guard")]
 thin_service!(
     GuardSignerService,
     crate::connect::chain::guard::v1::GuardSignerServiceClient<crate::transport::SharedTransport>
 );
+#[cfg(feature = "transfers")]
 thin_service!(
     InternalTransfersService,
     crate::connect::transfer::v1::InternalTransferServiceClient<crate::transport::SharedTransport>
 );
+#[cfg(feature = "ledger-reads")]
 thin_service!(
     TransfersService,
     crate::connect::ledger::read::v1::LedgerReadServiceClient<crate::transport::SharedTransport>
 );
+#[cfg(feature = "vip")]
 thin_service!(
     VipService,
     crate::connect::vip::v1::VipServiceClient<crate::transport::SharedTransport>
 );
+#[cfg(feature = "fees")]
 thin_service!(
     FeeService,
     crate::connect::fees::v1::FeeServiceClient<crate::transport::SharedTransport>
@@ -76,6 +84,8 @@ thin_service!(
     crate::connect::ratelimit::v1::RateLimitServiceClient<crate::transport::SharedTransport>
 );
 
+#[cfg(feature = "marketdata")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
 /// Pagination and time bounds for historical heatmap reads.
 #[derive(Debug, Clone, Default)]
 pub struct GetHeatmapOptions {
@@ -85,6 +95,7 @@ pub struct GetHeatmapOptions {
     pub page_token: Option<String>,
 }
 
+#[cfg(feature = "marketdata")]
 impl HeatmapService {
     /// Historical orderbook heatmap (Go `HeatmapService.Get` → `ApiData`).
     ///
@@ -260,6 +271,7 @@ impl HeatmapService {
     }
 }
 
+#[cfg(feature = "transfers")]
 /// A transfer's amount, exact at 18 decimals; one that fits and is not
 /// positive is refused with `not_positive` of the message.
 fn internal_transfer_amount_e18(
@@ -282,13 +294,16 @@ fn internal_transfer_amount_e18(
     i128_to_u128(scaled)
 }
 
+#[cfg(feature = "transfers")]
 /// The operation a batch leg's refusal names.
 const BATCH_CREATE_OP: &str = "batch_create_internal_transfers";
 
+#[cfg(feature = "transfers")]
 /// The most characters the contract takes in a transfer's or batch leg's
 /// `destination_smart_account_address`.
 const SMART_ACCOUNT_ADDRESS_MAX_LEN: usize = 128;
 
+#[cfg(feature = "transfers")]
 /// The refusal of an abandon's idempotency key, as the API refuses it,
 /// `ERROR_CODE_INVALID_REQUEST`: by its schema when it breaks the contract's
 /// length bounds (`idempotency_key` / `string.min_len` or `string.max_len`),
@@ -317,6 +332,7 @@ fn abandon_key_refusal(idempotency_key: &str) -> crate::errors::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "transfers")]
 /// The fields of a transfer, or of a batch leg, as the API reads them.
 struct TransferLeg<'a> {
     asset_id: u32,
@@ -328,6 +344,7 @@ struct TransferLeg<'a> {
     destination_smart_account_address: Option<&'a str>,
 }
 
+#[cfg(feature = "transfers")]
 impl<'a> TransferLeg<'a> {
     fn of_leg(leg: &'a crate::models::InternalTransferBatchLeg) -> Self {
         Self {
@@ -342,6 +359,7 @@ impl<'a> TransferLeg<'a> {
     }
 }
 
+#[cfg(feature = "transfers")]
 /// A transfer's or batch leg's destination, as sent.
 enum TransferDestination {
     Account(u64),
@@ -349,6 +367,7 @@ enum TransferDestination {
     Address(String),
 }
 
+#[cfg(feature = "transfers")]
 /// A transfer or batch leg read for the wire. A field is `None` when its
 /// mistake is held.
 struct TransferLegWire {
@@ -357,6 +376,7 @@ struct TransferLegWire {
     destination: Option<TransferDestination>,
 }
 
+#[cfg(feature = "transfers")]
 /// Where the internal transfer API refuses each mistake of a transfer
 /// (`leg` is `None`) or of a batch's leg `leg`. Its request schema checks a
 /// transfer's or leg's destination oneof, then its fields in declaration
@@ -406,6 +426,7 @@ mod transfer_place {
     }
 }
 
+#[cfg(feature = "transfers")]
 /// A mistake the internal transfer API's request schema refuses:
 /// `ERROR_CODE_INVALID_REQUEST` with the field's violation.
 /// The violation carries `detail`, the API's text for the rule.
@@ -424,6 +445,7 @@ fn transfer_schema_refusal(
     )
 }
 
+#[cfg(feature = "transfers")]
 /// The API's text for an internal transfer batch read naming neither of its
 /// keys: the request's `message.oneof` rule over `request_id` and
 /// `idempotency_key`.
@@ -431,6 +453,7 @@ fn batch_key_oneof() -> String {
     super::violation_text::message_oneof(&["request_id", "idempotency_key"])
 }
 
+#[cfg(feature = "transfers")]
 /// `err`, a refusal of the batch leg `leg` that does not name it, with its
 /// message naming it; any other error as it is.
 fn at_leg(leg: Option<usize>, err: crate::errors::Error) -> crate::errors::Error {
@@ -458,6 +481,7 @@ fn at_leg(leg: Option<usize>, err: crate::errors::Error) -> crate::errors::Error
     }
 }
 
+#[cfg(feature = "transfers")]
 /// The refusal an idempotency key or request ID gets for breaking the
 /// contract's length bounds, `operation`'s [`super::limits::check_len`]
 /// message with the rule it breaks: `string.min_len` when empty,
@@ -481,6 +505,7 @@ fn length_refusal(
     .map(|(rule, detail)| (message, rule, detail))
 }
 
+#[cfg(feature = "transfers")]
 /// Read `leg`, the transfer (`at` is `None`) or the batch leg `at`, for the
 /// wire, holding each of its mistakes in `held` where the API refuses it:
 /// - no destination, `destination` / `required`; a destination ID of 0,
@@ -696,6 +721,7 @@ fn read_transfer_leg(
     }
 }
 
+#[cfg(feature = "transfers")]
 impl InternalTransfersService {
     /// Create an internal transfer. Quantity must be an [`crate::types::AssetAmount`].
     ///
@@ -1984,6 +2010,7 @@ impl AddressBookService {
     }
 }
 
+#[cfg(feature = "ledger-reads")]
 impl TransfersService {
     /// List ledger transfers. An unset `subaccount_id` takes the configured
     /// default sub-account, as the typed helpers do; a sub-account set on
@@ -2057,6 +2084,7 @@ impl TransfersService {
     }
 }
 
+#[cfg(feature = "analytics")]
 impl ChainAnalyticsService {
     /// The supply of one zipped asset over a window (a public read, sent
     /// unsigned), as the API answers it.
@@ -2191,6 +2219,7 @@ impl ChainAnalyticsService {
     }
 }
 
+#[cfg(feature = "lifecycle")]
 /// Refuse a flow ID that breaks the contract's rule on `flow_id`: 6 to 64
 /// characters, `flow_` and then base58 (`^flow_[1-9A-HJ-NP-Za-km-z]+$`). An
 /// empty, blank or padded one is refused, never trimmed.
@@ -2208,6 +2237,7 @@ fn check_flow_id(operation: &str, flow_id: &str) -> crate::errors::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "lifecycle")]
 impl LifecycleService {
     /// List lifecycle flows a chain transaction started (those with a
     /// `source_tx_hash`); a flow settled without one, such as a transfer
@@ -2497,6 +2527,7 @@ impl LifecycleService {
     }
 }
 
+#[cfg(feature = "guard")]
 impl GuardSignerService {
     /// Read the Guard Signer status. An API key needs
     /// `READ_GUARD_SIGNER_STATUS`, and is refused (`permission_denied`,
@@ -2792,6 +2823,7 @@ fn social_method_enum(
     }
 }
 
+#[cfg(feature = "vip")]
 impl VipService {
     pub async fn list_vip_tiers(&self) -> crate::errors::Result<crate::models::VIPTiersList> {
         use crate::codecs::decode::vip_tiers_list_from_proto;
@@ -2831,6 +2863,7 @@ impl VipService {
     }
 }
 
+#[cfg(feature = "fees")]
 impl FeeService {
     pub async fn get_spot_fee_rates(
         &self,
@@ -2908,6 +2941,7 @@ impl RateLimitService {
     }
 }
 
+#[cfg(feature = "transfers")]
 /// The error of a batch create the server answered with a failure: always
 /// an unknown outcome that this SDK does not retry, whatever it maps to (a
 /// rate limit, a typed refusal, an `unavailable` or a reply that breaks the

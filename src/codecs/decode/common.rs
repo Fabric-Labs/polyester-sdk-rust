@@ -47,6 +47,8 @@ pub(crate) fn require_echoed_id(
     Ok(())
 }
 
+#[cfg(feature = "analytics")]
+#[cfg_attr(docsrs, doc(cfg(feature = "analytics")))]
 /// A `GetZippedAssetSupplyGroup` answer as [`ApiData`], refused with
 /// `Error::ResponseContract` without its group ID.
 pub fn zipped_asset_supply_group_from_proto(

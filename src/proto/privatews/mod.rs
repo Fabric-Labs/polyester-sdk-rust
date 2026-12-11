@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "privatews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
 pub mod v1;

@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "fees")]
+#[cfg_attr(docsrs, doc(cfg(feature = "fees")))]
 pub mod v1;

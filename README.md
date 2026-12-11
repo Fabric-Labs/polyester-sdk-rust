@@ -173,8 +173,9 @@ crates.io: https://crates.io/crates/polyester-sdk
 polyester-sdk = "0.33.0"
 ```
 
-Realtime (Centrifugo) and on-chain Funding helpers are always included. The crate has no
-Cargo features.
+Realtime (Centrifugo) and on-chain Funding helpers are always included. Every
+service is on by default; see [Cargo features](#cargo-features) to compile
+only the ones you call.
 
 To pin a git tag instead of crates.io:
 
@@ -193,6 +194,58 @@ cargo test --lib
 
 Pin the Connect runtime: this crate depends on `connectrpc` / `buffa` **0.8.x**.
 Review upstream notes before upgrading.
+
+### Cargo features
+
+The default, `full`, compiles every service. Most of the build's time and
+memory goes into the generated code of services an application may never
+call, so set `default-features = false` and pick what you use:
+
+```toml
+[dependencies]
+polyester-sdk = { version = "0.33.0", default-features = false, features = ["marketdata", "orderbook", "triggers"] }
+```
+
+Always compiled, whatever the features: `Client` and `Config`, the transport,
+`errors::Error`, the catalogs, realtime subscriptions, `types`, and the
+authentication, sub-account, API key, policy, address book, social
+verification, rate limit and server time services, with the generated
+`auth`, `orders`, `ledger`, `marketdata`, `chain.zipper`, `ratelimit`, `system`
+and shared `polyester` types they read.
+
+Each feature compiles one service: its generated types and, where the crate
+has them, its Connect client, the SDK's wrapper for it and the `Client` field
+that holds it. A feature turns on the ones whose types it uses.
+
+| Feature | Compiles | Turns on |
+| --- | --- | --- |
+| `orders-write` | `client.orders` and `client.trades` (create, modify, cancel, batch, read orders and fills) | |
+| `triggers` | `client.triggers`, triggers and OCOs | `orders-write` |
+| `tradews` | `polyester::tradews`, the trading WebSocket session | `marketdata`, `triggers` |
+| `privatews` | `client.orders.subscribe`, the private order stream | `orders-write`, `swap` |
+| `marketdata` | `client.market_data`, `client.heatmap` and `polyester::marketstream` | |
+| `orderbook` | `client.orderbook` | |
+| `marketoverview` | `client.market_overview` | `marketdata` |
+| `ledger-reads` | `client.balances`, `client.transfers` (ledger) and `client.statements` | |
+| `transfers` | `client.internal_transfers` and `client.dust` | |
+| `deposit` | `client.deposit` | |
+| `withdraw` | `client.withdraw` and the trading-withdraw helpers | `swap` |
+| `zipper` | `client.zipper` | |
+| `lifecycle` | `client.lifecycle` | |
+| `analytics` | `client.chain_analytics` | |
+| `guard` | `client.guard_signer` | |
+| `pnl` | `client.pnl` | |
+| `alerts` | `client.alerts` | |
+| `claims` | `client.daily_claims` | |
+| `vip` | `client.vip` | |
+| `fees` | `client.fees` | |
+| `changelog` | `client.changelog` | |
+| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap` |
+| `quickswap` | the generated message types only (`polyester::proto::swap::quickswap::v1`), which notifications carry, with no Connect client and no SDK wrapper | `withdraw`, `swap` |
+| `full` (default) | every feature above | |
+
+`Error` reads a service's error details only when its feature compiles the
+service. The tests and the `live_smoke_qa` example need the default features.
 
 ### TLS certificates
 

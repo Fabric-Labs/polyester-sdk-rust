@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "pnl")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
 pub mod v1;

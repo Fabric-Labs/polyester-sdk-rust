@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "notifications")]
+#[cfg_attr(docsrs, doc(cfg(feature = "notifications")))]
 pub mod v1;

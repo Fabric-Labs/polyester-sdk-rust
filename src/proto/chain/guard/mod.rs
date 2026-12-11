@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "guard")]
+#[cfg_attr(docsrs, doc(cfg(feature = "guard")))]
 pub mod v1;

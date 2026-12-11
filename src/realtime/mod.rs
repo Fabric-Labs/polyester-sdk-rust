@@ -3,6 +3,7 @@
 mod auth;
 #[cfg(test)]
 mod capacity_tests;
+#[cfg(feature = "privatews")]
 mod private_orders;
 mod protocol;
 mod renewal;
@@ -11,6 +12,8 @@ mod renewal_tests;
 mod resubscribe;
 mod snapshot_then_stream;
 
+#[cfg(feature = "privatews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
 pub use private_orders::{PRIVATE_WS_PATH, PRIVATE_WS_SUBPROTOCOL, PrivateOrdersSubscription};
 pub use snapshot_then_stream::{SnapshotErrorFn, SnapshotThenStream, SnapshotThenStreamConfig};
 
@@ -364,6 +367,7 @@ pub struct Client {
     /// Deadline for private-channel HTTP token exchange (request + body).
     timeout: Duration,
     allow_insecure_http: bool,
+    #[cfg(feature = "privatews")]
     /// Account order streams, shared by every clone of this client.
     private_orders: private_orders::PrivateOrderStreams,
     /// Decides whether a subscription the server ended may resume, shared by
@@ -415,6 +419,7 @@ impl Client {
             // A configured HTTP timeout covers each of the two token requests.
             setup_deadline: CENTRIFUGO_SETUP_DEADLINE.max(timeout.saturating_mul(2)),
             allow_insecure_http: false,
+            #[cfg(feature = "privatews")]
             private_orders: private_orders::PrivateOrderStreams::new(max_queue),
             access: Arc::new(resubscribe::SubaccountAccess::new(
                 resubscribe::ResubscribeTiming::default(),
@@ -473,6 +478,8 @@ impl Client {
         Ok(())
     }
 
+    #[cfg(feature = "privatews")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
     /// Streams one account's orders over the private WebSocket
     /// ([`PRIVATE_WS_PATH`] on the API host).
     ///

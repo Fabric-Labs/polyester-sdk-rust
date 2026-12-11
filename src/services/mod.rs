@@ -1,60 +1,103 @@
 //! Service wrappers over generated Connect clients.
 
+#[cfg(feature = "alerts")]
 mod alerts;
 mod api_keys;
 mod auth;
+#[cfg(feature = "ledger-reads")]
 mod balances;
+#[cfg(feature = "orders-write")]
 pub(crate) mod batch_item;
 mod changelog;
 pub(crate) mod correlation_id;
+#[cfg(feature = "claims")]
 mod daily_claims;
 mod deposit_withdraw;
+#[cfg(feature = "transfers")]
 mod dust;
 mod held_rule;
 mod limits;
 mod market_data;
+#[cfg(feature = "orders-write")]
 mod orders;
+#[cfg(feature = "pnl")]
 mod pnl;
 mod policies;
 mod profile;
 pub(crate) mod retry_clock;
 mod scope;
+#[cfg(feature = "ledger-reads")]
 mod statements;
 pub(crate) mod system;
 mod thin;
+#[cfg(feature = "triggers")]
 mod triggers;
 pub(crate) mod unary;
 pub(crate) mod violation_text;
 
+#[cfg(feature = "alerts")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alerts")))]
 pub use alerts::AlertsService;
 pub use api_keys::ApiKeysService;
 pub use auth::AuthService;
+#[cfg(feature = "ledger-reads")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
 pub use balances::BalancesService;
+#[cfg(feature = "changelog")]
+#[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
 pub use changelog::{
     ChangelogService, ListChangelogChangesOptions, ListChangelogDeploymentGroupsOptions,
     ListChangelogPostsOptions,
 };
+#[cfg(feature = "claims")]
+#[cfg_attr(docsrs, doc(cfg(feature = "claims")))]
 pub use daily_claims::DailyClaimsService;
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
+pub use deposit_withdraw::DepositService;
+#[cfg(feature = "zipper")]
+#[cfg_attr(docsrs, doc(cfg(feature = "zipper")))]
+pub use deposit_withdraw::ZipperService;
+#[cfg(feature = "withdraw")]
+#[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
 pub use deposit_withdraw::{
-    DepositService, PreparedTradingWithdraw, WithdrawService, ZipperService,
-    new_trading_withdraw_idempotency_key, new_trading_withdraw_nonce,
+    PreparedTradingWithdraw, WithdrawService, new_trading_withdraw_idempotency_key,
+    new_trading_withdraw_nonce,
 };
+#[cfg(feature = "transfers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
 pub use dust::DustConversionService;
+#[cfg(feature = "marketdata")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
+pub use market_data::MarketDataService;
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
+pub use market_data::{CreateSubscriptionOptions, OrderbookService};
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 pub use market_data::{
-    CreateSubscriptionOptions, ListMarketOverviewOptions, MarketDataService,
-    MarketOverviewCreateSubscriptionOptions, MarketOverviewService, OrderbookService,
+    ListMarketOverviewOptions, MarketOverviewCreateSubscriptionOptions, MarketOverviewService,
 };
+#[cfg(feature = "orders-write")]
 pub(crate) use orders::scale_order;
+#[cfg(feature = "orders-write")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orders-write")))]
 pub use orders::{OrdersService, TradesService};
+#[cfg(feature = "pnl")]
+#[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
 pub use pnl::{
     ListDailyProfitAndLossOptions, ProfitAndLossOptions, ProfitAndLossService,
     TradingStatisticsOptions,
 };
 pub use policies::PoliciesService;
 pub use profile::ProfileService;
+#[cfg(feature = "ledger-reads")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
 pub use statements::{CreateStatementExportOptions, StatementsService};
 pub use system::ListStatusEventsOptions;
 pub use thin::*;
+#[cfg(feature = "triggers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 pub use triggers::TriggersService;
 
 use crate::catalogs::Manager as CatalogManager;

@@ -7,4 +7,6 @@
     unused_qualifications
 )]
 
+#[cfg(feature = "deposit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
 pub mod v1;

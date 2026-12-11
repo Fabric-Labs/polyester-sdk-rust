@@ -8,16 +8,50 @@ use crate::environment::{
     parse_polyester_environment,
 };
 use crate::errors::{Error, Result};
+#[cfg(feature = "orders-write")]
 use crate::models::{CancelAllOpts, StopAllTradingResult, StopAllTradingScope};
+#[cfg(feature = "alerts")]
+use crate::services::AlertsService;
+#[cfg(feature = "analytics")]
+use crate::services::ChainAnalyticsService;
+#[cfg(feature = "changelog")]
+use crate::services::ChangelogService;
+#[cfg(feature = "claims")]
+use crate::services::DailyClaimsService;
+#[cfg(feature = "deposit")]
+use crate::services::DepositService;
+#[cfg(feature = "fees")]
+use crate::services::FeeService;
+#[cfg(feature = "guard")]
+use crate::services::GuardSignerService;
+#[cfg(feature = "lifecycle")]
+use crate::services::LifecycleService;
+#[cfg(feature = "marketoverview")]
+use crate::services::MarketOverviewService;
+#[cfg(feature = "orderbook")]
+use crate::services::OrderbookService;
+#[cfg(feature = "pnl")]
+use crate::services::ProfitAndLossService;
+#[cfg(feature = "triggers")]
+use crate::services::TriggersService;
+#[cfg(feature = "vip")]
+use crate::services::VipService;
+#[cfg(feature = "withdraw")]
+use crate::services::WithdrawService;
+#[cfg(feature = "zipper")]
+use crate::services::ZipperService;
 use crate::services::{
-    AddressBookService, AlertsService, ApiKeysService, AuthService, BalancesService,
-    ChainAnalyticsService, ChangelogService, DailyClaimsService, DepositService,
-    DustConversionService, FeeService, GuardSignerService, HeatmapService,
-    InternalTransfersService, LifecycleService, MarketDataService, MarketOverviewService,
-    OrderbookService, OrdersService, PoliciesService, ProfitAndLossService, RateLimitService,
-    ServiceContext, SocialVerificationService, StatementsService, SubAccountsService,
-    TradesService, TransfersService, TriggersService, VipService, WithdrawService, ZipperService,
+    AddressBookService, ApiKeysService, AuthService, PoliciesService, RateLimitService,
+    ServiceContext, SocialVerificationService, SubAccountsService,
 };
+#[cfg(feature = "ledger-reads")]
+use crate::services::{BalancesService, StatementsService, TransfersService};
+#[cfg(feature = "transfers")]
+use crate::services::{DustConversionService, InternalTransfersService};
+#[cfg(feature = "marketdata")]
+use crate::services::{HeatmapService, MarketDataService};
+#[cfg(feature = "orders-write")]
+use crate::services::{OrdersService, TradesService};
 use crate::transport::{
     Config as TransportConfig, Factory, WireFormat, validate_http_url, validate_ws_url,
 };
@@ -143,46 +177,94 @@ pub struct Client {
     pub realtime: RealtimeClient,
 
     pub auth: AuthService,
+    #[cfg(feature = "marketdata")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
     pub market_data: MarketDataService,
+    #[cfg(feature = "marketoverview")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
     pub market_overview: MarketOverviewService,
+    #[cfg(feature = "zipper")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "zipper")))]
     pub zipper: ZipperService,
+    #[cfg(feature = "analytics")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "analytics")))]
     pub chain_analytics: ChainAnalyticsService,
+    #[cfg(feature = "marketdata")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
     pub heatmap: HeatmapService,
+    #[cfg(feature = "lifecycle")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
     pub lifecycle: LifecycleService,
+    #[cfg(feature = "ledger-reads")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
     pub balances: BalancesService,
+    #[cfg(feature = "orderbook")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
     pub orderbook: OrderbookService,
+    #[cfg(feature = "orders-write")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "orders-write")))]
     pub orders: OrdersService,
+    #[cfg(feature = "orders-write")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "orders-write")))]
     pub trades: TradesService,
+    #[cfg(feature = "triggers")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
     pub triggers: TriggersService,
+    #[cfg(feature = "ledger-reads")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
     pub transfers: TransfersService,
+    #[cfg(feature = "transfers")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
     pub internal_transfers: InternalTransfersService,
+    #[cfg(feature = "transfers")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "transfers")))]
     /// Dust conversion: turn Trading balances too small to trade into one
     /// target asset. Signed; an API key needs `CONVERT_DUST` (quotes,
     /// conversions) and `READ_BALANCES` (balances) on its policy.
     pub dust: DustConversionService,
+    #[cfg(feature = "deposit")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
     pub deposit: DepositService,
     pub api_keys: ApiKeysService,
     pub policies: PoliciesService,
     pub sub_accounts: SubAccountsService,
     pub address_book: AddressBookService,
     pub social_verification: SocialVerificationService,
+    #[cfg(feature = "guard")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "guard")))]
     pub guard_signer: GuardSignerService,
+    #[cfg(feature = "vip")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "vip")))]
     pub vip: VipService,
+    #[cfg(feature = "fees")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "fees")))]
     pub fees: FeeService,
     pub rate_limits: RateLimitService,
+    #[cfg(feature = "changelog")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "changelog")))]
     /// Public product changelog; needs no credentials.
     pub changelog: ChangelogService,
+    #[cfg(feature = "ledger-reads")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "ledger-reads")))]
     /// Account statement exports (CSV); signed like the other ledger reads.
     /// An API key needs `READ_STATEMENTS` on its policy.
     pub statements: StatementsService,
+    #[cfg(feature = "pnl")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "pnl")))]
     /// Profit and loss and trading statistics, in USD. Signed; an API key
     /// needs `READ_PNL` on its policy.
     pub pnl: ProfitAndLossService,
+    #[cfg(feature = "withdraw")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "withdraw")))]
     pub withdraw: WithdrawService,
+    #[cfg(feature = "alerts")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alerts")))]
     /// Price alerts of the root account. Devnet only: not yet available on
     /// testnet. An API key needs `READ_PRICE_ALERTS` to list and
     /// `MANAGE_PRICE_ALERTS` to create, update or cancel.
     pub alerts: AlertsService,
+    #[cfg(feature = "claims")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "claims")))]
     /// Daily rewards of the main account: today's status and claim. Signed;
     /// an API key scoped to the main account needs `READ_DAILY_CLAIMS` to
     /// read the status and `CLAIM_DAILY_REWARD` to claim.
@@ -324,36 +406,60 @@ impl Client {
             catalogs,
             realtime,
             auth: AuthService::new(ctx.clone()),
+            #[cfg(feature = "marketdata")]
             market_data: MarketDataService::new(ctx.clone()),
+            #[cfg(feature = "marketoverview")]
             market_overview: MarketOverviewService::new(ctx.clone()),
+            #[cfg(feature = "zipper")]
             zipper: ZipperService::new(ctx.clone()),
+            #[cfg(feature = "analytics")]
             chain_analytics: ChainAnalyticsService::new(ctx.clone()),
+            #[cfg(feature = "marketdata")]
             heatmap: HeatmapService::new(ctx.clone()),
+            #[cfg(feature = "lifecycle")]
             lifecycle: LifecycleService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             balances: BalancesService::new(ctx.clone()),
+            #[cfg(feature = "orderbook")]
             orderbook: OrderbookService::new(ctx.clone()),
+            #[cfg(feature = "orders-write")]
             orders: OrdersService::new(ctx.clone()),
+            #[cfg(feature = "orders-write")]
             trades: TradesService::new(ctx.clone()),
+            #[cfg(feature = "triggers")]
             triggers: TriggersService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             transfers: TransfersService::new(ctx.clone()),
+            #[cfg(feature = "transfers")]
             internal_transfers: InternalTransfersService::new(ctx.clone()),
+            #[cfg(feature = "transfers")]
             dust: DustConversionService::new(ctx.clone()),
+            #[cfg(feature = "deposit")]
             deposit: DepositService::new(ctx.clone()),
             api_keys: ApiKeysService::new(ctx.clone()),
             policies: PoliciesService::new(ctx.clone()),
             sub_accounts: SubAccountsService::new(ctx.clone()),
             address_book: AddressBookService::new(ctx.clone()),
             social_verification: SocialVerificationService::new(ctx.clone()),
+            #[cfg(feature = "guard")]
             guard_signer: GuardSignerService::new(ctx.clone()),
+            #[cfg(feature = "vip")]
             vip: VipService::new(ctx.clone()),
+            #[cfg(feature = "fees")]
             fees: FeeService::new(ctx.clone()),
             rate_limits: RateLimitService::new(ctx.clone()),
+            #[cfg(feature = "changelog")]
             changelog: ChangelogService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             statements: StatementsService::new(ctx.clone()),
+            #[cfg(feature = "pnl")]
             pnl: ProfitAndLossService::new(ctx.clone()),
+            #[cfg(feature = "alerts")]
             alerts: AlertsService::new(ctx.clone()),
+            #[cfg(feature = "claims")]
             daily_claims: DailyClaimsService::new(ctx.clone()),
             factory: ctx.factory.clone(),
+            #[cfg(feature = "withdraw")]
             withdraw: WithdrawService::new(ctx),
             catalog_ready,
             catalog_hydrate_lock,
@@ -446,36 +552,60 @@ impl Client {
             catalogs,
             realtime,
             auth: AuthService::new(ctx.clone()),
+            #[cfg(feature = "marketdata")]
             market_data: MarketDataService::new(ctx.clone()),
+            #[cfg(feature = "marketoverview")]
             market_overview: MarketOverviewService::new(ctx.clone()),
+            #[cfg(feature = "zipper")]
             zipper: ZipperService::new(ctx.clone()),
+            #[cfg(feature = "analytics")]
             chain_analytics: ChainAnalyticsService::new(ctx.clone()),
+            #[cfg(feature = "marketdata")]
             heatmap: HeatmapService::new(ctx.clone()),
+            #[cfg(feature = "lifecycle")]
             lifecycle: LifecycleService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             balances: BalancesService::new(ctx.clone()),
+            #[cfg(feature = "orderbook")]
             orderbook: OrderbookService::new(ctx.clone()),
+            #[cfg(feature = "orders-write")]
             orders: OrdersService::new(ctx.clone()),
+            #[cfg(feature = "orders-write")]
             trades: TradesService::new(ctx.clone()),
+            #[cfg(feature = "triggers")]
             triggers: TriggersService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             transfers: TransfersService::new(ctx.clone()),
+            #[cfg(feature = "transfers")]
             internal_transfers: InternalTransfersService::new(ctx.clone()),
+            #[cfg(feature = "transfers")]
             dust: DustConversionService::new(ctx.clone()),
+            #[cfg(feature = "deposit")]
             deposit: DepositService::new(ctx.clone()),
             api_keys: ApiKeysService::new(ctx.clone()),
             policies: PoliciesService::new(ctx.clone()),
             sub_accounts: SubAccountsService::new(ctx.clone()),
             address_book: AddressBookService::new(ctx.clone()),
             social_verification: SocialVerificationService::new(ctx.clone()),
+            #[cfg(feature = "guard")]
             guard_signer: GuardSignerService::new(ctx.clone()),
+            #[cfg(feature = "vip")]
             vip: VipService::new(ctx.clone()),
+            #[cfg(feature = "fees")]
             fees: FeeService::new(ctx.clone()),
             rate_limits: RateLimitService::new(ctx.clone()),
+            #[cfg(feature = "changelog")]
             changelog: ChangelogService::new(ctx.clone()),
+            #[cfg(feature = "ledger-reads")]
             statements: StatementsService::new(ctx.clone()),
+            #[cfg(feature = "pnl")]
             pnl: ProfitAndLossService::new(ctx.clone()),
+            #[cfg(feature = "alerts")]
             alerts: AlertsService::new(ctx.clone()),
+            #[cfg(feature = "claims")]
             daily_claims: DailyClaimsService::new(ctx.clone()),
             factory: ctx.factory.clone(),
+            #[cfg(feature = "withdraw")]
             withdraw: WithdrawService::new(ctx),
             catalog_ready,
             catalog_hydrate_lock,
@@ -604,6 +734,8 @@ impl Client {
         self.wait_for(CatalogKind::Spot).await
     }
 
+    #[cfg(feature = "marketdata")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
     /// Connects to the public binary market-data stream of the client's
     /// environment ([`crate::marketstream::connect`]). It waits for the spot
     /// catalogs, whose pair scales every price level and trade is decoded
@@ -613,6 +745,8 @@ impl Client {
         self.market_stream_with(|_| {}).await
     }
 
+    #[cfg(feature = "marketdata")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "marketdata")))]
     /// [`Self::market_stream`] with its [`crate::marketstream::Config`]
     /// adjusted by `configure` before connecting.
     pub async fn market_stream_with(
@@ -729,6 +863,8 @@ impl Client {
         crate::realtime::lock_unpoisoned(&self.catalog_last_error).clone()
     }
 
+    #[cfg(feature = "orders-write")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "orders-write")))]
     /// Stop all automated and resting trading of `scope`: one
     /// [`OrdersService::cancel_all_with`] with `include_triggers`.
     ///
@@ -781,6 +917,7 @@ impl Client {
     }
 }
 
+#[cfg(feature = "marketdata")]
 /// One of the two catalogs the client loads when it is created.
 /// Re-reads the spot config for the market-data stream on every connection.
 /// A read is validated in a catalog of its own, an immutable snapshot that
@@ -794,6 +931,7 @@ struct SpotPairs {
     catalogs: Arc<CatalogManager>,
 }
 
+#[cfg(feature = "marketdata")]
 impl crate::marketstream::PairsSource for SpotPairs {
     fn load(
         &self,

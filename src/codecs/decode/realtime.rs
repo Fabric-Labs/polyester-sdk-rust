@@ -2,16 +2,22 @@
 
 use buffa::{Enumeration, Message};
 
+#[cfg(feature = "privatews")]
 use super::enums::order_error_code_label;
+#[cfg(feature = "lifecycle")]
+use super::flow_summary_message_from_proto;
+#[cfg(feature = "marketoverview")]
+use super::market_overview_batch_from_proto;
 use super::{
     account_identity_from_proto, address_book_invalidation_from_proto, api_key_from_proto,
     api_policy_from_proto, balance_update_from_proto, candle_point_from_proto,
-    flow_summary_message_from_proto, market_overview_batch_from_proto, market_trade_from_proto,
-    order_from_proto, subaccount_from_proto, subaccount_policy_from_proto, transfer_row_from_proto,
-    trigger_event_from_proto, trigger_from_proto, user_trade_from_proto,
-    zipped_asset_supply_batch_from_proto,
+    market_trade_from_proto, order_from_proto, subaccount_from_proto, subaccount_policy_from_proto,
+    transfer_row_from_proto, user_trade_from_proto, zipped_asset_supply_batch_from_proto,
 };
+#[cfg(feature = "privatews")]
 use super::{decode_price_ticks, decode_qty_scaled, order_cancel_reason, order_reject_reason};
+#[cfg(feature = "triggers")]
+use super::{trigger_event_from_proto, trigger_from_proto};
 use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
@@ -20,6 +26,7 @@ use crate::models::{
     OrderBookDeltaUpdate, PriceQtyPair, SubAccount, SubaccountPolicy, Trigger, TriggerEvent,
     UserTrade, ZippedAssetSupplyBatch,
 };
+#[cfg(feature = "privatews")]
 use crate::models::{
     OrderCommandOutcome, OrderFill, OrderStreamEvent, OrderUnitEvent, OrdersStale, OrdersUnit,
 };
@@ -27,16 +34,21 @@ use crate::proto::auth::v1::{
     AccountIdentity as ProtoAccountIdentity, AddressBookViewInvalidated, ApiKey as ProtoApiKey,
     ApiPolicyView, Subaccount, SubaccountPolicyView,
 };
+#[cfg(feature = "lifecycle")]
 use crate::proto::chain::lifecycle::v1::{FlowDetailView, FlowSummaryView};
 use crate::proto::chain::zipper::v1::ZippedAssetSupplyBatch as ProtoZippedAssetSupplyBatch;
 use crate::proto::ledger::read::v1::{BalanceUpdate as ProtoBalanceUpdate, TransferRowBatch};
 use crate::proto::marketdata::v1::{CandlePoint, HeatmapLiveBucket, MarketTradeBatch};
+#[cfg(feature = "marketoverview")]
 use crate::proto::marketoverview::v1::MarketOverviewBatch;
+#[cfg(feature = "orderbook")]
 use crate::proto::orderbook::v1::OrderBookDelta;
 use crate::proto::orders::v1::{ErrorCode as OrderErrorCode, UserTradeBatch};
+#[cfg(feature = "privatews")]
 use crate::proto::privatews::v1::{
     Unavailable as ProtoUnavailable, UnavailableReason, Unit as ProtoUnit, unit_event,
 };
+#[cfg(feature = "triggers")]
 use crate::proto::triggers::v1::{Trigger as ProtoTrigger, TriggerEventBatch};
 
 fn decode_proto<M: Message + Default>(payload: &[u8]) -> Result<M> {
@@ -79,11 +91,15 @@ pub fn ledger_transfer_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<Led
         .collect())
 }
 
+#[cfg(feature = "triggers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 pub fn trigger_from_bytes(payload: &[u8]) -> Result<Trigger> {
     let msg = decode_proto::<ProtoTrigger>(payload)?;
     trigger_from_proto(&msg)
 }
 
+#[cfg(feature = "triggers")]
+#[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 /// Decode a `TriggerEventBatch` publication: every event in order. An event
 /// that fails to convert is an `Err` member; the others are still returned.
 pub fn trigger_event_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<TriggerEvent>>> {
@@ -107,6 +123,8 @@ pub fn market_trade_batch_from_bytes(
     }
 }
 
+#[cfg(feature = "orderbook")]
+#[cfg_attr(docsrs, doc(cfg(feature = "orderbook")))]
 /// Decode an `OrderBookDelta` publication. Its `ts` is the update's time,
 /// `None` when the publication has none.
 pub fn orderbook_delta_from_bytes(payload: &[u8]) -> Result<OrderBookDeltaUpdate> {
@@ -136,11 +154,15 @@ pub fn orderbook_delta_from_bytes(payload: &[u8]) -> Result<OrderBookDeltaUpdate
     })
 }
 
+#[cfg(feature = "lifecycle")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
 pub fn flow_summary_from_bytes(payload: &[u8]) -> Result<LifecycleFlowSummary> {
     let msg = decode_proto::<FlowSummaryView>(payload)?;
     flow_summary_message_from_proto(&msg)
 }
 
+#[cfg(feature = "lifecycle")]
+#[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
 pub fn flow_detail_from_bytes(payload: &[u8]) -> Result<LifecycleFlowSummary> {
     let msg = decode_proto::<FlowDetailView>(payload)?;
     let summary = msg.summary.as_option().ok_or_else(|| {
@@ -170,6 +192,8 @@ pub fn heatmap_live_bucket_from_bytes(payload: &[u8]) -> Result<ApiData> {
     Ok(super::api_data_from_proto(&msg))
 }
 
+#[cfg(feature = "marketoverview")]
+#[cfg_attr(docsrs, doc(cfg(feature = "marketoverview")))]
 pub fn market_overview_batch_from_bytes(payload: &[u8]) -> Result<MarketOverviewList> {
     let msg = decode_proto::<MarketOverviewBatch>(payload)?;
     market_overview_batch_from_proto(&msg)
@@ -208,6 +232,8 @@ pub fn address_book_invalidation_from_bytes(payload: &[u8]) -> Result<AddressBoo
     Ok(address_book_invalidation_from_proto(&msg))
 }
 
+#[cfg(feature = "privatews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
 /// Decode one private order stream unit with the same order decoder the
 /// order reads use.
 pub fn orders_unit_from_proto(msg: &ProtoUnit) -> Result<OrdersUnit> {
@@ -231,6 +257,8 @@ pub fn orders_unit_from_proto(msg: &ProtoUnit) -> Result<OrdersUnit> {
     })
 }
 
+#[cfg(feature = "privatews")]
+#[cfg_attr(docsrs, doc(cfg(feature = "privatews")))]
 /// Decode a private order stream `Unavailable` frame.
 ///
 /// Only an `ORDER_UNAVAILABLE` report names orders. Every other reason,
@@ -255,6 +283,7 @@ pub fn orders_stale_from_proto(msg: &ProtoUnavailable) -> OrdersStale {
     }
 }
 
+#[cfg(feature = "privatews")]
 fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent> {
     Ok(match kind {
         unit_event::Kind::Order(event) => OrderUnitEvent::Order(OrderStreamEvent {
@@ -302,10 +331,12 @@ fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent
     })
 }
 
+#[cfg(feature = "privatews")]
 fn optional_public_id(id: u64) -> Option<String> {
     (id != 0).then(|| format_uint64_id(id))
 }
 
+#[cfg(feature = "privatews")]
 fn lowercase_enum_label<E: Enumeration>(value: buffa::EnumValue<E>) -> String {
     value
         .as_known()
