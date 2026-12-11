@@ -949,7 +949,7 @@ pub mod order_codes {
     /// The trigger has already ended (completed, canceled or failed); see
     /// [`super::Error::is_trigger_already_ended`].
     pub const TRIGGER_STATUS_INVALID: &str = "ERROR_CODE_TRIGGER_STATUS_INVALID";
-    /// The trigger ID names none of the account's triggers. More than 60
+    /// The trigger ID names none of the account's triggers. More than 90
     /// seconds after a trigger ended, a cancel, pause, resume or modify of it
     /// may answer this too.
     pub const TRIGGER_NOT_FOUND: &str = "ERROR_CODE_TRIGGER_NOT_FOUND";
@@ -959,7 +959,7 @@ pub mod order_codes {
     /// protecting the rest. Only a trigger's failure reason.
     pub const LEG_CHILD_LIMIT: &str = "ERROR_CODE_LEG_CHILD_LIMIT";
     /// The order is unknown, or a cancel named another market than the
-    /// order's. A cancel by client order ID more than a minute after the
+    /// order's. A cancel by client order ID more than 90 seconds after the
     /// order ended can answer this once the ID no longer names the order.
     pub const ORDER_UNKNOWN: &str = "ERROR_CODE_ORDER_UNKNOWN";
     /// An order or trigger write whose receive window ended before it was
@@ -969,6 +969,18 @@ pub mod order_codes {
     /// and sending it again signs it with a fresh timestamp. See
     /// [`super::Error::is_request_deadline_exceeded`].
     pub const REQUEST_DEADLINE_EXCEEDED: &str = "ERROR_CODE_REQUEST_DEADLINE_EXCEEDED";
+    /// An order or trigger write whose deadline, timestamp plus receive
+    /// window plus 1 ms, lay more than 61001 ms ahead of the exchange clock
+    /// when it would have been recorded (330; REST 400
+    /// `REQUEST_TIMESTAMP_AHEAD`, ConnectRPC `failed_precondition`). This
+    /// attempt was refused and nothing executed; it is never an unknown
+    /// outcome, it is retryable, and [`super::Error::deadline_horizon`]
+    /// states what decided. If an earlier attempt's outcome is unknown,
+    /// reconcile it (read the order back by its client order ID) instead of
+    /// sending it again: a call signs again with a fresh timestamp, so a new
+    /// deadline, and a create without a client order ID has nothing that
+    /// recognises a repeat. See [`super::Error::is_request_timestamp_ahead`].
+    pub const REQUEST_TIMESTAMP_AHEAD: &str = "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD";
 
     /// A mutation that was sent but not confirmed in time; it may still
     /// apply. The server returns these as Connect `deadline_exceeded` with
@@ -1057,6 +1069,12 @@ fn timestamp_metadata(at: &buffa_types::google::protobuf::Timestamp) -> Option<S
 const WITHDRAW_FIELD_PATH_METADATA: &str = "withdraw_field_path";
 /// [`Error::Api`] metadata key holding [`Error::market_data_reason`].
 const MARKET_DATA_REASON_METADATA: &str = "market_data_reason";
+/// [`Error::Api`] metadata keys holding [`Error::deadline_horizon`].
+const DEADLINE_HORIZON_METADATA: [&str; 3] = [
+    "deadline_horizon_server_time_ms",
+    "deadline_horizon_deadline_ms",
+    "deadline_horizon_max_deadline_ahead_ms",
+];
 /// [`Error::Api`] metadata key holding [`Error::withdraw_min_floor_e18`].
 const WITHDRAW_MIN_FLOOR_METADATA: &str = "withdraw_min_floor_e18";
 /// [`Error::Api`] metadata key holding [`Error::withdraw_payable_from`], as
@@ -1107,8 +1125,8 @@ fn withdraw_detail_metadata(detail: &WithdrawErrorDetail) -> Vec<(String, String
 /// enough to resync a clock from the refusal alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimestampWindow {
-    /// Server time when the request was refused, in milliseconds since the
-    /// Unix epoch (UTC).
+    /// The server clock reading the timestamp was checked against, in
+    /// milliseconds since the Unix epoch (UTC).
     pub server_time_ms: i64,
     /// Receive window the timestamp was checked against, in milliseconds:
     /// the request's `X-API-RECV-WINDOW`, or 5000 when it sent none.
@@ -1134,32 +1152,10 @@ impl TimestampWindow {
     /// is kept whatever its metadata holds.
     pub(crate) fn from_problem_json(value: &serde_json::Value) -> Option<Self> {
         let fields = value.as_object()?;
-        let digits = |text: &str, signed: bool| {
-            let unsigned = if signed {
-                text.strip_prefix('-').unwrap_or(text)
-            } else {
-                text
-            };
-            !unsigned.is_empty()
-                && unsigned.len() <= 20
-                && unsigned.bytes().all(|b| b.is_ascii_digit())
-        };
-        let server_time_ms = match fields.get("serverTimeMs")? {
-            serde_json::Value::Number(number) => number.as_i64()?,
-            serde_json::Value::String(text) if digits(text, true) => text.parse().ok()?,
-            _ => return None,
-        };
-        let millis = |name: &str| -> Option<u32> {
-            match fields.get(name)? {
-                serde_json::Value::Number(number) => u32::try_from(number.as_u64()?).ok(),
-                serde_json::Value::String(text) if digits(text, false) => text.parse().ok(),
-                _ => None,
-            }
-        };
         Some(Self {
-            server_time_ms,
-            recv_window_ms: millis("recvWindowMs")?,
-            max_future_ms: millis("maxFutureMs")?,
+            server_time_ms: problem_i64(fields, "serverTimeMs")?,
+            recv_window_ms: problem_u32(fields, "recvWindowMs")?,
+            max_future_ms: problem_u32(fields, "maxFutureMs")?,
         })
     }
 
@@ -1168,6 +1164,75 @@ impl TimestampWindow {
     pub(crate) fn from_problem_body(body: &[u8]) -> Option<Self> {
         let value: serde_json::Value = serde_json::from_slice(body).ok()?;
         Self::from_problem_json(value.get("timestampWindow")?)
+    }
+}
+
+/// Whether `text` is an integer of at most 20 digits, with a leading `-`
+/// when `signed`.
+fn problem_digits(text: &str, signed: bool) -> bool {
+    let unsigned = if signed {
+        text.strip_prefix('-').unwrap_or(text)
+    } else {
+        text
+    };
+    !unsigned.is_empty() && unsigned.len() <= 20 && unsigned.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A REST problem member's signed milliseconds, a decimal string or a number.
+fn problem_i64(fields: &serde_json::Map<String, serde_json::Value>, name: &str) -> Option<i64> {
+    match fields.get(name)? {
+        serde_json::Value::Number(number) => number.as_i64(),
+        serde_json::Value::String(text) if problem_digits(text, true) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+/// A REST problem member's unsigned 32-bit milliseconds, a number or a
+/// decimal string.
+fn problem_u32(fields: &serde_json::Map<String, serde_json::Value>, name: &str) -> Option<u32> {
+    match fields.get(name)? {
+        serde_json::Value::Number(number) => u32::try_from(number.as_u64()?).ok(),
+        serde_json::Value::String(text) if problem_digits(text, false) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+/// What decided a [`order_codes::REQUEST_TIMESTAMP_AHEAD`] refusal, as it
+/// states it ([`Error::deadline_horizon`]): the request was refused because
+/// `deadline_ms - server_time_ms` is over `max_deadline_ahead_ms`.
+/// `server_time_ms` is the exchange's own clock, not the one
+/// [`crate::Client::get_time`] reads: never correct a clock with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeadlineHorizon {
+    /// The exchange clock reading that decided, in milliseconds since the
+    /// Unix epoch (UTC), rounded down.
+    pub server_time_ms: i64,
+    /// The request's deadline, in milliseconds since the Unix epoch (UTC):
+    /// its timestamp plus its receive window plus 1.
+    pub deadline_ms: i64,
+    /// How far a deadline may lie ahead of `server_time_ms`, in
+    /// milliseconds (61001).
+    pub max_deadline_ahead_ms: u32,
+}
+
+impl DeadlineHorizon {
+    fn from_proto(horizon: &crate::proto::orders::v1::DeadlineHorizon) -> Self {
+        Self {
+            server_time_ms: horizon.server_time_ms,
+            deadline_ms: horizon.deadline_ms,
+            max_deadline_ahead_ms: horizon.max_deadline_ahead_ms,
+        }
+    }
+
+    /// The REST problem's `deadlineHorizon` member, read as
+    /// [`TimestampWindow::from_problem_json`] reads its window.
+    fn from_problem_json(value: &serde_json::Value) -> Option<Self> {
+        let fields = value.as_object()?;
+        Some(Self {
+            server_time_ms: problem_i64(fields, "serverTimeMs")?,
+            deadline_ms: problem_i64(fields, "deadlineMs")?,
+            max_deadline_ahead_ms: problem_u32(fields, "maxDeadlineAheadMs")?,
+        })
     }
 }
 
@@ -1989,8 +2054,9 @@ impl Error {
     ///   `PRICE_BAND_UNKNOWN` (HTTP 503 only); not
     ///   `ERROR_CODE_ACCOUNT_ROUTING_INVALID`;
     /// - rate refusals (replay capacity included) and timestamp skew;
-    /// - orders `ERROR_CODE_ACCOUNT_REPAIRING` and
-    ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and internal transfer
+    /// - orders `ERROR_CODE_ACCOUNT_REPAIRING`,
+    ///   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` and
+    ///   `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, and internal transfer
     ///   `ERROR_CODE_DUST_BUSY`, each from its own service and under any
     ///   status but `unavailable`;
     /// - `AUTH_TEMPORARILY_UNAVAILABLE`, the alert service's
@@ -2017,7 +2083,8 @@ impl Error {
                 let not_unavailable = self.answer().is_none_or(|answer| answer.status != 503);
                 code == auth_codes::TEMPORARILY_UNAVAILABLE
                     || ((code == order_codes::ACCOUNT_REPAIRING
-                        || code == order_codes::REQUEST_DEADLINE_EXCEEDED)
+                        || code == order_codes::REQUEST_DEADLINE_EXCEEDED
+                        || code == order_codes::REQUEST_TIMESTAMP_AHEAD)
                         && not_unavailable
                         && self.answered_by(&[ORDERS_PACKAGE, "triggers.v1"]))
                     || (code == transfer_codes::DUST_BUSY
@@ -2304,7 +2371,7 @@ impl Error {
     /// True when a cancel or change named an order the exchange cannot
     /// confirm (`ERROR_CODE_ORDER_UNKNOWN`, ConnectRPC `not_found`). It does
     /// not prove the order never existed: an order that ended answers it by
-    /// client order ID once that ID's window (at least a minute after the
+    /// client order ID once that ID's window (at least 90 seconds after the
     /// order ended) has passed, and by order ID after exchange maintenance,
     /// such as a market listing or a recovery, that the order ended before.
     /// An open order is never reported unknown under its own order ID and
@@ -2349,11 +2416,11 @@ impl Error {
     /// because the trigger has already ended
     /// (`ERROR_CODE_TRIGGER_STATUS_INVALID`, HTTP 400): completed, canceled
     /// or failed, by an earlier cancel or otherwise. A repeat of a cancel
-    /// that succeeded answers this too, for at least 60 seconds after the
+    /// that succeeded answers this too, for at least 90 seconds after the
     /// trigger ended. Treat it as "already done" and read the trigger for
     /// how it ended.
     ///
-    /// After those 60 seconds the same call may answer
+    /// After those 90 seconds the same call may answer
     /// `ERROR_CODE_TRIGGER_NOT_FOUND` ([`order_codes::TRIGGER_NOT_FOUND`])
     /// instead, which this does not report: that code also means the ID names
     /// none of the account's triggers. Treat it as done only for a trigger
@@ -2409,6 +2476,34 @@ impl Error {
             }
             _ => false,
         }
+    }
+
+    /// True when a write's deadline lay too far ahead of the exchange clock
+    /// ([`order_codes::REQUEST_TIMESTAMP_AHEAD`], trade WebSocket
+    /// [`crate::tradews::RejectCode::REQUEST_TIMESTAMP_AHEAD`]). Nothing was
+    /// executed; retryable.
+    pub fn is_request_timestamp_ahead(&self) -> bool {
+        match self {
+            Self::Api { code, .. } => code == order_codes::REQUEST_TIMESTAMP_AHEAD,
+            Self::TradeSession(crate::tradews::TradeError::Rejected(reject)) => {
+                reject.code == crate::tradews::RejectCode::REQUEST_TIMESTAMP_AHEAD
+            }
+            _ => false,
+        }
+    }
+
+    /// What decided a [`Self::is_request_timestamp_ahead`] refusal over the
+    /// API (ConnectRPC `ErrorDetail.deadline_horizon`, REST
+    /// `deadlineHorizon`); `None` for every other error, and for one that
+    /// carries no readable horizon. The trade WebSocket states its reading as
+    /// [`crate::tradews::Reject::rejected_at`].
+    pub fn deadline_horizon(&self) -> Option<DeadlineHorizon> {
+        let [server, deadline, max] = DEADLINE_HORIZON_METADATA.map(|key| self.api_metadata(key));
+        Some(DeadlineHorizon {
+            server_time_ms: server?.parse().ok()?,
+            deadline_ms: deadline?.parse().ok()?,
+            max_deadline_ahead_ms: max?.parse().ok()?,
+        })
     }
 
     /// True when a wallet login was refused because the wallet is already
@@ -3325,7 +3420,39 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .map(str::to_owned)
         });
     let market_data_reason = err.details.iter().find_map(decode_market_data_reason);
+    // What decided a REQUEST_TIMESTAMP_AHEAD: the orders detail's horizon, or
+    // a REST problem's `deadlineHorizon`, kept by the transport in an
+    // SDK-local detail.
+    let deadline_horizon = err
+        .details
+        .iter()
+        .find_map(|d| {
+            decode_order_error_detail(d)?
+                .deadline_horizon
+                .as_option()
+                .map(DeadlineHorizon::from_proto)
+        })
+        .or_else(|| {
+            err.details
+                .iter()
+                .find(|d| d.type_url == crate::transport::DEADLINE_HORIZON_PROBLEM_TYPE)
+                .and_then(|d| d.debug.as_ref())
+                .and_then(DeadlineHorizon::from_problem_json)
+        });
     let mut mapped = map_connect_error_inner(err, retry_after);
+    if let Error::Api { code, metadata, .. } = &mut mapped
+        && code == order_codes::REQUEST_TIMESTAMP_AHEAD
+        && let Some(horizon) = deadline_horizon
+    {
+        let values = [
+            horizon.server_time_ms.to_string(),
+            horizon.deadline_ms.to_string(),
+            horizon.max_deadline_ahead_ms.to_string(),
+        ];
+        for (key, value) in DEADLINE_HORIZON_METADATA.into_iter().zip(values) {
+            metadata.push((key.to_owned(), value));
+        }
+    }
     if let Error::Api { metadata, .. } = &mut mapped
         && let Some(reason) = market_data_reason
     {
@@ -3849,6 +3976,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 && order_detail.code.as_known().is_some()
                 && code != order_codes::ACCOUNT_REPAIRING
                 && code != order_codes::REQUEST_DEADLINE_EXCEEDED
+                && code != order_codes::REQUEST_TIMESTAMP_AHEAD
             {
                 return Error::PermissionDenied {
                     message: if raw_message.is_empty() {

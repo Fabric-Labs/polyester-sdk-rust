@@ -454,6 +454,9 @@ fn rest_retryable_code_is_retryable_only_from_its_own_service() {
         (400, "REQUEST_DEADLINE_EXCEEDED", CREATE_TRIGGER, true),
         (400, "REQUEST_DEADLINE_EXCEEDED", WITHDRAW, false),
         (400, "REQUEST_DEADLINE_EXCEEDED", TRANSFER, false),
+        (400, "REQUEST_TIMESTAMP_AHEAD", CREATE_ORDER, true),
+        (400, "REQUEST_TIMESTAMP_AHEAD", GET_TRIGGER, true),
+        (400, "REQUEST_TIMESTAMP_AHEAD", WITHDRAW, false),
         (429, "DUST_BUSY", DUST, true),
         (429, "DUST_BUSY", CREATE_ORDER, false),
         (429, "DUST_BUSY", WITHDRAW, false),
@@ -1068,7 +1071,12 @@ fn every_code_under_aborted_and_at_409() {
             let retry = !unknown
                 && (rate
                     || (package == "orders.v1"
-                        && matches!(name, "ACCOUNT_REPAIRING" | "REQUEST_DEADLINE_EXCEEDED"))
+                        && matches!(
+                            name,
+                            "ACCOUNT_REPAIRING"
+                                | "REQUEST_DEADLINE_EXCEEDED"
+                                | "REQUEST_TIMESTAMP_AHEAD"
+                        ))
                     || (package == "transfer.v1" && name == "DUST_BUSY")
                     || (package == "claims.v1"
                         && matches!(name, "CONFLICT" | "CLAIM_TEMPORARILY_UNAVAILABLE")));

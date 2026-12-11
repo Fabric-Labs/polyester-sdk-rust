@@ -977,7 +977,7 @@ pub enum ErrorCode {
     ERROR_CODE_QTY_STEP_SIZE = 8i32,
     /// Client order ID is already in use on this account, by an open order or by
     /// an order that ended recently; an ended order keeps its client order ID
-    /// reserved for at least 60 seconds. Reuse returns this code even with the
+    /// reserved for at least 90 seconds. Reuse returns this code even with the
     /// same payload. Use GetOrder to reconcile, then retry with a new client
     /// order ID.
     ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID = 9i32,
@@ -1515,8 +1515,9 @@ pub enum ErrorCode {
     /// it may have been accepted; read the order by its client order ID, or read
     /// open orders, before retrying. For a batch create, every item's outcome is
     /// unknown; read them back, or repeat the batch with the same request ID and
-    /// payload within 15 minutes, which returns decided items' original results
-    /// and retries the rest without admitting any item twice.
+    /// payload within 90 seconds of the first attempt, which returns decided
+    /// items' original results and retries the rest without admitting any item
+    /// twice.
     ERROR_CODE_ORDER_CREATE_OUTCOME_UNKNOWN = 303i32,
     /// The trigger was sent but not confirmed in time. Its outcome is unknown and
     /// it may have been created; read the triggers for its client trigger ID,
@@ -1582,11 +1583,26 @@ pub enum ErrorCode {
     /// read. Ask for at most 31 days per call, and step the range back to read
     /// older history.
     ERROR_CODE_TIME_RANGE_TOO_LONG = 98i32,
-    /// The request's receive window ended before it was sent on for admission:
-    /// the request was not processed and changed nothing. The window is the
-    /// request's timestamp plus its receive window: the X-API-RECV-WINDOW header
-    /// of a signed request, or recv_window_ms of a WebSocket command. Send a new
-    /// request with a fresh timestamp.
+    /// The request's deadline passed before it was recorded for processing: the
+    /// request was not processed and changed nothing. The deadline is the
+    /// request's timestamp plus its receive window plus 1 ms: the X-API-TIMESTAMP
+    /// and X-API-RECV-WINDOW headers of a request signed with an API key, or of a
+    /// request with a session token that sends them, or timestamp_ms and
+    /// recv_window_ms of a WebSocket command. The rule: a request is sent on for
+    /// processing, and then recorded, only while the clock that judges it reads
+    /// before the deadline: the clock of the server that sends it on, then the
+    /// exchange clock reading its record carries. So a request is processed
+    /// through the millisecond timestamp plus receive window, and refused from
+    /// the next one.
+    /// A write that names no timestamp (a request with a session token and no
+    /// X-API-TIMESTAMP, or a WebSocket command with timestamp_ms zero) gets the
+    /// deadline of a request stamped at its arrival, to the millisecond, with a
+    /// 5000 ms window, which bounds how long it can wait and gives no retry
+    /// guarantee. The answer carries no clock reading, because no retry of this
+    /// deadline can pass: send a new request with a fresh timestamp, once every
+    /// earlier attempt of it is known to be refused or has been read back. A
+    /// client that set the timestamp as a deadline treats the request as expired
+    /// instead.
     ERROR_CODE_REQUEST_DEADLINE_EXCEEDED = 308i32,
     /// A display quantity was set on an order that cannot be an iceberg order.
     /// Only good-till-cancelled and good-till-date limit orders without attached
@@ -1659,6 +1675,30 @@ pub enum ErrorCode {
     /// An order that names an integrator can't carry take-profit or stop legs.
     /// Nothing changed.
     ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 328i32,
+    /// The request's deadline lies too far ahead of the exchange clock. The
+    /// rule: the exchange records a request for processing only while its
+    /// deadline, timestamp plus receive window plus 1 ms, is at most 61001 ms
+    /// ahead of the clock reading the record carries. Nothing was executed and
+    /// nothing changed. That clock is not the one that checked the timestamp at
+    /// arrival, and the two can read a few milliseconds apart: a request stamped
+    /// close to 1000 ms ahead with a 60000 ms receive window can pass arrival
+    /// and get this code.
+    /// ErrorDetail.deadline_horizon (deadlineHorizon in the REST problem) carries
+    /// what decided, and the rule is exact in its fields: the request was
+    /// refused because deadline_ms minus server_time_ms is over
+    /// max_deadline_ahead_ms, and the same request is accepted once that clock
+    /// reads deadline_ms minus max_deadline_ahead_ms or later, which is
+    /// deadline_ms minus server_time_ms minus max_deadline_ahead_ms milliseconds
+    /// after the refusal.
+    /// What to send next: if an earlier attempt of this request has an unknown
+    /// outcome, send it again with the same deadline, never a later one.
+    /// Otherwise send the same request again, or a new request stamped with a
+    /// clock corrected against GetTime. server_time_ms is not the clock GetTime
+    /// reads, so never correct a clock with it.
+    /// On the trading WebSocket this code rejects a command by either of two
+    /// rules, the one above and one at the command's arrival:
+    /// tradews.v1.ClientFrame.timestamp_ms states both.
+    ERROR_CODE_REQUEST_TIMESTAMP_AHEAD = 330i32,
     /// One leg of an OCO placed its fourth order and quantity was still left, so
     /// that leg ended instead of placing another. The other leg keeps protecting
     /// the rest. Only a trigger's failure reason.
@@ -2342,6 +2382,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IntegratorAttachedRiskNotAllowed: Self = Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestTimestampAhead: Self = Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD;
     ///Idiomatic alias for [`Self::ERROR_CODE_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LegChildLimit: Self = Self::ERROR_CODE_LEG_CHILD_LIMIT;
@@ -3038,6 +3081,9 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
                 )
             }
+            330i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD)
+            }
             331i32 => ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT),
             329i32 => {
                 ::core::option::Option::Some(
@@ -3516,6 +3562,9 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
                 "ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED"
+            }
+            Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD => {
+                "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD"
             }
             Self::ERROR_CODE_LEG_CHILD_LIMIT => "ERROR_CODE_LEG_CHILD_LIMIT",
             Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY => {
@@ -4306,6 +4355,9 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
                 )
             }
+            "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD)
+            }
             "ERROR_CODE_LEG_CHILD_LIMIT" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT)
             }
@@ -4542,6 +4594,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTEGRATOR_FEE_TOTAL_TOO_HIGH,
             Self::ERROR_CODE_INTEGRATOR_FEE_INVALID,
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+            Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD,
             Self::ERROR_CODE_LEG_CHILD_LIMIT,
             Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
         ]
@@ -10024,6 +10077,17 @@ pub struct ErrorDetail {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub price_band_limit_ticks: ::core::option::Option<i64>,
+    /// What decided a rejection with REQUEST_TIMESTAMP_AHEAD: the exchange
+    /// clock reading, the request's deadline and the limit between them. REST
+    /// returns it as deadlineHorizon. Omitted for every other error.
+    ///
+    /// Field 11: `deadline_horizon`
+    #[serde(
+        rename = "deadlineHorizon",
+        alias = "deadline_horizon",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub deadline_horizon: ::buffa::MessageField<DeadlineHorizon>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -10038,6 +10102,7 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("cause_code", &self.cause_code)
             .field("level_index", &self.level_index)
             .field("price_band_limit_ticks", &self.price_band_limit_ticks)
+            .field("deadline_horizon", &self.deadline_horizon)
             .finish()
     }
 }
@@ -10126,6 +10191,14 @@ impl ::buffa::Message for ErrorDetail {
         if let Some(v) = self.price_band_limit_ticks {
             size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
         }
+        if self.deadline_horizon.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.deadline_horizon.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -10164,6 +10237,10 @@ impl ::buffa::Message for ErrorDetail {
         }
         if let Some(v) = self.price_band_limit_ticks {
             ::buffa::types::put_int64_field(10u32, v, buf);
+        }
+        if self.deadline_horizon.is_set() {
+            ::buffa::types::put_len_delimited_header(11u32, __cache.consume_next(), buf);
+            self.deadline_horizon.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10241,6 +10318,17 @@ impl ::buffa::Message for ErrorDetail {
                     ::buffa::types::decode_int64(buf)?,
                 );
             }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.deadline_horizon.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -10256,6 +10344,7 @@ impl ::buffa::Message for ErrorDetail {
         self.cause_code = ::buffa::EnumValue::from(0);
         self.level_index = ::core::option::Option::None;
         self.price_band_limit_ticks = ::core::option::Option::None;
+        self.deadline_horizon = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -10286,6 +10375,198 @@ pub const __ERROR_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     type_url: "type.googleapis.com/orders.v1.ErrorDetail",
     to_json: ::buffa::type_registry::any_to_json::<ErrorDetail>,
     from_json: ::buffa::type_registry::any_from_json::<ErrorDetail>,
+    is_wkt: false,
+};
+/// DeadlineHorizon is how far ahead of the exchange clock a request's deadline
+/// may lie when the exchange records the request for processing: the request
+/// is accepted while deadline_ms minus server_time_ms is at most
+/// max_deadline_ahead_ms, and refused when it is over. The rule is exact in
+/// these fields: every deadline is a whole millisecond, and server_time_ms is
+/// the clock reading rounded down to the millisecond.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct DeadlineHorizon {
+    /// The exchange clock reading that decided, in milliseconds since the Unix
+    /// epoch (UTC), rounded down: the time the request's record would have
+    /// carried. It is not the clock GetTime reads.
+    ///
+    /// Field 1: `server_time_ms`
+    #[serde(
+        rename = "serverTimeMs",
+        alias = "server_time_ms",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub server_time_ms: i64,
+    /// The request's deadline, in milliseconds since the Unix epoch (UTC): its
+    /// timestamp plus its receive window plus 1. For a write that named no
+    /// timestamp, its arrival time in milliseconds plus 5001.
+    ///
+    /// Field 2: `deadline_ms`
+    #[serde(
+        rename = "deadlineMs",
+        alias = "deadline_ms",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub deadline_ms: i64,
+    /// How far a deadline may lie ahead of server_time_ms, in milliseconds:
+    /// 61001, the largest receive window (60000) plus the 1000 ms a timestamp
+    /// may run ahead plus 1.
+    ///
+    /// Field 3: `max_deadline_ahead_ms`
+    #[serde(
+        rename = "maxDeadlineAheadMs",
+        alias = "max_deadline_ahead_ms",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub max_deadline_ahead_ms: u32,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for DeadlineHorizon {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("DeadlineHorizon")
+            .field("server_time_ms", &self.server_time_ms)
+            .field("deadline_ms", &self.deadline_ms)
+            .field("max_deadline_ahead_ms", &self.max_deadline_ahead_ms)
+            .finish()
+    }
+}
+impl DeadlineHorizon {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DeadlineHorizon";
+}
+::buffa::impl_default_instance!(DeadlineHorizon);
+impl ::buffa::MessageName for DeadlineHorizon {
+    const PACKAGE: &'static str = "orders.v1";
+    const NAME: &'static str = "DeadlineHorizon";
+    const FULL_NAME: &'static str = "orders.v1.DeadlineHorizon";
+    const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DeadlineHorizon";
+}
+impl ::buffa::Message for DeadlineHorizon {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.server_time_ms != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.server_time_ms) as u32;
+        }
+        if self.deadline_ms != 0i64 {
+            size += 1u32 + ::buffa::types::int64_encoded_len(self.deadline_ms) as u32;
+        }
+        if self.max_deadline_ahead_ms != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.max_deadline_ahead_ms)
+                        as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.server_time_ms != 0i64 {
+            ::buffa::types::put_int64_field(1u32, self.server_time_ms, buf);
+        }
+        if self.deadline_ms != 0i64 {
+            ::buffa::types::put_int64_field(2u32, self.deadline_ms, buf);
+        }
+        if self.max_deadline_ahead_ms != 0u32 {
+            ::buffa::types::put_uint32_field(3u32, self.max_deadline_ahead_ms, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.server_time_ms = ::buffa::types::decode_int64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.deadline_ms = ::buffa::types::decode_int64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.max_deadline_ahead_ms = ::buffa::types::decode_uint32(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.server_time_ms = 0i64;
+        self.deadline_ms = 0i64;
+        self.max_deadline_ahead_ms = 0u32;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for DeadlineHorizon {
+    const PROTO_FQN: &'static str = "orders.v1.DeadlineHorizon";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for DeadlineHorizon {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __DEADLINE_HORIZON_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/orders.v1.DeadlineHorizon",
+    to_json: ::buffa::type_registry::any_to_json::<DeadlineHorizon>,
+    from_json: ::buffa::type_registry::any_from_json::<DeadlineHorizon>,
     is_wkt: false,
 };
 /// RiskMarketIoc configures an attached risk leg that submits a market child
@@ -15223,12 +15504,14 @@ pub struct BatchCreateOrdersRequest {
     )]
     pub subaccount_id: ::core::option::Option<u64>,
     /// Required account-scoped idempotency key for the entire ordered batch.
-    /// Reusing it with the same payload within 15 minutes returns each decided
-    /// item's original result and result time, and retries the items still
-    /// unresolved, never admitting an already admitted item again. Reusing it
-    /// with a different payload during that window returns
-    /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
-    /// is a new request and can place its orders again, so read the items back
+    /// Reusing it with the same payload within 90 seconds of the first attempt
+    /// returns each decided item's original result and result time, and retries
+    /// the items still unresolved, never admitting an already admitted item
+    /// again. Reusing it with a different payload during that window returns
+    /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 90 seconds the ID is free: a repeat
+    /// is a new request and can place its orders again, except an item whose
+    /// client_order_id is still in use, which is refused
+    /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
     /// instead of repeating an older batch.
     /// A batch in which no item counted against the rate limit (every item was
     /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -15684,7 +15967,7 @@ pub struct ModifyOrderRequest {
     )]
     pub subaccount_id: ::core::option::Option<u64>,
     /// Idempotency key (required). Outstanding modifications retain this key;
-    /// identical retries replay the final result for 60 seconds after the answer.
+    /// identical retries replay the final result for 90 seconds after the answer.
     /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
     /// slash, or hyphen.
     ///
@@ -17558,7 +17841,7 @@ pub const __BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY: ::buffa::type_registry::JsonA
 /// order, supplies no patch field or breaks a field rule, or a failed
 /// authentication, permission or receive-window check. Once a request reaches
 /// admission, each item is admitted or rejected on its own.
-/// A batch that admitted at least one item keeps its admission result for 60
+/// A batch that admitted at least one item keeps its admission result for 90
 /// seconds from acceptance: an identical retry returns each item's original
 /// status, IDs and code with the batch's accepted_ts, and admits nothing
 /// again (a rate-limited item's retry guidance is as of the retry), and a
@@ -17584,7 +17867,7 @@ pub const __BATCH_REPLACE_ADMISSION_ITEM_JSON_ANY: ::buffa::type_registry::JsonA
 /// that. The trading WebSocket reports each such refusal with one
 /// BatchReplaceItemReject, which can arrive before this response. A refusal at
 /// admission is reported in this response alone, so the same code there means
-/// the item was never admitted. For 60 seconds from acceptance,
+/// the item was never admitted. For 90 seconds from acceptance,
 /// GetBatchReplaceStatus reports a refused item as REJECTED, and GetOrder of a
 /// refused replacement's successor answers REJECTED with the same code, with no
 /// order terms: you know them from the batch you sent. After
@@ -27917,7 +28200,7 @@ pub const __GET_ORDER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = 
     is_wkt: false,
 };
 /// GetBatchReplaceStatusRequest retrieves one accepted batch by server identity.
-/// A batch's status is retained for 60 seconds from its acceptance, the same
+/// A batch's status is retained for 90 seconds from its acceptance, the same
 /// time-limited window in which an identical retry replays its admission. It
 /// is readable as soon as BatchReplaceOrders returns; each item's execution
 /// phase then advances asynchronously. UNAVAILABLE means the status cannot be
@@ -28095,7 +28378,7 @@ pub const __GET_BATCH_REPLACE_STATUS_REQUEST_JSON_ANY: ::buffa::type_registry::J
 /// GetModifyOrderResultRequest retrieves one modification by the request_id
 /// ModifyOrder was sent with. A modification's final result is retained for 5
 /// minutes after its answer; an identical ModifyOrder retry replays it only
-/// during the first 60 seconds of that. It is readable as soon as ModifyOrder
+/// during the first 90 seconds of that. It is readable as soon as ModifyOrder
 /// returns, including when it returned ORDER_MODIFY_OUTCOME_UNKNOWN.
 /// UNAVAILABLE means the result cannot be established yet: retry the same
 /// request. NOT_FOUND means the account has no modification in flight and no
@@ -28104,7 +28387,7 @@ pub const __GET_BATCH_REPLACE_STATUS_REQUEST_JSON_ANY: ::buffa::type_registry::J
 /// NOT_FOUND never proves that a modification was rejected. After the window,
 /// reconcile the order itself, and never send a modification again because
 /// its result is not found. Use a fresh request_id for each distinct
-/// modification. A request_id used again after its 60 second replay names
+/// modification. A request_id used again after its 90 second replay names
 /// the newest modification accepted under it; a reuse rejected before it was
 /// accepted leaves no result, so the read still returns the earlier answer.
 /// On reuse, compare the result's ts_ns with when the modification was sent.
@@ -35773,6 +36056,14 @@ pub mod __buffa {
             ///
             /// Field 10: `price_band_limit_ticks`
             pub price_band_limit_ticks: ::core::option::Option<i64>,
+            /// What decided a rejection with REQUEST_TIMESTAMP_AHEAD: the exchange
+            /// clock reading, the request's deadline and the limit between them. REST
+            /// returns it as deadlineHorizon. Omitted for every other error.
+            ///
+            /// Field 11: `deadline_horizon`
+            pub deadline_horizon: ::buffa::MessageFieldView<
+                super::super::__buffa::view::DeadlineHorizonView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -35876,6 +36167,31 @@ pub mod __buffa {
                             ::buffa::types::decode_int64(&mut cur)?,
                         );
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.deadline_horizon.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.deadline_horizon = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::DeadlineHorizonView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -35938,6 +36254,14 @@ pub mod __buffa {
                     cause_code: self.cause_code,
                     level_index: self.level_index,
                     price_band_limit_ticks: self.price_band_limit_ticks,
+                    deadline_horizon: match self.deadline_horizon.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::DeadlineHorizon,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -35989,6 +36313,14 @@ pub mod __buffa {
                 if let Some(v) = self.price_band_limit_ticks {
                     size += 1u32 + ::buffa::types::int64_encoded_len(v) as u32;
                 }
+                if self.deadline_horizon.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.deadline_horizon.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -36036,6 +36368,14 @@ pub mod __buffa {
                 }
                 if let Some(v) = self.price_band_limit_ticks {
                     ::buffa::types::put_int64_field(10u32, v, buf);
+                }
+                if self.deadline_horizon.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        11u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.deadline_horizon.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -36097,6 +36437,14 @@ pub mod __buffa {
                             "priceBandLimitTicks",
                             &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .deadline_horizon
+                        .as_option()
+                    {
+                        __map.serialize_entry("deadlineHorizon", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -36266,6 +36614,19 @@ pub mod __buffa {
             pub fn price_band_limit_ticks(&self) -> ::core::option::Option<i64> {
                 self.0.reborrow().price_band_limit_ticks
             }
+            /// What decided a rejection with REQUEST_TIMESTAMP_AHEAD: the exchange
+            /// clock reading, the request's deadline and the limit between them. REST
+            /// returns it as deadlineHorizon. Omitted for every other error.
+            ///
+            /// Field 11: `deadline_horizon`
+            #[must_use]
+            pub fn deadline_horizon(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::DeadlineHorizonView<'_>,
+            > {
+                &self.0.reborrow().deadline_horizon
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
         for ErrorDetailOwnedView {
@@ -36290,6 +36651,376 @@ pub mod __buffa {
             type ViewHandle = ErrorDetailOwnedView;
         }
         impl ::serde::Serialize for ErrorDetailOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// DeadlineHorizon is how far ahead of the exchange clock a request's deadline
+        /// may lie when the exchange records the request for processing: the request
+        /// is accepted while deadline_ms minus server_time_ms is at most
+        /// max_deadline_ahead_ms, and refused when it is over. The rule is exact in
+        /// these fields: every deadline is a whole millisecond, and server_time_ms is
+        /// the clock reading rounded down to the millisecond.
+        #[derive(Clone, Debug, Default)]
+        pub struct DeadlineHorizonView<'a> {
+            /// The exchange clock reading that decided, in milliseconds since the Unix
+            /// epoch (UTC), rounded down: the time the request's record would have
+            /// carried. It is not the clock GetTime reads.
+            ///
+            /// Field 1: `server_time_ms`
+            pub server_time_ms: i64,
+            /// The request's deadline, in milliseconds since the Unix epoch (UTC): its
+            /// timestamp plus its receive window plus 1. For a write that named no
+            /// timestamp, its arrival time in milliseconds plus 5001.
+            ///
+            /// Field 2: `deadline_ms`
+            pub deadline_ms: i64,
+            /// How far a deadline may lie ahead of server_time_ms, in milliseconds:
+            /// 61001, the largest receive window (60000) plus the 1000 ms a timestamp
+            /// may run ahead plus 1.
+            ///
+            /// Field 3: `max_deadline_ahead_ms`
+            pub max_deadline_ahead_ms: u32,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for DeadlineHorizonView<'a> {
+            type Owned = super::super::DeadlineHorizon;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.server_time_ms = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.deadline_ms = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.max_deadline_ahead_ms = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DeadlineHorizon,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::DeadlineHorizon,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::DeadlineHorizon {
+                    server_time_ms: self.server_time_ms,
+                    deadline_ms: self.deadline_ms,
+                    max_deadline_ahead_ms: self.max_deadline_ahead_ms,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for DeadlineHorizonView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.server_time_ms != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.server_time_ms)
+                                as u32;
+                }
+                if self.deadline_ms != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.deadline_ms) as u32;
+                }
+                if self.max_deadline_ahead_ms != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(
+                                self.max_deadline_ahead_ms,
+                            ) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.server_time_ms != 0i64 {
+                    ::buffa::types::put_int64_field(1u32, self.server_time_ms, buf);
+                }
+                if self.deadline_ms != 0i64 {
+                    ::buffa::types::put_int64_field(2u32, self.deadline_ms, buf);
+                }
+                if self.max_deadline_ahead_ms != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        3u32,
+                        self.max_deadline_ahead_ms,
+                        buf,
+                    );
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for DeadlineHorizonView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.server_time_ms) {
+                    __map
+                        .serialize_entry(
+                            "serverTimeMs",
+                            &::buffa::json_helpers::ProtoJson(&self.server_time_ms),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.deadline_ms) {
+                    __map
+                        .serialize_entry(
+                            "deadlineMs",
+                            &::buffa::json_helpers::ProtoJson(&self.deadline_ms),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.max_deadline_ahead_ms,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "maxDeadlineAheadMs",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.max_deadline_ahead_ms,
+                            ),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for DeadlineHorizonView<'a> {
+            const PACKAGE: &'static str = "orders.v1";
+            const NAME: &'static str = "DeadlineHorizon";
+            const FULL_NAME: &'static str = "orders.v1.DeadlineHorizon";
+            const TYPE_URL: &'static str = "type.googleapis.com/orders.v1.DeadlineHorizon";
+        }
+        ::buffa::impl_default_view_instance!(DeadlineHorizonView);
+        ::buffa::impl_view_reborrow!(DeadlineHorizonView);
+        /** Self-contained, `'static` owned view of a `DeadlineHorizon` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`DeadlineHorizonView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`DeadlineHorizonView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct DeadlineHorizonOwnedView(
+            ::buffa::OwnedView<DeadlineHorizonView<'static>>,
+        );
+        impl DeadlineHorizonOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DeadlineHorizonOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DeadlineHorizonOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::DeadlineHorizon,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    DeadlineHorizonOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`DeadlineHorizonView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &DeadlineHorizonView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::DeadlineHorizon,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The exchange clock reading that decided, in milliseconds since the Unix
+            /// epoch (UTC), rounded down: the time the request's record would have
+            /// carried. It is not the clock GetTime reads.
+            ///
+            /// Field 1: `server_time_ms`
+            #[must_use]
+            pub fn server_time_ms(&self) -> i64 {
+                self.0.reborrow().server_time_ms
+            }
+            /// The request's deadline, in milliseconds since the Unix epoch (UTC): its
+            /// timestamp plus its receive window plus 1. For a write that named no
+            /// timestamp, its arrival time in milliseconds plus 5001.
+            ///
+            /// Field 2: `deadline_ms`
+            #[must_use]
+            pub fn deadline_ms(&self) -> i64 {
+                self.0.reborrow().deadline_ms
+            }
+            /// How far a deadline may lie ahead of server_time_ms, in milliseconds:
+            /// 61001, the largest receive window (60000) plus the 1000 ms a timestamp
+            /// may run ahead plus 1.
+            ///
+            /// Field 3: `max_deadline_ahead_ms`
+            #[must_use]
+            pub fn max_deadline_ahead_ms(&self) -> u32 {
+                self.0.reborrow().max_deadline_ahead_ms
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<DeadlineHorizonView<'static>>>
+        for DeadlineHorizonOwnedView {
+            fn from(inner: ::buffa::OwnedView<DeadlineHorizonView<'static>>) -> Self {
+                DeadlineHorizonOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<DeadlineHorizonOwnedView>
+        for ::buffa::OwnedView<DeadlineHorizonView<'static>> {
+            fn from(wrapper: DeadlineHorizonOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<DeadlineHorizonView<'static>>>
+        for DeadlineHorizonOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<DeadlineHorizonView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::DeadlineHorizon {
+            type View<'a> = DeadlineHorizonView<'a>;
+            type ViewHandle = DeadlineHorizonOwnedView;
+        }
+        impl ::serde::Serialize for DeadlineHorizonOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -43471,12 +44202,14 @@ pub mod __buffa {
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
             /// Required account-scoped idempotency key for the entire ordered batch.
-            /// Reusing it with the same payload within 15 minutes returns each decided
-            /// item's original result and result time, and retries the items still
-            /// unresolved, never admitting an already admitted item again. Reusing it
-            /// with a different payload during that window returns
-            /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
-            /// is a new request and can place its orders again, so read the items back
+            /// Reusing it with the same payload within 90 seconds of the first attempt
+            /// returns each decided item's original result and result time, and retries
+            /// the items still unresolved, never admitting an already admitted item
+            /// again. Reusing it with a different payload during that window returns
+            /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 90 seconds the ID is free: a repeat
+            /// is a new request and can place its orders again, except an item whose
+            /// client_order_id is still in use, which is refused
+            /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
             /// instead of repeating an older batch.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -43793,12 +44526,14 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Required account-scoped idempotency key for the entire ordered batch.
-            /// Reusing it with the same payload within 15 minutes returns each decided
-            /// item's original result and result time, and retries the items still
-            /// unresolved, never admitting an already admitted item again. Reusing it
-            /// with a different payload during that window returns
-            /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 15 minutes the ID is free: a repeat
-            /// is a new request and can place its orders again, so read the items back
+            /// Reusing it with the same payload within 90 seconds of the first attempt
+            /// returns each decided item's original result and result time, and retries
+            /// the items still unresolved, never admitting an already admitted item
+            /// again. Reusing it with a different payload during that window returns
+            /// CONFLICT_IDEMPOTENCY_KEY_REUSE. After 90 seconds the ID is free: a repeat
+            /// is a new request and can place its orders again, except an item whose
+            /// client_order_id is still in use, which is refused
+            /// ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID; so read the items back
             /// instead of repeating an older batch.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -44355,7 +45090,7 @@ pub mod __buffa {
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
             /// Idempotency key (required). Outstanding modifications retain this key;
-            /// identical retries replay the final result for 60 seconds after the answer.
+            /// identical retries replay the final result for 90 seconds after the answer.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -44937,7 +45672,7 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Idempotency key (required). Outstanding modifications retain this key;
-            /// identical retries replay the final result for 60 seconds after the answer.
+            /// identical retries replay the final result for 90 seconds after the answer.
             /// 1 to 64 ASCII characters using letters, digits, period, underscore, colon,
             /// slash, or hyphen.
             ///
@@ -46786,7 +47521,7 @@ pub mod __buffa {
         /// order, supplies no patch field or breaks a field rule, or a failed
         /// authentication, permission or receive-window check. Once a request reaches
         /// admission, each item is admitted or rejected on its own.
-        /// A batch that admitted at least one item keeps its admission result for 60
+        /// A batch that admitted at least one item keeps its admission result for 90
         /// seconds from acceptance: an identical retry returns each item's original
         /// status, IDs and code with the batch's accepted_ts, and admits nothing
         /// again (a rate-limited item's retry guidance is as of the retry), and a
@@ -46812,7 +47547,7 @@ pub mod __buffa {
         /// that. The trading WebSocket reports each such refusal with one
         /// BatchReplaceItemReject, which can arrive before this response. A refusal at
         /// admission is reported in this response alone, so the same code there means
-        /// the item was never admitted. For 60 seconds from acceptance,
+        /// the item was never admitted. For 90 seconds from acceptance,
         /// GetBatchReplaceStatus reports a refused item as REJECTED, and GetOrder of a
         /// refused replacement's successor answers REJECTED with the same code, with no
         /// order terms: you know them from the batch you sent. After
@@ -60848,7 +61583,7 @@ pub mod __buffa {
             }
         }
         /// GetBatchReplaceStatusRequest retrieves one accepted batch by server identity.
-        /// A batch's status is retained for 60 seconds from its acceptance, the same
+        /// A batch's status is retained for 90 seconds from its acceptance, the same
         /// time-limited window in which an identical retry replays its admission. It
         /// is readable as soon as BatchReplaceOrders returns; each item's execution
         /// phase then advances asynchronously. UNAVAILABLE means the status cannot be
@@ -61180,7 +61915,7 @@ pub mod __buffa {
         /// GetModifyOrderResultRequest retrieves one modification by the request_id
         /// ModifyOrder was sent with. A modification's final result is retained for 5
         /// minutes after its answer; an identical ModifyOrder retry replays it only
-        /// during the first 60 seconds of that. It is readable as soon as ModifyOrder
+        /// during the first 90 seconds of that. It is readable as soon as ModifyOrder
         /// returns, including when it returned ORDER_MODIFY_OUTCOME_UNKNOWN.
         /// UNAVAILABLE means the result cannot be established yet: retry the same
         /// request. NOT_FOUND means the account has no modification in flight and no
@@ -61189,7 +61924,7 @@ pub mod __buffa {
         /// NOT_FOUND never proves that a modification was rejected. After the window,
         /// reconcile the order itself, and never send a modification again because
         /// its result is not found. Use a fresh request_id for each distinct
-        /// modification. A request_id used again after its 60 second replay names
+        /// modification. A request_id used again after its 90 second replay names
         /// the newest modification accepted under it; a reuse rejected before it was
         /// accepted leaves no result, so the read still returns the earlier answer.
         /// On reuse, compare the result's ts_ns with when the modification was sent.
@@ -63739,6 +64474,7 @@ pub mod __buffa {
         reg.register_json_any(super::__CANCEL_ORDER_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__FIELD_VIOLATION_JSON_ANY);
         reg.register_json_any(super::__ERROR_DETAIL_JSON_ANY);
+        reg.register_json_any(super::__DEADLINE_HORIZON_JSON_ANY);
         reg.register_json_any(super::__RISK_MARKET_IOC_JSON_ANY);
         reg.register_json_any(super::__RISK_LIMIT_GTC_JSON_ANY);
         reg.register_json_any(super::__RISK_EXECUTION_JSON_ANY);
@@ -63858,6 +64594,10 @@ pub use self::__buffa::view::FieldViolationOwnedView;
 pub use self::__buffa::view::ErrorDetailView;
 #[doc(inline)]
 pub use self::__buffa::view::ErrorDetailOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::DeadlineHorizonView;
+#[doc(inline)]
+pub use self::__buffa::view::DeadlineHorizonOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::RiskMarketIocView;
 #[doc(inline)]

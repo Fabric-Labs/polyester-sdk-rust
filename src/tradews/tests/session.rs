@@ -1440,13 +1440,19 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             true,
         ),
         (
+            reject_code::RejectCode::REQUEST_TIMESTAMP_AHEAD,
+            Command::CancelOrder,
+            false,
+            true,
+        ),
+        (
             reject_code::RejectCode::RATE_LIMIT_EXCEEDED,
             Command::CancelAllOrders,
             false,
             true,
         ),
     ] {
-        let (url, _) = stand_in(vec![Script {
+        let (url, record) = stand_in(vec![Script {
             reject: Some(code),
             ..serve()
         }])
@@ -1478,6 +1484,22 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
         );
         if code == reject_code::RejectCode::REQUEST_DEADLINE_EXCEEDED {
             assert!(err.is_request_deadline_exceeded());
+        }
+        if code == reject_code::RejectCode::REQUEST_TIMESTAMP_AHEAD {
+            assert!(err.is_request_timestamp_ahead() && !err.is_request_deadline_exceeded());
+            // The refused command took its seq: the next one takes the next.
+            let again = session.cancel_order(7, &OrderRef::Id(1), within(500)).await;
+            assert!(
+                again.as_ref().is_err_and(Error::is_request_timestamp_ahead),
+                "{again:?}"
+            );
+            let frames = record.lock().unwrap()[0].frames.clone();
+            let seqs: Vec<u64> = frames.iter().map(|(_, seq, _)| *seq).collect();
+            assert_eq!(
+                seqs,
+                (1..=seqs.len() as u64).collect::<Vec<_>>(),
+                "{frames:?}"
+            );
         }
         if code == reject_code::RejectCode::RATE_LIMIT_EXCEEDED {
             assert_eq!(err.retry_after(), Some(0.25));

@@ -2124,7 +2124,7 @@ impl TriggersService {
     ///
     /// A trigger that has already ended (completed, canceled or failed) is
     /// refused with `ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at
-    /// least 60 seconds after it ended, a repeat of a cancel that succeeded
+    /// least 90 seconds after it ended, a repeat of a cancel that succeeded
     /// included ([`Error::is_trigger_already_ended`] is true); after that it
     /// may be refused with `ERROR_CODE_TRIGGER_NOT_FOUND`. Both mean "already
     /// ended, nothing to do" for a trigger you know you created; read it with
@@ -2321,7 +2321,7 @@ impl TriggersService {
     ///
     /// A trigger that has already ended (completed, canceled or failed) is
     /// refused with `ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at
-    /// least 60 seconds after it ended, a repeat of a cancel that succeeded
+    /// least 90 seconds after it ended, a repeat of a cancel that succeeded
     /// included ([`Error::is_trigger_already_ended`] is true); after that it
     /// may be refused with `ERROR_CODE_TRIGGER_NOT_FOUND`. Both mean "already
     /// ended, nothing to do" for a trigger you know you created; read it with
@@ -2368,7 +2368,7 @@ impl TriggersService {
     ///
     /// A trigger that has already ended (completed, canceled or failed) is
     /// refused with `ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at
-    /// least 60 seconds after it ended, a repeat of a cancel that succeeded
+    /// least 90 seconds after it ended, a repeat of a cancel that succeeded
     /// included ([`Error::is_trigger_already_ended`] is true); after that it
     /// may be refused with `ERROR_CODE_TRIGGER_NOT_FOUND`. Both mean "already
     /// ended, nothing to do" for a trigger you know you created; read it with
@@ -2447,7 +2447,7 @@ impl TriggersService {
     ///
     /// A trigger that has already ended (completed, canceled or failed) is
     /// refused with `ERROR_CODE_TRIGGER_STATUS_INVALID` (HTTP 400) for at
-    /// least 60 seconds after it ended, a repeat of a cancel that succeeded
+    /// least 90 seconds after it ended, a repeat of a cancel that succeeded
     /// included ([`Error::is_trigger_already_ended`] is true); after that it
     /// may be refused with `ERROR_CODE_TRIGGER_NOT_FOUND`. Both mean "already
     /// ended, nothing to do" for a trigger you know you created; read it with

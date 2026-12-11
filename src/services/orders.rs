@@ -2629,7 +2629,7 @@ impl OrdersService {
     /// so its planned `replacement_order_id` is not proof of an order. Wait
     /// with [`Self::wait_batch_replace`], or poll
     /// [`Self::get_batch_replace_status`], using the returned
-    /// `batch_request_id`. An identical retry replays the admission for 60
+    /// `batch_request_id`. An identical retry replays the admission for 90
     /// seconds from acceptance. Read the status within that window; after
     /// it, reconcile the individual orders and never send an accepted batch
     /// again.
@@ -2828,7 +2828,7 @@ impl OrdersService {
     /// Get the execution status of one accepted batch replacement: its
     /// admission and each item's current phase.
     ///
-    /// The status is retained for 60 seconds from the batch's acceptance and
+    /// The status is retained for 90 seconds from the batch's acceptance and
     /// is readable as soon as [`Self::batch_replace`] returns; each item's
     /// phase then advances asynchronously. `batch_request_id` is the public
     /// `batch_request_id` that [`Self::batch_replace`] returned, passed back
@@ -2901,7 +2901,7 @@ impl OrdersService {
     ///   modification again because its result is not found.
     ///
     /// Use a fresh `request_id` for each distinct modification. One used again
-    /// after its 60-second replay names the newest modification accepted
+    /// after its 90-second replay names the newest modification accepted
     /// under it; compare the result's `ts_ns` with when you sent it.
     pub async fn get_modify_result(
         &self,
@@ -2944,7 +2944,7 @@ impl OrdersService {
     /// `unavailable` is polled again, and so is `not_found`, because an older
     /// API could answer it for a few seconds after admission; it never means
     /// the batch was rejected. Stops when the
-    /// 60-second status window since admission ends, or after `timeout` when
+    /// 90-second status window since admission ends, or after `timeout` when
     /// that comes first, with an [`Error::Transport`]: then the status proves
     /// nothing, so reconcile through the orders themselves ([`Self::get`] with
     /// `old_order_id`). Other errors return at once.
@@ -2954,7 +2954,7 @@ impl OrdersService {
         subaccount_id: SubAccountScope,
         timeout: Option<Duration>,
     ) -> Result<BatchReplaceStatusResult> {
-        const STATUS_WINDOW: Duration = Duration::from_secs(60);
+        const STATUS_WINDOW: Duration = Duration::from_secs(90);
         const FIRST_DELAY: Duration = Duration::from_millis(50);
         const MAX_DELAY: Duration = Duration::from_millis(500);
 
@@ -3164,7 +3164,7 @@ impl OrdersService {
     ///
     /// An ended order can also answer `ERROR_CODE_ORDER_UNKNOWN`
     /// ([`crate::Error::is_order_unknown`]): by client order ID once its
-    /// window of at least a minute after the order ended has passed, and by
+    /// window of at least 90 seconds after the order ended has passed, and by
     /// order ID after exchange maintenance that the order ended before. For
     /// an order you know ended, treat it as done; otherwise read the order
     /// with [`Self::get`]: an ended status means nothing is left to cancel.

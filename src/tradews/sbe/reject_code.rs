@@ -211,6 +211,7 @@ pub enum RejectCode {
     INTEGRATOR_FEE_TOTAL_TOO_HIGH = 0x146_u16,
     INTEGRATOR_FEE_INVALID = 0x147_u16,
     INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 0x148_u16,
+    REQUEST_TIMESTAMP_AHEAD = 0x14a_u16,
     LEG_CHILD_LIMIT = 0x14b_u16,
     TRAILING_LIMIT_PRICE_BUY_ONLY = 0x149_u16,
     #[default]
@@ -430,6 +431,7 @@ impl From<u16> for RejectCode {
             0x146_u16 => Self::INTEGRATOR_FEE_TOTAL_TOO_HIGH,
             0x147_u16 => Self::INTEGRATOR_FEE_INVALID,
             0x148_u16 => Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
+            0x14a_u16 => Self::REQUEST_TIMESTAMP_AHEAD,
             0x14b_u16 => Self::LEG_CHILD_LIMIT,
             0x149_u16 => Self::TRAILING_LIMIT_PRICE_BUY_ONLY,
             _ => Self::NullVal,
@@ -650,6 +652,7 @@ impl From<RejectCode> for u16 {
             RejectCode::INTEGRATOR_FEE_TOTAL_TOO_HIGH => 0x146_u16,
             RejectCode::INTEGRATOR_FEE_INVALID => 0x147_u16,
             RejectCode::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => 0x148_u16,
+            RejectCode::REQUEST_TIMESTAMP_AHEAD => 0x14a_u16,
             RejectCode::LEG_CHILD_LIMIT => 0x14b_u16,
             RejectCode::TRAILING_LIMIT_PRICE_BUY_ONLY => 0x149_u16,
             RejectCode::NullVal => 0xffff_u16,
@@ -882,6 +885,7 @@ impl core::str::FromStr for RejectCode {
             "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED" => {
                 Ok(Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED)
             }
+            "REQUEST_TIMESTAMP_AHEAD" => Ok(Self::REQUEST_TIMESTAMP_AHEAD),
             "LEG_CHILD_LIMIT" => Ok(Self::LEG_CHILD_LIMIT),
             "TRAILING_LIMIT_PRICE_BUY_ONLY" => Ok(Self::TRAILING_LIMIT_PRICE_BUY_ONLY),
             _ => Ok(Self::NullVal),
@@ -1130,6 +1134,7 @@ impl core::fmt::Display for RejectCode {
             Self::INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED => {
                 write!(f, "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED")
             }
+            Self::REQUEST_TIMESTAMP_AHEAD => write!(f, "REQUEST_TIMESTAMP_AHEAD"),
             Self::LEG_CHILD_LIMIT => write!(f, "LEG_CHILD_LIMIT"),
             Self::TRAILING_LIMIT_PRICE_BUY_ONLY => write!(f, "TRAILING_LIMIT_PRICE_BUY_ONLY"),
             Self::NullVal => write!(f, "NullVal"),

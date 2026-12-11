@@ -426,6 +426,12 @@ pub(crate) const TIMESTAMP_WINDOW_PROBLEM_TYPE: &str = "polyester.sdk.timestamp_
 /// [`crate::Error::statement_history_available_from`].
 pub(crate) const STATEMENT_HISTORY_PROBLEM_TYPE: &str = "polyester.sdk.statement_history_problem";
 
+/// Type URL of the SDK-local Connect error detail that carries the
+/// `deadlineHorizon` member of a REST `REQUEST_TIMESTAMP_AHEAD` problem, as
+/// sent, in `debug`. [`crate::errors::map_connect_error`] reads it into
+/// [`crate::Error::deadline_horizon`].
+pub(crate) const DEADLINE_HORIZON_PROBLEM_TYPE: &str = "polyester.sdk.deadline_horizon_problem";
+
 /// Longest body excerpt kept in a bare HTTP error message.
 const BARE_HTTP_ERROR_EXCERPT_CHARS: usize = 256;
 
@@ -708,6 +714,8 @@ fn classify_failed_response_inner(
         timestamp_window: Option<serde_json::Value>,
         #[serde(rename = "historyAvailableFrom")]
         history_available_from: Option<serde_json::Value>,
+        #[serde(rename = "deadlineHorizon")]
+        deadline_horizon: Option<serde_json::Value>,
         violations: Option<serde_json::Value>,
     }
     let is_json = body_type.is_json();
@@ -719,6 +727,9 @@ fn classify_failed_response_inner(
     let history_available_from = parsed
         .as_ref()
         .and_then(|body| body.history_available_from.clone());
+    let deadline_horizon = parsed
+        .as_ref()
+        .and_then(|body| body.deadline_horizon.clone());
     let code = parsed
         .as_ref()
         .and_then(|body| body.code.clone())
@@ -1145,6 +1156,13 @@ fn classify_failed_response_inner(
                     type_url: STATEMENT_HISTORY_PROBLEM_TYPE.into(),
                     value: None,
                     debug: Some(from),
+                });
+            }
+            if let Some(horizon) = deadline_horizon {
+                err = err.with_detail(ErrorDetail {
+                    type_url: DEADLINE_HORIZON_PROBLEM_TYPE.into(),
+                    value: None,
+                    debug: Some(horizon),
                 });
             }
             return Some(err);

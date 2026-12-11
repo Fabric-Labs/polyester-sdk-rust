@@ -6705,10 +6705,10 @@ pub struct TriggerIntent {
         super::super::orders::v1::SelfTradePreventionMode,
     >,
     /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-    /// and trigger type. While the trigger is active and for 60 seconds after it
+    /// and trigger type. While the trigger is active and for 90 seconds after it
     /// reaches a terminal status, retrying the create with the identical intent
     /// returns the same trigger, and a different intent with the same ID returns
-    /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+    /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
     /// free: a create that uses it is a new intent and creates a new trigger. To
     /// learn the outcome of an earlier create after that window, find it with
     /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -8129,7 +8129,7 @@ pub struct OcoIntent {
         super::super::orders::v1::SelfTradePreventionMode,
     >,
     /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-    /// among OCOs. While the OCO is active and for 60 seconds after both legs
+    /// among OCOs. While the OCO is active and for 90 seconds after both legs
     /// ended, retrying the create with the identical intent returns the same
     /// OCO, and a different intent with the same ID returns
     /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -9638,7 +9638,7 @@ pub struct ListTriggersRequest {
     /// client_trigger_id, running or ended. Use it to find a trigger whose
     /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
     /// sub-account, pair and trigger type only while its trigger is active and
-    /// for 60 seconds after it ends; then a new create can use it again. So the
+    /// for 90 seconds after it ends; then a new create can use it again. So the
     /// filter can match several triggers, newest first: add symbol_id and
     /// trigger_type to keep one ID's scope. The newest of them is the latest
     /// create with the ID, not necessarily the create being resolved, which may
@@ -13525,7 +13525,7 @@ pub mod cancel_all_triggers_response {
 /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
 /// ladder, TWAP or POV supports only cancel and answers
 /// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
-/// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+/// TRIGGER_STATUS_INVALID for at least 90 s after it ends; after that it may
 /// answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
@@ -14479,7 +14479,7 @@ pub const __MODIFY_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
 /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
 /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
 /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14867,7 +14867,7 @@ pub const __PAUSE_TRIGGER_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
 /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
 /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
 /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-/// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+/// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -23500,10 +23500,10 @@ pub mod __buffa {
                 super::super::super::super::orders::v1::SelfTradePreventionMode,
             >,
             /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-            /// and trigger type. While the trigger is active and for 60 seconds after it
+            /// and trigger type. While the trigger is active and for 90 seconds after it
             /// reaches a terminal status, retrying the create with the identical intent
             /// returns the same trigger, and a different intent with the same ID returns
-            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
             /// free: a create that uses it is a new intent and creates a new trigger. To
             /// learn the outcome of an earlier create after that window, find it with
             /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -24301,10 +24301,10 @@ pub mod __buffa {
                 self.0.reborrow().self_trade_prevention_mode
             }
             /// Client-provided trigger ID for idempotency, unique per sub-account, pair
-            /// and trigger type. While the trigger is active and for 60 seconds after it
+            /// and trigger type. While the trigger is active and for 90 seconds after it
             /// reaches a terminal status, retrying the create with the identical intent
             /// returns the same trigger, and a different intent with the same ID returns
-            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 60 seconds the ID is
+            /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. After those 90 seconds the ID is
             /// free: a create that uses it is a new intent and creates a new trigger. To
             /// learn the outcome of an earlier create after that window, find it with
             /// the ListTriggers client_trigger_id filter instead of retrying the create.
@@ -25592,7 +25592,7 @@ pub mod __buffa {
                 super::super::super::super::orders::v1::SelfTradePreventionMode,
             >,
             /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-            /// among OCOs. While the OCO is active and for 60 seconds after both legs
+            /// among OCOs. While the OCO is active and for 90 seconds after both legs
             /// ended, retrying the create with the identical intent returns the same
             /// OCO, and a different intent with the same ID returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -26081,7 +26081,7 @@ pub mod __buffa {
                 self.0.reborrow().self_trade_prevention_mode
             }
             /// Client-provided OCO ID for idempotency, unique per sub-account and pair
-            /// among OCOs. While the OCO is active and for 60 seconds after both legs
+            /// among OCOs. While the OCO is active and for 90 seconds after both legs
             /// ended, retrying the create with the identical intent returns the same
             /// OCO, and a different intent with the same ID returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID. 1 to 36 ASCII characters using
@@ -28405,7 +28405,7 @@ pub mod __buffa {
             /// client_trigger_id, running or ended. Use it to find a trigger whose
             /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
             /// sub-account, pair and trigger type only while its trigger is active and
-            /// for 60 seconds after it ends; then a new create can use it again. So the
+            /// for 90 seconds after it ends; then a new create can use it again. So the
             /// filter can match several triggers, newest first: add symbol_id and
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
@@ -28967,7 +28967,7 @@ pub mod __buffa {
             /// client_trigger_id, running or ended. Use it to find a trigger whose
             /// create failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ID is unique per
             /// sub-account, pair and trigger type only while its trigger is active and
-            /// for 60 seconds after it ends; then a new create can use it again. So the
+            /// for 90 seconds after it ends; then a new create can use it again. So the
             /// filter can match several triggers, newest first: add symbol_id and
             /// trigger_type to keep one ID's scope. The newest of them is the latest
             /// create with the ID, not necessarily the create being resolved, which may
@@ -34188,7 +34188,7 @@ pub mod __buffa {
         /// Supported for stop-loss, take-profit and trailing-stop triggers; a running
         /// ladder, TWAP or POV supports only cancel and answers
         /// TRIGGER_NOT_MODIFIABLE. A trigger of any type that has ended answers
-        /// TRIGGER_STATUS_INVALID for at least 60 s after it ends; after that it may
+        /// TRIGGER_STATUS_INVALID for at least 90 s after it ends; after that it may
         /// answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ModifyTriggerRequestView<'a> {
@@ -35305,7 +35305,7 @@ pub mod __buffa {
         /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
         /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
         /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct PauseTriggerRequestView<'a> {
             /// Trigger ID to pause.
@@ -36031,7 +36031,7 @@ pub mod __buffa {
         /// stop-loss, take-profit and trailing-stop triggers; a running ladder, TWAP
         /// or POV supports only cancel and answers TRIGGER_NOT_MODIFIABLE. A trigger
         /// of any type that has ended answers TRIGGER_STATUS_INVALID for at least
-        /// 60 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
+        /// 90 s after it ends; after that it may answer TRIGGER_NOT_FOUND.
         #[derive(Clone, Debug, Default)]
         pub struct ResumeTriggerRequestView<'a> {
             /// Trigger ID to resume.

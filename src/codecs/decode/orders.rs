@@ -39,7 +39,7 @@ use crate::proto::polyester::r#type::v1::U128;
 use buffa::Enumeration;
 
 /// A read order. A refused batch replacement, which `GetOrder` answers for
-/// 60 seconds without order terms, decodes with no pair, side, order type,
+/// 90 seconds without order terms, decodes with no pair, side, order type,
 /// time in force, self-trade prevention mode or fee asset, and with 0
 /// quantities that name no pair.
 pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {

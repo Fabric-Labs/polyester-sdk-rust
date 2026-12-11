@@ -5346,6 +5346,50 @@ async fn l2_wait_batch_replace_polls_until_no_item_is_admitted() {
     }
 }
 
+// A batch's status is retained for 90 seconds from its acceptance: a batch
+// accepted 89.5 s ago is still polled, until those 90 seconds end.
+#[tokio::test]
+async fn l2_wait_batch_replace_polls_until_90_seconds_after_acceptance() {
+    use polyester::proto::orders::v1::{
+        BatchReplaceAdmissionStatus, BatchReplacePhase, BatchReplaceStatusItem,
+        GetBatchReplaceStatusResponse,
+    };
+    let accepted_ts_ns = (std::time::SystemTime::now() - Duration::from_millis(89_500))
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos() as u64;
+    let http = MockHttpServer::spawn(move |_| {
+        connect_proto_ok(&GetBatchReplaceStatusResponse {
+            batch_request_id: 4242,
+            admission_status: BatchReplaceAdmissionStatus::Admitted.into(),
+            items: vec![BatchReplaceStatusItem {
+                item_index: 0,
+                phase: BatchReplacePhase::Admitted.into(),
+                old_order_id: 11,
+                ..Default::default()
+            }],
+            accepted_count: 1,
+            accepted_ts_ns,
+            ..Default::default()
+        })
+    })
+    .await;
+    let err = api_key_client(&http)
+        .orders
+        .wait_batch_replace(
+            &polyester::codecs::format_uint64_id(4242),
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .expect_err("still admitted when the window ends");
+    assert!(
+        matches!(&err, Error::Transport { message, .. } if message.contains("reconcile")),
+        "{err:?}"
+    );
+    assert!(http.requests.load(Ordering::SeqCst) > 1, "polled once only");
+}
+
 #[tokio::test]
 async fn l2_wait_batch_replace_stops_at_its_deadline_and_surfaces_errors() {
     use polyester::proto::orders::v1::BatchReplacePhase;

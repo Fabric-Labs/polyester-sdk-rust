@@ -375,7 +375,14 @@ with `Error::Validation` before anything is sent. `None`, the default, sends no 
 server applies 5000. A request that arrives after its window is the retryable
 `Error::TimestampSkew`; one that waited past it before admission is an `Error::Api` with code
 `order_codes::REQUEST_DEADLINE_EXCEEDED`, also retryable. Both changed nothing, and a retry signs
-again with a fresh timestamp. Realtime token requests always use the default window. To sign
+again with a fresh timestamp. A write whose deadline, its timestamp plus its window plus 1 ms, lay
+more than 61001 ms ahead of the exchange clock when it would have been recorded is an `Error::Api`
+with code `order_codes::REQUEST_TIMESTAMP_AHEAD`, retryable too: nothing was executed, and
+`Error::deadline_horizon()` states what decided. This attempt was refused and nothing executed. If an
+earlier attempt's outcome is unknown, reconcile it (read the order back by its client order ID)
+instead of sending it again: a call signs again with a fresh timestamp, so a new deadline, and a
+create without a client order ID has nothing that recognises a repeat. The SDK never sends a write
+again by itself. Realtime token requests always use the default window. To sign
 requests yourself, `Credentials::sign_request_with_recv_window` (and its async variant) and
 `auth::canonical_signing_string_with_recv_window` put the window's line right after the timestamp
 line.
@@ -2732,8 +2739,8 @@ says to retry the code. An answer is read in one order, and the first step that 
    with HTTP 503 is retryable too. `ERROR_CODE_ACCOUNT_ROUTING_INVALID` is final. Any other code
    answered `unavailable` or 503 proves nothing.
 8. Any other code is a definite refusal. Answered `aborted` or HTTP 409 it is not retryable, unless
-   the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING` or
-   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
+   the contract says to retry it: an orders `ERROR_CODE_ACCOUNT_REPAIRING`,
+   `ERROR_CODE_REQUEST_DEADLINE_EXCEEDED` or `ERROR_CODE_REQUEST_TIMESTAMP_AHEAD`, an internal transfer `ERROR_CODE_DUST_BUSY` (each only
    from its own service), the alert service's `PRICE_UNAVAILABLE` from its ConnectRPC detail, and
    the claims service's `ERROR_CODE_CONFLICT` (only answered `aborted` or HTTP 409) and
    `ERROR_CODE_CLAIM_TEMPORARILY_UNAVAILABLE`. A REST problem that lists field violations with a
@@ -3006,7 +3013,7 @@ it included, is refused with `ERROR_CODE_ORDER_ALREADY_TERMINAL`
 order: treat it as "already done" and read the order for how it ended. An
 ended order can also answer `ERROR_CODE_ORDER_UNKNOWN`
 (`Error::is_order_unknown()`, ConnectRPC `not_found`): by client order ID once
-its window of at least a minute after the order ended has passed, and by order
+its window of at least 90 seconds after the order ended has passed, and by order
 ID after exchange maintenance, such as a market listing or a recovery, that
 the order ended before. So `ERROR_CODE_ORDER_UNKNOWN` on a cancel or modify of
 an order you placed does not prove the order never existed:
@@ -3115,7 +3122,7 @@ logical batch, then call `orders.wait_batch_replace(batch_request_id, None,
 None)`. It polls `get_batch_replace_status` with a short backoff until no item
 is `admitted` (each is `working`, `rejected` or `terminal`) and returns that
 status. `working` is live, not terminal execution. The status is retained for
-60 seconds from acceptance and is readable as soon as `batch_replace` returns.
+90 seconds from acceptance and is readable as soon as `batch_replace` returns.
 `get_batch_replace_status` returns the retryable `Error::AdmissionUnavailable`
 for `unavailable` (send the same read again within the window), and
 `not_found` means no retained batch with that ID, never a rejected
@@ -3127,7 +3134,7 @@ an accepted batch again. An order the batch admitted reads back from
 with `Order::batch_request_id` set to the admission's `batch_request_id`, also
 after it is filled or canceled; it is empty for an order of any other origin.
 An item admitted and then refused as it applies creates no successor, but for
-60 seconds from the batch's acceptance `orders.get` of its
+90 seconds from the batch's acceptance `orders.get` of its
 `replacement_order_id` answers an order without terms: `status` `rejected`
 with the refusal in `reject_reason` (for example `modify_apply_expired`, an
 admitted item not applied within 2 seconds), `batch_request_id` set and
@@ -3136,7 +3143,7 @@ admitted item not applied within 2 seconds), `batch_request_id` set and
 prices are 0 placeholders on the wire (`"0"` in JSON): decoded, `orig_qty`,
 `price` and `avg_px` are `None`, and `cum_qty`, `leaves_qty`,
 `inherited_cum_qty`, `display_qty` and `hidden_qty` are zero quantities without
-a pair or scale. Take its terms from the batch you sent. After the 60 seconds it is not found. Open orders, order history and
+a pair or scale. Take its terms from the batch you sent. After the 90 seconds it is not found. Open orders, order history and
 `orders.subscribe` always carry the terms.
 `batch_request_id` is an opaque public ID: pass it back unchanged and compare
 it only with other values of the same account. An ID received before the
@@ -3147,7 +3154,7 @@ refused item reads `rejected` with `code`, the refusal as an `Error::Api`
 from a single modify names it (`ERROR_CODE_POST_ONLY_CROSS`); a name this SDK
 does not know is kept unchanged. The order keeps its previous
 price and quantity under `old_order_id`, and the item has no
-`replacement_order_id`. The server keeps a batch's status for 60 seconds: the
+`replacement_order_id`. The server keeps a batch's status for 90 seconds: the
 helper stops at the end of that window (or an earlier `timeout`) with
 `Error::Transport`, because after it the status proves nothing; reconcile
 through the orders themselves.

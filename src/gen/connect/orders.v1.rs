@@ -449,7 +449,7 @@ pub trait OrdersService: Send + Sync + 'static {
     /// while an earlier cancel of the order is still in progress is accepted
     /// again and changes nothing.
     /// By client order ID, an ended order returns
-    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least a minute after it ends;
+    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least 90 seconds after it ends;
     /// later the client order ID may name no order, and the cancel returns
     /// ERROR_CODE_ORDER_UNKNOWN.
     /// By order ID, an ended order returns ERROR_CODE_ORDER_ALREADY_TERMINAL
@@ -627,7 +627,7 @@ pub trait OrdersService: Send + Sync + 'static {
     /// ERROR_CODE_ORDER_ALREADY_TERMINAL; one naming no order is refused with
     /// ERROR_CODE_ORDER_UNKNOWN. An ended order is told apart as for
     /// CancelOrder: by client order ID it returns
-    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least a minute after it ends; by
+    /// ERROR_CODE_ORDER_ALREADY_TERMINAL for at least 90 seconds after it ends; by
     /// order ID it returns ERROR_CODE_ORDER_UNKNOWN once the exchange can no
     /// longer confirm that it placed an order under that ID. Read the order with
     /// OrdersReadService.GetOrder to tell the two apart.
@@ -2186,7 +2186,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// most 31 days; a GetOrder execution cursor does not continue it.
     /// Recent accepted orders may wait briefly for read availability; retry UNAVAILABLE with the same lookup key.
     /// The successor of a BatchReplaceOrders item refused when it applied reads
-    /// REJECTED with the refusal's code, at version 1, for 60 seconds from the
+    /// REJECTED with the refusal's code, at version 1, for 90 seconds from the
     /// batch's acceptance: its order ID, batch_request_id, the batch's admission
     /// as its created time, and its own lineage at generation 1. It has no
     /// terminal time: the refusal's own time is its BatchReplaceItemReject's
@@ -2195,7 +2195,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// prevention mode and fee asset are unset, and its price and quantities read
     /// 0 as placeholders. The client takes its terms from the batch it sent.
     /// When the item named a new client order ID, a read by that ID returns the
-    /// same order for the same 60 seconds, with client_order_id set to it; a
+    /// same order for the same 90 seconds, with client_order_id set to it; a
     /// read by its order ID leaves client_order_id unset. A cancel by that ID
     /// answers ERROR_CODE_ORDER_ALREADY_TERMINAL.
     /// After that window it is not found: see BatchReplaceOrdersRequest.
@@ -2223,7 +2223,7 @@ pub trait OrdersReadService: Send + Sync + 'static {
         >,
     > + Send;
     /// Retrieve the execution status of one accepted batch replacement, retained
-    /// for 60 seconds from its acceptance. Retry UNAVAILABLE with the same
+    /// for 90 seconds from its acceptance. Retry UNAVAILABLE with the same
     /// request; NOT_FOUND means no retained batch, never a rejected replacement.
     /// Costs one unit of the account's trading read limit.
     ///

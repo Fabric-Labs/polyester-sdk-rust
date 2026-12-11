@@ -278,6 +278,7 @@ orders.v1.CancelAllOrdersResponse.ts	omitted	the answer's time, unchanged by thi
 orders.v1.CancelAllOrdersResponse.ts_ns	omitted	the answer's time, unchanged by this contract and not exposed; each order's final state arrives on the order stream
 orders.v1.ErrorDetail.cause_code	covered	Error::cause_code
 orders.v1.ErrorDetail.code	covered	Error::Api.code / Error::RateLimit.code
+orders.v1.ErrorDetail.deadline_horizon	covered	Error::deadline_horizon
 orders.v1.ErrorDetail.existing_order_id	covered	Error::existing_order_id
 orders.v1.ErrorDetail.level_index	covered	Error::level_index
 orders.v1.ErrorDetail.price_band_limit_ticks	covered	OrderErrorDetail::price_band_limit (preview rejection)

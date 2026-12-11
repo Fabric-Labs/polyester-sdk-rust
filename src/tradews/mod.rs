@@ -100,8 +100,7 @@ pub const MAX_CANCEL_ON_DISCONNECT_GRACE: Duration = Duration::from_secs(120);
 
 /// How far ahead of the local clock a [`Deadline`] may start. The server
 /// refuses a command timestamped more than a second ahead of its own clock
-/// without taking its `seq`, which would put every later command of the
-/// connection out of sequence.
+/// with [`RejectCode::REQUEST_TIMESTAMP_AHEAD`].
 const MAX_DEADLINE_LEAD_MS: u64 = crate::auth::MAX_SIGNING_FUTURE_SKEW_MS;
 
 /// A fresh nonzero correlation ID: the Unix time in milliseconds shifted left
@@ -343,8 +342,9 @@ impl CancelAllAfterOptions {
 /// scale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchCreateOrders {
-    /// The batch's idempotency identity for 15 minutes: resending the same
-    /// value and orders replays the original results.
+    /// The batch's idempotency identity for 90 seconds from the first
+    /// attempt: resending the same value and orders replays the original
+    /// results. After that it is free, and a resend is a new batch.
     pub correlation_id: u64,
     pub orders: Vec<PostOnlyOrder>,
 }
@@ -489,6 +489,13 @@ impl RejectCode {
     pub const ACCOUNT_REPAIRING: Self = Self(300);
     pub const ORDER_CREATE_OUTCOME_UNKNOWN: Self = Self(303);
     pub const REQUEST_DEADLINE_EXCEEDED: Self = Self(308);
+    /// The command was stamped too far ahead: its `timestamp_ms` more than
+    /// 1000 ms ahead of the server clock at arrival, or its deadline more
+    /// than 61001 ms ahead of the exchange clock when recorded. Nothing was
+    /// executed, and the command took its `seq`. [`Reject::rejected_at`] is
+    /// the reading of the clock that decided; the same command passes that
+    /// check once it reads `timestamp_ms - 1000` or later.
+    pub const REQUEST_TIMESTAMP_AHEAD: Self = Self(330);
     /// An admitted [`BatchReplaceOrders`] item had not applied 2 seconds
     /// after its admission, so it was refused when it applied
     /// ([`BatchReplaceItemReject`]). Nothing changed: send a new batch with
@@ -1158,6 +1165,9 @@ pub struct Reject {
     /// The order holding the client order ID of a create refused as a
     /// duplicate, when known.
     pub existing_order_id: Option<u64>,
+    /// When the server refused the command (`CommandReject.tsNs`, `ts_ns` in
+    /// the protobuf encoding): for [`RejectCode::REQUEST_TIMESTAMP_AHEAD`],
+    /// the reading of the clock that decided. Never correct a clock with it.
     pub rejected_at: SystemTime,
 }
 
@@ -1302,6 +1312,7 @@ impl TradeError {
                         RejectCode::SYSTEM_RATE_LIMITED,
                         RejectCode::ACCOUNT_REPAIRING,
                         RejectCode::REQUEST_DEADLINE_EXCEEDED,
+                        RejectCode::REQUEST_TIMESTAMP_AHEAD,
                     ]
                     .contains(&reject.code)
             }

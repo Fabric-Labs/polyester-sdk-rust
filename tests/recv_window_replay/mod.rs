@@ -195,6 +195,72 @@ async fn request_deadline_exceeded_is_retryable_and_known() {
     }
 }
 
+/// ERROR_CODE_REQUEST_TIMESTAMP_AHEAD (330): the deadline lay more than
+/// 61001 ms ahead of the exchange clock when the request would have been
+/// recorded. Nothing executed, so it reads as 308 does, never as an unknown
+/// outcome or a credential refusal, and it carries what decided: ConnectRPC
+/// `ErrorDetail.deadline_horizon`, REST `deadlineHorizon`, its milliseconds
+/// as decimal strings or numbers. A horizon without one of its fields reads
+/// as none; the refusal is kept.
+#[tokio::test]
+async fn request_timestamp_ahead_is_known_and_states_its_deadline_horizon() {
+    use polyester::proto::orders::v1::DeadlineHorizon as WireHorizon;
+    let message = "The request's deadline is more than 61001 ms ahead of the exchange clock.";
+    let want = polyester::DeadlineHorizon {
+        server_time_ms: 1_765_090_000_000,
+        deadline_ms: 1_765_090_061_011,
+        max_deadline_ahead_ms: 61_001,
+    };
+    let detail = OrderErrorDetail {
+        code: OrderErrorCode::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD.into(),
+        deadline_horizon: Some(WireHorizon {
+            server_time_ms: 1_765_090_000_000,
+            deadline_ms: 1_765_090_061_011,
+            max_deadline_ahead_ms: 61_001,
+            ..Default::default()
+        })
+        .into(),
+        ..Default::default()
+    };
+    let connect = connect_body(
+        "failed_precondition",
+        message,
+        "orders.v1.ErrorDetail",
+        detail.encode_to_vec(),
+    );
+    let rest = |horizon: serde_json::Value| {
+        json!({"status": 400, "code": "REQUEST_TIMESTAMP_AHEAD", "detail": message, "deadlineHorizon": horizon})
+            .to_string()
+    };
+    let strings = json!({"serverTimeMs": "1765090000000", "deadlineMs": "1765090061011", "maxDeadlineAheadMs": 61001});
+    let numbers = json!({"serverTimeMs": 1765090000000u64, "deadlineMs": 1765090061011u64, "maxDeadlineAheadMs": "61001"});
+    let partial = json!({"serverTimeMs": "1765090000000", "maxDeadlineAheadMs": 61001});
+    for (content_type, body, horizon) in [
+        (JSON, connect, Some(want)),
+        (PROBLEM, rest(strings.clone()), Some(want)),
+        (PROBLEM, rest(numbers), Some(want)),
+        (PROBLEM, rest(partial), None),
+    ] {
+        let err = orders_error(move || response(400, content_type, &body, &[])).await;
+        assert!(
+            matches!(&err, Error::Api { code, .. } if code == polyester::order_codes::REQUEST_TIMESTAMP_AHEAD),
+            "{err:?}"
+        );
+        assert!(err.is_request_timestamp_ahead(), "{err:?}");
+        assert!(!err.is_request_deadline_exceeded(), "{err:?}");
+        assert_eq!(err.deadline_horizon(), horizon, "{err:?}");
+        assert!(err.is_retryable(), "{err:?}");
+        assert!(!err.mutation_outcome_unknown(), "{err:?}");
+        assert_eq!(err.auth_code(), None, "{err:?}");
+        assert_eq!(err.retry_after(), None, "{err:?}");
+    }
+    // Only this refusal carries a horizon.
+    let rest = json!({"status": 400, "code": "REQUEST_DEADLINE_EXCEEDED", "detail": message, "deadlineHorizon": strings}).to_string();
+    let err = orders_error(move || response(400, PROBLEM, &rest, &[])).await;
+    assert!(err.is_request_deadline_exceeded(), "{err:?}");
+    assert_eq!(err.deadline_horizon(), None, "{err:?}");
+}
+
 /// One HTTP request's head, captured by [`capture_one`].
 async fn capture_one(response: &'static [u8]) -> (String, tokio::task::JoinHandle<String>) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
