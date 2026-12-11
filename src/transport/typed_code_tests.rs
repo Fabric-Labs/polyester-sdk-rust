@@ -810,7 +810,7 @@ fn backoff_detail() -> ErrorDetail {
 /// detail or a `Retry-After`.
 #[test]
 fn generic_codes_are_unknown_under_every_shape() {
-    let generic: [(&str, &str, ErrorDetail); 11] = [
+    let generic: [(&str, &str, ErrorDetail); 12] = [
         (CREATE_ORDER, "UNAVAILABLE", orders("UNAVAILABLE")),
         (GET_TRIGGER, "UPSTREAM_ERROR", orders("UPSTREAM_ERROR")),
         (CREATE_TRIGGER, "INTERNAL_ERROR", orders("INTERNAL_ERROR")),
@@ -834,6 +834,7 @@ fn generic_codes_are_unknown_under_every_shape() {
             "SERVICE_UNAVAILABLE",
             strategies("SERVICE_UNAVAILABLE"),
         ),
+        (ALERTS, "SERVICE_UNAVAILABLE", alerts("SERVICE_UNAVAILABLE")),
     ];
     for (path, code, typed) in generic {
         let mut shapes = vec![
@@ -1035,7 +1036,12 @@ fn every_code_under_aborted_and_at_409() {
                     "INTERNAL_ERROR"
                 )
                 | (
-                    "chain.withdraw.v1" | "transfer.v1" | "swap.v1" | "ai.v1" | "strategies.v1",
+                    "chain.withdraw.v1"
+                        | "transfer.v1"
+                        | "swap.v1"
+                        | "ai.v1"
+                        | "strategies.v1"
+                        | "alerts.v1",
                     "SERVICE_UNAVAILABLE"
                 )
         )
@@ -1064,9 +1070,7 @@ fn every_code_under_aborted_and_at_409() {
     for (package, codes, typed, path) in services {
         for code in codes {
             let name = code.trim_start_matches("ERROR_CODE_");
-            let unknown = name.ends_with("_OUTCOME_UNKNOWN")
-                || generic(package, name)
-                || (package == "alerts.v1" && name == "SERVICE_UNAVAILABLE");
+            let unknown = name.ends_with("_OUTCOME_UNKNOWN") || generic(package, name);
             let rate = rate_code(name) && package == "orders.v1" || name == "RATE_LIMIT_EXCEEDED";
             let retry = !unknown
                 && (rate
@@ -1091,15 +1095,7 @@ fn every_code_under_aborted_and_at_409() {
                 let rest_rate = rate_code(name);
                 let err = rest(409, name, path);
                 let case = format!("409 {path} {name}");
-                // Over REST the alert service failing reads as the code
-                // other services give that name: a refusal.
-                let rest_unknown =
-                    unknown && !(package == "alerts.v1" && name == "SERVICE_UNAVAILABLE");
-                assert_eq!(
-                    err.mutation_outcome_unknown(),
-                    rest_unknown,
-                    "{case}: {err:?}"
-                );
+                assert_eq!(err.mutation_outcome_unknown(), unknown, "{case}: {err:?}");
                 assert_eq!(err.is_retryable(), retry || rest_rate, "{case}: {err:?}");
             }
         }
