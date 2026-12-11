@@ -1,10 +1,11 @@
 use super::ServiceContext;
+use super::batch_item::{LegsAnsweredOnTheItem, order_intent_as_given, stp_mode};
 use super::correlation_id::{
     RequestIdRule, exact_request_id, exact_write_request_id, new_order_client_order_id_format,
     optional_client_order_id, optional_write_request_id, order_key_client_order_id,
     refuse_reserved_prefix, require_client_style_id,
 };
-use super::held_rule::{HeldRule, Place, Rank, Stage};
+use super::held_rule::{HeldRule, Place, Rank, Stage, is_coded_refusal};
 use super::limits::{ORDER_READ_LIMIT_MAX, check_optional_limit};
 use super::scope;
 use super::unary;
@@ -30,9 +31,8 @@ use crate::models::{
     CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, GetOrderOpts,
     GetOrderResult, ListOpenOrdersOpts, ListOrderHistoryOpts, ListUserTradesOpts, MaxSlippage,
     ModifyOrderParams, ModifyOrderResult, ModifyOrderResultStatus, Order, OrderKey,
-    OrderMutationResult, OrderSelfTradePrevention, OrdersList, PegReference, PreviewOrderParams,
-    PreviewOrderResult, RiskLeg, TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade,
-    UserTradesList,
+    OrderMutationResult, OrdersList, PegReference, PreviewOrderParams, PreviewOrderResult, RiskLeg,
+    TrailingDistance, TrailingStop, TriggerPriceSourceKind, UserTrade, UserTradesList,
 };
 use crate::proto::orders::v1::{
     BatchCancelItem as ProtoBatchCancelItem, BatchCancelOrdersRequest, BatchCreateOrdersRequest,
@@ -41,11 +41,11 @@ use crate::proto::orders::v1::{
     FeeAsset as ProtoFeeAsset, GetBatchReplaceStatusRequest, GetModifyOrderResultRequest,
     GetOpenOrdersRequest, GetOrderHistoryRequest, GetOrderRequest, GetUserTradesRequest, LimitFok,
     LimitGtc, LimitGtd, LimitIoc, MarketIoc, ModifyBehavior, ModifyOrderRequest, OrderIntent,
-    PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution, RiskLimitGtc,
-    RiskPolicy, SelfTradePreventionMode, Side, StaticPeg, StopLossPolicy, TakeProfitPolicy,
-    TrailingStopPolicy, TriggerPriceSource, batch_replace_order_item, cancel_order_request,
-    get_order_request, get_user_trades_request, market_ioc, modify_order_request, order_intent,
-    risk_execution, risk_policy, trailing_stop_policy,
+    OrderStatus, PegReference as ProtoPegReference, PreviewOrderRequest, RiskExecution,
+    RiskLimitGtc, RiskPolicy, Side, StaticPeg, StopLossPolicy, TrailingStopPolicy,
+    TriggerPriceSource, batch_replace_order_item, cancel_order_request, get_order_request,
+    get_user_trades_request, market_ioc, modify_order_request, order_intent, risk_execution,
+    risk_policy, trailing_stop_policy,
 };
 use crate::types::{
     Price, Quantity, resolve_price_ticks, resolve_qty_scaled, resolve_quote_qty_scaled,
@@ -57,7 +57,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const GTD_MIN_OFFSET: Duration = Duration::from_secs(1);
 const GTD_MAX_OFFSET: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
+pub(super) fn timestamp_from_system_time(when: SystemTime) -> Result<Timestamp> {
     let dur = when
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::validation("expire_at must be after the Unix epoch"))?;
@@ -113,7 +113,9 @@ fn validate_market_slippage_bps(value: i32, max: i32) -> Result<()> {
 /// The contract's ordered time range (`orders_history_bin.ordered_time_range`,
 /// `user_trades_bin.ordered_time_range`): when both bounds are set, the start
 /// must not be after the end, except an explicit end of 0, which the server
-/// answers with an empty page.
+/// answers with an empty page. Then the window of at most 31 days: bounds
+/// further apart are refused with `ERROR_CODE_TIME_RANGE_TOO_LONG` naming
+/// `start_ts_ns`, as the order read answers it.
 fn validate_time_range(
     method: &str,
     start_ts_ns: Option<u64>,
@@ -126,6 +128,27 @@ fn validate_time_range(
         return Err(Error::validation(format!(
             "{method} start_ts_ns ({start}) must be <= end_ts_ns ({end}) when both are set"
         )));
+    }
+    use super::limits::{HISTORY_RANGE_MAX_SECS, TIME_RANGE_TOO_LONG, range_too_long};
+    // A bound past `i64::MAX` nanoseconds the API refuses first, with its own
+    // code, before it resolves the range.
+    let past_largest = |bound: Option<u64>| bound.is_some_and(|ns| ns > i64::MAX as u64);
+    if !past_largest(start_ts_ns)
+        && !past_largest(end_ts_ns)
+        && range_too_long(
+            start_ts_ns,
+            end_ts_ns,
+            HISTORY_RANGE_MAX_SECS * 1_000_000_000,
+        )
+    {
+        let detail = "start_ts_ns is more than 31 days before end_ts_ns";
+        return Err(crate::services::violation_text::refusal(
+            TIME_RANGE_TOO_LONG,
+            "start_ts_ns",
+            "TIME_RANGE_TOO_LONG",
+            format!("{method} {detail}; ask for at most 31 days per call"),
+            detail,
+        ));
     }
     Ok(())
 }
@@ -151,15 +174,17 @@ fn order_code_refusal(code: &str, message: impl Into<String>) -> Error {
     }
 }
 
-/// The rule IDs the server names an order intent's mistake with, when only a
+/// The rule IDs the server names an order's mistake with, when only a
 /// validation rule of the contract covers it (`ERROR_CODE_VALIDATION_ERROR`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuleIds {
-    /// Create and batch create, which check the intent in their handler,
-    /// under its rule IDs (`required`, `buy_only`, `ioc_only`, `oco_legs`).
+    /// An order: a create, a preview or a batch create item, which the API
+    /// checks with its one order check, under its rule IDs (`required`,
+    /// `buy_only`, `ioc_only`, `oco_legs`).
     Handler,
-    /// Every other order call, which runs the contract's validation rules
-    /// first, under their IDs (`uint32.gt`, a CEL rule's ID).
+    /// A modify's or batch replace's new attached risk, which request
+    /// validation checks first, under the contract's rule IDs (a CEL rule's
+    /// ID).
     Contract,
 }
 
@@ -181,6 +206,8 @@ const SYMBOL_ID_ZERO: &str = "symbol_id must be non-zero when supplied";
 /// An order intent with no size.
 const SIZING_MISSING: &str =
     "set exactly one of quantity, max_quote_debit_scaled or quote_proceeds_scaled";
+/// A quote proceeds order with attached risk.
+const NO_ATTACHED_RISK: &str = "quote_proceeds_scaled cannot carry attached_risk";
 
 /// The refusal of a batch replace whose items name the same order twice: the
 /// contract's `batch_replace_orders.unique_targets` rule, which compares each
@@ -223,11 +250,6 @@ fn batch_item_rank(index: usize, (_, _, within): Rank) -> Rank {
     (2, index, within)
 }
 
-/// [`batch_item_rank`] at the item mistake's own stage.
-fn batch_item_place(index: usize, (stage, rank): Place) -> Place {
-    (stage, batch_item_rank(index, rank))
-}
-
 /// The mistakes of an order intent that could reach the wire, each named
 /// where the server checks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,7 +272,8 @@ enum IntentRule {
     /// A market order's reference price that is not positive.
     RefPrice,
     /// A market order's slippage cap; `in_range` when the contract's range
-    /// takes it and only the side's maximum refuses it.
+    /// takes it and only the side's maximum, the trading engine's, refuses
+    /// it.
     Slippage { in_range: bool },
     /// A GTD expiry; `missing` when there is none.
     Expiry { missing: bool },
@@ -260,40 +283,77 @@ enum IntentRule {
     Peg,
     /// An attached OCO without a take-profit and exactly one stop leg.
     Oco,
+    /// Attached risk on an order sized by its quote proceeds.
+    NoAttachedRisk,
     /// A time in force, post-only flag or display quantity the execution
     /// sent cannot carry: off the wire, it ranks where the execution does.
     Execution,
     /// Another refusal of an attached leg.
     RiskLeg,
+    /// An attached trailing stop's maximum price on the parent's side: the
+    /// order check's last rule.
+    TrailingSide,
+    /// A leg's mistake the account's trading engine refuses, after the
+    /// order check: a trailing stop's cap of 10000 or maximum below its
+    /// activation price, a mark price source.
+    RiskLater,
+}
+
+/// The first rank of the order check's mistakes of the order's shape
+/// (`ERROR_CODE_VALIDATION_ERROR`), which answer only when no mistake with a
+/// precise code does.
+const SHAPE_RANK: usize = 1_000;
+/// The first rank of an order's mistakes the API refuses after its order
+/// check, in the account's trading engine.
+const LATER_RANK: usize = 2_000;
+/// Under request validation, the first rank of a check it leaves to the
+/// handler.
+const HANDLER_AFTER_SCHEMA: usize = 10_000;
+
+/// Where an attached risk's mistakes that do not answer at once are held:
+/// its OCO shape, a trailing stop's side rule, and the leg checks the
+/// trading engine makes after the order check.
+#[derive(Clone, Copy)]
+struct RiskPlaces {
+    oco: Place,
+    side: Place,
+    later: Place,
 }
 
 impl RuleIds {
-    /// Where `mistake` falls in the order the server answers an intent's
-    /// mistakes. Create's handler checks the ID, the size and its side, the
+    /// Where `mistake` falls in the order the server answers an order's
+    /// mistakes. The API's one order check, the same for a create, a preview
+    /// and a batch create item, checks the ID, the size and its side, the
     /// client order ID, the fee asset, the execution, the time in force a
-    /// quote size needs, the limit price, the peg, then the attached risk.
-    /// Preview first runs request validation: the intent's own rules (the
-    /// quote size and sell fee rules), its oneofs (the size), then its fields
-    /// in declaration order (ID, size, execution, client order ID, attached
-    /// risk); then the handler's checks, in the handler's order.
+    /// quote size needs, the limit price, the peg, the attached risk, then
+    /// an attached trailing stop's side rule. A mistake with a precise code
+    /// answers before one of the order's shape (`ERROR_CODE_VALIDATION_ERROR`:
+    /// no size, a quote size's side, time in force or attached risk, an OCO
+    /// without its legs), the first of which answers only when no precise
+    /// one does; the trading engine's checks come after both.
     ///
-    /// Create has no request validation step: every check of its intent is
-    /// its handler's, after the sub-account.
+    /// An order has no request validation step: every check of it is the
+    /// order check's, after the sub-account.
     fn rank(self, mistake: IntentRule) -> Place {
         let handler = |mistake| match mistake {
             IntentRule::SymbolId => 0,
-            IntentRule::SizingMissing | IntentRule::SizeNotPositive => 20,
-            IntentRule::Eligibility { ioc_only: false } => 21,
+            IntentRule::SizeNotPositive => 20,
             IntentRule::ClientOrderId => 30,
-            IntentRule::ReservedPrefix => 31,
             IntentRule::FeeAsset => 40,
             IntentRule::Execution | IntentRule::RefPrice | IntentRule::Expiry { .. } => 60,
-            IntentRule::Slippage { .. } => 61,
-            IntentRule::Eligibility { ioc_only: true } => 70,
+            IntentRule::Slippage { in_range: false } => 61,
             IntentRule::Price => 80,
             IntentRule::Peg => 90,
-            IntentRule::Oco => 100,
             IntentRule::RiskLeg => 101,
+            IntentRule::TrailingSide => 102,
+            IntentRule::SizingMissing => SHAPE_RANK + 20,
+            IntentRule::Eligibility { ioc_only: false } => SHAPE_RANK + 21,
+            IntentRule::NoAttachedRisk => SHAPE_RANK + 22,
+            IntentRule::Eligibility { ioc_only: true } => SHAPE_RANK + 70,
+            IntentRule::Oco => SHAPE_RANK + 100,
+            IntentRule::ReservedPrefix => LATER_RANK + 31,
+            IntentRule::Slippage { in_range: true } => LATER_RANK + 61,
+            IntentRule::RiskLater => LATER_RANK + 101,
         };
         let order = match self {
             Self::Handler => handler(mistake),
@@ -314,11 +374,14 @@ impl RuleIds {
                 // Checks request validation leaves to the handler.
                 IntentRule::Slippage { in_range: true }
                 | IntentRule::ReservedPrefix
-                | IntentRule::Peg => 1000 + handler(mistake),
+                | IntentRule::Peg
+                | IntentRule::NoAttachedRisk
+                | IntentRule::TrailingSide
+                | IntentRule::RiskLater => HANDLER_AFTER_SCHEMA + handler(mistake),
             },
         };
         let stage = match self {
-            Self::Contract if order < 1000 => Stage::Schema,
+            Self::Contract if order < HANDLER_AFTER_SCHEMA => Stage::Schema,
             _ => Stage::Handler,
         };
         (stage, (0, 0, order))
@@ -328,7 +391,8 @@ impl RuleIds {
 /// `err`, the refusal of batch create item `index`, as a refusal of the
 /// whole request: each violation's field, `order.` in a single create, is
 /// named under the item, `items[i].`, as the contract's `FieldViolation`
-/// names a batch item's field. Its code and message are unchanged.
+/// names a batch item's field; a refusal that names no field names the item
+/// before its message ([`at_batch_item`]). Its code is unchanged.
 fn in_batch_item(mut err: Error, index: usize) -> Error {
     if let Error::Api { violations, .. } = &mut err {
         for violation in violations {
@@ -339,7 +403,32 @@ fn in_batch_item(mut err: Error, index: usize) -> Error {
             violation.field_path = format!("items[{index}].{field}");
         }
     }
-    err
+    at_batch_item(err, index)
+}
+
+/// `err`, a refusal of batch item `index` made before sending that names no
+/// field, with the item before its message, `items[i]: `, so it says which
+/// item it refuses. Its variant and code are unchanged, so it is held and
+/// ranked as before. A refusal that names a field (under `items[i].`) and
+/// any other error are returned as they are.
+fn at_batch_item(err: Error, index: usize) -> Error {
+    match err {
+        Error::Validation(message) => Error::Validation(format!("items[{index}]: {message}")),
+        Error::Api {
+            answer,
+            message,
+            code,
+            metadata,
+            violations,
+        } if violations.is_empty() => Error::Api {
+            answer,
+            message: format!("items[{index}]: {message}"),
+            code,
+            metadata,
+            violations,
+        },
+        other => other,
+    }
 }
 
 /// Codes of the order refusals raised before sending
@@ -351,6 +440,7 @@ mod leg_codes {
     pub const BATCH_TOO_LARGE: &str = "ERROR_CODE_BATCH_TOO_LARGE";
     pub const CANCEL_ALL_AFTER_TIMEOUT_INVALID: &str =
         "ERROR_CODE_CANCEL_ALL_AFTER_TIMEOUT_INVALID";
+    pub const FEE_ASSET_NOT_ALLOWED: &str = "ERROR_CODE_FEE_ASSET_NOT_ALLOWED";
     pub const ICEBERG_NOT_ALLOWED: &str = "ERROR_CODE_ICEBERG_NOT_ALLOWED";
     pub const INVALID_MODIFY_BEHAVIOR: &str = "ERROR_CODE_INVALID_MODIFY_BEHAVIOR";
     pub const INVALID_ORDER_ID: &str = "ERROR_CODE_INVALID_ORDER_ID";
@@ -362,8 +452,8 @@ mod leg_codes {
     pub const POST_ONLY_LIMIT_ONLY: &str = "ERROR_CODE_POST_ONLY_LIMIT_ONLY";
     pub const SLIPPAGE_BPS_INVALID: &str = "ERROR_CODE_SLIPPAGE_BPS_INVALID";
     pub const SLIPPAGE_TICKS_INVALID: &str = "ERROR_CODE_SLIPPAGE_TICKS_INVALID";
-    pub const TRAILING_CHILD_NOT_MARKET: &str = "ERROR_CODE_TRAILING_CHILD_NOT_MARKET";
     pub const TRAILING_DISTANCE_INVALID: &str = "ERROR_CODE_TRAILING_DISTANCE_INVALID";
+    pub const TRAILING_LIMIT_PRICE_BUY_ONLY: &str = "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY";
     pub const TRIGGER_BUY_REQUIRES_LIMIT: &str = "ERROR_CODE_TRIGGER_BUY_REQUIRES_LIMIT";
     pub const TRIGGER_PRICE_INVALID: &str = "ERROR_CODE_TRIGGER_PRICE_INVALID";
     pub const TRIGGER_PRICE_SOURCE_UNSUPPORTED: &str =
@@ -402,6 +492,49 @@ fn batch_replace_status_of(
         batch_request_id,
     )?;
     Ok(status)
+}
+
+/// The most markets one order read filters by.
+const MAX_READ_MARKETS: usize = 100;
+
+/// An order read's distinct markets, in the order first given.
+#[derive(Default)]
+struct ReadMarkets {
+    ids: Vec<u32>,
+    seen: std::collections::HashSet<u32>,
+}
+
+impl ReadMarkets {
+    /// Adds one market, dropping a repeat; a market of 0, or a 101st
+    /// distinct one, is refused.
+    fn add(&mut self, id: u32, label: &str) -> Result<()> {
+        if id == 0 {
+            return Err(Error::validation(format!(
+                "{label} symbol_ids must be positive"
+            )));
+        }
+        if self.seen.contains(&id) {
+            return Ok(());
+        }
+        if self.ids.len() == MAX_READ_MARKETS {
+            return Err(Error::validation(format!(
+                "{label} accepts at most {MAX_READ_MARKETS} markets"
+            )));
+        }
+        self.seen.insert(id);
+        self.ids.push(id);
+        Ok(())
+    }
+}
+
+/// An order or fill read's side filter: `"buy"` or `"sell"` in any case;
+/// `None` is no filter. Another value is refused with
+/// `ERROR_CODE_INVALID_SIDE`.
+fn side_filter(side: Option<&str>) -> Result<buffa::EnumValue<Side>> {
+    Ok(match side {
+        None => Side::SideUnspecified.into(),
+        Some(side) => OrdersService::parse_side(side)?.into(),
+    })
 }
 
 #[derive(Clone)]
@@ -461,6 +594,10 @@ impl OrdersService {
             .transpose()?;
         let limit = check_optional_limit("list_open_orders", opts.limit, ORDER_READ_LIMIT_MAX)?;
         let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let side = side_filter(opts.side.as_deref())?;
+        let symbol_id = self
+            .read_markets(&opts.symbols, &opts.symbol_ids, "orders.list_open")
+            .await?;
         let req = GetOpenOrdersRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             page_token: opts.page_token.unwrap_or_default(),
@@ -469,6 +606,8 @@ impl OrdersService {
             include_attached_risk_state: Some(opts.include_attached_risk_state),
             trigger_id,
             lineage_id,
+            side,
+            symbol_id,
             ..Default::default()
         };
         let client = self.read_client();
@@ -504,6 +643,33 @@ impl OrdersService {
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
         let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let side = side_filter(opts.side.as_deref())?;
+        let status = match opts
+            .status
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None => OrderStatus::OrderStatusUnspecified,
+            Some("filled") => OrderStatus::Filled,
+            Some("canceled") => OrderStatus::Canceled,
+            Some("rejected") => OrderStatus::Rejected,
+            Some(_) => {
+                return Err(Error::validation(
+                    "status must be filled, canceled or rejected",
+                ));
+            }
+        };
+        if (opts.symbol.is_some() || opts.symbol_id.is_some())
+            && !(opts.symbols.is_empty() && opts.symbol_ids.is_empty())
+        {
+            return Err(Error::validation(
+                "orders.list_history accepts symbol or symbol_id, or symbols or symbol_ids, not both",
+            ));
+        }
+        let mut symbol_ids = self
+            .read_markets(&opts.symbols, &opts.symbol_ids, "orders.list_history")
+            .await?;
         // A market name is resolved, or checked against the ID given with it,
         // through the catalog.
         if opts
@@ -513,7 +679,6 @@ impl OrdersService {
         {
             self.ctx.wait_for_catalogs().await?;
         }
-        let mut symbol_ids = Vec::new();
         if let Some(sid) = opts.symbol_id {
             if sid == 0 {
                 return Err(Error::validation(
@@ -554,6 +719,8 @@ impl OrdersService {
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
             lineage_id,
+            side,
+            status: status.into(),
             ..Default::default()
         };
         let client = self.read_client();
@@ -568,6 +735,41 @@ impl OrdersService {
         let list = orders_list_from_history(&resp)?;
         self.ctx.settle_catalogs().await;
         Ok(scale_orders(&self.ctx, list))
+    }
+
+    /// An order read's markets, by name or by ID (not both), each read once:
+    /// repeats are dropped, and reading stops at a blank name, a name the
+    /// catalog does not list, a market of 0 or the 101st distinct market.
+    /// The catalog is awaited at the first name: an empty list sends no
+    /// filter and waits for nothing.
+    async fn read_markets(
+        &self,
+        symbols: &[String],
+        symbol_ids: &[u32],
+        label: &str,
+    ) -> Result<Vec<u32>> {
+        if !symbols.is_empty() && !symbol_ids.is_empty() {
+            return Err(Error::validation(format!(
+                "{label} accepts symbols or symbol_ids, not both"
+            )));
+        }
+        let mut markets = ReadMarkets::default();
+        for id in symbol_ids {
+            markets.add(*id, label)?;
+        }
+        for (index, name) in symbols.iter().enumerate() {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(Error::validation(format!(
+                    "{label} symbols[{index}] must not be blank; leave symbols out to match every market"
+                )));
+            }
+            if index == 0 {
+                self.ctx.wait_for_catalogs().await?;
+            }
+            markets.add(self.ctx.catalogs.require_order_symbol_id(name)?, label)?;
+        }
+        Ok(markets.ids)
     }
 
     pub async fn get(
@@ -809,7 +1011,7 @@ impl OrdersService {
     ) -> Result<batch_replace_order_item::Key> {
         match key {
             OrderKey::OrderId(oid) => Ok(batch_replace_order_item::Key::OrderId(
-                held_order_key_order_id(oid, held, rank)?,
+                held_batch_order_key_order_id(oid, index, held, rank)?,
             )),
             OrderKey::ClientOrderId(cid) => Ok(batch_replace_order_item::Key::ClientOrderId(
                 held.note(
@@ -870,43 +1072,6 @@ impl OrdersService {
                     },
                 ),
             );
-        }
-        Ok(())
-    }
-
-    /// Refuse a batch create whose items reuse a client order ID. An item's
-    /// client order ID that breaks its rule is held in `held` at the item's
-    /// place in the server's order, named under the item, and its item is
-    /// left out of the comparison.
-    fn validate_batch_client_order_ids(
-        items: &[CreateOrderParams],
-        held: &mut HeldRule,
-    ) -> Result<()> {
-        let mut seen = HashSet::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let place = |mistake| batch_item_place(index, RuleIds::Handler.rank(mistake));
-            let format = new_order_client_order_id_format(item.client_order_id.as_deref());
-            let Some(id) = held
-                .note_at(
-                    place(IntentRule::ClientOrderId),
-                    format.map_err(|err| in_batch_item(err, index)),
-                )?
-                .flatten()
-            else {
-                continue;
-            };
-            let reserved = refuse_reserved_prefix(&id).map_err(|err| in_batch_item(err, index));
-            if held
-                .note_at(place(IntentRule::ReservedPrefix), reserved)?
-                .is_none()
-            {
-                continue;
-            }
-            if !seen.insert(id.clone()) {
-                return Err(Error::validation(format!(
-                    "duplicate client_order_id {id:?} in batch_create"
-                )));
-            }
         }
         Ok(())
     }
@@ -1075,6 +1240,19 @@ impl OrdersService {
                             ),
                         );
                 }
+                // A quote proceeds order carries no attached risk: the order
+                // check's rule, which request validation does not have.
+                if rules == RuleIds::Handler && params.attached_risk.is_some() {
+                    held.hold_at(
+                        rank(IntentRule::NoAttachedRisk),
+                        violation_text::rule_refusal(
+                            "order.quote_proceeds_scaled",
+                            "no_attached_risk",
+                            NO_ATTACHED_RISK,
+                            NO_ATTACHED_RISK,
+                        ),
+                    );
+                }
                 held.note_at(
                     rank(IntentRule::SizeNotPositive),
                     coded_size(
@@ -1146,29 +1324,20 @@ impl OrdersService {
             FeeAsset::Quote => ProtoFeeAsset::Quote.into(),
             FeeAsset::Base if matches!(params.side, CreateSide::Buy) => ProtoFeeAsset::Base.into(),
             FeeAsset::Base => {
-                // The server's code for the same refusal.
+                // The server's code, field and rule for the same refusal.
                 held.hold_at(
                     rank(IntentRule::FeeAsset),
-                    Error::Api {
-                        message: "fee_asset=base is only valid for BUY orders".to_owned(),
-                        code: "ERROR_CODE_FEE_ASSET_NOT_ALLOWED".to_owned(),
-                        metadata: Vec::new(),
-                        violations: Vec::new(),
-                        answer: None,
-                    },
+                    order_field_refusal(
+                        leg_codes::FEE_ASSET_NOT_ALLOWED,
+                        "order.fee_asset".to_owned(),
+                        "sell_quote_only",
+                        "fee_asset=base is only valid for BUY orders",
+                    ),
                 );
                 ProtoFeeAsset::Base.into()
             }
         };
-        intent.self_trade_prevention_mode = match params
-            .self_trade_prevention
-            .unwrap_or(OrderSelfTradePrevention::ExpireMaker)
-        {
-            OrderSelfTradePrevention::ExpireTaker => SelfTradePreventionMode::ExpireTaker.into(),
-            OrderSelfTradePrevention::ExpireMaker => SelfTradePreventionMode::ExpireMaker.into(),
-            OrderSelfTradePrevention::ExpireBoth => SelfTradePreventionMode::ExpireBoth.into(),
-            OrderSelfTradePrevention::Decrement => SelfTradePreventionMode::Decrement.into(),
-        };
+        intent.self_trade_prevention_mode = stp_mode(params.self_trade_prevention);
         let post_only = params.post_only.unwrap_or(false);
         intent.execution = Some(match params.order_type {
             CreateOrderType::Market => {
@@ -1223,22 +1392,23 @@ impl OrdersService {
                 }
                 let mut market = MarketIoc::default();
                 if let Some(ref_price) = params.market_client_ref_price.as_ref() {
-                    // The wire field has no presence: a 0 would be dropped and
-                    // read as no reference. An explicit value is never omitted:
-                    // one that is not positive is refused before sending, with
-                    // the code of the SDK's other non-positive price refusals.
+                    // An explicit value is sent as given, never omitted: one
+                    // that is not positive is refused before sending, as the
+                    // order check refuses it.
                     ref_price.compatible_with(Some(symbol))?;
                     let ticks = ref_price.as_ticks();
                     if ticks <= 0 {
                         held.hold_at(
                             rank(IntentRule::RefPrice),
-                            order_code_refusal(
-                                "ERROR_CODE_BAD_PRICE",
+                            order_field_refusal(
+                                leg_codes::BAD_PRICE,
+                                "order.market_ioc.client_ref_price_ticks".to_owned(),
+                                "positive",
                                 "market_client_ref_price must be positive",
                             ),
                         );
                     }
-                    market.client_ref_price_ticks = ticks;
+                    market.client_ref_price_ticks = Some(ticks);
                 }
                 market.max_slippage = match params.market_max_slippage {
                     Some(MaxSlippage::Ticks(value)) if value > 0 => {
@@ -1450,7 +1620,14 @@ impl OrdersService {
                 Some(params.side),
                 "order.attached_risk",
                 rules,
-                (held, rank(IntentRule::Oco), rank(IntentRule::RiskLeg)),
+                (
+                    held,
+                    RiskPlaces {
+                        oco: rank(IntentRule::Oco),
+                        side: rank(IntentRule::TrailingSide),
+                        later: rank(IntentRule::RiskLater),
+                    },
+                ),
             );
             if let Some(policy) = held.note_at(rank(IntentRule::RiskLeg), policy)? {
                 *intent.attached_risk.get_or_insert_default() = policy;
@@ -1470,8 +1647,23 @@ impl OrdersService {
         &self,
         params: &CreateOrderParams,
     ) -> Result<(CreateOrderRequest, Market)> {
-        // Create has no request validation step: the server authorizes the
-        // sub-account before it checks the order.
+        let (subaccount_id, order, market) = self.checked_order(params)?;
+        let mut req = CreateOrderRequest {
+            subaccount_id,
+            ..Default::default()
+        };
+        *req.order.get_or_insert_default() = order;
+        Ok((req, market))
+    }
+
+    /// The sub-account, intent and market of an order to create or preview,
+    /// refused before sending as the API refuses both: it authorizes the
+    /// sub-account, then checks the order with its one order check, under
+    /// its rule IDs ([`RuleIds::Handler`]) and in its order ([`HeldRule`]).
+    fn checked_order(
+        &self,
+        params: &CreateOrderParams,
+    ) -> Result<(Option<u64>, OrderIntent, Market)> {
         let subaccount_id = scope::resolve_subaccount(&self.ctx, params.subaccount_id)?;
         let mut held = HeldRule::default();
         let encoded = self
@@ -1482,37 +1674,27 @@ impl OrdersService {
                 &mut held,
             )
             .and_then(|market| {
-                let req =
-                    self.encode_create_for_market(params, &market, subaccount_id, &mut held)?;
-                Ok((req, market))
+                let order =
+                    self.order_intent_for_market(params, &market, RuleIds::Handler, &mut held)?;
+                Ok((order, market))
             });
         held.settle(encoded)
-    }
-
-    fn encode_create_for_market(
-        &self,
-        params: &CreateOrderParams,
-        market: &Market,
-        subaccount_id: Option<u64>,
-        held: &mut HeldRule,
-    ) -> Result<CreateOrderRequest> {
-        let order = self.order_intent_for_market(params, market, RuleIds::Handler, held)?;
-        let mut req = CreateOrderRequest {
-            subaccount_id,
-            ..Default::default()
-        };
-        *req.order.get_or_insert_default() = order;
-        Ok(req)
+            .map(|(order, market)| (subaccount_id, order, market))
     }
 
     /// Map the flat public [`RiskLeg`] (`order_type`/`limit_price`) onto a child
-    /// [`RiskExecution`] variant.
+    /// [`RiskExecution`] variant. A limit child's price that is missing or
+    /// not positive is refused with `ERROR_CODE_BAD_PRICE`; on an order
+    /// (`leg_path`), naming the leg's `child.limit_gtc.price_ticks` (rule
+    /// `positive`).
     fn encode_risk_child(
         &self,
         leg: &RiskLeg,
         symbol: Option<&str>,
         leg_name: &str,
+        leg_path: Option<&str>,
     ) -> Result<RiskExecution> {
+        const PRICE: &str = "child.limit_gtc.price_ticks";
         let child_ty = leg.order_type.unwrap_or(CreateOrderType::Market);
         let execution = match (child_ty, leg.limit_price.as_ref()) {
             (CreateOrderType::Market, None) => risk_execution::Execution::MarketIoc(Box::default()),
@@ -1523,19 +1705,22 @@ impl OrdersService {
             }
             (CreateOrderType::Limit, Some(price)) => {
                 risk_execution::Execution::LimitGtc(Box::new(RiskLimitGtc {
-                    price_ticks: coded_positive_price(
+                    price_ticks: leg_price(
                         price,
                         symbol,
                         &format!("attached_risk {leg_name} limit_price"),
                         leg_codes::BAD_PRICE,
+                        (leg_path, PRICE),
                     )?,
                     ..Default::default()
                 }))
             }
             (CreateOrderType::Limit, None) => {
-                return Err(order_code_refusal(
+                return Err(leg_refusal(
                     leg_codes::BAD_PRICE,
                     "attached_risk LIMIT child requires limit_price",
+                    (leg_path, PRICE),
+                    "positive",
                 ));
             }
         };
@@ -1545,55 +1730,65 @@ impl OrdersService {
         })
     }
 
-    fn encode_take_profit(&self, leg: &RiskLeg, symbol: Option<&str>) -> Result<TakeProfitPolicy> {
-        let mut policy = TakeProfitPolicy {
-            trigger_price_ticks: coded_positive_price(
-                leg.trigger_price.as_ref().ok_or_else(|| {
-                    order_code_refusal(
-                        leg_codes::TRIGGER_PRICE_INVALID,
-                        "attached take_profit requires trigger_price",
-                    )
-                })?,
+    /// An attached take-profit's or stop-loss's trigger price, child and
+    /// trigger price source, checked in the order the contract declares
+    /// them, which is the order the API checks them in. A refused trigger
+    /// price carries `ERROR_CODE_TRIGGER_PRICE_INVALID`; on an order
+    /// (`leg_path`), naming the leg's `trigger_price_ticks` (rule
+    /// `positive`). A mark price source, which the account's trading engine
+    /// refuses after the order check, is held in `held` at `later`.
+    fn encode_price_leg(
+        &self,
+        leg: &RiskLeg,
+        symbol: Option<&str>,
+        leg_name: &str,
+        leg_path: Option<&str>,
+        (held, later): (&mut HeldRule, Place),
+    ) -> Result<(i64, RiskExecution, buffa::EnumValue<TriggerPriceSource>)> {
+        const TRIGGER: &str = "trigger_price_ticks";
+        let trigger_price_ticks = match leg.trigger_price.as_ref() {
+            None => {
+                return Err(leg_refusal(
+                    leg_codes::TRIGGER_PRICE_INVALID,
+                    format!("attached {leg_name} requires trigger_price"),
+                    (leg_path, TRIGGER),
+                    "positive",
+                ));
+            }
+            Some(price) => leg_price(
+                price,
                 symbol,
-                "attached_risk take_profit trigger_price",
+                &format!("attached_risk {leg_name} trigger_price"),
                 leg_codes::TRIGGER_PRICE_INVALID,
+                (leg_path, TRIGGER),
             )?,
-            trigger_price_source: risk_trigger_price_source(leg.trigger_price_source)?,
-            ..Default::default()
         };
-        *policy.child.get_or_insert_default() =
-            self.encode_risk_child(leg, symbol, "take_profit")?;
-        Ok(policy)
+        let child = self.encode_risk_child(leg, symbol, leg_name, leg_path)?;
+        let source = held
+            .note_at(later, risk_trigger_price_source(leg.trigger_price_source))?
+            .unwrap_or_else(|| TriggerPriceSource::MarkPrice.into());
+        Ok((trigger_price_ticks, child, source))
     }
 
-    fn encode_stop_loss(&self, leg: &RiskLeg, symbol: Option<&str>) -> Result<StopLossPolicy> {
-        let mut policy = StopLossPolicy {
-            trigger_price_ticks: coded_positive_price(
-                leg.trigger_price.as_ref().ok_or_else(|| {
-                    order_code_refusal(
-                        leg_codes::TRIGGER_PRICE_INVALID,
-                        "attached stop_loss requires trigger_price",
-                    )
-                })?,
-                symbol,
-                "attached_risk stop_loss trigger_price",
-                leg_codes::TRIGGER_PRICE_INVALID,
-            )?,
-            trigger_price_source: risk_trigger_price_source(leg.trigger_price_source)?,
-            ..Default::default()
-        };
-        *policy.child.get_or_insert_default() = self.encode_risk_child(leg, symbol, "stop_loss")?;
-        Ok(policy)
-    }
-
+    /// An attached trailing stop, its fields checked in the order the
+    /// contract declares them, which is the order the API checks them in:
+    /// its distance, slippage cap, activation price, trigger price source,
+    /// then its maximum price. Refusals carry the codes a standalone trailing
+    /// stop answers for the same mistake; on an order (`leg_path`), naming
+    /// the field with the order check's rule ID. Held in `held` rather than
+    /// answered at once: the side rule of the maximum, the order check's
+    /// last, at `places.side` (only where the request carries the parent's
+    /// side, `parent_side`); a cap of 10000, a maximum below the activation
+    /// price and a mark price source, which the account's trading engine
+    /// refuses after the order check, at `places.later`.
     #[allow(deprecated)]
     fn encode_trailing_stop(
         &self,
         stop: &TrailingStop,
         symbol: Option<&str>,
         parent_side: Option<CreateSide>,
-        risk_field: &str,
-        (held, handler): (&mut HeldRule, Place),
+        (risk_field, leg_path): (&str, Option<&str>),
+        (held, places): (&mut HeldRule, RiskPlaces),
     ) -> Result<TrailingStopPolicy> {
         // `order_type` is not on the trailing-stop policy wire; the child
         // follows from the buy-back limit.
@@ -1603,10 +1798,89 @@ impl OrdersService {
                  limit_price when the order sells, and a market order when it buys",
             ));
         }
+        let trailing_distance = Some(match stop.distance.ok_or_else(|| {
+            leg_refusal(
+                leg_codes::TRAILING_DISTANCE_INVALID,
+                "attached trailing_stop requires trailing_distance_ticks or trailing_distance_bps",
+                (leg_path, "trailing_distance"),
+                "required",
+            )
+        })? {
+            TrailingDistance::Ticks(v) => {
+                if v <= 0 {
+                    return Err(leg_refusal(
+                        leg_codes::TRAILING_DISTANCE_INVALID,
+                        "trailing_distance_ticks must be positive",
+                        (leg_path, "trailing_distance_ticks"),
+                        "positive",
+                    ));
+                }
+                trailing_stop_policy::TrailingDistance::TrailingDistanceTicks(v)
+            }
+            TrailingDistance::Bps(v) => {
+                if !(1..=MAX_BPS).contains(&v) {
+                    return Err(leg_refusal(
+                        leg_codes::TRAILING_DISTANCE_INVALID,
+                        format!("trailing_distance_bps must be between 1 and {MAX_BPS}"),
+                        (leg_path, "trailing_distance_bps"),
+                        "range",
+                    ));
+                }
+                trailing_stop_policy::TrailingDistance::TrailingDistanceBps(v)
+            }
+        });
         let mut proto = TrailingStopPolicy {
-            trigger_price_source: risk_trigger_price_source(stop.trigger_price_source)?,
+            trailing_distance,
             ..Default::default()
         };
+        if let Some(slip) = stop.max_slippage {
+            proto.max_slippage = Some(match slip {
+                MaxSlippage::Ticks(v) => {
+                    if v <= 0 {
+                        return Err(leg_refusal(
+                            leg_codes::SLIPPAGE_TICKS_INVALID,
+                            "max_slippage_ticks must be positive",
+                            (leg_path, "max_slippage_ticks"),
+                            "positive",
+                        ));
+                    }
+                    trailing_stop_policy::MaxSlippage::MaxSlippageTicks(v)
+                }
+                MaxSlippage::Bps(v) => {
+                    // The trailing stop's child can sell whichever side the
+                    // parent order is on, so a 100% cap is refused too.
+                    let message = format!(
+                        "max_slippage_bps must be between 1 and {MAX_SELLING_SLIPPAGE_BPS}"
+                    );
+                    let bps = (leg_path, "max_slippage_bps");
+                    if v <= 0 {
+                        return Err(leg_refusal(
+                            leg_codes::SLIPPAGE_BPS_INVALID,
+                            message,
+                            bps,
+                            "range",
+                        ));
+                    }
+                    if v > MAX_BPS {
+                        return Err(leg_refusal(
+                            leg_codes::MAX_SLIPPAGE_INVALID,
+                            message,
+                            bps,
+                            "range",
+                        ));
+                    }
+                    // The order check takes up to 10000: the account's
+                    // trading engine refuses that one.
+                    if v > MAX_SELLING_SLIPPAGE_BPS {
+                        held.hold_at(
+                            places.later,
+                            order_code_refusal(leg_codes::MAX_SLIPPAGE_INVALID, message),
+                        );
+                    }
+                    trailing_stop_policy::MaxSlippage::MaxSlippageBps(v)
+                }
+            });
+        }
         if let Some(activation) = stop.activation_price.as_ref() {
             // The contract reads 0 as no activation price. Only `None` means
             // absent here, so an explicit zero is this SDK's own refusal,
@@ -1620,6 +1894,12 @@ impl OrdersService {
             }
             proto.activation_price_ticks = ticks;
         }
+        proto.trigger_price_source = held
+            .note_at(
+                places.later,
+                risk_trigger_price_source(stop.trigger_price_source),
+            )?
+            .unwrap_or_else(|| TriggerPriceSource::MarkPrice.into());
         // The trailing stop of a sell order buys back and declares the most its
         // exit pays; the trailing stop of a buy order sells and declares none.
         // Refusals carry the server's codes, rule IDs and field path.
@@ -1631,125 +1911,56 @@ impl OrdersService {
                 message,
             )
         };
-        let mut limit_ticks = stop
+        let limit_ticks = stop
             .limit_price
             .as_ref()
             .map(|limit| self.resolve_constraint_price(limit, symbol))
             .transpose()?;
-        // The side rules, the maximum below the activation price and a cap
-        // the schema allows but the side does not are the handler's checks:
-        // they are held at `handler`, after the schema and the sub-account.
         match (parent_side, limit_ticks) {
-            // "A trailing stop that sells must have a MARKET child order."
-            (Some(CreateSide::Buy), Some(_)) => {
+            // A buy order's trailing stop sells at market and takes no
+            // maximum: `ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`.
+            (Some(CreateSide::Buy), Some(ticks)) if ticks != 0 => {
                 held.hold_at(
-                    handler,
+                    places.side,
                     refuse(
-                        leg_codes::TRAILING_CHILD_NOT_MARKET,
+                        leg_codes::TRAILING_LIMIT_PRICE_BUY_ONLY,
                         "sell_unset",
                         "attached trailing_stop limit_price is only valid when the parent order sells (its buy-back maximum price)",
                     ),
                 );
-                limit_ticks = None;
             }
+            // A maximum of 0 is none on the wire.
+            (Some(CreateSide::Buy), _) => {}
             (Some(CreateSide::Sell), None | Some(0)) => {
                 held.hold_at(
-                    handler,
+                    places.side,
                     refuse(
                         leg_codes::TRIGGER_BUY_REQUIRES_LIMIT,
                         "buy_required",
                         "an attached trailing_stop of a sell order requires limit_price: the maximum price its buy-back pays",
                     ),
                 );
-                limit_ticks = None;
             }
-            _ => {}
-        }
-        if let Some(ticks) = limit_ticks {
-            if ticks <= 0 {
-                return Err(Error::validation(
-                    "attached trailing_stop limit_price must be positive",
-                ));
-            }
-            if ticks < proto.activation_price_ticks {
-                held.hold_at(
-                    handler,
-                    refuse(
-                        leg_codes::BAD_PRICE,
-                        "buy_at_least_activation",
-                        "attached trailing_stop limit_price must be at least its activation_price",
-                    ),
-                );
-            } else {
-                proto.limit_price_ticks = ticks;
-            }
-        }
-        // Refusals carry the codes a standalone trailing stop answers for
-        // the same mistake.
-        proto.trailing_distance = Some(match stop.distance.ok_or_else(|| {
-            order_code_refusal(
-                leg_codes::TRAILING_DISTANCE_INVALID,
-                "attached trailing_stop requires trailing_distance_ticks or trailing_distance_bps",
-            )
-        })? {
-            TrailingDistance::Ticks(v) => {
-                if v <= 0 {
-                    return Err(order_code_refusal(
-                        leg_codes::TRAILING_DISTANCE_INVALID,
-                        "trailing_distance_ticks must be positive",
+            (_, Some(ticks)) => {
+                if ticks <= 0 {
+                    return Err(Error::validation(
+                        "attached trailing_stop limit_price must be positive",
                     ));
                 }
-                trailing_stop_policy::TrailingDistance::TrailingDistanceTicks(v)
+                if ticks < proto.activation_price_ticks {
+                    held.hold_at(
+                        places.later,
+                        refuse(
+                            leg_codes::BAD_PRICE,
+                            "buy_at_least_activation",
+                            "attached trailing_stop limit_price must be at least its activation_price",
+                        ),
+                    );
+                } else {
+                    proto.limit_price_ticks = ticks;
+                }
             }
-            TrailingDistance::Bps(v) => {
-                if !(1..=MAX_BPS).contains(&v) {
-                    return Err(order_code_refusal(
-                        leg_codes::TRAILING_DISTANCE_INVALID,
-                        format!("trailing_distance_bps must be between 1 and {MAX_BPS}"),
-                    ));
-                }
-                trailing_stop_policy::TrailingDistance::TrailingDistanceBps(v)
-            }
-        });
-        if let Some(slip) = stop.max_slippage {
-            proto.max_slippage = Some(match slip {
-                MaxSlippage::Ticks(v) => {
-                    if v <= 0 {
-                        return Err(order_code_refusal(
-                            leg_codes::SLIPPAGE_TICKS_INVALID,
-                            "max_slippage_ticks must be positive",
-                        ));
-                    }
-                    trailing_stop_policy::MaxSlippage::MaxSlippageTicks(v)
-                }
-                MaxSlippage::Bps(v) => {
-                    // The trailing stop's child can sell whichever side the
-                    // parent order is on, so a 100% cap is refused too.
-                    if v <= 0 {
-                        return Err(order_code_refusal(
-                            leg_codes::SLIPPAGE_BPS_INVALID,
-                            format!(
-                                "max_slippage_bps must be between 1 and {MAX_SELLING_SLIPPAGE_BPS}"
-                            ),
-                        ));
-                    }
-                    if v > MAX_SELLING_SLIPPAGE_BPS {
-                        let refused = order_code_refusal(
-                            leg_codes::MAX_SLIPPAGE_INVALID,
-                            format!(
-                                "max_slippage_bps must be between 1 and {MAX_SELLING_SLIPPAGE_BPS}"
-                            ),
-                        );
-                        // The schema takes up to 10000: the handler refuses
-                        // that one.
-                        if v > MAX_BPS {
-                            return Err(refused);
-                        }
-                        held.hold_at(handler, refused);
-                    }
-                    trailing_stop_policy::MaxSlippage::MaxSlippageBps(v)
-                }
-            });
+            (None, None) => {}
         }
         Ok(proto)
     }
@@ -1760,11 +1971,11 @@ impl OrdersService {
     /// refusal of the trailing stop's maximum names. An OCO without a
     /// take-profit and exactly one stop leg is refused with
     /// `ERROR_CODE_VALIDATION_ERROR` and the violation the server gives
-    /// under `rules`: `{risk_field}.oco` (`oco_legs`) in create's handler,
+    /// under `rules`: `{risk_field}.oco` (`oco_legs`) on an order,
     /// `risk_field` (`risk_policy.oco_requires_tp_and_one_stop`) otherwise.
-    /// That refusal is held in `held` at `oco`, a refusal of a leg only the
-    /// handler makes at `handler`, and the legs are checked
-    /// on.
+    /// That refusal is held in `held` at `places.oco`, the legs are checked
+    /// on, and a leg's first refusal with a precise code is returned; on an
+    /// order it names the leg's field under the order check's rule ID.
     fn encode_attached_risk(
         &self,
         risk: &AttachedRisk,
@@ -1772,7 +1983,7 @@ impl OrdersService {
         parent_side: Option<CreateSide>,
         risk_field: &str,
         rules: RuleIds,
-        (held, oco, handler): (&mut HeldRule, Place, Place),
+        (held, places): (&mut HeldRule, RiskPlaces),
     ) -> Result<RiskPolicy> {
         if risk.stop_loss.is_some() && risk.trailing_stop.is_some() {
             return Err(Error::validation(
@@ -1790,7 +2001,7 @@ impl OrdersService {
         {
             let message = "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
             held.hold_at(
-                oco,
+                places.oco,
                 match rules {
                     RuleIds::Handler => violation_text::rule_refusal(
                         format!("{risk_field}.oco"),
@@ -1807,20 +2018,53 @@ impl OrdersService {
                 },
             );
         }
+        // An order's refusals name the leg's field; a modify's, none.
+        let leg_path =
+            |leg: &str| (rules == RuleIds::Handler).then(|| format!("{risk_field}.{leg}"));
         let mut proto = RiskPolicy {
             oco: risk.oco,
             ..Default::default()
         };
         if let Some(tp) = risk.take_profit.as_ref() {
-            *proto.take_profit.get_or_insert_default() = self.encode_take_profit(tp, symbol)?;
+            let path = leg_path("take_profit");
+            let (trigger_price_ticks, child, trigger_price_source) = self.encode_price_leg(
+                tp,
+                symbol,
+                "take_profit",
+                path.as_deref(),
+                (held, places.later),
+            )?;
+            let policy = proto.take_profit.get_or_insert_default();
+            policy.trigger_price_ticks = trigger_price_ticks;
+            policy.trigger_price_source = trigger_price_source;
+            *policy.child.get_or_insert_default() = child;
         }
         if let Some(sl) = risk.stop_loss.as_ref() {
-            proto.stop_leg = Some(risk_policy::StopLeg::StopLoss(Box::new(
-                self.encode_stop_loss(sl, symbol)?,
-            )));
+            let path = leg_path("stop_loss");
+            let (trigger_price_ticks, child, trigger_price_source) = self.encode_price_leg(
+                sl,
+                symbol,
+                "stop_loss",
+                path.as_deref(),
+                (held, places.later),
+            )?;
+            let mut policy = StopLossPolicy {
+                trigger_price_ticks,
+                trigger_price_source,
+                ..Default::default()
+            };
+            *policy.child.get_or_insert_default() = child;
+            proto.stop_leg = Some(risk_policy::StopLeg::StopLoss(Box::new(policy)));
         } else if let Some(ts) = risk.trailing_stop.as_ref() {
+            let path = leg_path("trailing_stop");
             proto.stop_leg = Some(risk_policy::StopLeg::TrailingStop(Box::new(
-                self.encode_trailing_stop(ts, symbol, parent_side, risk_field, (held, handler))?,
+                self.encode_trailing_stop(
+                    ts,
+                    symbol,
+                    parent_side,
+                    (risk_field, path.as_deref()),
+                    (held, places),
+                )?,
             )));
         }
         Ok(proto)
@@ -1886,7 +2130,7 @@ impl OrdersService {
         clear: bool,
         symbol: &str,
         risk_field: &str,
-        hold: (&mut HeldRule, Place, Place),
+        (held, oco, handler): (&mut HeldRule, Place, Place),
     ) -> Result<Option<RiskPolicy>> {
         match (new_risk, clear) {
             (Some(_), true) => Err(Error::validation(format!(
@@ -1900,7 +2144,14 @@ impl OrdersService {
                     None,
                     risk_field,
                     RuleIds::Contract,
-                    hold,
+                    (
+                        held,
+                        RiskPlaces {
+                            oco,
+                            side: handler,
+                            later: handler,
+                        },
+                    ),
                 )
                 .map(Some),
             (None, false) => Ok(None),
@@ -2085,36 +2336,13 @@ impl OrdersService {
     }
 
     /// The preview request of `params` and the market it names, refused
-    /// before sending as [`HeldRule`] orders its mistakes.
+    /// before sending exactly as a create of the same order is
+    /// ([`Self::checked_order`]): the API checks a preview with a create's
+    /// checks.
     fn encode_preview_checked(
         &self,
         params: &PreviewOrderParams,
     ) -> Result<(PreviewOrderRequest, Market)> {
-        let mut held = HeldRule::default();
-        // The sub-account is authorized after the request's schema and
-        // before the pair is looked up.
-        let subaccount_id =
-            scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, &mut held)?;
-        let market = match self.intent_market(
-            &params.symbol,
-            params.symbol_id,
-            RuleIds::Contract,
-            &mut held,
-        ) {
-            Ok(market) => market,
-            Err(err) => return Err(held.after_lookup(err)),
-        };
-        let req = self.encode_preview_for_market(params, &market, subaccount_id, &mut held);
-        held.settle(req).map(|req| (req, market))
-    }
-
-    fn encode_preview_for_market(
-        &self,
-        params: &PreviewOrderParams,
-        market: &Market,
-        subaccount_id: Option<u64>,
-        held: &mut HeldRule,
-    ) -> Result<PreviewOrderRequest> {
         // Preview uses the same OrderIntent contract as CreateOrder. The host
         // runs an admissibility check only — no hold is placed and any
         // client_order_id is accepted but not claimed.
@@ -2140,19 +2368,43 @@ impl OrdersService {
             attached_risk: params.attached_risk.clone(),
             expire_at: params.expire_at,
         };
-        let order = self.order_intent_for_market(&create, market, RuleIds::Contract, held)?;
+        let (subaccount_id, order, market) = self.checked_order(&create)?;
         let mut req = PreviewOrderRequest {
             subaccount_id,
             ..Default::default()
         };
         *req.order.get_or_insert_default() = order;
-        Ok(req)
+        Ok((req, market))
     }
 
     /// Batch-create orders.
     ///
     /// A `request_id` is generated when omitted (TypeScript/Go/Python parity). Provide a stable
     /// non-empty value when retrying the same logical batch — omitting it on retry mints a new id.
+    ///
+    /// The API admits or rejects each item on its own. An item's own mistake
+    /// that the API answers on the item is sent: a symbol ID of 0 (for an
+    /// item that names no symbol, with a quantity given scaled), no size, a
+    /// quantity or price that is not positive, a quote amount on the wrong
+    /// side or execution, a base fee asset on a sell, a GTD expiry missing or
+    /// out of range, a peg the order cannot take, a slippage cap out of
+    /// range, an attached risk the API refuses, a client order ID the API
+    /// refuses (its format, its length, the reserved `trg:` prefix), or one
+    /// an earlier item uses. Its result carries the API's code and, when it
+    /// names a field, the violation (`order.<field>`).
+    ///
+    /// What cannot reach the API as an item refuses the whole batch before
+    /// sending, with an error naming the item (`items[i]`): an item
+    /// sub-account, two sizes, a stop loss beside a trailing stop, a field
+    /// the item's execution has no slot for, a value of another pair or
+    /// scale, a symbol the catalog does not list, a symbol ID of 0 beside a
+    /// symbol or with a quantity at a scale, and a value of 0 the wire reads
+    /// as none, which the API would take as unset: an attached risk with no
+    /// leg, a trailing stop's activation price of 0, its maximum price of 0
+    /// on a selling parent, a market reference price of 0 and a display
+    /// quantity of 0. A buying parent's trailing stop takes no maximum, so
+    /// its maximum of 0 is sent as none. So do the batch's own mistakes: its
+    /// request ID, no items or more than 20.
     pub async fn batch_create(
         &self,
         items: Vec<CreateOrderParams>,
@@ -2167,16 +2419,16 @@ impl OrdersService {
             "min_items",
             &mut held,
         )?;
-        if items
+        if let Some(index) = items
             .iter()
-            .any(|item| item.subaccount_id != SubAccountScope::Default)
+            .position(|item| item.subaccount_id != SubAccountScope::Default)
         {
-            return Err(Error::validation(
-                "batch_create item scope is unsupported; use the batch-level subaccount_id",
+            return Err(at_batch_item(
+                Error::validation(
+                    "batch_create item scope is unsupported; use the batch-level subaccount_id",
+                ),
+                index,
             ));
-        }
-        if let Err(err) = Self::validate_batch_client_order_ids(&items, &mut held) {
-            return held.settle(Err(err));
         }
         // Batch create checks its own request ID, under `format`.
         let request_id = held.note(
@@ -2208,7 +2460,7 @@ impl OrdersService {
         // quantity its own pair's base scale, as `create` does.
         if result.results.len() == markets.len() {
             for (item, market) in result.results.iter_mut().zip(markets) {
-                if let Some(qty) = item.resolved_base_qty.as_ref() {
+                if let (Some(qty), Some(market)) = (item.resolved_base_qty.as_ref(), market) {
                     item.resolved_base_qty = crate::codecs::decode::decode_qty_scaled(
                         qty.as_scaled(),
                         Some(market.base_quantity_scale),
@@ -2222,8 +2474,12 @@ impl OrdersService {
         Ok(result)
     }
 
-    /// The batch create request of `items`, and each item's market. An item's
-    /// mistake that only a validation rule names is held in `held`, named
+    /// The batch create request of `items`, and the listed pair each item
+    /// names. The API answers an item's own mistake for that item alone,
+    /// with its code and, when it names a field, the violation: such an item
+    /// is sent as given, the mistake included, and the others go with it. An
+    /// item the wire cannot carry as given, or with a mistake the API has no
+    /// code for, is refused before sending as before: held in `held`, named
     /// under the item (`items[i].`), and the next items are checked on.
     fn encode_batch_create_items(
         &self,
@@ -2231,27 +2487,31 @@ impl OrdersService {
         subaccount_id: Option<u64>,
         request_id: Option<String>,
         held: &mut HeldRule,
-    ) -> Result<(BatchCreateOrdersRequest, Vec<Market>)> {
+    ) -> Result<(BatchCreateOrdersRequest, Vec<Option<Market>>)> {
         let mut encoded = Vec::with_capacity(items.len());
         let mut markets = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
             let mut item_held = HeldRule::default();
-            let intent = self
-                .intent_market(
-                    &item.symbol,
-                    item.symbol_id,
-                    RuleIds::Handler,
-                    &mut item_held,
-                )
-                .and_then(|market| {
-                    let intent = self.order_intent_for_market(
-                        item,
-                        &market,
-                        RuleIds::Handler,
-                        &mut item_held,
-                    )?;
-                    Ok((intent, market))
-                });
+            let market = self.intent_market(
+                &item.symbol,
+                item.symbol_id,
+                RuleIds::Handler,
+                &mut item_held,
+            );
+            let checked = market.clone().and_then(|market| {
+                self.order_intent_for_market(item, &market, RuleIds::Handler, &mut item_held)
+            });
+            let answered_alone = match &checked {
+                Ok(_) => item_held.is_holding(),
+                Err(err) => is_coded_refusal(err),
+            };
+            if answered_alone
+                && let Some(intent) = order_intent_as_given(item, market.as_ref().ok())
+            {
+                encoded.push(intent);
+                markets.push(market.ok());
+                continue;
+            }
             if let Some((stage, rank, err)) = item_held.into_inner() {
                 held.hold_in(
                     stage,
@@ -2259,9 +2519,9 @@ impl OrdersService {
                     in_batch_item(err, index),
                 );
             }
-            let (intent, market) = intent.map_err(|err| in_batch_item(err, index))?;
+            let intent = checked.map_err(|err| in_batch_item(err, index))?;
             encoded.push(intent);
-            markets.push(market);
+            markets.push(market.ok());
         }
         let req = BatchCreateOrdersRequest {
             request_id: request_id.unwrap_or_default(),
@@ -2320,7 +2580,7 @@ impl OrdersService {
             let rank = batch_item_rank(index, (0, 0, 0));
             match &item.key {
                 OrderKey::OrderId(oid) => {
-                    proto.order_id = held_order_key_order_id(oid, held, rank)?;
+                    proto.order_id = held_batch_order_key_order_id(oid, index, held, rank)?;
                 }
                 OrderKey::ClientOrderId(cid) => {
                     // The item's ID has no length rule: a blank one breaks
@@ -2369,7 +2629,7 @@ impl OrdersService {
     /// so its planned `replacement_order_id` is not proof of an order. Wait
     /// with [`Self::wait_batch_replace`], or poll
     /// [`Self::get_batch_replace_status`], using the returned
-    /// `batch_request_id`. An identical retry replays the admission for 60
+    /// `batch_request_id`. An identical retry replays the admission for 90
     /// seconds from acceptance. Read the status within that window; after
     /// it, reconcile the individual orders and never send an accepted batch
     /// again.
@@ -2484,7 +2744,8 @@ impl OrdersService {
                         price,
                         symbol,
                         &format!("items[{index}].new_price_ticks"),
-                    ),
+                    )
+                    .map_err(|err| at_batch_item(err, index)),
                 )?;
             }
             if let Some(qty) = item.new_qty.as_ref() {
@@ -2496,16 +2757,21 @@ impl OrdersService {
                         symbol,
                         symbol_id,
                         &format!("items[{index}].new_qty_scaled"),
-                    ),
+                    )
+                    .map_err(|err| at_batch_item(err, index)),
                 )?;
             }
-            let risk = self.encode_replacement_risk(
-                item.new_attached_risk.as_ref(),
-                item.clear_attached_risk,
-                symbol,
-                &format!("items[{index}].new_attached_risk"),
-                (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
-            );
+            let risk_field = format!("items[{index}].new_attached_risk");
+            let risk = match self.replacement_risk_answered_on_the_item(item, symbol, &risk_field) {
+                Some(policy) => Ok(Some(policy)),
+                None => self.encode_replacement_risk(
+                    item.new_attached_risk.as_ref(),
+                    item.clear_attached_risk,
+                    symbol,
+                    &risk_field,
+                    (held, (Stage::Schema, rank(4)), (Stage::Handler, rank(5))),
+                ),
+            };
             if let Some(risk) = held.note(rank(5), risk)?.flatten() {
                 *proto.new_attached_risk.get_or_insert_default() = risk;
             }
@@ -2527,10 +2793,42 @@ impl OrdersService {
         })
     }
 
+    /// The new attached risk of batch replace `item` when its only mistakes
+    /// are leg values the API answers on the item
+    /// ([`LegsAnsweredOnTheItem`]): the policy with those values as
+    /// given, so the item is sent and the API rejects it alone. `None`
+    /// otherwise, when the risk is checked as usual.
+    fn replacement_risk_answered_on_the_item(
+        &self,
+        item: &BatchReplaceItem,
+        symbol: &str,
+        risk_field: &str,
+    ) -> Option<RiskPolicy> {
+        if item.clear_attached_risk {
+            return None;
+        }
+        let (legs, checked) = LegsAnsweredOnTheItem::of(item.new_attached_risk.as_ref()?)?;
+        let mut scratch = HeldRule::default();
+        let place = (Stage::Schema, (0, 0, 0));
+        let mut policy = self
+            .encode_replacement_risk(
+                Some(&checked),
+                false,
+                symbol,
+                risk_field,
+                (&mut scratch, place, place),
+            )
+            .ok()
+            .flatten()
+            .filter(|_| !scratch.is_holding())?;
+        legs.restore(&mut policy);
+        Some(policy)
+    }
+
     /// Get the execution status of one accepted batch replacement: its
     /// admission and each item's current phase.
     ///
-    /// The status is retained for 60 seconds from the batch's acceptance and
+    /// The status is retained for 90 seconds from the batch's acceptance and
     /// is readable as soon as [`Self::batch_replace`] returns; each item's
     /// phase then advances asynchronously. `batch_request_id` is the public
     /// `batch_request_id` that [`Self::batch_replace`] returned, passed back
@@ -2603,7 +2901,7 @@ impl OrdersService {
     ///   modification again because its result is not found.
     ///
     /// Use a fresh `request_id` for each distinct modification. One used again
-    /// after its 60-second replay names the newest modification accepted
+    /// after its 90-second replay names the newest modification accepted
     /// under it; compare the result's `ts_ns` with when you sent it.
     pub async fn get_modify_result(
         &self,
@@ -2646,7 +2944,7 @@ impl OrdersService {
     /// `unavailable` is polled again, and so is `not_found`, because an older
     /// API could answer it for a few seconds after admission; it never means
     /// the batch was rejected. Stops when the
-    /// 60-second status window since admission ends, or after `timeout` when
+    /// 90-second status window since admission ends, or after `timeout` when
     /// that comes first, with an [`Error::Transport`]: then the status proves
     /// nothing, so reconcile through the orders themselves ([`Self::get`] with
     /// `old_order_id`). Other errors return at once.
@@ -2656,7 +2954,7 @@ impl OrdersService {
         subaccount_id: SubAccountScope,
         timeout: Option<Duration>,
     ) -> Result<BatchReplaceStatusResult> {
-        const STATUS_WINDOW: Duration = Duration::from_secs(60);
+        const STATUS_WINDOW: Duration = Duration::from_secs(90);
         const FIRST_DELAY: Duration = Duration::from_millis(50);
         const MAX_DELAY: Duration = Duration::from_millis(500);
 
@@ -2866,7 +3164,7 @@ impl OrdersService {
     ///
     /// An ended order can also answer `ERROR_CODE_ORDER_UNKNOWN`
     /// ([`crate::Error::is_order_unknown`]): by client order ID once its
-    /// window of at least a minute after the order ended has passed, and by
+    /// window of at least 90 seconds after the order ended has passed, and by
     /// order ID after exchange maintenance that the order ended before. For
     /// an order you know ended, treat it as done; otherwise read the order
     /// with [`Self::get`]: an ended status means nothing is left to cancel.
@@ -3195,7 +3493,10 @@ impl OrdersService {
     /// Reconnects wait a jittered backoff of 0.5 s doubling to 10 s, longer
     /// when the server is at capacity: an upgrade or connect token refused
     /// with `Retry-After` waits that delay (up to a day), and a connection
-    /// closed with 1013 (Try Again Later) waits at least 1 s.
+    /// closed with 1013 (Try Again Later) waits at least 1 s. The pacing
+    /// outlives the subscriptions: after every consumer has left, the next
+    /// subscribe still waits out the rest of the delay, and the backoff goes
+    /// on from its step unless the connection was up for 10 s.
     pub async fn subscribe(
         &self,
         account_id: Option<&str>,
@@ -3247,6 +3548,8 @@ impl TradesService {
                 "trades.list through_generation must be a positive integer",
             ));
         }
+        // Checked before the catalog wait, so a failed load never hides it.
+        let side = side_filter(opts.side.as_deref())?;
         if opts.symbol_id.is_none()
             && opts
                 .symbol
@@ -3287,6 +3590,7 @@ impl TradesService {
             execution_scope,
             start_ts_ns: opts.start_ts_ns,
             end_ts_ns: opts.end_ts_ns,
+            side,
             ..Default::default()
         };
         let client = OrdersReadServiceClient::new(
@@ -3428,6 +3732,18 @@ fn held_order_key_order_id(oid: &str, held: &mut HeldRule, rank: Rank) -> Result
     Ok(held.note(rank, id)?.unwrap_or_default())
 }
 
+/// [`held_order_key_order_id`] of batch item `index`, whose refusal names
+/// the item ([`at_batch_item`]).
+fn held_batch_order_key_order_id(
+    oid: &str,
+    index: usize,
+    held: &mut HeldRule,
+    rank: Rank,
+) -> Result<u64> {
+    let id = order_key_order_id(oid).map_err(|err| at_batch_item(err, index));
+    Ok(held.note(rank, id)?.unwrap_or_default())
+}
+
 fn coded_size(
     qty: &Quantity,
     domain: crate::QuantityDomain,
@@ -3531,22 +3847,41 @@ fn order_trades_projection_complete(result: &GetOrderResult) -> bool {
     trade_sum == cum
 }
 
-/// An attached leg's trigger, child limit or activation price: positive, as
-/// the contract takes them; 0 would read as no price. One that is not
-/// positive is refused with `code`, the code the Orders API and the trading
-/// WebSocket answer for the same field.
-fn coded_positive_price(
+/// A refusal of an attached leg's field: [`Error::Api`] with `code` and
+/// `message`; on an order (`leg_path` is the leg's path), the violation of
+/// `{leg_path}.{field}` under `rule_id`, as the order check names it. A
+/// modify's or batch replace's names none.
+fn leg_refusal(
+    code: &str,
+    message: impl Into<String>,
+    (leg_path, field): (Option<&str>, &str),
+    rule_id: &str,
+) -> Error {
+    let message = message.into();
+    match leg_path {
+        Some(path) => order_field_refusal(code, format!("{path}.{field}"), rule_id, &message),
+        None => order_code_refusal(code, message),
+    }
+}
+
+/// An attached leg's price in ticks. One that does not fit `symbol` keeps
+/// its uncoded refusal; one that is not positive is refused with `code`
+/// and `{label} must be positive` ([`leg_refusal`], rule `positive`).
+fn leg_price(
     price: &Price,
     symbol: Option<&str>,
-    field: &str,
+    label: &str,
     code: &str,
+    field: (Option<&str>, &str),
 ) -> Result<i64> {
     price.compatible_with(symbol)?;
     let ticks = price.as_ticks();
     if ticks <= 0 {
-        return Err(order_code_refusal(
+        return Err(leg_refusal(
             code,
-            format!("{field} must be positive"),
+            format!("{label} must be positive"),
+            field,
+            "positive",
         ));
     }
     Ok(ticks)
@@ -3609,9 +3944,31 @@ fn lineage_filter(lineage_id: Option<&str>) -> Result<Option<u64>> {
 
 #[cfg(test)]
 mod tests {
+    /// Markets are added one at a time and refused at the 101st distinct
+    /// one, however many more there are; repeats are not counted.
+    #[test]
+    fn read_markets_stop_at_the_101st_distinct_market() {
+        let mut markets = super::ReadMarkets::default();
+        let mut read = 0;
+        let err = (1u32..)
+            .inspect(|_| read += 1)
+            .flat_map(|id| [id, id])
+            .try_for_each(|id| markets.add(id, "orders.list_history"))
+            .unwrap_err();
+        assert_eq!(read, 101);
+        assert_eq!(markets.ids.len(), 100);
+        assert!(
+            err.to_string().contains("accepts at most 100 markets"),
+            "{err}"
+        );
+    }
+
     use super::*;
     use crate::codecs::scalars::format_id;
     use crate::models::Order;
+    use crate::models::OrderSelfTradePrevention;
+    use crate::proto::orders::v1::SelfTradePreventionMode;
+    use crate::proto::orders::v1::TakeProfitPolicy;
     use buffa::Message;
     use serde_json::json;
 
@@ -4020,9 +4377,9 @@ mod tests {
                     .orders
                     .encode_create_params(&params)
                     .expect_err(&format!("{label} {form}"));
-                // Each price carries the contract's code for it: the order's
-                // own price with the violation of its `price_ticks`, an
-                // attached leg's with none. An explicit zero
+                // Each price carries the contract's code for it and the
+                // violation of its `price_ticks` (an attached leg's under
+                // `order.attached_risk.`), rule `positive`. An explicit zero
                 // activation price is this SDK's own refusal.
                 let code = match label {
                     "limit price" => Some("ERROR_CODE_BAD_PRICE"),
@@ -4038,12 +4395,16 @@ mod tests {
                     Some(code) => assert!(
                         matches!(&err, Error::Api { code: got, violations, .. }
                             if got == code
-                                && (label != "limit price" && violations.is_empty()
-                                    || label == "limit price"
-                                        && violations.len() == 1
-                                        && violations[0].rule_id == "positive"
-                                        && violations[0].field_path.starts_with("order.limit_")
-                                        && violations[0].field_path.ends_with(".price_ticks"))),
+                                && violations.len() == 1
+                                && violations[0].rule_id == "positive"
+                                && violations[0].field_path.starts_with(
+                                    if label == "limit price" {
+                                        "order.limit_"
+                                    } else {
+                                        "order.attached_risk."
+                                    },
+                                )
+                                && violations[0].field_path.ends_with("price_ticks")),
                         "{label} {form}: {err:?}"
                     ),
                     None => assert!(
@@ -4491,11 +4852,11 @@ mod tests {
                 .contains("limit_price is only valid when the parent order sells"),
             "{err}"
         );
-        // "A trailing stop that sells must have a MARKET child order."
+        // The order check's code: a trailing stop that sells takes no maximum.
         assert_eq!(
             refusal(&err),
             (
-                "ERROR_CODE_TRAILING_CHILD_NOT_MARKET",
+                "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY",
                 ATTACHED_TRAILING_LIMIT,
                 "sell_unset"
             )
@@ -4804,13 +5165,26 @@ mod tests {
             params.attached_risk = Some(risk.clone());
             let mut modify = modify_params(None, None);
             modify.new_attached_risk = Some(risk);
-            for err in [
-                client.orders.encode_create_params(&params).unwrap_err(),
-                client.orders.encode_modify_params(modify).unwrap_err(),
+            // On an order each names its field, as the order check does, but
+            // a cap of 10000, the trading engine's; a modify's names none.
+            let cell = trailing.max_slippage == Some(MaxSlippage::Bps(10_000));
+            for (err, named) in [
+                (
+                    client.orders.encode_create_params(&params).unwrap_err(),
+                    !cell,
+                ),
+                (
+                    client.orders.encode_modify_params(modify).unwrap_err(),
+                    false,
+                ),
             ] {
                 assert!(
                     matches!(&err, Error::Api { code, violations, .. }
-                        if code == want && violations.is_empty()),
+                        if code == want
+                            && violations.len() == usize::from(named)
+                            && violations.iter().all(|v| v
+                                .field_path
+                                .starts_with("order.attached_risk.trailing_stop."))),
                     "{trailing:?}: {err:?}"
                 );
             }
@@ -4895,7 +5269,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_create_rejects_duplicate_non_empty_client_order_ids_locally() {
+    async fn batch_create_sends_a_repeated_client_order_id_for_the_api_to_answer() {
         let client = client();
         client
             .catalogs
@@ -4918,14 +5292,9 @@ mod tests {
             .unwrap(),
             Price::from_ticks(50_000_000_000, Some("BTC-USDT".into())).unwrap(),
         );
-        let mut distinct = item.clone();
-        distinct.client_order_id = Some("order-distinct".into());
-        let mut held = HeldRule::default();
-        assert!(
-            OrdersService::validate_batch_client_order_ids(&[item.clone(), distinct], &mut held)
-                .is_ok()
-                && !held.is_holding()
-        );
+        // The API rejects the repeat alone, with
+        // ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID: the batch reaches
+        // the send, here refused for the client's missing credentials.
         let err = client
             .orders
             .batch_create(
@@ -4934,15 +5303,8 @@ mod tests {
                 Some("batch-dup".into()),
             )
             .await
-            .expect_err("duplicate client_order_id must fail before transport");
-        assert!(
-            matches!(err, Error::Validation(_)),
-            "unexpected error: {err}"
-        );
-        assert!(
-            err.to_string().contains("duplicate client_order_id"),
-            "{err}"
-        );
+            .expect_err("missing credentials should be reached for a repeated id");
+        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
 
         let mut empty = create_params(
             Quantity::from_scaled(
@@ -5167,7 +5529,8 @@ mod tests {
             intent.self_trade_prevention_mode.as_known(),
             Some(SelfTradePreventionMode::ExpireBoth)
         );
-        // A sell pays its fee in quote: base is refused with the server's code.
+        // A sell pays its fee in quote: base is refused with the server's
+        // code, field and rule.
         let mut sell = params.clone();
         sell.side = CreateSide::Sell;
         match client.orders.encode_create_params(&sell) {
@@ -5175,7 +5538,9 @@ mod tests {
                 code, violations, ..
             }) => {
                 assert_eq!(code, "ERROR_CODE_FEE_ASSET_NOT_ALLOWED");
-                assert!(violations.is_empty());
+                assert_eq!(violations.len(), 1);
+                assert_eq!(violations[0].field_path, "order.fee_asset");
+                assert_eq!(violations[0].rule_id, "sell_quote_only");
             }
             other => panic!("expected FEE_ASSET_NOT_ALLOWED, got {other:?}"),
         }
@@ -5436,26 +5801,38 @@ mod tests {
         params
     }
 
-    fn sent_ref_price_ticks(intent: &OrderIntent) -> i64 {
+    fn sent_ref_price_ticks(intent: &OrderIntent) -> Option<i64> {
         match &intent.execution {
             Some(order_intent::Execution::MarketIoc(market)) => market.client_ref_price_ticks,
             other => panic!("expected a market IOC execution, got {other:?}"),
         }
     }
 
-    /// The SDK's refusal: `ERROR_CODE_BAD_PRICE`, the code of its other
-    /// non-positive price refusals (attached legs), with no violation; a
-    /// definite refusal that is not retryable.
+    /// The order check's refusal: `ERROR_CODE_BAD_PRICE` with the violation
+    /// of the market execution's `client_ref_price_ticks` (rule `positive`;
+    /// a batch item's under `items[i].`); a definite refusal that is not
+    /// retryable.
     fn assert_ref_price_refused(err: &Error) {
+        assert_ref_price_refused_as(err, "market_client_ref_price must be positive");
+    }
+
+    /// [`assert_ref_price_refused`], with the message `message`: a batch
+    /// item's names the item first.
+    fn assert_ref_price_refused_as(err: &Error, message: &str) {
         assert!(
             matches!(
                 err,
                 Error::Api { code, violations, answer: None, .. }
-                    if code == "ERROR_CODE_BAD_PRICE" && violations.is_empty()
+                    if code == "ERROR_CODE_BAD_PRICE"
+                        && violations.len() == 1
+                        && violations[0].rule_id == "positive"
+                        && violations[0]
+                            .field_path
+                            .ends_with("market_ioc.client_ref_price_ticks")
             ),
             "{err:?}"
         );
-        assert_eq!(err.to_string(), "market_client_ref_price must be positive");
+        assert_eq!(err.to_string(), message);
         assert!(!err.is_retryable(), "{err:?}");
         assert!(!err.mutation_outcome_unknown(), "{err:?}");
     }
@@ -5491,24 +5868,30 @@ mod tests {
             .orders
             .order_intent_from_params(&market_with_ref_price(None))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(&omitted), 0);
+        assert_eq!(sent_ref_price_ticks(&omitted), None);
         let preview = client
             .orders
             .encode_preview_params(&preview_with_ref_price(None))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 0);
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            None
+        );
 
         let one = btc_price(1);
         let sent = client
             .orders
             .order_intent_from_params(&market_with_ref_price(Some(one.clone())))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(&sent), 1);
+        assert_eq!(sent_ref_price_ticks(&sent), Some(1));
         let preview = client
             .orders
             .encode_preview_params(&preview_with_ref_price(Some(one)))
             .unwrap();
-        assert_eq!(sent_ref_price_ticks(preview.order.as_option().unwrap()), 1);
+        assert_eq!(
+            sent_ref_price_ticks(preview.order.as_option().unwrap()),
+            Some(1)
+        );
     }
 
     /// A batch item with an explicit zero reference price refuses the whole
@@ -5535,7 +5918,16 @@ mod tests {
             .batch_create(items, SubAccountScope::Default, Some("batch-ref".into()))
             .await
             .expect_err("an explicit zero reference price must fail before transport");
-        assert_ref_price_refused(&err);
+        // It names its field, under the item (`items[1].market_ioc.…`), so
+        // its message keeps no item prefix.
+        assert_ref_price_refused_as(&err, "market_client_ref_price must be positive");
+        let Error::Api { violations, .. } = &err else {
+            unreachable!()
+        };
+        assert_eq!(
+            violations[0].field_path,
+            "items[1].market_ioc.client_ref_price_ticks"
+        );
 
         let items = vec![
             market_with_ref_price(Some(btc_price(50_000_000_000))),
@@ -5851,13 +6243,24 @@ mod tests {
             Some(Quantity::from_quote_scaled(100, 8, Some("BTC-USDT".into()), Some(7)).unwrap());
         assert!(client.orders.encode_create_params(&base_scale).is_err());
 
-        // Attached risk is the API's to refuse (rule `no_attached_risk`).
+        // A quote proceeds order carries no attached risk: the order
+        // check's rule `no_attached_risk`.
         let mut risky = params.clone();
         risky.attached_risk = Some(AttachedRisk {
             stop_loss: Some(RiskLeg::market(btc_price(50_000_000_000_000))),
             ..Default::default()
         });
-        client.orders.encode_create_params(&risky).unwrap();
+        match client.orders.encode_create_params(&risky) {
+            Err(Error::Api {
+                code, violations, ..
+            }) => {
+                assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR");
+                assert_eq!(violations.len(), 1);
+                assert_eq!(violations[0].field_path, "order.quote_proceeds_scaled");
+                assert_eq!(violations[0].rule_id, "no_attached_risk");
+            }
+            other => panic!("expected no_attached_risk, got {other:?}"),
+        }
 
         // Preview takes the same sizing.
         let mut preview =
@@ -6322,6 +6725,8 @@ mod tests {
                 ts_ns: String::new(),
                 fee_is_rebate: false,
                 lineage: None,
+                integrator_id: None,
+                integrator_fee_amount_e18: "0".into(),
             }],
             transfers: vec![],
             next_page_token: String::new(),

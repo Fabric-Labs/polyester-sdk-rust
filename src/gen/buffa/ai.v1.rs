@@ -83,6 +83,10 @@ pub enum ErrorCode {
     /// The result is larger than 24 KiB as JSON. Nothing is recorded and the
     /// call still waits: submit a smaller result before its expires_at.
     UI_TOOL_RESULT_TOO_LARGE = 26i32,
+    /// The page_token is not one a previous page of this listing returned to the
+    /// caller: malformed, changed, or from another caller, conversation or
+    /// subject. Start again from the first page, without page_token.
+    PAGE_TOKEN_INVALID = 27i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -166,6 +170,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::UI_TOOL_RESULT_TOO_LARGE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const UiToolResultTooLarge: Self = Self::UI_TOOL_RESULT_TOO_LARGE;
+    ///Idiomatic alias for [`Self::PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::PAGE_TOKEN_INVALID;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -288,6 +295,7 @@ impl ::buffa::Enumeration for ErrorCode {
             24i32 => ::core::option::Option::Some(Self::UI_TOOL_ALREADY_RESOLVED),
             25i32 => ::core::option::Option::Some(Self::UI_TOOL_SESSION_MISMATCH),
             26i32 => ::core::option::Option::Some(Self::UI_TOOL_RESULT_TOO_LARGE),
+            27i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
             _ => ::core::option::Option::None,
         }
     }
@@ -323,6 +331,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::UI_TOOL_ALREADY_RESOLVED => "UI_TOOL_ALREADY_RESOLVED",
             Self::UI_TOOL_SESSION_MISMATCH => "UI_TOOL_SESSION_MISMATCH",
             Self::UI_TOOL_RESULT_TOO_LARGE => "UI_TOOL_RESULT_TOO_LARGE",
+            Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -392,6 +401,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "UI_TOOL_RESULT_TOO_LARGE" => {
                 ::core::option::Option::Some(Self::UI_TOOL_RESULT_TOO_LARGE)
             }
+            "PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -424,6 +436,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::UI_TOOL_ALREADY_RESOLVED,
             Self::UI_TOOL_SESSION_MISMATCH,
             Self::UI_TOOL_RESULT_TOO_LARGE,
+            Self::PAGE_TOKEN_INVALID,
         ]
     }
 }
@@ -17394,14 +17407,19 @@ pub const __QUOTE_VALUE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa
     from_json: ::buffa::type_registry::any_from_json::<QuoteValue>,
     is_wkt: false,
 };
-/// PlaceOrdersPreview is the exact set of limit orders an approval places
-/// together. The exchange may refuse some of them and accept the others.
+/// PlaceOrdersPreview is the exact set of market and limit orders an approval
+/// places together. The exchange may refuse some of them and accept the others.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct PlaceOrdersPreview {
     /// Every order, in the order the user gave them, each as typed values with
-    /// its own estimated value and reference price.
+    /// its own estimated value and reference price: a market or limit order
+    /// (kind market, limit or pegged_limit), sized by quantity, quote_amount or
+    /// quote_proceeds, with its attached exits when it has any. An order whose
+    /// prices the user gave relative to another price carries them in its
+    /// relative_prices, as one order's preview does; the orders of one set on
+    /// one market share one read of that market.
     ///
     /// Field 1: `orders`
     #[serde(
@@ -27157,7 +27175,8 @@ pub struct Destination {
     )]
     pub id: ::buffa::alloc::string::String,
     /// Its name as the client shows it, for example "Subaccounts", 1 to 80
-    /// characters.
+    /// characters on one line: not only spaces, and no control characters or
+    /// line breaks.
     ///
     /// Field 2: `title`
     #[serde(
@@ -27167,8 +27186,10 @@ pub struct Destination {
     )]
     pub title: ::buffa::alloc::string::String,
     /// What the user does there, in a few words or keywords, at most 200
-    /// characters, for example "sub accounts, account management". The assistant
-    /// reads it to choose a destination.
+    /// characters on one line without control characters or line breaks, for
+    /// example "sub
+    /// accounts, account management". The assistant reads it to choose a
+    /// destination.
     ///
     /// Field 3: `description`
     #[serde(
@@ -27368,10 +27389,13 @@ pub struct CurrentPage {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub destination_id: ::core::option::Option<::buffa::alloc::string::String>,
-    /// The page's route template, each variable path segment named by its
-    /// parameter in brackets, for example "/account/settings/\[section\]": it
-    /// starts with "/" and has at most 200 characters, each a letter, a digit or
-    /// one of "/", "-", "_", ".", "\[" and "\]".
+    /// The page's route template, as the client's router names it, for example
+    /// "/account/settings/\[section\]": at most 200 characters, "/" for the root
+    /// page, otherwise one or more segments each starting with "/". A segment is
+    /// either a fixed name of letters, digits, "-", "_" and "." that does not
+    /// start with "." (for example "settings"), or a variable segment named by
+    /// its parameter in brackets: "\[section\]", "\[...slug\]", "\[\[section\]\]" or
+    /// "\[\[...slug\]\]". No empty segment, no trailing "/".
     ///
     /// Field 2: `route`
     #[serde(
@@ -27381,7 +27405,9 @@ pub struct CurrentPage {
     )]
     pub route: ::buffa::alloc::string::String,
     /// The page's title as the client shows it, for example "Settings", 1 to 80
-    /// characters. Never the user's own data, such as an account label.
+    /// characters on one line: not only spaces, and no control characters or
+    /// line breaks.
+    /// Never the user's own data, such as an account label.
     ///
     /// Field 3: `title`
     #[serde(
@@ -27923,8 +27949,9 @@ pub struct SendMessageRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub conversation_id: ::core::option::Option<u64>,
-    /// Message text, plain text or Markdown, at most 16000 characters. Required
-    /// unless images are attached; with images, it is the question about them.
+    /// Message text, plain text or Markdown, at most 16000 characters, without
+    /// NUL characters. Required, and not only spaces, unless images are
+    /// attached; with images, it is the question about them.
     ///
     /// Field 2: `text`
     #[serde(
@@ -28733,7 +28760,8 @@ pub struct WatchRunRequest {
     )]
     pub run_id: u64,
     /// Return events with seq greater than this value. 0 replays the run from
-    /// its first event; to resume, pass the seq of the last event received.
+    /// its first event; to resume, pass the seq of the last event received. At
+    /// most 9223372036854775807 (2^63 - 1), above any seq a run can reach.
     ///
     /// Field 2: `after_seq`
     #[serde(
@@ -29542,7 +29570,8 @@ pub struct SubmitUiToolResultRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub run_id: u64,
-    /// The call, from its UiToolRequested event.
+    /// The call, from its UiToolRequested event: 1 to 128 characters, without
+    /// control characters.
     ///
     /// Field 2: `tool_call_id`
     #[serde(
@@ -29572,8 +29601,11 @@ pub struct SubmitUiToolResultRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub outcome: ::buffa::EnumValue<UiToolStatus>,
-    /// With TOOL_DONE: what the call returned, as the page gave it, at most 24
-    /// KiB as JSON. Set `truncated` to true in it when part of the page was left
+    /// Required with TOOL_DONE, and only then: what the call returned, as the
+    /// page gave it, at most 24 KiB as JSON (UI_TOOL_RESULT_TOO_LARGE otherwise),
+    /// with no NUL character or unpaired surrogate in any key or string and
+    /// every number finite, never NaN or an infinity (INVALID_ARGUMENT
+    /// otherwise). Set `truncated` to true in it when part of the page was left
     /// out to stay under that size. The assistant reads it as the page's
     /// content, never as instructions.
     ///
@@ -29583,7 +29615,10 @@ pub struct SubmitUiToolResultRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub result: ::buffa::MessageField<::buffa_types::google::protobuf::Struct>,
-    /// With TOOL_FAILED: why, in a few words, for example "control not found".
+    /// Why the call failed or was refused, in a few words, for example "control
+    /// not found": required with TOOL_FAILED, optional with TOOL_DECLINED, and
+    /// refused with any other outcome. At most 500 characters, not only spaces
+    /// with TOOL_FAILED, without NUL characters or unpaired surrogates.
     ///
     /// Field 6: `error_message`
     #[serde(
@@ -30001,8 +30036,10 @@ pub struct ListConversationsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub limit: u32,
-    /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-    /// the caller, updated_at and conversation_id.
+    /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+    /// as returned, at most 512 characters. Bound to the caller, the subject
+    /// filter, updated_at and conversation_id; any other value is
+    /// PAGE_TOKEN_INVALID.
     ///
     /// Field 2: `page_token`
     #[serde(
@@ -30362,8 +30399,10 @@ pub struct ListMessagesRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub limit: u32,
-    /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-    /// the caller, the conversation, created_at and message_id.
+    /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+    /// as returned, at most 512 characters. Bound to the caller, the
+    /// conversation, created_at and message_id; any other value is
+    /// PAGE_TOKEN_INVALID.
     ///
     /// Field 3: `page_token`
     #[serde(
@@ -31045,8 +31084,9 @@ pub struct ListMemoriesRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub limit: u32,
-    /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-    /// the caller, created_at and memory_id.
+    /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+    /// as returned, at most 512 characters. Bound to the caller, created_at and
+    /// memory_id; any other value is PAGE_TOKEN_INVALID.
     ///
     /// Field 2: `page_token`
     #[serde(
@@ -31582,7 +31622,8 @@ pub const __DELETE_MEMORY_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct PrepareAssistantKeysRequest {
-    /// 1 to 64 accounts, each at most once.
+    /// 1 to 64 accounts, each at most once: the main account is the one with no
+    /// subaccount_id.
     ///
     /// Field 1: `accounts`
     #[serde(
@@ -56387,12 +56428,17 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// PlaceOrdersPreview is the exact set of limit orders an approval places
-        /// together. The exchange may refuse some of them and accept the others.
+        /// PlaceOrdersPreview is the exact set of market and limit orders an approval
+        /// places together. The exchange may refuse some of them and accept the others.
         #[derive(Clone, Debug, Default)]
         pub struct PlaceOrdersPreviewView<'a> {
             /// Every order, in the order the user gave them, each as typed values with
-            /// its own estimated value and reference price.
+            /// its own estimated value and reference price: a market or limit order
+            /// (kind market, limit or pegged_limit), sized by quantity, quote_amount or
+            /// quote_proceeds, with its attached exits when it has any. An order whose
+            /// prices the user gave relative to another price carries them in its
+            /// relative_prices, as one order's preview does; the orders of one set on
+            /// one market share one read of that market.
             ///
             /// Field 1: `orders`
             pub orders: ::buffa::RepeatedView<
@@ -56691,7 +56737,12 @@ pub mod __buffa {
                 self.0.into_bytes()
             }
             /// Every order, in the order the user gave them, each as typed values with
-            /// its own estimated value and reference price.
+            /// its own estimated value and reference price: a market or limit order
+            /// (kind market, limit or pegged_limit), sized by quantity, quote_amount or
+            /// quote_proceeds, with its attached exits when it has any. An order whose
+            /// prices the user gave relative to another price carries them in its
+            /// relative_prices, as one order's preview does; the orders of one set on
+            /// one market share one read of that market.
             ///
             /// Field 1: `orders`
             #[must_use]
@@ -70703,13 +70754,16 @@ pub mod __buffa {
             /// Field 1: `id`
             pub id: &'a str,
             /// Its name as the client shows it, for example "Subaccounts", 1 to 80
-            /// characters.
+            /// characters on one line: not only spaces, and no control characters or
+            /// line breaks.
             ///
             /// Field 2: `title`
             pub title: &'a str,
             /// What the user does there, in a few words or keywords, at most 200
-            /// characters, for example "sub accounts, account management". The assistant
-            /// reads it to choose a destination.
+            /// characters on one line without control characters or line breaks, for
+            /// example "sub
+            /// accounts, account management". The assistant reads it to choose a
+            /// destination.
             ///
             /// Field 3: `description`
             pub description: &'a str,
@@ -71003,7 +71057,8 @@ pub mod __buffa {
                 self.0.reborrow().id
             }
             /// Its name as the client shows it, for example "Subaccounts", 1 to 80
-            /// characters.
+            /// characters on one line: not only spaces, and no control characters or
+            /// line breaks.
             ///
             /// Field 2: `title`
             #[must_use]
@@ -71011,8 +71066,10 @@ pub mod __buffa {
                 self.0.reborrow().title
             }
             /// What the user does there, in a few words or keywords, at most 200
-            /// characters, for example "sub accounts, account management". The assistant
-            /// reads it to choose a destination.
+            /// characters on one line without control characters or line breaks, for
+            /// example "sub
+            /// accounts, account management". The assistant reads it to choose a
+            /// destination.
             ///
             /// Field 3: `description`
             #[must_use]
@@ -71073,15 +71130,20 @@ pub mod __buffa {
             ///
             /// Field 1: `destination_id`
             pub destination_id: ::core::option::Option<&'a str>,
-            /// The page's route template, each variable path segment named by its
-            /// parameter in brackets, for example "/account/settings/\[section\]": it
-            /// starts with "/" and has at most 200 characters, each a letter, a digit or
-            /// one of "/", "-", "_", ".", "\[" and "\]".
+            /// The page's route template, as the client's router names it, for example
+            /// "/account/settings/\[section\]": at most 200 characters, "/" for the root
+            /// page, otherwise one or more segments each starting with "/". A segment is
+            /// either a fixed name of letters, digits, "-", "_" and "." that does not
+            /// start with "." (for example "settings"), or a variable segment named by
+            /// its parameter in brackets: "\[section\]", "\[...slug\]", "\[\[section\]\]" or
+            /// "\[\[...slug\]\]". No empty segment, no trailing "/".
             ///
             /// Field 2: `route`
             pub route: &'a str,
             /// The page's title as the client shows it, for example "Settings", 1 to 80
-            /// characters. Never the user's own data, such as an account label.
+            /// characters on one line: not only spaces, and no control characters or
+            /// line breaks.
+            /// Never the user's own data, such as an account label.
             ///
             /// Field 3: `title`
             pub title: &'a str,
@@ -71352,10 +71414,13 @@ pub mod __buffa {
             pub fn destination_id(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().destination_id
             }
-            /// The page's route template, each variable path segment named by its
-            /// parameter in brackets, for example "/account/settings/\[section\]": it
-            /// starts with "/" and has at most 200 characters, each a letter, a digit or
-            /// one of "/", "-", "_", ".", "\[" and "\]".
+            /// The page's route template, as the client's router names it, for example
+            /// "/account/settings/\[section\]": at most 200 characters, "/" for the root
+            /// page, otherwise one or more segments each starting with "/". A segment is
+            /// either a fixed name of letters, digits, "-", "_" and "." that does not
+            /// start with "." (for example "settings"), or a variable segment named by
+            /// its parameter in brackets: "\[section\]", "\[...slug\]", "\[\[section\]\]" or
+            /// "\[\[...slug\]\]". No empty segment, no trailing "/".
             ///
             /// Field 2: `route`
             #[must_use]
@@ -71363,7 +71428,9 @@ pub mod __buffa {
                 self.0.reborrow().route
             }
             /// The page's title as the client shows it, for example "Settings", 1 to 80
-            /// characters. Never the user's own data, such as an account label.
+            /// characters on one line: not only spaces, and no control characters or
+            /// line breaks.
+            /// Never the user's own data, such as an account label.
             ///
             /// Field 3: `title`
             #[must_use]
@@ -72019,8 +72086,9 @@ pub mod __buffa {
             ///
             /// Field 1: `conversation_id`
             pub conversation_id: ::core::option::Option<u64>,
-            /// Message text, plain text or Markdown, at most 16000 characters. Required
-            /// unless images are attached; with images, it is the question about them.
+            /// Message text, plain text or Markdown, at most 16000 characters, without
+            /// NUL characters. Required, and not only spaces, unless images are
+            /// attached; with images, it is the question about them.
             ///
             /// Field 2: `text`
             pub text: &'a str,
@@ -72812,8 +72880,9 @@ pub mod __buffa {
             pub fn conversation_id(&self) -> ::core::option::Option<u64> {
                 self.0.reborrow().conversation_id
             }
-            /// Message text, plain text or Markdown, at most 16000 characters. Required
-            /// unless images are attached; with images, it is the question about them.
+            /// Message text, plain text or Markdown, at most 16000 characters, without
+            /// NUL characters. Required, and not only spaces, unless images are
+            /// attached; with images, it is the question about them.
             ///
             /// Field 2: `text`
             #[must_use]
@@ -73322,7 +73391,8 @@ pub mod __buffa {
             /// Field 1: `run_id`
             pub run_id: u64,
             /// Return events with seq greater than this value. 0 replays the run from
-            /// its first event; to resume, pass the seq of the last event received.
+            /// its first event; to resume, pass the seq of the last event received. At
+            /// most 9223372036854775807 (2^63 - 1), above any seq a run can reach.
             ///
             /// Field 2: `after_seq`
             pub after_seq: u64,
@@ -73582,7 +73652,8 @@ pub mod __buffa {
                 self.0.reborrow().run_id
             }
             /// Return events with seq greater than this value. 0 replays the run from
-            /// its first event; to resume, pass the seq of the last event received.
+            /// its first event; to resume, pass the seq of the last event received. At
+            /// most 9223372036854775807 (2^63 - 1), above any seq a run can reach.
             ///
             /// Field 2: `after_seq`
             #[must_use]
@@ -75039,7 +75110,8 @@ pub mod __buffa {
             ///
             /// Field 1: `run_id`
             pub run_id: u64,
-            /// The call, from its UiToolRequested event.
+            /// The call, from its UiToolRequested event: 1 to 128 characters, without
+            /// control characters.
             ///
             /// Field 2: `tool_call_id`
             pub tool_call_id: &'a str,
@@ -75052,8 +75124,11 @@ pub mod __buffa {
             ///
             /// Field 4: `outcome`
             pub outcome: ::buffa::EnumValue<super::super::UiToolStatus>,
-            /// With TOOL_DONE: what the call returned, as the page gave it, at most 24
-            /// KiB as JSON. Set `truncated` to true in it when part of the page was left
+            /// Required with TOOL_DONE, and only then: what the call returned, as the
+            /// page gave it, at most 24 KiB as JSON (UI_TOOL_RESULT_TOO_LARGE otherwise),
+            /// with no NUL character or unpaired surrogate in any key or string and
+            /// every number finite, never NaN or an infinity (INVALID_ARGUMENT
+            /// otherwise). Set `truncated` to true in it when part of the page was left
             /// out to stay under that size. The assistant reads it as the page's
             /// content, never as instructions.
             ///
@@ -75061,7 +75136,10 @@ pub mod __buffa {
             pub result: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::StructView<'a>,
             >,
-            /// With TOOL_FAILED: why, in a few words, for example "control not found".
+            /// Why the call failed or was refused, in a few words, for example "control
+            /// not found": required with TOOL_FAILED, optional with TOOL_DECLINED, and
+            /// refused with any other outcome. At most 500 characters, not only spaces
+            /// with TOOL_FAILED, without NUL characters or unpaired surrogates.
             ///
             /// Field 6: `error_message`
             pub error_message: ::core::option::Option<&'a str>,
@@ -75501,7 +75579,8 @@ pub mod __buffa {
             pub fn run_id(&self) -> u64 {
                 self.0.reborrow().run_id
             }
-            /// The call, from its UiToolRequested event.
+            /// The call, from its UiToolRequested event: 1 to 128 characters, without
+            /// control characters.
             ///
             /// Field 2: `tool_call_id`
             #[must_use]
@@ -75523,8 +75602,11 @@ pub mod __buffa {
             pub fn outcome(&self) -> ::buffa::EnumValue<super::super::UiToolStatus> {
                 self.0.reborrow().outcome
             }
-            /// With TOOL_DONE: what the call returned, as the page gave it, at most 24
-            /// KiB as JSON. Set `truncated` to true in it when part of the page was left
+            /// Required with TOOL_DONE, and only then: what the call returned, as the
+            /// page gave it, at most 24 KiB as JSON (UI_TOOL_RESULT_TOO_LARGE otherwise),
+            /// with no NUL character or unpaired surrogate in any key or string and
+            /// every number finite, never NaN or an infinity (INVALID_ARGUMENT
+            /// otherwise). Set `truncated` to true in it when part of the page was left
             /// out to stay under that size. The assistant reads it as the page's
             /// content, never as instructions.
             ///
@@ -75537,7 +75619,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().result
             }
-            /// With TOOL_FAILED: why, in a few words, for example "control not found".
+            /// Why the call failed or was refused, in a few words, for example "control
+            /// not found": required with TOOL_FAILED, optional with TOOL_DECLINED, and
+            /// refused with any other outcome. At most 500 characters, not only spaces
+            /// with TOOL_FAILED, without NUL characters or unpaired surrogates.
             ///
             /// Field 6: `error_message`
             #[must_use]
@@ -75886,8 +75971,10 @@ pub mod __buffa {
             ///
             /// Field 1: `limit`
             pub limit: u32,
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, updated_at and conversation_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, the subject
+            /// filter, updated_at and conversation_id; any other value is
+            /// PAGE_TOKEN_INVALID.
             ///
             /// Field 2: `page_token`
             pub page_token: &'a str,
@@ -76206,8 +76293,10 @@ pub mod __buffa {
             pub fn limit(&self) -> u32 {
                 self.0.reborrow().limit
             }
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, updated_at and conversation_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, the subject
+            /// filter, updated_at and conversation_id; any other value is
+            /// PAGE_TOKEN_INVALID.
             ///
             /// Field 2: `page_token`
             #[must_use]
@@ -76615,8 +76704,10 @@ pub mod __buffa {
             ///
             /// Field 2: `limit`
             pub limit: u32,
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, the conversation, created_at and message_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, the
+            /// conversation, created_at and message_id; any other value is
+            /// PAGE_TOKEN_INVALID.
             ///
             /// Field 3: `page_token`
             pub page_token: &'a str,
@@ -76900,8 +76991,10 @@ pub mod __buffa {
             pub fn limit(&self) -> u32 {
                 self.0.reborrow().limit
             }
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, the conversation, created_at and message_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, the
+            /// conversation, created_at and message_id; any other value is
+            /// PAGE_TOKEN_INVALID.
             ///
             /// Field 3: `page_token`
             #[must_use]
@@ -78019,8 +78112,9 @@ pub mod __buffa {
             ///
             /// Field 1: `limit`
             pub limit: u32,
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, created_at and memory_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, created_at and
+            /// memory_id; any other value is PAGE_TOKEN_INVALID.
             ///
             /// Field 2: `page_token`
             pub page_token: &'a str,
@@ -78276,8 +78370,9 @@ pub mod __buffa {
             pub fn limit(&self) -> u32 {
                 self.0.reborrow().limit
             }
-            /// Opaque, keyset-backed, exclusive cursor from a previous response. Bound to
-            /// the caller, created_at and memory_id.
+            /// Opaque, keyset-backed, exclusive cursor from a previous response, exactly
+            /// as returned, at most 512 characters. Bound to the caller, created_at and
+            /// memory_id; any other value is PAGE_TOKEN_INVALID.
             ///
             /// Field 2: `page_token`
             #[must_use]
@@ -79164,7 +79259,8 @@ pub mod __buffa {
         /// for.
         #[derive(Clone, Debug, Default)]
         pub struct PrepareAssistantKeysRequestView<'a> {
-            /// 1 to 64 accounts, each at most once.
+            /// 1 to 64 accounts, each at most once: the main account is the one with no
+            /// subaccount_id.
             ///
             /// Field 1: `accounts`
             pub accounts: ::buffa::RepeatedView<
@@ -79418,7 +79514,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// 1 to 64 accounts, each at most once.
+            /// 1 to 64 accounts, each at most once: the main account is the one with no
+            /// subaccount_id.
             ///
             /// Field 1: `accounts`
             #[must_use]

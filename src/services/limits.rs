@@ -22,6 +22,15 @@ pub(crate) const ACCOUNT_FLOWS_ID_FILTER_MAX: usize = 100;
 /// `repeated.max_items` rule all four share, with `enum.defined_only` and
 /// `not_in: [0]` on each item. Repeats count and are allowed.
 pub(crate) const FLOW_FILTER_VALUES_MAX: usize = 100;
+/// Longest time range one history list reads (order history, user trades,
+/// transfers and flows), in seconds: 31 days, both bounds inclusive
+/// ([`TIME_RANGE_TOO_LONG`] past it).
+pub(crate) const HISTORY_RANGE_MAX_SECS: u64 = 31 * 24 * 60 * 60;
+/// [`HISTORY_RANGE_MAX_SECS`] in a flow list's milliseconds.
+pub(crate) const FLOW_LIST_RANGE_MAX_MS: u64 = HISTORY_RANGE_MAX_SECS * 1000;
+/// The code each history list (orders, ledger and lifecycle alike) refuses
+/// a range longer than [`HISTORY_RANGE_MAX_SECS`] with.
+pub(crate) const TIME_RANGE_TOO_LONG: &str = "ERROR_CODE_TIME_RANGE_TOO_LONG";
 /// Most legs one `BatchCreateInternalTransfers` request takes, as the
 /// generated docs of `BatchCreateInternalTransfersRequest.legs` state it
 /// ("A batch holds at most 500 legs"); the API refuses more with
@@ -179,6 +188,55 @@ pub(crate) fn check_id_filter(field: &str, ids: &[u32], max: usize) -> Result<()
     Ok(())
 }
 
+/// Whether a list's explicit start and end, in units of which `max` is 31
+/// days, are further apart than that. A start of 0 is omitted, and an end of
+/// 0 is now on the server's clock or an empty page: the server resolves a
+/// range with one end against its own clock, so it is never checked here.
+pub(crate) fn range_too_long(start: Option<u64>, end: Option<u64>, max: u64) -> bool {
+    matches!((start, end), (Some(start), Some(end)) if start != 0 && end.saturating_sub(start) > max)
+}
+
+/// Refuse a flow list's (or the transfer list's) explicit range longer than
+/// 31 days with [`TIME_RANGE_TOO_LONG`], as the server answers it; its
+/// refusal names no field, only its message does.
+pub(crate) fn check_time_range(
+    operation: &str,
+    (start_field, start): (&str, Option<u64>),
+    (end_field, end): (&str, Option<u64>),
+    max: u64,
+) -> Result<()> {
+    if range_too_long(start, end, max) {
+        return Err(Error::code_refusal(
+            TIME_RANGE_TOO_LONG,
+            format!(
+                "{operation} {start_field} is more than 31 days before {end_field}; ask for at most 31 days per call"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// [`check_time_range`] of a transfer list's bounds, in microseconds, after
+/// its sub-account, as the API checks them. A bound past the largest the API
+/// reads (`i64::MAX` nanoseconds, in whole microseconds) is sent for the API
+/// to refuse first.
+pub(crate) fn check_transfer_range(
+    operation: &str,
+    ts_min_us: u64,
+    ts_max_us: Option<u64>,
+) -> Result<()> {
+    const MAX_BOUND_US: u64 = i64::MAX as u64 / 1_000;
+    if ts_min_us > MAX_BOUND_US || ts_max_us.is_some_and(|max| max > MAX_BOUND_US) {
+        return Ok(());
+    }
+    check_time_range(
+        operation,
+        ("ts_min_us", Some(ts_min_us)),
+        ("ts_max_us", ts_max_us),
+        HISTORY_RANGE_MAX_SECS * 1_000_000,
+    )
+}
+
 /// Refuse a flow filter that breaks the contract's rule on it: more than
 /// [`FLOW_FILTER_VALUES_MAX`] values (repeats count), an unspecified value or
 /// one this SDK does not know. An empty filter selects every value.
@@ -321,6 +379,17 @@ mod tests {
                 ),
             );
         }
+        // Both flow lists' start_ms.
+        assert_eq!(FLOW_LIST_RANGE_MAX_MS, 31 * 86_400_000);
+        assert_eq!(
+            lifecycle
+                .matches(
+                    "/// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The\n    /// range from start to end is at most 31 days; a longer one is refused with\n"
+                )
+                .count(),
+            2,
+            "generated docs changed: the flow lists' start_ms"
+        );
         assert_docs(
             include_str!("../gen/buffa/marketdata.v1.rs"),
             &format!(

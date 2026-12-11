@@ -12,7 +12,8 @@ use crate::models::{
     ActivityActorKind, ActivityAllowlistAction, ActivityApiKeyDetails, ActivityApiKeyKind,
     ActivityAutoWithdrawDestination, ActivityAutoWithdrawRuleDetails,
     ActivityBridgeDepositsDetails, ActivityBrokerAllowlistDetails, ActivityBrokerRole,
-    ActivityChainConfirmation, ActivityChange, ActivityDestinationDetails, ActivityDetails,
+    ActivityChainConfirmation, ActivityChange, ActivityDepositDestination,
+    ActivityDepositDestinationDetails, ActivityDestinationDetails, ActivityDetails,
     ActivityElevatedAction, ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem,
     ActivityItemId, ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails,
     ActivitySecurityDetails, ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
@@ -295,7 +296,11 @@ fn text_change(
         .map(|c| change(&c.from, &c.to, String::clone))
 }
 
-fn bool_change(msg: &buffa::MessageField<pb::ActivityBoolChange>) -> Option<ActivityChange<bool>> {
+/// A flag change with each side as sent: `None` for a side the event left
+/// unset, never a default.
+fn bool_change(
+    msg: &buffa::MessageField<pb::ActivityBoolChange>,
+) -> Option<ActivityChange<Option<bool>>> {
     msg.as_option().map(|c| change(c.from, c.to, |v| v))
 }
 
@@ -618,11 +623,33 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
                 limits_changed: d.limits_changed,
                 pause_asset_id: d.pause_asset_id,
                 pause_reason: d.pause_reason.clone(),
+                rule_id: optional_id(d.rule_id),
+                name: d.name.clone(),
             })
         }
         Kind::BridgeDeposits(d) => ActivityDetails::BridgeDeposits(ActivityBridgeDepositsDetails {
             chain: chain_confirmation(&d.chain),
         }),
+        Kind::DepositDestination(d) => {
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: deposit_destination(&d.previous_destination),
+                destination: deposit_destination(&d.destination),
+                chain: chain_confirmation(&d.chain),
+            })
+        }
+    })
+}
+
+/// A default deposit destination; `None` when unspecified.
+fn deposit_destination(
+    value: &buffa::EnumValue<pb::ActivityDepositDestination>,
+) -> Option<ActivityDepositDestination> {
+    use pb::ActivityDepositDestination as P;
+    Some(match value.as_known() {
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_UNSPECIFIED) => return None,
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_FUNDING) => ActivityDepositDestination::Funding,
+        Some(P::ACTIVITY_DEPOSIT_DESTINATION_TRADING) => ActivityDepositDestination::Trading,
+        None => ActivityDepositDestination::Unknown(value.to_i32()),
     })
 }
 
@@ -966,6 +993,11 @@ mod tests {
                 ActivityEventAction::ACTIVITY_ACTION_ENABLED,
                 "bridge_deposits:enabled",
             ),
+            (
+                ActivityEntityKind::ACTIVITY_ENTITY_DEPOSIT_DESTINATION,
+                ActivityEventAction::ACTIVITY_ACTION_UPDATED,
+                "deposit_destination:updated",
+            ),
         ];
         let proto = |kind: ActivityEntityKind, action: ActivityEventAction| ActivityEvent {
             created_at: Timestamp {
@@ -1132,7 +1164,8 @@ mod activity_tests {
         ActivityApiKeyDetails, ActivityApiKeyKind, ActivityAutoWithdrawDestination,
         ActivityAutoWithdrawRuleDetails, ActivityBridgeDepositsDetails,
         ActivityBrokerAllowlistDetails, ActivityBrokerRole, ActivityChainConfirmation,
-        ActivityChange, ActivityDestinationDetails, ActivityDetails, ActivityElevatedAction,
+        ActivityChange, ActivityDepositDestination, ActivityDepositDestinationDetails,
+        ActivityDestinationDetails, ActivityDetails, ActivityElevatedAction,
         ActivityGuardSignerDetails, ActivityInviteDetails, ActivityItem, ActivityItemId,
         ActivityListChange, ActivityMemberDetails, ActivityPolicyDetails, ActivitySecurityDetails,
         ActivitySessionDetails, ActivitySignInFailure, ActivitySignInMethod,
@@ -1218,7 +1251,10 @@ mod activity_tests {
         })
     }
 
-    fn bool_change(from: bool, to: bool) -> buffa::MessageField<pb::ActivityBoolChange> {
+    fn bool_change(
+        from: Option<bool>,
+        to: Option<bool>,
+    ) -> buffa::MessageField<pb::ActivityBoolChange> {
         pb::ActivityBoolChange {
             from,
             to,
@@ -1688,11 +1724,11 @@ mod activity_tests {
                         ..Default::default()
                     }
                     .into(),
-                    all_spot_markets: bool_change(false, true),
+                    all_spot_markets: bool_change(None, Some(true)),
                     max_order_notional: uint_change(1_000_000, 0),
                     max_open_orders: uint_change(5, 50),
-                    trading_halted: bool_change(true, false),
-                    locked: bool_change(false, true),
+                    trading_halted: bool_change(Some(true), Some(false)),
+                    locked: bool_change(Some(false), Some(true)),
                     review_at: pb::ActivityTimeChange {
                         from: ts(1_794_700_000, 1),
                         to: ts(1_794_800_000, 999_999_999),
@@ -1725,8 +1761,8 @@ mod activity_tests {
                     removed: vec![pb::PolicyAction::EXTERNAL_WITHDRAW.into()],
                 }),
                 all_spot_markets: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: None,
+                    to: Some(true),
                 }),
                 max_order_notional: Some(ActivityChange {
                     from: 1_000_000,
@@ -1734,12 +1770,12 @@ mod activity_tests {
                 }),
                 max_open_orders: Some(ActivityChange { from: 5, to: 50 }),
                 trading_halted: Some(ActivityChange {
-                    from: true,
-                    to: false,
+                    from: Some(true),
+                    to: Some(false),
                 }),
                 locked: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: Some(false),
+                    to: Some(true),
                 }),
                 review_at: Some(ActivityChange {
                     from: Some(stamp(1_794_700_000, 1)),
@@ -1775,7 +1811,7 @@ mod activity_tests {
                     .into(),
                     icon: text("a", "b"),
                     color: text("c", "d"),
-                    require_member_mfa: bool_change(false, true),
+                    require_member_mfa: bool_change(Some(false), Some(true)),
                     ..Default::default()
                 }
             ))),
@@ -1788,8 +1824,8 @@ mod activity_tests {
                 icon: text_change("a", "b"),
                 color: text_change("c", "d"),
                 require_member_mfa: Some(ActivityChange {
-                    from: false,
-                    to: true,
+                    from: Some(false),
+                    to: Some(true),
                 }),
             })
         );
@@ -2033,14 +2069,14 @@ mod activity_tests {
         assert_eq!(
             details(pb::activity_details::Kind::Whitelist(Box::new(
                 pb::ActivityWhitelistDetails {
-                    required: bool_change(false, true),
+                    required: bool_change(Some(false), Some(true)),
                     ..Default::default()
                 }
             ))),
             ActivityDetails::Whitelist(ActivityWhitelistDetails {
                 required: Some(ActivityChange {
-                    from: false,
-                    to: true
+                    from: Some(false),
+                    to: Some(true)
                 }),
                 ..Default::default()
             })
@@ -2059,7 +2095,7 @@ mod activity_tests {
             details(pb::activity_details::Kind::AutoWithdrawRule(Box::new(
                 pb::ActivityAutoWithdrawRuleDetails {
                     version: uint_change(0, 1),
-                    enabled: bool_change(false, true),
+                    enabled: bool_change(Some(false), Some(true)),
                     destinations_added: vec![
                         destination(2, 1, "0xaaaa"),
                         destination(5, 8453, "0xbbbb")
@@ -2073,8 +2109,8 @@ mod activity_tests {
             ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
                 version: Some(ActivityChange { from: 0, to: 1 }),
                 enabled: Some(ActivityChange {
-                    from: false,
-                    to: true
+                    from: Some(false),
+                    to: Some(true)
                 }),
                 destinations_added: vec![
                     ActivityAutoWithdrawDestination {
@@ -2097,6 +2133,8 @@ mod activity_tests {
                 limits_changed: true,
                 pause_asset_id: 0,
                 pause_reason: String::new(),
+                rule_id: None,
+                name: String::new(),
             })
         );
         // A rule that paused itself keeps its version and enabled state, and
@@ -2106,13 +2144,56 @@ mod activity_tests {
                 pb::ActivityAutoWithdrawRuleDetails {
                     pause_asset_id: 2,
                     pause_reason: "destination_not_whitelisted".into(),
+                    rule_id: 41,
+                    name: "weekly sweep".into(),
                     ..Default::default()
                 }
             ))),
             ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
                 pause_asset_id: 2,
                 pause_reason: "destination_not_whitelisted".into(),
+                rule_id: Some(format_uint64_id(41)),
+                name: "weekly sweep".into(),
                 ..Default::default()
+            })
+        );
+    }
+
+    /// A default deposit destination change reads both sides and the
+    /// confirmation; an unrecorded previous side reads as `None`, and a
+    /// destination newer than this SDK as `Unknown` with its number.
+    #[test]
+    fn deposit_destination_details_read_each_side() {
+        use pb::ActivityDepositDestination as P;
+        assert_eq!(
+            details(pb::activity_details::Kind::DepositDestination(Box::new(
+                pb::ActivityDepositDestinationDetails {
+                    previous_destination: P::ACTIVITY_DEPOSIT_DESTINATION_TRADING.into(),
+                    destination: P::ACTIVITY_DEPOSIT_DESTINATION_FUNDING.into(),
+                    chain: chain(TX, 1_796_000_300, 7),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: Some(ActivityDepositDestination::Trading),
+                destination: Some(ActivityDepositDestination::Funding),
+                chain: Some(ActivityChainConfirmation {
+                    transaction_hash: TX.into(),
+                    block_time: Some(stamp(1_796_000_300, 7)),
+                }),
+            })
+        );
+        assert_eq!(
+            details(pb::activity_details::Kind::DepositDestination(Box::new(
+                pb::ActivityDepositDestinationDetails {
+                    destination: buffa::EnumValue::from(9),
+                    ..Default::default()
+                }
+            ))),
+            ActivityDetails::DepositDestination(ActivityDepositDestinationDetails {
+                previous_destination: None,
+                destination: Some(ActivityDepositDestination::Unknown(9)),
+                chain: None,
             })
         );
     }

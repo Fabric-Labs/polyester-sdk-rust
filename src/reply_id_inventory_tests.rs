@@ -358,10 +358,11 @@ fn inventory_lists_every_reply_id_field() {
     );
 }
 
-/// The messages of the 0.93.3 to 0.94.1 and 0.94.3 contract changes, and the
-/// lifecycle flow views, whose every field the SDK sets from a parameter or
-/// exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 74] = [
+/// The messages of the 0.93.3 to 0.94.1 and 0.94.3 contract changes, the
+/// 0.94.5 statement history read, and the lifecycle flow views, whose every
+/// field the SDK sets from a parameter or exposes on a model, unless the
+/// inventory says why not.
+const FIELD_INVENTORY_MESSAGES: [&str; 76] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -373,6 +374,7 @@ const FIELD_INVENTORY_MESSAGES: [&str; 74] = [
     "ledger.read.v1.GetStatementExportDownloadUrlResponse",
     "ledger.read.v1.CancelStatementExportRequest",
     "ledger.read.v1.CancelStatementExportResponse",
+    "ledger.read.v1.GetStatementHistoryResponse",
     "ledger.read.v1.BalanceSeries",
     "ledger.read.v1.GetBalanceHistoryResponse",
     "transfer.v1.BatchCreateInternalTransfersRequest",
@@ -436,6 +438,7 @@ const FIELD_INVENTORY_MESSAGES: [&str; 74] = [
     "auth.v1.ActivityAutoWithdrawDestination",
     "auth.v1.ActivityAutoWithdrawRuleDetails",
     "auth.v1.ActivityBridgeDepositsDetails",
+    "auth.v1.ActivityDepositDestinationDetails",
 ];
 
 /// Every proto field of `message` as `<message>.<field>`, a oneof's members

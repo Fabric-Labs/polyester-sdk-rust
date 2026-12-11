@@ -4,6 +4,17 @@
 //! the next poll (the last one repeats), and page `i` of a poll is requested
 //! with page token `t<i>`. Pages can be slow, never answer, or point back at an
 //! earlier page token.
+//!
+//! The tests that bound how long a wait takes run on Tokio's paused clock:
+//! the wait's deadline, the server's delays and stalls, and the client's HTTP
+//! timeout are all Tokio timers, so the clock moves only from one of them to
+//! the next. A deadline the wait honours is the first timer to fire, and the
+//! time it returns at is the wait's own, however slow the runner.
+//!
+//! Each client signs with its own key id, and each schedule of
+//! [`l2_wait_random_schedules`] runs on a runtime of its own: the signing
+//! timestamps and the HTTP timeout are counted on the real clock, which a
+//! shared paused clock would run far ahead of.
 
 use super::hardening_support::{GET_ORDER_PATH, HttpScript, MockHttpServer};
 use buffa::Message as _;
@@ -12,12 +23,14 @@ use polyester::proto::orders::v1::{
     GetOrderRequest, GetOrderResponse, Order, OrderStatus, OrderTransfer, UserTrade,
 };
 use polyester::{Client, Config, Error};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 /// Far above every wait timeout below: a page read that outlives its wait
-/// shows up as a multi-second return.
+/// ends at this timeout, with the HTTP timeout's error, not the wait's.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const TIMEOUT_MESSAGE: &str = "timed out waiting for order trades";
 
@@ -170,10 +183,21 @@ impl TradesServer {
         Self { http, state }
     }
 
+    /// A client signing with an API key id of its own. Timestamps are
+    /// allocated per key id on the real clock, and a key that ran out of them
+    /// waits on a Tokio timer: on the paused clock that wait would carry the
+    /// clock to the wait's deadline while the real clock catches up, and
+    /// schedules sharing a key would mostly time out. A client's own key
+    /// never signs enough requests to run out.
     fn client(&self) -> Client {
+        static CLIENTS: AtomicUsize = AtomicUsize::new(0);
+        let key_id = format!(
+            "ak_order_trades_wait_{}",
+            CLIENTS.fetch_add(1, Ordering::Relaxed)
+        );
         Client::new(Config {
             api_url: Some(self.http.base_url()),
-            api_key_id: Some("ak_test".into()),
+            api_key_id: Some(key_id),
             api_private_key: Some(TEST_KEY.into()),
             hydrate_catalogs: false,
             timeout: HTTP_TIMEOUT,
@@ -488,8 +512,10 @@ async fn l2_wait_times_out_across_slow_pages() {
 }
 
 /// A page still in flight at the timeout is abandoned, not awaited until the
-/// HTTP timeout ends it.
-#[tokio::test]
+/// HTTP timeout ends it. On the paused clock the wait returns at its own
+/// deadline; a wait that awaited the page would return at the 5 s HTTP
+/// timeout, with that timeout's error.
+#[tokio::test(start_paused = true)]
 async fn l2_wait_abandons_a_page_at_its_timeout() {
     let server = TradesServer::spawn(
         100,
@@ -502,14 +528,15 @@ async fn l2_wait_abandons_a_page_at_its_timeout() {
         ]],
     )
     .await;
+    let timeout = Duration::from_millis(100);
     let started = Instant::now();
-    let error = wait_trades(&server.client(), Duration::from_millis(100))
+    let error = wait_trades(&server.client(), timeout)
         .await
         .expect_err("wait succeeded on a page that never answers");
     let elapsed = started.elapsed();
     assert!(
-        elapsed < Duration::from_millis(1100),
-        "wait with a 100 ms timeout returned after {elapsed:?}: {error}"
+        elapsed <= timeout,
+        "wait with a {timeout:?} timeout returned after {elapsed:?}: {error}"
     );
     assert!(is_wait_timeout(&error), "{error}");
 }
@@ -665,10 +692,12 @@ fn random_schedule(seed: u64) -> Schedule {
     s
 }
 
+/// Runs one schedule on the paused clock. No page delay or stall that ends
+/// past the wait's deadline fires before it, so a wait that honours its
+/// deadline returns no later than it and starts no page read after it,
+/// however slow the runner. The 4 s guard stops a wait that ignores its
+/// deadline before the 5 s HTTP timeout could end a page read for it.
 async fn run_schedule(seed: u64) {
-    // Scheduling slack on a loaded machine; the HTTP timeout is 5 s, so an
-    // unbounded page read still stands out.
-    let slack = Duration::from_millis(750);
     let s = random_schedule(seed);
     let replay = format!(
         "WAIT_SEED={seed} (timeout {:?}, {} polls, outcome {:?})",
@@ -685,12 +714,12 @@ async fn run_schedule(seed: u64) {
     let elapsed = started.elapsed();
     let result = result.unwrap_or_else(|_| panic!("{replay}: wait still running after 4 s"));
     assert!(
-        elapsed <= s.timeout + slack,
+        elapsed <= s.timeout,
         "{replay}: wait returned after {elapsed:?}"
     );
     for (i, at) in server.arrivals().iter().enumerate() {
         assert!(
-            *at <= deadline + slack,
+            *at <= deadline,
             "{replay}: page read {i} started {:?} after the deadline",
             at.duration_since(deadline)
         );
@@ -725,15 +754,16 @@ async fn run_schedule(seed: u64) {
 /// (1-5), trades per page (0-3), per-page delays (0-60 ms), the wait timeout
 /// (30-300 ms), each terminal page's executions_complete, a page that never
 /// answers and a repeated next_page_token. Whatever the schedule, the wait
-/// returns within its timeout plus slack and starts no page after its
-/// deadline; a success is the schedule's, with that read's trades and terminal
+/// returns within its timeout and starts no page after its deadline; a
+/// success is the schedule's, with that read's trades and terminal
 /// executions_complete; a repeated token is a contract error; anything else is
 /// a timeout once the deadline passed.
 ///
 /// WAIT_SEEDS sets the seed count (default 64); WAIT_SEED replays one seed.
-/// Sixteen schedules run at a time.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn l2_wait_random_schedules() {
+/// Sixteen schedules run at a time, each on a paused clock of its own (see
+/// [`run_schedule`] and [`paused_runtime`]).
+#[test]
+fn l2_wait_random_schedules() {
     let seeds: Vec<u64> = match std::env::var("WAIT_SEED") {
         Ok(seed) => vec![seed.parse().expect("WAIT_SEED")],
         Err(_) => (0..std::env::var("WAIT_SEEDS")
@@ -742,14 +772,29 @@ async fn l2_wait_random_schedules() {
             .collect(),
     };
     for batch in seeds.chunks(16) {
-        let runs: Vec<_> = batch
-            .iter()
-            .map(|seed| tokio::spawn(run_schedule(*seed)))
-            .collect();
-        for run in runs {
-            if let Err(error) = run.await {
-                std::panic::resume_unwind(error.into_panic());
+        std::thread::scope(|scope| {
+            let runs: Vec<_> = batch
+                .iter()
+                .map(|&seed| scope.spawn(move || paused_runtime().block_on(run_schedule(seed))))
+                .collect();
+            for run in runs {
+                if let Err(panic) = run.join() {
+                    std::panic::resume_unwind(panic);
+                }
             }
-        }
+        });
     }
+}
+
+/// A runtime whose clock starts paused, for one schedule. The client's HTTP
+/// timeout is a Tokio timer set from the real clock, which a paused clock
+/// runs ahead of by the time its own timers skip: at most a schedule's
+/// 300 ms here. A clock shared by every schedule would run seconds ahead and
+/// put each later page read past its HTTP timeout as it starts.
+fn paused_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("runtime")
 }

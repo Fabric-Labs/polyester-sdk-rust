@@ -235,6 +235,13 @@ impl OcoLegParams {
     }
 }
 
+/// The most orders one leg of an OCO places. When a leg's fourth order ends
+/// with quantity still left, that leg ends FAILED with reason
+/// `LEG_CHILD_LIMIT` instead of placing another, and the other leg keeps
+/// protecting the rest. A fire the exchange refused placed no order and does
+/// not count.
+pub const OCO_LEG_MAX_ORDERS: u32 = 4;
+
 /// Typed create-OCO params: a one-cancels-the-other pair of a take-profit and
 /// a stop-loss over a quantity the account already holds.
 ///
@@ -259,7 +266,7 @@ pub struct CreateOcoParams {
     pub qty: Quantity,
     /// Stable identity for this logical OCO, unique per sub-account and pair
     /// among OCOs. Persist and reuse it on retries: while the OCO is active
-    /// and for 60 seconds after both legs ended, a create with the identical
+    /// and for 90 seconds after both legs ended, a create with the identical
     /// params and the same ID returns the same OCO, and different params with
     /// the same ID are refused with `CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID`.
     /// 1 to 36 ASCII letters, digits, `.`, `_`, `:`, `/` or `-`, the client
@@ -358,7 +365,7 @@ pub struct ListTriggersOpts {
     /// used. Use it to find the trigger of a create that failed with
     /// `ERROR_CODE_TRIGGER_CREATE_OUTCOME_UNKNOWN`. An ID is unique per
     /// sub-account, pair and trigger type only while its trigger is active
-    /// and for 60 seconds after it ends, so it can match several triggers:
+    /// and for 90 seconds after it ends, so it can match several triggers:
     /// add `symbol` and `trigger_type` to keep one ID's scope. An empty
     /// result does not prove a create in flight failed. It follows the
     /// create's rule, 1 to 36 bytes of UTF-8; another ID is refused with
@@ -376,8 +383,9 @@ pub struct ListTriggerEventsOpts {
     /// Omitted or `Some(0)` uses the server default; at most 1000.
     pub limit: Option<u32>,
     /// Only events of this type: `fired`, `canceled`, `updated`, `failed`,
-    /// `activated`, `armed` or `fire_refused`. Another label is refused with
-    /// [`crate::Error::Validation`] before sending. `None` lists every type.
+    /// `activated`, `armed`, `fire_refused` or `exit_modified`. Another label
+    /// is refused with [`crate::Error::Validation`] before sending. `None`
+    /// lists every type.
     pub event_type: Option<String>,
     pub page_token: Option<String>,
 }
@@ -720,9 +728,12 @@ pub struct TriggerEvent {
     pub trigger_type: String,
     /// `fired`, `canceled`, `updated`, `failed`, `activated` (a trailing stop
     /// started tracking), `armed` (an attached take-profit, stop-loss or
-    /// trailing stop started protecting its parent's filled quantity, once) or
-    /// `fire_refused`. A ladder has no event types of its own: read its
-    /// status, `completed`, `canceled` or `failed`.
+    /// trailing stop started protecting its parent's filled quantity, once),
+    /// `fire_refused` or `exit_modified` (the order a take-profit, stop-loss
+    /// or trailing stop leg placed was amended or replaced and still works;
+    /// `child_order_id` names the order working right after the change, and
+    /// the leg keeps its status). A ladder has no event types of its own: read
+    /// its status, `completed`, `canceled` or `failed`.
     pub event_type: String,
     pub ts_ns: String,
     /// The fire attempt the event names. A `fire_refused` event uses a

@@ -310,6 +310,24 @@ fn rest_unavailable_problems_read_as_the_services_connect_detail() {
     }
 }
 
+/// The price band read's REST-only codes, whose contract status is 503
+/// ("Retry after a second."), are a refusal to retry later, not an unknown
+/// outcome: the read changed nothing.
+#[test]
+fn rest_price_band_unavailable_is_a_refusal_to_retry() {
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let err = rest(503, code, "/marketdata.v1.MarketDataService/GetPriceBand");
+        assert!(
+            matches!(&err, Error::AdmissionUnavailable { code: got, .. } if got == code),
+            "{code}: {err:?}"
+        );
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}"
+        );
+    }
+}
+
 /// A REST 502 problem reads as it always did, with any code: an unknown
 /// outcome.
 #[test]
@@ -436,6 +454,9 @@ fn rest_retryable_code_is_retryable_only_from_its_own_service() {
         (400, "REQUEST_DEADLINE_EXCEEDED", CREATE_TRIGGER, true),
         (400, "REQUEST_DEADLINE_EXCEEDED", WITHDRAW, false),
         (400, "REQUEST_DEADLINE_EXCEEDED", TRANSFER, false),
+        (400, "REQUEST_TIMESTAMP_AHEAD", CREATE_ORDER, true),
+        (400, "REQUEST_TIMESTAMP_AHEAD", GET_TRIGGER, true),
+        (400, "REQUEST_TIMESTAMP_AHEAD", WITHDRAW, false),
         (429, "DUST_BUSY", DUST, true),
         (429, "DUST_BUSY", CREATE_ORDER, false),
         (429, "DUST_BUSY", WITHDRAW, false),
@@ -1050,7 +1071,12 @@ fn every_code_under_aborted_and_at_409() {
             let retry = !unknown
                 && (rate
                     || (package == "orders.v1"
-                        && matches!(name, "ACCOUNT_REPAIRING" | "REQUEST_DEADLINE_EXCEEDED"))
+                        && matches!(
+                            name,
+                            "ACCOUNT_REPAIRING"
+                                | "REQUEST_DEADLINE_EXCEEDED"
+                                | "REQUEST_TIMESTAMP_AHEAD"
+                        ))
                     || (package == "transfer.v1" && name == "DUST_BUSY")
                     || (package == "claims.v1"
                         && matches!(name, "CONFLICT" | "CLAIM_TEMPORARILY_UNAVAILABLE")));
@@ -1077,5 +1103,155 @@ fn every_code_under_aborted_and_at_409() {
                 assert_eq!(err.is_retryable(), retry || rest_rate, "{case}: {err:?}");
             }
         }
+    }
+}
+
+/// An HTTP 408 whose body names no ConnectRPC code reads by its status as
+/// connect-go and the other SDKs read it, `unknown`, not `deadline_exceeded`
+/// (connectrpc's own table): an answer that proves nothing, never the call's
+/// deadline.
+#[test]
+fn undecodable_408_reads_as_unknown() {
+    let detail = orders("BAD_PRICE");
+    let details = serde_json::json!([{"type": detail.type_url, "value": detail.value}]);
+    // A JSON body that is no ConnectRPC error reads by its status alone, its
+    // details and code unread: a server failure, not the call's deadline.
+    let by_status = [
+        (
+            BodyType::Json,
+            serde_json::json!({"message": "slow", "details": details}),
+        ),
+        (
+            BodyType::Json,
+            serde_json::json!({"code": "internal", "message": "slow"}),
+        ),
+    ];
+    for (body_type, body) in by_status {
+        let case = format!("{body_type:?} {body}");
+        let err = read_answer(408, body_type, &body.to_string(), CREATE_ORDER);
+        assert!(
+            matches!(err, Error::Server { code: None, .. }),
+            "{case}: {err:?}"
+        );
+        assert_eq!(reading(&err), (None, true, false), "{case}: {err:?}");
+    }
+    // A ConnectRPC error body with no code, or with only a placeholder code
+    // that names none, keeps its message and details, read under `unknown`.
+    let expected = map_connect_error(answered(
+        ConnectError::new(ErrorCode::Unknown, "slow").with_detail(detail.clone()),
+        408,
+    ));
+    for body in [
+        serde_json::json!({"message": "slow", "details": details}),
+        serde_json::json!({"code": "ERROR_CODE_UNSPECIFIED", "message": "slow", "details": details}),
+    ] {
+        let err = read_answer(408, BodyType::ConnectJson, &body.to_string(), CREATE_ORDER);
+        assert_eq!(format!("{err:?}"), format!("{expected:?}"), "{body}");
+    }
+    // A null detail beside a typed one still makes a malformed answer, as at
+    // any status.
+    let typed = serde_json::json!({"type": detail.type_url, "value": detail.value});
+    let body = serde_json::json!({"message": "slow", "details": [null, typed]}).to_string();
+    let err = read_answer(408, BodyType::ConnectJson, &body, CREATE_ORDER);
+    assert!(matches!(err, Error::ResponseContract { .. }), "{err:?}");
+}
+
+/// A REST create without an order, and a REST batch create without items,
+/// answer 400 `VALIDATION_ERROR` naming the field and rule: they read as
+/// ConnectRPC answers them, and as the SDK's own refusal of an empty batch
+/// names it, `ERROR_CODE_VALIDATION_ERROR` with that one violation.
+#[test]
+fn rest_create_without_an_order_or_items_reads_as_validation() {
+    for (path, field, rule) in [
+        (CREATE_ORDER, "order", "required"),
+        (
+            "/orders.v1.OrdersService/BatchCreateOrders",
+            "items",
+            "min_items",
+        ),
+    ] {
+        let body = serde_json::json!({
+            "code": "VALIDATION_ERROR",
+            "status": 400,
+            "detail": "d",
+            "violations": [{"fieldPath": field, "ruleId": rule, "message": "m"}],
+        })
+        .to_string();
+        let err = map_connect_error(answered(
+            classify_failed_response(
+                StatusCode::BAD_REQUEST,
+                BodyType::Json,
+                body.as_bytes(),
+                path,
+            )
+            .expect("classified"),
+            400,
+        ));
+        match &err {
+            Error::Api {
+                code, violations, ..
+            } => {
+                assert_eq!(code, "ERROR_CODE_VALIDATION_ERROR", "{path}");
+                assert_eq!(
+                    violations
+                        .iter()
+                        .map(|v| (v.field_path.as_str(), v.rule_id.as_str()))
+                        .collect::<Vec<_>>(),
+                    [(field, rule)],
+                    "{path}"
+                );
+            }
+            other => panic!("{path}: {other:?}"),
+        }
+        assert!(
+            !err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{path}"
+        );
+    }
+}
+
+/// The price band read's REST route, `GET /v1/spot/markets/{symbol}/price-band`,
+/// answers its unavailable codes at 503 ("Retry after a second."): through the
+/// transport, as over its ConnectRPC procedure, a refusal that changed
+/// nothing, to retry.
+#[tokio::test]
+async fn rest_price_band_route_unavailable_is_a_refusal_to_retry() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const ROUTE: &str = "/v1/spot/markets/BTC-USDT/price-band";
+    for code in ["PRICE_BAND_STALE", "PRICE_BAND_UNKNOWN"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = serde_json::json!({"code": code, "status": 503, "detail": "d"}).to_string();
+        tokio::spawn(async move {
+            // Other processes probe local ports: answer only the route's GET.
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut head = vec![0u8; 4096];
+                let n = stream.read(&mut head).await.unwrap_or(0);
+                if !head[..n].starts_with(format!("GET {ROUTE} ").as_bytes()) {
+                    continue;
+                }
+                let answer = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/problem+json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+                return;
+            }
+        });
+        let request = Request::builder()
+            .method("GET")
+            .uri(format!("http://{addr}{ROUTE}"))
+            .body(connectrpc::client::full_body(Bytes::new()))
+            .unwrap();
+        let err = GatewayTransport::new(HttpClient::plaintext())
+            .send(request)
+            .await
+            .expect_err("a 503 is refused");
+        let err = map_connect_error(err);
+        assert!(
+            err.is_retryable() && !err.mutation_outcome_unknown(),
+            "{code}: {err:?}"
+        );
     }
 }

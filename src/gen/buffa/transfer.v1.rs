@@ -92,6 +92,13 @@ pub enum ErrorCode {
     ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED = 38i32,
     /// The stored batch under the key has a different request fingerprint.
     ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH = 39i32,
+    /// The batch exists, but its outcome cannot be returned. Retry the read
+    /// later with the same request ID or idempotency key.
+    ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE = 40i32,
+    /// The page_token cannot continue this request: it is malformed, or was
+    /// issued for another account or list. Request the first page again
+    /// without a page_token.
+    ERROR_CODE_PAGE_TOKEN_INVALID = 41i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -214,6 +221,12 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BatchRequestHashMismatch: Self = Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH;
+    ///Idiomatic alias for [`Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BatchOutcomeUnavailable: Self = Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ERROR_CODE_PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::ERROR_CODE_PAGE_TOKEN_INVALID;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -375,6 +388,10 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
                 )
             }
+            40i32 => {
+                ::core::option::Option::Some(Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE)
+            }
+            41i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
             _ => ::core::option::Option::None,
         }
     }
@@ -445,6 +462,10 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH => {
                 "ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH"
             }
+            Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE => {
+                "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE"
+            }
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -573,6 +594,12 @@ impl ::buffa::Enumeration for ErrorCode {
                     Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
                 )
             }
+            "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE)
+            }
+            "ERROR_CODE_PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -618,6 +645,8 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_BATCH_TOO_MANY_SOURCES,
             Self::ERROR_CODE_IDEMPOTENCY_KEY_ABANDONED,
             Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
+            Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE,
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID,
         ]
     }
 }

@@ -90,3 +90,32 @@ cargo package --locked --allow-dirty
 python3 scripts/devnet_release.py verify --version <version>
 python3 scripts/devnet_release.py release --notes notes.md --dry-run true
 ```
+
+## Contract updates
+
+A publication of the public contract opens a pull request that brings
+`src/gen/` and `manifest.json` from polyester-proto at the published commit,
+with `manifest.json` pinning the public descriptor by `publicDescriptorSha256`.
+In the same pull request, with polyester-proto's `descriptor/public.pb` at hand,
+rewrite the RPC authentication table from that descriptor:
+
+```bash
+python3 scripts/gen_rpc_auth.py --descriptor <polyester-proto>/descriptor/public.pb
+```
+
+It refuses a descriptor `manifest.json` does not pin. It writes
+`testdata/rpc_auth.tsv`, each RPC's access class from the contract's
+`authentication_methods`, and names the descriptor's SHA-256 in its header.
+The repository keeps no copy of the descriptor. CI runs
+`python3 scripts/gen_rpc_auth.py --check`, which fails while the table names
+another descriptor than `manifest.json` pins. Wherever the descriptor is
+present, run the full check, which also compares every row:
+
+```bash
+python3 scripts/gen_rpc_auth.py --check --descriptor <polyester-proto>/descriptor/public.pb
+POLYESTER_PUBLIC_DESCRIPTOR=<polyester-proto>/descriptor/public.pb \
+  python3 -m unittest discover -s scripts -p 'test_gen_rpc_auth.py'
+```
+
+A `session` row the table gains or loses must be added to or removed from
+`src/transport/session_only.rs` as well; the Rust tests fail until it is.

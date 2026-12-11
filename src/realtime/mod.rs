@@ -151,7 +151,7 @@ impl Transport for CentrifugoTransport {
             let websocket_config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(MAX_REALTIME_MESSAGE_BYTES));
-            let connector = crate::tls::websocket_connector()?;
+            let connector = crate::tls::websocket_connector(request.uri())?;
             let (ws, response) = timeout(
                 CENTRIFUGO_READ_TIMEOUT,
                 connect_async_tls_with_config(
@@ -487,7 +487,10 @@ impl Client {
     /// Reconnects wait a jittered backoff of 0.5 s doubling to 10 s, longer
     /// when the server is at capacity: an upgrade or connect token refused
     /// with `Retry-After` waits that delay (up to a day), and a connection
-    /// closed with 1013 (Try Again Later) waits at least 1 s.
+    /// closed with 1013 (Try Again Later) waits at least 1 s. The pacing
+    /// outlives the subscriptions: after every consumer has left, the next
+    /// subscribe still waits out the rest of the delay, and the backoff goes
+    /// on from its step unless the connection was up for 10 s.
     pub async fn subscribe_private_orders(
         &self,
         account_id: &str,
@@ -640,7 +643,7 @@ impl Client {
                 match outcome {
                     Ok(()) => break,
                     Err(_) if *stop_rx.borrow() => break,
-                    Err(err) if matches!(err, Error::QueueOverflow(_)) => {
+                    Err(err) if matches!(err, Error::QueueOverflow { .. }) => {
                         record_subscription_error(&error_task, err.clone());
                         if let Some(ready) = ready.take() {
                             let _ = ready.send(Err(err));
@@ -1808,7 +1811,7 @@ mod tests {
         assert!(closed.load(Ordering::SeqCst));
         assert!(matches!(
             last_error.lock().unwrap().as_ref(),
-            Some(Error::QueueOverflow(_))
+            Some(Error::QueueOverflow { .. })
         ));
         assert_eq!(rx.try_recv().unwrap(), 1);
         assert!(rx.try_recv().is_err());
@@ -1820,7 +1823,7 @@ mod tests {
         assert!(try_send_direct(&tx, 1, "full").unwrap());
         assert!(matches!(
             try_send_direct(&tx, 2, "full"),
-            Err(Error::QueueOverflow(_))
+            Err(Error::QueueOverflow { .. })
         ));
         assert_eq!(rx.try_recv().unwrap(), 1);
         assert!(rx.try_recv().is_err());

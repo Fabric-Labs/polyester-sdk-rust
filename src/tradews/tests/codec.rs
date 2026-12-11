@@ -260,7 +260,7 @@ fn stp_decrement_reductions_decode_with_the_reduced_quantity() {
         (d.stp_reduced_qty_scaled(), d.working_reason()),
         (Some(250_000), working_reason::WorkingReason::STP_DECREMENT)
     );
-    // A version 51 header over version 50's shorter block is refused.
+    // This version's header over version 50's shorter block is refused.
     let mut short_block = frame.clone();
     short_block[..2].copy_from_slice(&77u16.to_le_bytes());
     short_block.truncate(HEADER + 77);
@@ -268,34 +268,29 @@ fn stp_decrement_reductions_decode_with_the_reduced_quantity() {
 }
 
 #[test]
-fn version_50_frames_are_refused_with_the_version_error() {
-    let v50 = |mut frame: Vec<u8>| {
-        frame[6..8].copy_from_slice(&50u16.to_le_bytes());
+fn version_51_frames_are_refused_with_the_version_error() {
+    let v51 = |mut frame: Vec<u8>| {
+        frame[6..8].copy_from_slice(&51u16.to_le_bytes());
         frame
     };
-    // Every server frame, as the version 50 server sent it.
+    // Every server frame, as the version 51 server sent it: version 52
+    // changed no server message, only its header's version.
     let mut frames = server();
-    // An OrderEvent in version 50's own layout: a 77-byte block without
-    // stpReducedQtyScaled and workingReason.
-    let mut order = server()[5].clone();
-    order[..2].copy_from_slice(&77u16.to_le_bytes());
-    order.truncate(HEADER + 77);
-    frames.push(order);
     frames.push(unknown(33));
     for frame in frames {
-        let got = codec::decode(&v50(frame));
+        let got = codec::decode(&v51(frame));
         assert!(
             matches!(
                 got,
                 Err(Error::TradeSession(TradeError::Schema {
                     schema_id: 7,
-                    version: 50
+                    version: 51
                 }))
             ),
             "{got:?}"
         );
     }
-    assert_eq!(codec::SCHEMA_VERSION, 51);
+    assert_eq!(codec::SCHEMA_VERSION, 52);
 }
 
 #[test]
@@ -1089,8 +1084,6 @@ fn trigger_write_version_mismatch_is_named() {
     assert_eq!(reject.to_string(), "TRIGGER_WRITE_VERSION_MISMATCH");
     assert!(!reject.outcome_unknown());
     assert_eq!(u16::from(reject_code::RejectCode::from(321)), 321);
-    // The next number is still unknown.
-    assert_eq!(RejectCode::from_raw(322).to_string(), "UNKNOWN(322)");
 }
 
 /// A POV refusal over the trade WebSocket has the number and name of the
@@ -1208,6 +1201,114 @@ fn named_codes_and_reasons_are_the_schemas() {
 
 fn validation(result: crate::errors::Result<Vec<u8>>) -> bool {
     matches!(result, Err(Error::Validation(_)))
+}
+
+/// The symbol ID, scaled quantity, price ticks and client order ID of each
+/// order of a batch create frame.
+fn batch_items(frame: &[u8]) -> Vec<(u32, i64, i64, String)> {
+    let header = sbe::message_header_codec::MessageHeaderDecoder::default()
+        .wrap(sbe::ReadBuf::new(frame), 0);
+    let mut items = sbe::batch_create_orders_codec::BatchCreateOrdersDecoder::default()
+        .header(header, 0)
+        .items_decoder();
+    let mut out = Vec::new();
+    while items.advance().expect("an item").is_some() {
+        let (symbol_id, qty, price) = (
+            items.symbol_id(),
+            items.base_qty_scaled().expect("a quantity"),
+            items.price_ticks().expect("a price"),
+        );
+        let coordinates = items.client_order_id_decoder();
+        let id = String::from_utf8(items.client_order_id_slice(coordinates).to_vec()).unwrap();
+        out.push((symbol_id, qty, price, id));
+    }
+    out
+}
+
+/// A batch create order's own mistake the server answers for that order
+/// alone is sent as given, beside a valid order: the batch's ack carries its
+/// code. An order the frame cannot carry as given still refuses the batch.
+#[test]
+fn a_batch_create_sends_an_order_the_server_answers_on_its_own() {
+    let d = deadline(500);
+    let pairs = &*super::pairs();
+    let unscaled = |scaled| {
+        Quantity::from_scaled(scaled, None, QuantityDomain::OrderBase, None, None).unwrap()
+    };
+    let sent = [
+        // The client order ID of the order beside it: the server rejects
+        // this one alone with CONFLICT_DUPLICATE_CLIENT_ORDER_ID.
+        (order(Side::Buy, 2, "ok"), (PAIR, 1_000_000, 2, "ok".into())),
+        (
+            order(Side::Buy, 1, &"x".repeat(37)),
+            (PAIR, 1_000_000, 1, "x".repeat(37)),
+        ),
+        (
+            order(Side::Buy, 1, "has space"),
+            (PAIR, 1_000_000, 1, "has space".into()),
+        ),
+        (
+            order(Side::Buy, 1, "trg:1"),
+            (PAIR, 1_000_000, 1, "trg:1".into()),
+        ),
+        (
+            order(Side::Buy, 0, "zero-price"),
+            (PAIR, 1_000_000, 0, "zero-price".into()),
+        ),
+        (
+            PostOnlyOrder {
+                qty: unscaled(0),
+                ..order(Side::Buy, 1, "zero-qty")
+            },
+            (PAIR, 0, 1, "zero-qty".into()),
+        ),
+        (
+            PostOnlyOrder {
+                symbol_id: 0,
+                qty: unscaled(5),
+                ..order(Side::Buy, 1, "no-pair")
+            },
+            (0, 5, 1, "no-pair".into()),
+        ),
+    ];
+    for (bad, want) in sent {
+        let batch = BatchCreateOrders::new(vec![order(Side::Buy, 1, "ok"), bad.clone()]);
+        let frame = codec::encode_batch_create(&batch, &d, pairs)
+            .unwrap_or_else(|err| panic!("{bad:?}: {err}"));
+        assert_eq!(
+            batch_items(&frame),
+            vec![(PAIR, 1_000_000, 1, "ok".into()), want],
+            "{bad:?}"
+        );
+    }
+
+    let refused = [
+        PostOnlyOrder {
+            symbol_id: 0,
+            qty: Quantity::from_scaled(1_000_000, Some(6), QuantityDomain::OrderBase, None, None)
+                .unwrap(),
+            ..order(Side::Buy, 1, "no-pair-at-a-scale")
+        },
+        PostOnlyOrder {
+            symbol_id: 9,
+            ..order(Side::Buy, 1, "unlisted")
+        },
+        PostOnlyOrder {
+            qty: Quantity::from_scaled(1, None, QuantityDomain::OrderBase, None, Some(8)).unwrap(),
+            ..order(Side::Buy, 1, "other-pair")
+        },
+        PostOnlyOrder {
+            qty: Quantity::from_quote_scaled(1, 6, None, None).unwrap(),
+            ..order(Side::Buy, 1, "quote-qty")
+        },
+    ];
+    for bad in refused {
+        let batch = BatchCreateOrders::new(vec![order(Side::Buy, 1, "ok"), bad.clone()]);
+        assert!(
+            codec::encode_batch_create(&batch, &d, pairs).is_err(),
+            "{bad:?}"
+        );
+    }
 }
 
 #[test]
@@ -1338,4 +1439,131 @@ fn correlation_ids_are_fresh_and_nonzero() {
         .collect();
     assert_eq!(ids.len(), 10_000);
     assert!(!ids.contains(&0));
+}
+
+/// Version 52 ends a CreateOrder's fixed block, and each BatchCreateOrders
+/// item's, with integratorId (uint64) and integratorFeeRateTenthBps
+/// (uint16). The SDK names no integrator: both are 0, their null, and the
+/// client order ID follows them.
+#[test]
+fn order_entry_names_no_integrator_at_version_52s_offsets() {
+    let u16_at = |f: &[u8], at: usize| u16::from_le_bytes([f[at], f[at + 1]]);
+    let u32_at = |f: &[u8], at: usize| u32::from_le_bytes(f[at..at + 4].try_into().unwrap());
+
+    let create = codec::encode_create(
+        &order(Side::Buy, 95_123_450_000_000, CLIENT),
+        2,
+        &deadline(500),
+        &*super::pairs(),
+    )
+    .unwrap();
+    assert_eq!(u16_at(&create, 6), 52, "header version");
+    assert_eq!(u16_at(&create, 0), 121, "CreateOrder block length");
+    // pegOffsetTicks, version 47's last field, still ends at 111.
+    assert_eq!(&create[HEADER + 103..HEADER + 111], &0i64.to_le_bytes());
+    assert_eq!(&create[HEADER + 111..HEADER + 119], &[0; 8], "integratorId");
+    assert_eq!(
+        &create[HEADER + 119..HEADER + 121],
+        &[0; 2],
+        "integratorFeeRateTenthBps"
+    );
+    assert_eq!(u32_at(&create, HEADER + 121) as usize, CLIENT.len());
+    assert_eq!(&create[HEADER + 125..], CLIENT.as_bytes());
+
+    let mut batch = BatchCreateOrders::new(vec![
+        order(Side::Buy, 95_000_000_000_000, "q-b1"),
+        order(Side::Sell, 95_200_000_000_000, "q-a1"),
+    ]);
+    batch.correlation_id = 3;
+    let frame = codec::encode_batch_create(&batch, &deadline(500), &*super::pairs()).unwrap();
+    assert_eq!(u16_at(&frame, 6), 52, "header version");
+    let group = HEADER + usize::from(u16_at(&frame, 0));
+    assert_eq!(u16_at(&frame, group), 93, "item block length");
+    assert_eq!(u16_at(&frame, group + 2), 2, "items");
+    let mut item = group + 4;
+    for client in ["q-b1", "q-a1"] {
+        assert_eq!(&frame[item + 83..item + 91], &[0; 8], "integratorId");
+        assert_eq!(
+            &frame[item + 91..item + 93],
+            &[0; 2],
+            "integratorFeeRateTenthBps"
+        );
+        assert_eq!(u32_at(&frame, item + 93) as usize, client.len());
+        assert_eq!(
+            &frame[item + 97..item + 97 + client.len()],
+            client.as_bytes()
+        );
+        item += 97 + client.len();
+    }
+    assert_eq!(item, frame.len());
+}
+
+/// Version 52 names the integrator fee refusals 322 to 328: each a definite
+/// refusal that changed nothing.
+#[test]
+fn integrator_fee_refusals_are_named() {
+    for (raw, name) in [
+        (322, "INTEGRATOR_DISABLED"),
+        (323, "INTEGRATOR_FEE_RECIPIENT_IS_PAYER"),
+        (324, "INTEGRATOR_FEE_NOT_APPROVED"),
+        (325, "INTEGRATOR_FEE_TOO_HIGH"),
+        (326, "INTEGRATOR_FEE_TOTAL_TOO_HIGH"),
+        (327, "INTEGRATOR_FEE_INVALID"),
+        (328, "INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED"),
+    ] {
+        let reject = RejectCode::from_raw(raw);
+        assert_eq!(reject.name().as_deref(), Some(name));
+        assert_eq!(reject.to_string(), name);
+        assert!(!reject.outcome_unknown(), "{name}");
+    }
+    assert_eq!(RejectCode::from_raw(332).to_string(), "UNKNOWN(332)");
+}
+
+/// Semantic version 3.3.0 names 329, a maximum price on a trailing stop
+/// that sells: a definite refusal, numbered as the orders error code. Later
+/// versions keep it.
+#[test]
+fn trailing_limit_price_buy_only_is_named() {
+    let reject = RejectCode::from_raw(329);
+    assert_eq!(
+        reject.name().as_deref(),
+        Some("TRAILING_LIMIT_PRICE_BUY_ONLY")
+    );
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        crate::proto::orders::v1::ErrorCode::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY as i32,
+        329
+    );
+}
+
+/// Semantic version 3.4.0 names 330, a command stamped too far ahead: it
+/// executed nothing and took its `seq`, a definite refusal numbered as the
+/// orders error code.
+#[test]
+fn request_timestamp_ahead_is_named() {
+    let reject = RejectCode::from_raw(330);
+    assert_eq!(reject, RejectCode::REQUEST_TIMESTAMP_AHEAD);
+    assert_eq!(reject.name().as_deref(), Some("REQUEST_TIMESTAMP_AHEAD"));
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        crate::proto::orders::v1::ErrorCode::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD as i32,
+        330
+    );
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.4.0");
+}
+
+/// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order
+/// with quantity left and ended there: a trigger's failure reason, a
+/// definite outcome, numbered as the orders error code. Later versions keep
+/// it.
+#[test]
+fn leg_child_limit_is_named() {
+    let reject = RejectCode::from_raw(331);
+    assert_eq!(reject.name().as_deref(), Some("LEG_CHILD_LIMIT"));
+    assert_eq!(reject.to_string(), "LEG_CHILD_LIMIT");
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        crate::proto::orders::v1::ErrorCode::ERROR_CODE_LEG_CHILD_LIMIT as i32,
+        331
+    );
 }

@@ -173,6 +173,9 @@ macro_rules! order_fields {
         $e.display_qty_scaled(0);
         $e.peg_reference(0);
         $e.peg_offset_ticks(0);
+        // No integrator: 0 is both fields' null.
+        $e.integrator_id(0);
+        $e.integrator_fee_rate_tenth_bps(0);
     };
 }
 
@@ -202,11 +205,25 @@ pub(crate) fn encode_batch_create(
     deadline: &Deadline,
     pairs: &dyn Pairs,
 ) -> Result<Vec<u8>> {
-    batch.check(pairs)?;
+    batch.check()?;
+    // An order the batch cannot put on the wire as given is refused for the
+    // whole batch, naming it.
+    let items = batch
+        .orders
+        .iter()
+        .enumerate()
+        .map(|(index, order)| {
+            order
+                .batch_item(pairs)
+                .map_err(|err| super::at_item(index, err))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let ids: usize = items.iter().map(|(_, _, id)| id.len()).sum();
     let mut buf = frame(
         batch_create_orders_codec::SBE_BLOCK_LENGTH as usize
             + GROUP_HEADER
-            + batch.orders.len() * (ITEM_BOUND + VAR_HEADER + MAX_ID),
+            + batch.orders.len() * (ITEM_BOUND + VAR_HEADER)
+            + ids,
     );
     let mut e = encoder!(
         batch_create_orders_codec::BatchCreateOrdersEncoder,
@@ -217,11 +234,10 @@ pub(crate) fn encode_batch_create(
     e.timestamp_ms(deadline.timestamp_ms);
     e.recv_window_ms(deadline.window_ms);
     let mut g = e.items_encoder(count(batch.orders.len()), Default::default());
-    for order in &batch.orders {
-        let (price, qty) = order.check(pairs)?;
+    for (order, (price, qty, client_order_id)) in batch.orders.iter().zip(&items) {
         g.advance().expect("the group encoder holds its parent");
-        order_fields!(g, order, price, qty);
-        g.client_order_id(super::new_client_order_id(&order.client_order_id)?.as_bytes());
+        order_fields!(g, order, *price, *qty);
+        g.client_order_id(client_order_id.as_bytes());
     }
     let e = g.parent().expect("the group encoder holds its parent");
     let len = HEADER + e.encoded_length();

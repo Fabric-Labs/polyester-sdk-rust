@@ -1776,7 +1776,7 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// GetStrategyReference returns what bot code is written against for one
     /// runtime version: the bot API reference and the skill pack, then the
     /// manifest's JSON Schema, the allowed indicators and the limits once the
-    /// runtime catalog is available.
+    /// runtime catalog is available, and the markets open to bots.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, or RUNTIME_VERSION_UNSUPPORTED.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
@@ -2278,8 +2278,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// StartBacktestRequest). Every new backtest counts in the attempts of the
     /// bot's family of versions.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID
-    /// or FUNDING_BELOW_SPEND.
+    /// - INVALID_ARGUMENT: malformed request, SETTINGS_INVALID, FUNDING_INVALID,
+    /// FUNDING_BELOW_SPEND or WINDOW_TOO_LONG.
     /// - NOT_FOUND: VERSION_NOT_FOUND.
     /// - FAILED_PRECONDITION: VERSION_INVALID, WINDOW_HAS_NO_DATA or
     /// NOT_BACKTESTABLE.
@@ -2484,9 +2484,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: PROPOSAL_NOT_FOUND, for another account's proposal as for
     /// an unknown one.
-    /// - FAILED_PRECONDITION: PROPOSAL_EXPIRED, BOT_CAP_REACHED (nothing was
-    /// started), or SUBACCOUNT_AUTHORIZATION_REQUIRED (the deploy keeps its
-    /// progress).
+    /// - FAILED_PRECONDITION: PROPOSAL_EXPIRED, BOT_CAP_REACHED, or
+    /// MARKET_NOT_ALLOWED with the markets no longer open to bots (nothing
+    /// was started), or SUBACCOUNT_AUTHORIZATION_REQUIRED (the deploy keeps
+    /// its progress).
     /// - PERMISSION_DENIED: MFA_ELEVATION_REQUIRED; or
     /// AUTH_SESSION_KIND_NOT_ALLOWED for an API key or a session a connected
     /// app holds on the user's behalf.
@@ -2642,9 +2643,9 @@ pub trait StrategiesService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListBotVersions lists the versions one bot of the caller ran, newest
-    /// started first, with when each run started and when its stop was
-    /// recorded. Only the caller's main account reads its bots.
+    /// ListBotVersions lists the version one bot of the caller runs, with when
+    /// it started and when its stop was recorded: one entry, as a bot is
+    /// deployed once. Only the caller's main account reads its bots.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request or page token.
     /// - NOT_FOUND: BOT_NOT_FOUND, for another account's bot as for an unknown
@@ -2709,8 +2710,8 @@ pub trait StrategiesService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// ListBotLogs reads a bot's recent activity, oldest first: the last 20
-    /// decisions of its current deployment, each with the lines its call wrote,
+    /// ListBotLogs reads a bot's recent activity, oldest first: its last 20
+    /// decisions, each with the lines its call wrote,
     /// and its last 20 errors. Older entries are not kept. Each entry lags the
     /// bot by up to about a minute.
     /// Errors:
@@ -3032,12 +3033,15 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// gives, and resuming tells the service the owner has checked what that
     /// reason asks. The resume is recorded before the call answers; the bot
     /// reads PAUSED until its resumption has been reported to the service, then
-    /// RUNNING. Calling again for the same pause, under any key, returns the
-    /// resume already recorded and resumes nothing more. A resume ends only the
-    /// pause the bot read when it was called: if the bot paused again before it
+    /// RUNNING. The request names the pause its caller read, the bot's pause_id,
+    /// as expected_pause_id, and the bot is resumed only while it is still in
+    /// that pause: the comparison and the record are one step, so no change of
+    /// the bot comes between them. Calling again for the same pause, under any
+    /// key, returns the resume already recorded and resumes nothing more. A
+    /// resume ends only the pause it names: if the bot paused again before it
     /// took the resume, for another reason or its own once more, it stays
-    /// PAUSED with the new reason, and the owner resumes it again. A stop
-    /// recorded after a resume stands. Resuming takes no MFA.
+    /// PAUSED with the new reason and a new pause_id, and the owner resumes it
+    /// again. A stop recorded after a resume stands. Resuming takes no MFA.
     /// Who may resume: the bot's owner only, with a session or an API key
     /// scoped to the main account whose policy grants RESUME_STRATEGY_BOTS. A
     /// member of the bot's subaccount, of any role, is refused as if the bot
@@ -3049,7 +3053,10 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// - FAILED_PRECONDITION: BOT_NOT_PAUSED while the bot is deploying or
     /// running, a pause not yet reported to the service included;
     /// BOT_ALREADY_STOPPING while it is being stopped; BOT_NOT_RUNNING once it
-    /// has stopped.
+    /// has stopped. Each answers before the pause is compared.
+    /// - ABORTED: BOT_PAUSE_ID_MISMATCH when the bot is paused, but not in the
+    /// pause expected_pause_id names. Read the bot again and resume it with
+    /// its current pause_id.
     /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT.
     /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
     /// - PERMISSION_DENIED: AUTH_API_KEY_ACCESS_DENIED when the API key's policy

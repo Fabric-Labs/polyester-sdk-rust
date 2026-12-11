@@ -2412,6 +2412,166 @@ impl ::buffa::Enumeration for FlowParticipation {
         ]
     }
 }
+/// ErrorCode enumerates stable machine-readable error codes for the lifecycle
+/// read API. They mirror the REST problem+json "code" field for parity between
+/// REST and ConnectRPC clients.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum ErrorCode {
+    /// Error code was not provided.
+    ERROR_CODE_UNSPECIFIED = 0i32,
+    /// The time range of a list request is longer than 31 days. Nothing was
+    /// read. Ask for at most 31 days per call, and step the range back to read
+    /// older history.
+    ERROR_CODE_TIME_RANGE_TOO_LONG = 1i32,
+    /// The page_token cannot continue this request: it is malformed, was issued
+    /// for another request, or carries another time range than the request's.
+    /// Nothing was read. Request the first page again without a page_token.
+    ERROR_CODE_PAGE_TOKEN_INVALID = 2i32,
+}
+impl ErrorCode {
+    ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unspecified: Self = Self::ERROR_CODE_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_TIME_RANGE_TOO_LONG`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TimeRangeTooLong: Self = Self::ERROR_CODE_TIME_RANGE_TOO_LONG;
+    ///Idiomatic alias for [`Self::ERROR_CODE_PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PageTokenInvalid: Self = Self::ERROR_CODE_PAGE_TOKEN_INVALID;
+}
+impl ::core::default::Default for ErrorCode {
+    fn default() -> Self {
+        Self::ERROR_CODE_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for ErrorCode {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ErrorCode {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = ErrorCode;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(ErrorCode)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                <ErrorCode as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ErrorCode as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ErrorCode as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<ErrorCode, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ErrorCode {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for ErrorCode {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::ERROR_CODE_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG),
+            2i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ERROR_CODE_UNSPECIFIED => "ERROR_CODE_UNSPECIFIED",
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG => "ERROR_CODE_TIME_RANGE_TOO_LONG",
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ERROR_CODE_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_UNSPECIFIED)
+            }
+            "ERROR_CODE_TIME_RANGE_TOO_LONG" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_TIME_RANGE_TOO_LONG)
+            }
+            "ERROR_CODE_PAGE_TOKEN_INVALID" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::ERROR_CODE_UNSPECIFIED,
+            Self::ERROR_CODE_TIME_RANGE_TOO_LONG,
+            Self::ERROR_CODE_PAGE_TOKEN_INVALID,
+        ]
+    }
+}
 /// FlowStep is the public lifecycle step shown in API and realtime read
 /// models. It is business-facing and intentionally hides the lower-level
 /// technical milestone taxonomy.
@@ -3290,7 +3450,10 @@ pub struct ListFlowsByTxRequest {
     )]
     pub limit: u32,
     /// Opaque keyset cursor returned by a previous response. The cursor is
-    /// exclusive and bound to the transaction hash and lookup mode.
+    /// exclusive and bound to the transaction hash and lookup mode. Omit it, or
+    /// send it empty, for the first page. A token that cannot continue this
+    /// request, a blank one or one longer than 512 characters included, fails
+    /// with invalid_argument (ERROR_CODE_PAGE_TOKEN_INVALID).
     ///
     /// Field 4: `page_token`
     #[serde(
@@ -3565,6 +3728,13 @@ pub struct ListFlowsRequest {
     /// selector, participation, every filter including scope, sort direction,
     /// and ordering timestamp. The order and repetition of kinds or states do
     /// not affect the cursor. The page limit may change between requests.
+    /// The cursor keeps the time range of the first page, so its pages stay in
+    /// that range even when the range was omitted. Cursors page within the
+    /// range; to read further back, call again with an older range. Omit it, or
+    /// send it empty, for the first page. A token that cannot continue this
+    /// request, a blank one or one longer than 512 characters included, or one
+    /// sent with another time range, fails with invalid_argument
+    /// (ERROR_CODE_PAGE_TOKEN_INVALID).
     ///
     /// Field 12: `page_token`
     #[serde(
@@ -3597,6 +3767,32 @@ pub struct ListFlowsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub participation: ::buffa::EnumValue<FlowParticipation>,
+    /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+    /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+    /// range from start to end is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+    ///
+    /// Field 15: `start_ms`
+    #[serde(
+        rename = "startMs",
+        alias = "start_ms",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub start_ms: ::core::option::Option<u64>,
+    /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+    /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+    /// it is later than the server's clock, which may run behind yours. Must not
+    /// be earlier than start_ms when both are set.
+    ///
+    /// Field 16: `end_ms`
+    #[serde(
+        rename = "endMs",
+        alias = "end_ms",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub end_ms: ::core::option::Option<u64>,
     #[serde(flatten)]
     pub account_selector: ::core::option::Option<
         __buffa::oneof::list_flows_request::AccountSelector,
@@ -3620,6 +3816,8 @@ impl ::core::fmt::Debug for ListFlowsRequest {
             .field("page_token", &self.page_token)
             .field("order_by", &self.order_by)
             .field("participation", &self.participation)
+            .field("start_ms", &self.start_ms)
+            .field("end_ms", &self.end_ms)
             .field("account_selector", &self.account_selector)
             .finish()
     }
@@ -3630,6 +3828,22 @@ impl ListFlowsRequest {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.ListFlowsRequest";
+}
+impl ListFlowsRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::start_ms`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_start_ms(mut self, value: u64) -> Self {
+        self.start_ms = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::end_ms`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_end_ms(mut self, value: u64) -> Self {
+        self.end_ms = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(ListFlowsRequest);
 impl ::buffa::MessageName for ListFlowsRequest {
@@ -3735,6 +3949,12 @@ impl ::buffa::Message for ListFlowsRequest {
             if val != 0 {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
+        }
+        if let Some(v) = self.start_ms {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.end_ms {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
@@ -3842,6 +4062,12 @@ impl ::buffa::Message for ListFlowsRequest {
             if val != 0 {
                 ::buffa::types::put_int32_field(14u32, val, buf);
             }
+        }
+        if let Some(v) = self.start_ms {
+            ::buffa::types::put_uint64_field(15u32, v, buf);
+        }
+        if let Some(v) = self.end_ms {
+            ::buffa::types::put_uint64_field(16u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4091,6 +4317,24 @@ impl ::buffa::Message for ListFlowsRequest {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.start_ms = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            16u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.end_ms = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4112,6 +4356,8 @@ impl ::buffa::Message for ListFlowsRequest {
         self.page_token.clear();
         self.order_by = ::buffa::EnumValue::from(0);
         self.participation = ::buffa::EnumValue::from(0);
+        self.start_ms = ::core::option::Option::None;
+        self.end_ms = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -4170,6 +4416,12 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
                 > = None;
                 let mut __f_participation: ::core::option::Option<
                     ::buffa::EnumValue<FlowParticipation>,
+                > = None;
+                let mut __f_start_ms: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_end_ms: ::core::option::Option<
+                    ::core::option::Option<u64>,
                 > = None;
                 let mut __oneof_account_selector: ::core::option::Option<
                     __buffa::oneof::list_flows_request::AccountSelector,
@@ -4393,6 +4645,42 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
                                 map.next_value_seed(_S)?
                             });
                         }
+                        "startMs" | "start_ms" => {
+                            __f_start_ms = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "endMs" | "end_ms" => {
+                            __f_end_ms = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
                         "smartAccountAddress" | "smart_account_address" => {
                             let v: ::core::option::Option<
                                 ::buffa::alloc::string::String,
@@ -4460,6 +4748,12 @@ impl<'de> serde::Deserialize<'de> for ListFlowsRequest {
                 }
                 if let ::core::option::Option::Some(v) = __f_participation {
                     __r.participation = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_start_ms {
+                    __r.start_ms = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_end_ms {
+                    __r.end_ms = v;
                 }
                 __r.account_selector = __oneof_account_selector;
                 Ok(__r)
@@ -4772,6 +5066,13 @@ pub struct ListAccountFlowsRequest {
     /// scope, sort direction, and ordering timestamp. The order and repetition
     /// of kinds or states do not affect the cursor. The page limit may change
     /// between requests. Another account cannot use the cursor.
+    /// The cursor keeps the time range of the first page, so its pages stay in
+    /// that range even when the range was omitted. Cursors page within the
+    /// range; to read further back, call again with an older range. Omit it, or
+    /// send it empty, for the first page. A token that cannot continue this
+    /// request, a blank one or one longer than 512 characters included, or one
+    /// sent with another time range, fails with invalid_argument
+    /// (ERROR_CODE_PAGE_TOKEN_INVALID).
     ///
     /// Field 11: `page_token`
     #[serde(
@@ -4803,6 +5104,32 @@ pub struct ListAccountFlowsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub participation: ::buffa::EnumValue<FlowParticipation>,
+    /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+    /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+    /// range from start to end is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+    ///
+    /// Field 14: `start_ms`
+    #[serde(
+        rename = "startMs",
+        alias = "start_ms",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub start_ms: ::core::option::Option<u64>,
+    /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+    /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+    /// it is later than the server's clock, which may run behind yours. Must not
+    /// be earlier than start_ms when both are set.
+    ///
+    /// Field 15: `end_ms`
+    #[serde(
+        rename = "endMs",
+        alias = "end_ms",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub end_ms: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4823,6 +5150,8 @@ impl ::core::fmt::Debug for ListAccountFlowsRequest {
             .field("page_token", &self.page_token)
             .field("order_by", &self.order_by)
             .field("participation", &self.participation)
+            .field("start_ms", &self.start_ms)
+            .field("end_ms", &self.end_ms)
             .finish()
     }
 }
@@ -4839,6 +5168,20 @@ impl ListAccountFlowsRequest {
     ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
     pub fn with_subaccount_id(mut self, value: u64) -> Self {
         self.subaccount_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::start_ms`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_start_ms(mut self, value: u64) -> Self {
+        self.start_ms = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::end_ms`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_end_ms(mut self, value: u64) -> Self {
+        self.end_ms = Some(value);
         self
     }
 }
@@ -4941,6 +5284,12 @@ impl ::buffa::Message for ListAccountFlowsRequest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if let Some(v) = self.start_ms {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(v) = self.end_ms {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -5041,6 +5390,12 @@ impl ::buffa::Message for ListAccountFlowsRequest {
             if val != 0 {
                 ::buffa::types::put_int32_field(13u32, val, buf);
             }
+        }
+        if let Some(v) = self.start_ms {
+            ::buffa::types::put_uint64_field(14u32, v, buf);
+        }
+        if let Some(v) = self.end_ms {
+            ::buffa::types::put_uint64_field(15u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -5288,6 +5643,24 @@ impl ::buffa::Message for ListAccountFlowsRequest {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.start_ms = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.end_ms = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -5309,6 +5682,8 @@ impl ::buffa::Message for ListAccountFlowsRequest {
         self.page_token.clear();
         self.order_by = ::buffa::EnumValue::from(0);
         self.participation = ::buffa::EnumValue::from(0);
+        self.start_ms = ::core::option::Option::None;
+        self.end_ms = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -5502,6 +5877,137 @@ pub const __LIST_ACCOUNT_FLOWS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAn
     type_url: "type.googleapis.com/chain.lifecycle.v1.ListAccountFlowsResponse",
     to_json: ::buffa::type_registry::any_to_json::<ListAccountFlowsResponse>,
     from_json: ::buffa::type_registry::any_from_json::<ListAccountFlowsResponse>,
+    is_wkt: false,
+};
+/// ErrorDetail is attached to ConnectRPC errors for structured error handling.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ErrorDetail {
+    /// Stable error code matching the REST problem+json "code" field.
+    ///
+    /// Field 1: `code`
+    #[serde(
+        rename = "code",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub code: ::buffa::EnumValue<ErrorCode>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ErrorDetail {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ErrorDetail").field("code", &self.code).finish()
+    }
+}
+impl ErrorDetail {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.ErrorDetail";
+}
+::buffa::impl_default_instance!(ErrorDetail);
+impl ::buffa::MessageName for ErrorDetail {
+    const PACKAGE: &'static str = "chain.lifecycle.v1";
+    const NAME: &'static str = "ErrorDetail";
+    const FULL_NAME: &'static str = "chain.lifecycle.v1.ErrorDetail";
+    const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.ErrorDetail";
+}
+impl ::buffa::Message for ErrorDetail {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.code.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.code = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.code = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ErrorDetail {
+    const PROTO_FQN: &'static str = "chain.lifecycle.v1.ErrorDetail";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ErrorDetail {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __ERROR_DETAIL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/chain.lifecycle.v1.ErrorDetail",
+    to_json: ::buffa::type_registry::any_to_json::<ErrorDetail>,
+    from_json: ::buffa::type_registry::any_from_json::<ErrorDetail>,
     is_wkt: false,
 };
 /// GetAccountFlowRequest selects one lifecycle flow of the authenticated
@@ -11313,7 +11819,10 @@ pub mod __buffa {
             /// Field 3: `limit`
             pub limit: u32,
             /// Opaque keyset cursor returned by a previous response. The cursor is
-            /// exclusive and bound to the transaction hash and lookup mode.
+            /// exclusive and bound to the transaction hash and lookup mode. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, fails
+            /// with invalid_argument (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 4: `page_token`
             pub page_token: &'a str,
@@ -11634,7 +12143,10 @@ pub mod __buffa {
                 self.0.reborrow().limit
             }
             /// Opaque keyset cursor returned by a previous response. The cursor is
-            /// exclusive and bound to the transaction hash and lookup mode.
+            /// exclusive and bound to the transaction hash and lookup mode. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, fails
+            /// with invalid_argument (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 4: `page_token`
             #[must_use]
@@ -11727,6 +12239,13 @@ pub mod __buffa {
             /// selector, participation, every filter including scope, sort direction,
             /// and ordering timestamp. The order and repetition of kinds or states do
             /// not affect the cursor. The page limit may change between requests.
+            /// The cursor keeps the time range of the first page, so its pages stay in
+            /// that range even when the range was omitted. Cursors page within the
+            /// range; to read further back, call again with an older range. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, or one
+            /// sent with another time range, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             pub page_token: &'a str,
@@ -11742,6 +12261,20 @@ pub mod __buffa {
             ///
             /// Field 14: `participation`
             pub participation: ::buffa::EnumValue<super::super::FlowParticipation>,
+            /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+            /// range from start to end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            ///
+            /// Field 15: `start_ms`
+            pub start_ms: ::core::option::Option<u64>,
+            /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+            /// it is later than the server's clock, which may run behind yours. Must not
+            /// be earlier than start_ms when both are set.
+            ///
+            /// Field 16: `end_ms`
+            pub end_ms: ::core::option::Option<u64>,
             pub account_selector: ::core::option::Option<
                 super::super::__buffa::view::oneof::list_flows_request::AccountSelector<
                     'a,
@@ -11836,6 +12369,20 @@ pub mod __buffa {
                         view.participation = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.start_ms = Some(::buffa::types::decode_uint64(&mut cur)?);
+                    }
+                    16u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.end_ms = Some(::buffa::types::decode_uint64(&mut cur)?);
                     }
                     3u32 => {
                         if tag.wire_type()
@@ -12030,6 +12577,8 @@ pub mod __buffa {
                     page_token: self.page_token.to_string(),
                     order_by: self.order_by,
                     participation: self.participation,
+                    start_ms: self.start_ms,
+                    end_ms: self.end_ms,
                     account_selector: self
                         .account_selector
                         .as_ref()
@@ -12153,6 +12702,12 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if let Some(v) = self.start_ms {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.end_ms {
+                    size += 2u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -12261,6 +12816,12 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(14u32, val, buf);
                     }
                 }
+                if let Some(v) = self.start_ms {
+                    ::buffa::types::put_uint64_field(15u32, v, buf);
+                }
+                if let Some(v) = self.end_ms {
+                    ::buffa::types::put_uint64_field(16u32, v, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -12347,6 +12908,20 @@ pub mod __buffa {
                     &self.participation,
                 ) {
                     __map.serialize_entry("participation", &self.participation)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.start_ms {
+                    __map
+                        .serialize_entry(
+                            "startMs",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.end_ms {
+                    __map
+                        .serialize_entry(
+                            "endMs",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.account_selector {
                     match __ov {
@@ -12530,6 +13105,13 @@ pub mod __buffa {
             /// selector, participation, every filter including scope, sort direction,
             /// and ordering timestamp. The order and repetition of kinds or states do
             /// not affect the cursor. The page limit may change between requests.
+            /// The cursor keeps the time range of the first page, so its pages stay in
+            /// that range even when the range was omitted. Cursors page within the
+            /// range; to read further back, call again with an older range. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, or one
+            /// sent with another time range, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 12: `page_token`
             #[must_use]
@@ -12555,6 +13137,26 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::FlowParticipation> {
                 self.0.reborrow().participation
+            }
+            /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+            /// range from start to end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            ///
+            /// Field 15: `start_ms`
+            #[must_use]
+            pub fn start_ms(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().start_ms
+            }
+            /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+            /// it is later than the server's clock, which may run behind yours. Must not
+            /// be earlier than start_ms when both are set.
+            ///
+            /// Field 16: `end_ms`
+            #[must_use]
+            pub fn end_ms(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().end_ms
             }
             /// Oneof `account_selector`.
             #[must_use]
@@ -12987,6 +13589,13 @@ pub mod __buffa {
             /// scope, sort direction, and ordering timestamp. The order and repetition
             /// of kinds or states do not affect the cursor. The page limit may change
             /// between requests. Another account cannot use the cursor.
+            /// The cursor keeps the time range of the first page, so its pages stay in
+            /// that range even when the range was omitted. Cursors page within the
+            /// range; to read further back, call again with an older range. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, or one
+            /// sent with another time range, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 11: `page_token`
             pub page_token: &'a str,
@@ -13001,6 +13610,20 @@ pub mod __buffa {
             ///
             /// Field 13: `participation`
             pub participation: ::buffa::EnumValue<super::super::FlowParticipation>,
+            /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+            /// range from start to end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            ///
+            /// Field 14: `start_ms`
+            pub start_ms: ::core::option::Option<u64>,
+            /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+            /// it is later than the server's clock, which may run behind yours. Must not
+            /// be earlier than start_ms when both are set.
+            ///
+            /// Field 15: `end_ms`
+            pub end_ms: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ListAccountFlowsRequestView<'a> {
@@ -13099,6 +13722,20 @@ pub mod __buffa {
                         view.participation = ::buffa::EnumValue::from(
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.start_ms = Some(::buffa::types::decode_uint64(&mut cur)?);
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.end_ms = Some(::buffa::types::decode_uint64(&mut cur)?);
                     }
                     4u32 => {
                         if tag.wire_type()
@@ -13283,6 +13920,8 @@ pub mod __buffa {
                     page_token: self.page_token.to_string(),
                     order_by: self.order_by,
                     participation: self.participation,
+                    start_ms: self.start_ms,
+                    end_ms: self.end_ms,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -13388,6 +14027,12 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if let Some(v) = self.start_ms {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(v) = self.end_ms {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -13490,6 +14135,12 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(13u32, val, buf);
                     }
                 }
+                if let Some(v) = self.start_ms {
+                    ::buffa::types::put_uint64_field(14u32, v, buf);
+                }
+                if let Some(v) = self.end_ms {
+                    ::buffa::types::put_uint64_field(15u32, v, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -13583,6 +14234,20 @@ pub mod __buffa {
                     &self.participation,
                 ) {
                     __map.serialize_entry("participation", &self.participation)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.start_ms {
+                    __map
+                        .serialize_entry(
+                            "startMs",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.end_ms {
+                    __map
+                        .serialize_entry(
+                            "endMs",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
                 }
                 __map.end()
             }
@@ -13769,6 +14434,13 @@ pub mod __buffa {
             /// scope, sort direction, and ordering timestamp. The order and repetition
             /// of kinds or states do not affect the cursor. The page limit may change
             /// between requests. Another account cannot use the cursor.
+            /// The cursor keeps the time range of the first page, so its pages stay in
+            /// that range even when the range was omitted. Cursors page within the
+            /// range; to read further back, call again with an older range. Omit it, or
+            /// send it empty, for the first page. A token that cannot continue this
+            /// request, a blank one or one longer than 512 characters included, or one
+            /// sent with another time range, fails with invalid_argument
+            /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 11: `page_token`
             #[must_use]
@@ -13793,6 +14465,26 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::FlowParticipation> {
                 self.0.reborrow().participation
+            }
+            /// Inclusive lower bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
+            /// range from start to end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            ///
+            /// Field 14: `start_ms`
+            #[must_use]
+            pub fn start_ms(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().start_ms
+            }
+            /// Inclusive upper bound on the ordering timestamp (`order_by`), in
+            /// milliseconds since epoch (UTC). Omit or 0 for now, or for start_ms when
+            /// it is later than the server's clock, which may run behind yours. Must not
+            /// be earlier than start_ms when both are set.
+            ///
+            /// Field 15: `end_ms`
+            #[must_use]
+            pub fn end_ms(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().end_ms
             }
         }
         impl ::core::convert::From<
@@ -14161,6 +14853,278 @@ pub mod __buffa {
             type ViewHandle = ListAccountFlowsResponseOwnedView;
         }
         impl ::serde::Serialize for ListAccountFlowsResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ErrorDetail is attached to ConnectRPC errors for structured error handling.
+        #[derive(Clone, Debug, Default)]
+        pub struct ErrorDetailView<'a> {
+            /// Stable error code matching the REST problem+json "code" field.
+            ///
+            /// Field 1: `code`
+            pub code: ::buffa::EnumValue<super::super::ErrorCode>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
+            type Owned = super::super::ErrorDetail;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.code = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ErrorDetail,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ErrorDetail,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ErrorDetail {
+                    code: self.code,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ErrorDetailView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.code.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ErrorDetailView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.code) {
+                    __map.serialize_entry("code", &self.code)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ErrorDetailView<'a> {
+            const PACKAGE: &'static str = "chain.lifecycle.v1";
+            const NAME: &'static str = "ErrorDetail";
+            const FULL_NAME: &'static str = "chain.lifecycle.v1.ErrorDetail";
+            const TYPE_URL: &'static str = "type.googleapis.com/chain.lifecycle.v1.ErrorDetail";
+        }
+        ::buffa::impl_default_view_instance!(ErrorDetailView);
+        ::buffa::impl_view_reborrow!(ErrorDetailView);
+        /** Self-contained, `'static` owned view of a `ErrorDetail` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ErrorDetailView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ErrorDetailView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ErrorDetailOwnedView(::buffa::OwnedView<ErrorDetailView<'static>>);
+        impl ErrorDetailOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ErrorDetailOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ErrorDetailOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ErrorDetail,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ErrorDetailOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ErrorDetailView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ErrorDetailView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ErrorDetail,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Stable error code matching the REST problem+json "code" field.
+            ///
+            /// Field 1: `code`
+            #[must_use]
+            pub fn code(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
+                self.0.reborrow().code
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
+        for ErrorDetailOwnedView {
+            fn from(inner: ::buffa::OwnedView<ErrorDetailView<'static>>) -> Self {
+                ErrorDetailOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ErrorDetailOwnedView>
+        for ::buffa::OwnedView<ErrorDetailView<'static>> {
+            fn from(wrapper: ErrorDetailOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<ErrorDetailView<'static>>>
+        for ErrorDetailOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<ErrorDetailView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ErrorDetail {
+            type View<'a> = ErrorDetailView<'a>;
+            type ViewHandle = ErrorDetailOwnedView;
+        }
+        impl ::serde::Serialize for ErrorDetailOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -21729,6 +22693,7 @@ pub mod __buffa {
         reg.register_json_any(super::__LIST_FLOWS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LIST_ACCOUNT_FLOWS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_ACCOUNT_FLOWS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__ERROR_DETAIL_JSON_ANY);
         reg.register_json_any(super::__GET_ACCOUNT_FLOW_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_ACCOUNT_FLOW_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__FLOW_TX_MATCH_VIEW_JSON_ANY);
@@ -21777,6 +22742,10 @@ pub use self::__buffa::view::ListAccountFlowsRequestOwnedView;
 pub use self::__buffa::view::ListAccountFlowsResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::ListAccountFlowsResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ErrorDetailView;
+#[doc(inline)]
+pub use self::__buffa::view::ErrorDetailOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetAccountFlowRequestView;
 #[doc(inline)]

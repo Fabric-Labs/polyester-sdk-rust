@@ -1999,6 +1999,15 @@ impl TransfersService {
     /// the filters it was returned for: continue with the same subaccount,
     /// `transfer_code`, time bounds and `reversed`. An empty
     /// `next_page_token` ends paging.
+    ///
+    /// One call reads at most 31 days, `ts_min_us` to `ts_max_us`, both
+    /// inclusive microseconds. Without `ts_min_us` (or with 0) it reads the
+    /// 7 days before `ts_max_us`, and without `ts_max_us` it ends at the
+    /// server's clock; an explicit `ts_max_us` of 0 answers an empty page.
+    /// Bounds further apart than 31 days are refused before sending with
+    /// `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a
+    /// `ts_min_us` alone more than 31 days back with the same code. Read
+    /// older transfers by stepping the range back.
     pub async fn list(
         &self,
         mut req: crate::proto::ledger::read::v1::ListTransfersRequest,
@@ -2011,6 +2020,7 @@ impl TransfersService {
         )?;
         super::limits::check_transfer_code("transfers.list", req.transfer_code)?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
+        super::limits::check_transfer_range("transfers.list", req.ts_min_us, req.ts_max_us)?;
         let client = self.connect_client();
         let resp = {
             use super::unary;
@@ -2058,9 +2068,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_zipped_asset_supply(
         &self,
         zipped_asset_id: u32,
@@ -2097,9 +2111,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_zipped_asset_supply_group(
         &self,
         group_id: &str,
@@ -2135,9 +2153,13 @@ impl ChainAnalyticsService {
     /// `(end_ts_sec - start_ts_sec) / bucket + 1`, and every value column
     /// holds exactly `points` values, value `i` being the bucket that starts
     /// at `start_ts_sec + i * bucket`. Each value is the level at the end of
-    /// its bucket: a bucket with no new record repeats the level before it,
-    /// and a `0` before the first record means no recorded value yet, not a
-    /// recorded zero.
+    /// its bucket, except the last, which is the level at the window's end:
+    /// the requested `end_ts_sec` (or the time of the request when 0), which
+    /// can be earlier than that bucket's end. The returned `end_ts_sec` is the
+    /// last bucket's start, not that time, so two reads that return the same
+    /// `end_ts_sec` can differ in their last value. A bucket with no new
+    /// record repeats the level before it, and a `0` before the first record
+    /// means no recorded value yet, not a recorded zero.
     pub async fn get_unified_asset_balances(
         &self,
         asset_id: u32,
@@ -2211,6 +2233,16 @@ impl LifecycleService {
     /// [`crate::errors::Error::Validation`] before sending. Pass the same
     /// lists with every page token, and discard page tokens saved before
     /// these lists replaced `flow_kind` and `flow_state`.
+    ///
+    /// `start_ms` and `end_ms` bound the list's ordering time (inclusive,
+    /// milliseconds since the epoch, UTC), and every filter reads within
+    /// them. Without a start the list reads the 7 days before the end; without
+    /// an end, up to now on the server's clock. A range reads at most 31
+    /// days: a start and an end further apart are refused with
+    /// [`crate::errors::Error::Validation`] before sending, and the server
+    /// refuses a longer range it resolves with `ERROR_CODE_TIME_RANGE_TOO_LONG`.
+    /// Read older history by stepping the range back. A page token carries the
+    /// range of its first page: pass the same `start_ms` and `end_ms` with it.
     pub async fn list_flows(
         &self,
         req: crate::proto::chain::lifecycle::v1::ListFlowsRequest,
@@ -2223,6 +2255,12 @@ impl LifecycleService {
         )?;
         super::limits::check_flow_filter("flow_kinds", &req.flow_kinds)?;
         super::limits::check_flow_filter("flow_states", &req.flow_states)?;
+        super::limits::check_time_range(
+            "lifecycle.list_flows",
+            ("start_ms", req.start_ms),
+            ("end_ms", req.end_ms),
+            super::limits::FLOW_LIST_RANGE_MAX_MS,
+        )?;
         let client = self.connect_client();
         // "/chain.lifecycle.v1.LifecycleReadService/ListFlows"
         let resp = super::unary::await_public(client.list_flows(req))
@@ -2279,14 +2317,16 @@ impl LifecycleService {
     /// of 0 or an ID listed twice, and a `flow_kinds` or `flow_states` list
     /// that [`Self::list_flows`] refuses. A `page_token` is bound to the
     /// account and the request it was returned for: only `limit` may change
-    /// between pages.
+    /// between pages. `start_ms` and `end_ms` bound the list as on
+    /// [`Self::list_flows`]: the 7 days before the end without a start, at
+    /// most 31 days.
     pub async fn list_account_flows(
         &self,
         mut req: crate::proto::chain::lifecycle::v1::ListAccountFlowsRequest,
     ) -> crate::errors::Result<crate::models::LifecycleFlowsList> {
         use super::limits::{
-            ACCOUNT_FLOWS_ID_FILTER_MAX, LIST_ACCOUNT_FLOWS_LIMIT_MAX, check_flow_filter,
-            check_id_filter, check_limit,
+            ACCOUNT_FLOWS_ID_FILTER_MAX, FLOW_LIST_RANGE_MAX_MS, LIST_ACCOUNT_FLOWS_LIMIT_MAX,
+            check_flow_filter, check_id_filter, check_limit, check_time_range,
         };
         use crate::codecs::decode::account_flows_list_from_proto;
         check_limit(
@@ -2303,6 +2343,12 @@ impl LifecycleService {
         }
         check_flow_filter("flow_kinds", &req.flow_kinds)?;
         check_flow_filter("flow_states", &req.flow_states)?;
+        check_time_range(
+            "list_account_flows",
+            ("start_ms", req.start_ms),
+            ("end_ms", req.end_ms),
+            FLOW_LIST_RANGE_MAX_MS,
+        )?;
         req.subaccount_id = super::scope::optional_subaccount(&self.ctx, req.subaccount_id)?;
         let client = self.connect_client();
         let resp = super::unary::await_auth(
