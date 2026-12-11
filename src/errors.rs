@@ -2483,6 +2483,7 @@ impl Error {
     pub fn is_request_timestamp_ahead(&self) -> bool {
         match self {
             Self::Api { code, .. } => code == order_codes::REQUEST_TIMESTAMP_AHEAD,
+            #[cfg(feature = "tradews")]
             Self::TradeSession(crate::tradews::TradeError::Rejected(reject)) => {
                 reject.code == crate::tradews::RejectCode::REQUEST_TIMESTAMP_AHEAD
             }
