@@ -213,9 +213,9 @@ verification, rate limit and server time services, with the generated
 `auth`, `orders`, `ledger`, `marketdata`, `chain.zipper`, `ratelimit`, `system`
 and shared `polyester` types they read.
 
-Each feature compiles one service: its generated types and Connect client,
-the SDK's wrapper for it and the `Client` field that holds it. A feature turns
-on the ones whose types it uses.
+Each feature compiles one service: its generated types and, where the crate
+has them, its Connect client, the SDK's wrapper for it and the `Client` field
+that holds it. A feature turns on the ones whose types it uses.
 
 | Feature | Compiles | Turns on |
 | --- | --- | --- |
@@ -240,7 +240,8 @@ on the ones whose types it uses.
 | `vip` | `client.vip` | |
 | `fees` | `client.fees` | |
 | `changelog` | `client.changelog` | |
-| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap`, `quickswap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap`; `quickswap`: `withdraw`, `swap` |
+| `ai`, `checkpoints`, `integrators`, `lending`, `notifications`, `rewards`, `strategies`, `swap` | the generated types and Connect clients only, with no SDK wrapper | `ai`: `alerts`, `deposit`, `triggers`; `notifications`: `alerts`, `strategies`, `quickswap` |
+| `quickswap` | the generated message types only (`polyester::proto::swap::quickswap::v1`), which notifications carry, with no Connect client and no SDK wrapper | `withdraw`, `swap` |
 | `full` (default) | every feature above | |
 
 `Error` reads a service's error details only when its feature compiles the

@@ -37,8 +37,9 @@ full = [
   "pnl", "privatews", "quickswap", "rewards", "strategies", "swap", "tradews",
   "transfers", "triggers", "vip", "withdraw", "zipper",
 ]
-# One feature per service: its generated types and Connect client, and the
-# SDK's wrapper for it. A feature turns on those whose types it uses.
+# One feature per service: its generated types, its Connect client when the
+# crate has one (quickswap has none), and the SDK's wrapper for it. A feature
+# turns on those whose types it uses.
 ai = ["alerts", "deposit", "triggers"]
 alerts = []
 analytics = []
