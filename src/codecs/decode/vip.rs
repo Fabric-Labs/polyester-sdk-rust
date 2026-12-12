@@ -148,6 +148,138 @@ mod tests {
         assert_eq!(status.average_aop_quality, None);
     }
 
+    /// A catalog that keeps the contract: VIP0 without an AOP threshold, VIP1
+    /// to VIP10 with one.
+    fn catalog() -> ListVIPTiersResponse {
+        ListVIPTiersResponse {
+            policy_version: 1,
+            effective_from: ts(1_700_000_000, 0).into(),
+            retention_threshold_bp: 8000,
+            tiers: (0..=10)
+                .map(|tier| ProtoVIPTier {
+                    tier,
+                    volume_threshold_usd: (tier * 100_000).to_string(),
+                    aop_threshold_usd: (tier > 0).then(|| format!("{}.5", tier * 10_000)),
+                    maker_fee_rate_percent: "0.02".into(),
+                    taker_fee_rate_percent: "0.05".into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn status() -> GetVIPStatusResponse {
+        GetVIPStatusResponse {
+            tier: 1,
+            volume_tier: 1,
+            aop_tier: 1,
+            settled_volume_30d_usd: Some("100".into()),
+            average_aop_30d_usd: Some("50".into()),
+            policy_version: 1,
+            policy_effective_from: ts(10, 0).into(),
+            next_tier_thresholds: ProtoNextVIPTierThresholds {
+                tier: 2,
+                volume_threshold_usd: "500000".into(),
+                aop_threshold_usd: "150000".into(),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+    }
+
+    /// The contract's rules on the tier catalog and status that the
+    /// TypeScript SDK enforces too, and the AOP threshold's own pattern: each
+    /// breach is refused as a response contract violation, never returned.
+    #[test]
+    fn vip_catalog_and_status_refuse_what_the_contract_forbids() {
+        assert!(vip_tiers_list_from_proto(&catalog()).is_ok());
+        assert!(vip_status_from_proto(&status()).is_ok());
+        type Edit = fn(&mut ListVIPTiersResponse);
+        let breaches: [(&str, Edit); 12] = [
+            ("retention 0", |m| m.retention_threshold_bp = 0),
+            ("retention above 10000", |m| {
+                m.retention_threshold_bp = 10_001
+            }),
+            ("empty AOP", |m| {
+                m.tiers[1].aop_threshold_usd = Some(String::new())
+            }),
+            ("AOP over 40 characters", |m| {
+                m.tiers[1].aop_threshold_usd =
+                    Some(format!("{}.{}", "1".repeat(21), "1".repeat(19)))
+            }),
+            ("AOP of 0", |m| {
+                m.tiers[1].aop_threshold_usd = Some("0".into())
+            }),
+            ("AOP with a sign", |m| {
+                m.tiers[1].aop_threshold_usd = Some("-5".into())
+            }),
+            ("VIP1 without AOP", |m| m.tiers[1].aop_threshold_usd = None),
+            ("VIP10 without AOP", |m| {
+                m.tiers[10].aop_threshold_usd = None
+            }),
+            ("blank volume", |m| {
+                m.tiers[2].volume_threshold_usd = " ".into()
+            }),
+            ("blank maker rate", |m| {
+                m.tiers[2].maker_fee_rate_percent.clear()
+            }),
+            ("blank taker rate", |m| {
+                m.tiers[2].taker_fee_rate_percent.clear()
+            }),
+            ("no effective_from", |m| {
+                m.effective_from = Default::default()
+            }),
+        ];
+        for (name, edit) in breaches {
+            let mut msg = catalog();
+            edit(&mut msg);
+            let err = vip_tiers_list_from_proto(&msg).unwrap_err();
+            assert!(
+                matches!(&err, crate::Error::ResponseContract { .. })
+                    && err.to_string().contains("ListVIPTiers"),
+                "{name}: {err:?}"
+            );
+        }
+        type StatusEdit = fn(&mut GetVIPStatusResponse);
+        let breaches: [(&str, StatusEdit); 6] = [
+            ("no policy_effective_from", |m| {
+                m.policy_effective_from = Default::default()
+            }),
+            ("blank settled volume", |m| {
+                m.settled_volume_30d_usd = Some(" ".into())
+            }),
+            ("blank average AOP", |m| {
+                m.average_aop_30d_usd = Some(String::new())
+            }),
+            ("next tier 0", |m| {
+                m.next_tier_thresholds.get_or_insert_default().tier = 0
+            }),
+            ("next tier blank volume", |m| {
+                m.next_tier_thresholds
+                    .get_or_insert_default()
+                    .volume_threshold_usd
+                    .clear()
+            }),
+            ("next tier blank AOP", |m| {
+                m.next_tier_thresholds
+                    .get_or_insert_default()
+                    .aop_threshold_usd = " ".into()
+            }),
+        ];
+        for (name, edit) in breaches {
+            let mut msg = status();
+            edit(&mut msg);
+            let err = vip_status_from_proto(&msg).unwrap_err();
+            assert!(
+                matches!(&err, crate::Error::ResponseContract { .. })
+                    && err.to_string().contains("GetVIPStatus"),
+                "{name}: {err:?}"
+            );
+        }
+    }
+
     #[test]
     fn vip_tiers_preserve_optional_aop_and_timestamps() {
         let msg = ListVIPTiersResponse {
