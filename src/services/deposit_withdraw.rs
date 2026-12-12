@@ -352,7 +352,7 @@ impl DepositService {
         )
         .await?
         .into_owned();
-        Ok(deposit_addresses_list_from_proto(&resp))
+        deposit_addresses_list_from_proto(&resp)
     }
 
     /// A `subaccount_id` of 0 (unset) takes the configured default
