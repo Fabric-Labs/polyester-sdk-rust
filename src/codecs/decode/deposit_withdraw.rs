@@ -78,16 +78,27 @@ pub fn deposit_address_from_proto(msg: &ProtoDepositAddress) -> DepositAddress {
 
 #[cfg(feature = "deposit")]
 #[cfg_attr(docsrs, doc(cfg(feature = "deposit")))]
+/// Decodes the listed deposit addresses. An empty or blank address is
+/// refused as a created one is.
 pub fn deposit_addresses_list_from_proto(
     msg: &ListDepositAddressesResponse,
-) -> DepositAddressesList {
-    DepositAddressesList {
+) -> Result<DepositAddressesList> {
+    if msg
+        .deposit_addresses
+        .iter()
+        .any(|address| address.deposit_address.trim().is_empty())
+    {
+        return Err(Error::transport(
+            "invalid ListDepositAddresses response: empty deposit address",
+        ));
+    }
+    Ok(DepositAddressesList {
         addresses: msg
             .deposit_addresses
             .iter()
             .map(deposit_address_from_proto)
             .collect(),
-    }
+    })
 }
 
 #[cfg(feature = "deposit")]
@@ -531,7 +542,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let list = deposit_addresses_list_from_proto(&msg);
+        let list = deposit_addresses_list_from_proto(&msg).unwrap();
         assert_eq!(list.addresses.len(), 1);
         assert_eq!(list.addresses[0].chain_id, 1);
         assert_eq!(list.addresses[0].deposit_address, "0xabc");

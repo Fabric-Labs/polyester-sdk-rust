@@ -105,7 +105,19 @@ pub fn balance_update_from_proto(msg: &ProtoBalanceUpdate) -> BalanceUpdate {
 /// balance with each point. A server on the previous contract sends its
 /// balances in a field this SDK no longer reads, so its series arrive empty
 /// and are refused here instead of reading as no balances.
+/// Refuses a history whose first point comes after its last.
+fn history_window(operation: &str, start_ts_sec: u32, end_ts_sec: u32) -> Result<()> {
+    if start_ts_sec > end_ts_sec {
+        return Err(Error::response_contract(
+            operation,
+            format!("start_ts_sec {start_ts_sec} is after end_ts_sec {end_ts_sec}"),
+        ));
+    }
+    Ok(())
+}
+
 pub fn balance_history_from_proto(msg: &GetBalanceHistoryResponse) -> Result<BalanceHistory> {
+    history_window("GetBalanceHistory", msg.start_ts_sec, msg.end_ts_sec)?;
     let points = usize::try_from(msg.points).unwrap_or(usize::MAX);
     let series = msg
         .series
@@ -157,12 +169,40 @@ pub fn balance_history_from_proto(msg: &GetBalanceHistoryResponse) -> Result<Bal
     })
 }
 
+/// Decodes equity chart series. An equity series or BTC price series without
+/// one value per point, or a window that ends before it starts, is refused
+/// with [`Error::ResponseContract`], as a balance history's misaligned series
+/// is.
 pub fn equity_history_from_proto(
     msg: &crate::proto::ledger::read::v1::GetEquityHistorySeriesResponse,
-) -> crate::models::EquityHistory {
+) -> Result<crate::models::EquityHistory> {
     use crate::models::{EquityHistory, EquityHistorySeries};
     use crate::proto::ledger::read::v1::__buffa::oneof::equity_series::Grouping;
-    EquityHistory {
+    history_window("GetEquityHistorySeries", msg.start_ts_sec, msg.end_ts_sec)?;
+    let points = usize::try_from(msg.points).unwrap_or(usize::MAX);
+    for (index, series) in msg.series.iter().enumerate() {
+        if series.equity_q.len() != points {
+            return Err(Error::response_contract(
+                "GetEquityHistorySeries",
+                format!(
+                    "series {index} has {} values for {} points",
+                    series.equity_q.len(),
+                    msg.points
+                ),
+            ));
+        }
+    }
+    if msg.btc_prices_q.len() != points {
+        return Err(Error::response_contract(
+            "GetEquityHistorySeries",
+            format!(
+                "btc_prices_q has {} values for {} points",
+                msg.btc_prices_q.len(),
+                msg.points
+            ),
+        ));
+    }
+    Ok(EquityHistory {
         range: balance_range_label(msg.range),
         bucket: msg.bucket.clone(),
         start_ts_sec: msg.start_ts_sec as i64,
@@ -202,7 +242,7 @@ pub fn equity_history_from_proto(
                 row
             })
             .collect(),
-    }
+    })
 }
 
 fn transfer_side_kind_label(kind: buffa::EnumValue<TransferSideKind>) -> String {
@@ -594,9 +634,10 @@ mod tests {
                 }))),
                 ..Default::default()
             }],
+            btc_prices_q: vec![1],
             ..Default::default()
         };
-        let result = equity_history_from_proto(&msg);
+        let result = equity_history_from_proto(&msg).unwrap();
         assert_eq!(result.range, "30d");
         assert_eq!(result.quote_asset, "USD");
         assert_eq!(result.series[0].account_code, 5);
@@ -636,9 +677,10 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            btc_prices_q: vec![1, 2],
             ..Default::default()
         };
-        let result = equity_history_from_proto(&msg);
+        let result = equity_history_from_proto(&msg).unwrap();
         assert_eq!(result.series.len(), 2);
         assert_eq!(result.series[0].portfolio_account_id, format_uint64_id(42));
         assert!(!result.series[0].portfolio_remaining);
@@ -656,12 +698,18 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
+        // An equity history needs a BTC price per point, so this one is
+        // refused, naming the full count.
         let equity = equity_history_from_proto(&GetEquityHistorySeriesResponse {
             points: u32::MAX,
             ..Default::default()
-        });
+        })
+        .unwrap_err();
         assert_eq!(balance.points, u32::MAX);
-        assert_eq!(equity.points, u32::MAX);
+        assert!(
+            equity.to_string().contains("for 4294967295 points"),
+            "{equity}"
+        );
     }
 
     /// Both values lie beyond f64's exact integer range: 2^64+5 and 2^63+1.

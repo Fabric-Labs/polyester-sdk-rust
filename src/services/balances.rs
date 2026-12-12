@@ -88,7 +88,7 @@ impl BalancesService {
         )
         .await?
         .into_owned();
-        Ok(equity_history_from_proto(&resp))
+        equity_history_from_proto(&resp)
     }
 
     /// Read a page of ledger transfers (`ListTransfers`).
