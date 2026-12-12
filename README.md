@@ -1069,6 +1069,11 @@ stop, set `clear_attached_risk: true`, alone or with a new price or quantity:
 it sends an empty risk policy. With a `new_attached_risk` it is refused with
 `Error::Validation` before sending.
 
+`triggers.create` returns a `TriggerMutationResult` whose `accepted_ts_ns` is
+when admission completed, in nanoseconds since the Unix epoch, as
+`CreateOcoResult::accepted_ts_ns` is (0 when the server sent no time, and for
+a cancel, pause, resume or modify).
+
 Stop-loss, take-profit and trailing-stop triggers, and attached take-profit,
 stop-loss and trailing-stop legs, can watch the index price instead of the
 last trade price. Set `CreateTriggerParams.trigger_price_source` to `index`
