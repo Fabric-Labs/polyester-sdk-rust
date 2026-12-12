@@ -619,10 +619,14 @@ pub fn get_trigger_from_proto(msg: &GetTriggerResponse) -> crate::errors::Result
     required_trigger("GetTrigger", trigger).map(Some)
 }
 
+/// A cancel, pause, resume or modify; its time is `ts_ns`, else its paired
+/// `ts` ([`paired_ts_ns`]).
 fn trigger_mutation(
     operation: &str,
     trigger_id: u64,
     status: buffa::EnumValue<TriggerStatus>,
+    ts_ns: u64,
+    ts: Option<&Timestamp>,
 ) -> crate::errors::Result<TriggerMutationResult> {
     require_id(operation, "trigger_id", trigger_id)?;
     let status = enum_value_trigger_status(status);
@@ -636,6 +640,7 @@ fn trigger_mutation(
         client_trigger_id: String::new(),
         status,
         accepted_ts_ns: 0,
+        ts_ns: paired_ts_ns(ts_ns, ts),
     })
 }
 
@@ -655,31 +660,56 @@ pub fn trigger_mutation_from_create(
         client_trigger_id: msg.client_trigger_id.clone(),
         status: "accepted".to_owned(),
         accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
+        ts_ns: 0,
     })
 }
 
 pub fn trigger_mutation_from_cancel(
     msg: &CancelTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("CancelTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "CancelTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_pause(
     msg: &PauseTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("PauseTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "PauseTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_resume(
     msg: &ResumeTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("ResumeTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "ResumeTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_modify(
     msg: &ModifyTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("ModifyTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "ModifyTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 /// `CreateOcoResponse` acknowledges the OCO and both legs; an answer missing
