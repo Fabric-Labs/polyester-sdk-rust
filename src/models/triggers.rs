@@ -592,6 +592,11 @@ pub struct TriggerMutationResult {
     pub trigger_id: String,
     pub client_trigger_id: String,
     pub status: String,
+    /// When a create's admission completed, in nanoseconds since the Unix
+    /// epoch, as [`CreateOcoResult::accepted_ts_ns`]: the contract's
+    /// `accepted_at_ts_ns`, or `accepted_at` when only that is sent; 0 when
+    /// neither is, and for a cancel, pause, resume or modify.
+    pub accepted_ts_ns: u64,
 }
 
 /// An OCO's creation: its quantity is reserved and both legs are created.

@@ -635,6 +635,7 @@ fn trigger_mutation(
         trigger_id: format_uint64_id(trigger_id),
         client_trigger_id: String::new(),
         status,
+        accepted_ts_ns: 0,
     })
 }
 
@@ -653,6 +654,7 @@ pub fn trigger_mutation_from_create(
         trigger_id: format_uint64_id(msg.trigger_id),
         client_trigger_id: msg.client_trigger_id.clone(),
         status: "accepted".to_owned(),
+        accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
     })
 }
 
