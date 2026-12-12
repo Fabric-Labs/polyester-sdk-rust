@@ -597,6 +597,11 @@ pub struct TriggerMutationResult {
     /// `accepted_at_ts_ns`, or `accepted_at` when only that is sent; 0 when
     /// neither is, and for a cancel, pause, resume or modify.
     pub accepted_ts_ns: u64,
+    /// The server time of a cancel, pause, resume or modify, in nanoseconds
+    /// since the Unix epoch, as [`CancelAllTriggersResult::ts_ns`]: the
+    /// contract's `ts_ns`, or `ts` when only that is sent; 0 when neither is,
+    /// and for a create.
+    pub ts_ns: u64,
 }
 
 /// An OCO's creation: its quantity is reserved and both legs are created.

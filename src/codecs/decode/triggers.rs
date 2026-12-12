@@ -619,10 +619,14 @@ pub fn get_trigger_from_proto(msg: &GetTriggerResponse) -> crate::errors::Result
     required_trigger("GetTrigger", trigger).map(Some)
 }
 
+/// A cancel, pause, resume or modify; its time is `ts_ns`, else its paired
+/// `ts` ([`paired_ts_ns`]).
 fn trigger_mutation(
     operation: &str,
     trigger_id: u64,
     status: buffa::EnumValue<TriggerStatus>,
+    ts_ns: u64,
+    ts: Option<&Timestamp>,
 ) -> crate::errors::Result<TriggerMutationResult> {
     require_id(operation, "trigger_id", trigger_id)?;
     let status = enum_value_trigger_status(status);
@@ -636,6 +640,7 @@ fn trigger_mutation(
         client_trigger_id: String::new(),
         status,
         accepted_ts_ns: 0,
+        ts_ns: paired_ts_ns(ts_ns, ts),
     })
 }
 
@@ -655,31 +660,56 @@ pub fn trigger_mutation_from_create(
         client_trigger_id: msg.client_trigger_id.clone(),
         status: "accepted".to_owned(),
         accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
+        ts_ns: 0,
     })
 }
 
 pub fn trigger_mutation_from_cancel(
     msg: &CancelTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("CancelTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "CancelTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_pause(
     msg: &PauseTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("PauseTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "PauseTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_resume(
     msg: &ResumeTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("ResumeTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "ResumeTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 pub fn trigger_mutation_from_modify(
     msg: &ModifyTriggerResponse,
 ) -> crate::errors::Result<TriggerMutationResult> {
-    trigger_mutation("ModifyTrigger", msg.trigger_id, msg.status)
+    trigger_mutation(
+        "ModifyTrigger",
+        msg.trigger_id,
+        msg.status,
+        msg.ts_ns,
+        msg.ts.as_option(),
+    )
 }
 
 /// `CreateOcoResponse` acknowledges the OCO and both legs; an answer missing
@@ -1880,6 +1910,90 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    /// A cancel, pause, resume or modify keeps the server's time to the
+    /// nanosecond, as a batch cancel and an OCO cancel do: `ts_ns` when sent,
+    /// else its paired `ts`, else 0. Its `accepted_ts_ns` stays 0.
+    #[test]
+    fn trigger_mutations_keep_their_server_time() {
+        use buffa_types::google::protobuf::Timestamp;
+        const EXACT: u64 = 1_762_560_000_123_456_789;
+        const FROM_STAMP: u64 = 1_762_560_000_987_654_321;
+        let stamp = || Timestamp {
+            seconds: 1_762_560_000,
+            nanos: 987_654_321,
+            ..Default::default()
+        };
+        type Decode = fn(u64, Option<Timestamp>) -> crate::errors::Result<TriggerMutationResult>;
+        let decoders: [(&str, Decode); 4] = [
+            ("cancel", |ts_ns, ts| {
+                let mut msg = CancelTriggerResponse {
+                    trigger_id: 7,
+                    status: TriggerStatus::StatusCanceled.into(),
+                    ts_ns,
+                    ..Default::default()
+                };
+                if let Some(ts) = ts {
+                    *msg.ts.get_or_insert_default() = ts;
+                }
+                trigger_mutation_from_cancel(&msg)
+            }),
+            ("pause", |ts_ns, ts| {
+                let mut msg = PauseTriggerResponse {
+                    trigger_id: 7,
+                    status: TriggerStatus::StatusCanceled.into(),
+                    ts_ns,
+                    ..Default::default()
+                };
+                if let Some(ts) = ts {
+                    *msg.ts.get_or_insert_default() = ts;
+                }
+                trigger_mutation_from_pause(&msg)
+            }),
+            ("resume", |ts_ns, ts| {
+                let mut msg = ResumeTriggerResponse {
+                    trigger_id: 7,
+                    status: TriggerStatus::StatusCanceled.into(),
+                    ts_ns,
+                    ..Default::default()
+                };
+                if let Some(ts) = ts {
+                    *msg.ts.get_or_insert_default() = ts;
+                }
+                trigger_mutation_from_resume(&msg)
+            }),
+            ("modify", |ts_ns, ts| {
+                let mut msg = ModifyTriggerResponse {
+                    trigger_id: 7,
+                    status: TriggerStatus::StatusCanceled.into(),
+                    ts_ns,
+                    ..Default::default()
+                };
+                if let Some(ts) = ts {
+                    *msg.ts.get_or_insert_default() = ts;
+                }
+                trigger_mutation_from_modify(&msg)
+            }),
+        ];
+        for (name, decode) in decoders {
+            for (shape, ts_ns, ts, want) in [
+                ("both", EXACT, Some(stamp()), EXACT),
+                ("ts only", 0, Some(stamp()), FROM_STAMP),
+                ("neither", 0, None, 0),
+            ] {
+                let got = decode(ts_ns, ts).unwrap();
+                assert_eq!((got.ts_ns, got.accepted_ts_ns), (want, 0), "{name} {shape}");
+            }
+        }
+        let created = trigger_mutation_from_create(&CreateTriggerResponse {
+            trigger_id: 7,
+            client_trigger_id: "c-1".into(),
+            accepted_at_ts_ns: EXACT,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!((created.accepted_ts_ns, created.ts_ns), (EXACT, 0));
     }
 
     /// A standalone trigger create keeps its admission time as an OCO create
