@@ -537,6 +537,36 @@ mod tests {
         assert_eq!(list.addresses[0].deposit_address, "0xabc");
     }
 
+    /// As a create refuses an empty or blank address, so does each listed one.
+    #[test]
+    fn deposit_addresses_list_refuses_a_blank_address() {
+        for address in ["", "   "] {
+            let msg = ListDepositAddressesResponse {
+                deposit_addresses: vec![
+                    ProtoDepositAddress {
+                        chain_id: 1,
+                        deposit_address: "0xabc".into(),
+                        ..Default::default()
+                    },
+                    ProtoDepositAddress {
+                        chain_id: 2,
+                        deposit_address: address.into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            };
+            let err = deposit_addresses_list_from_proto(&msg).unwrap_err();
+            assert!(
+                matches!(&err, Error::Transport { .. })
+                    && err
+                        .to_string()
+                        .contains("invalid ListDepositAddresses response: empty deposit address"),
+                "{address:?}: {err:?}"
+            );
+        }
+    }
+
     #[test]
     fn create_deposit_address_rejects_missing_required_entity() {
         let err = create_deposit_address_from_proto(&CreateDepositAddressResponse::default())

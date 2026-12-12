@@ -48,6 +48,44 @@ mod tests {
         assert_eq!(row.symbol, "");
         assert_eq!(row.vip_tier, 2);
     }
+
+    /// Every rate is required (min_len 1 in the contract): a row without one
+    /// is refused, never read as "".
+    #[test]
+    fn spot_fee_rates_refuse_a_row_without_a_rate() {
+        for missing in [
+            "maker_fee_rate_percent",
+            "taker_fee_rate_percent",
+            "reserve_fee_rate_percent",
+            "post_only_reserve_fee_rate_percent",
+        ] {
+            let mut row = ProtoSpotFeeRate {
+                symbol_id: 7,
+                maker_fee_rate_percent: "0.01".into(),
+                taker_fee_rate_percent: "0.04".into(),
+                reserve_fee_rate_percent: "0.1".into(),
+                post_only_reserve_fee_rate_percent: "0.08".into(),
+                ..Default::default()
+            };
+            match missing {
+                "maker_fee_rate_percent" => row.maker_fee_rate_percent.clear(),
+                "taker_fee_rate_percent" => row.taker_fee_rate_percent.clear(),
+                "reserve_fee_rate_percent" => row.reserve_fee_rate_percent.clear(),
+                _ => row.post_only_reserve_fee_rate_percent.clear(),
+            }
+            let msg = GetSpotFeeRatesResponse {
+                fee_rates: vec![row],
+                ..Default::default()
+            };
+            let err = spot_fee_rates_list_from_proto(&msg).unwrap_err();
+            assert!(
+                matches!(&err, crate::Error::ResponseContract { .. })
+                    && err.to_string().contains("GetSpotFeeRates")
+                    && err.to_string().contains(missing),
+                "{missing}: {err:?}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

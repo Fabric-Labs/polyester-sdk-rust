@@ -531,6 +531,51 @@ mod tests {
         );
     }
 
+    /// As a balance history refuses a series without one balance per point,
+    /// an equity history refuses an equity or BTC price series without one
+    /// value per point; both refuse a window that ends before it starts.
+    #[test]
+    fn equity_history_refuses_misaligned_series_or_a_reversed_window() {
+        use crate::proto::ledger::read::v1::EquitySeries;
+        let answer = |equity_q: Vec<i64>, btc_prices_q: Vec<i64>, start_ts_sec: u32| {
+            GetEquityHistorySeriesResponse {
+                start_ts_sec,
+                end_ts_sec: 200,
+                points: 2,
+                series: vec![EquitySeries {
+                    equity_q,
+                    ..Default::default()
+                }],
+                btc_prices_q,
+                ..Default::default()
+            }
+        };
+        for (case, msg) in [
+            ("short equity series", answer(vec![1], vec![10, 20], 100)),
+            ("short btc prices", answer(vec![1, 2], vec![10], 100)),
+            ("start after end", answer(vec![1, 2], vec![10, 20], 300)),
+        ] {
+            let err = equity_history_from_proto(&msg).unwrap_err();
+            assert!(
+                matches!(&err, Error::ResponseContract { .. })
+                    && err.to_string().contains("GetEquityHistorySeries"),
+                "{case}: {err:?}"
+            );
+        }
+        assert!(equity_history_from_proto(&answer(vec![1, 2], vec![10, 20], 100)).is_ok());
+        let err = balance_history_from_proto(&GetBalanceHistoryResponse {
+            start_ts_sec: 300,
+            end_ts_sec: 200,
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert!(
+            matches!(&err, Error::ResponseContract { .. })
+                && err.to_string().contains("GetBalanceHistory"),
+            "{err:?}"
+        );
+    }
+
     #[test]
     fn equity_history_maps_account_grouping() {
         let msg = GetEquityHistorySeriesResponse {
