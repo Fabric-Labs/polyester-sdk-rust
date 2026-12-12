@@ -2836,7 +2836,7 @@ impl VipService {
         let resp = super::unary::await_public(client.list_vip_tiers(req))
             .await?
             .into_owned();
-        Ok(vip_tiers_list_from_proto(&resp))
+        vip_tiers_list_from_proto(&resp)
     }
 
     /// Read the owning root group's VIP status. An API key needs
@@ -2859,7 +2859,7 @@ impl VipService {
         )
         .await?
         .into_owned();
-        Ok(vip_status_from_proto(&resp))
+        vip_status_from_proto(&resp)
     }
 }
 
