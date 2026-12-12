@@ -1880,6 +1880,35 @@ mod tests {
         );
     }
 
+    /// A standalone trigger create keeps its admission time as an OCO create
+    /// does: `accepted_at_ts_ns` when sent, else its paired `accepted_at`,
+    /// else 0.
+    #[test]
+    fn trigger_create_keeps_its_admission_time() {
+        use buffa_types::google::protobuf::Timestamp;
+        const EXACT: u64 = 1_762_560_000_123_456_789;
+        const FROM_STAMP: u64 = 1_762_560_000_987_654_321;
+        let created = |ts_ns: u64, stamped: bool| {
+            let mut msg = CreateTriggerResponse {
+                trigger_id: 7,
+                client_trigger_id: "c-1".into(),
+                accepted_at_ts_ns: ts_ns,
+                ..Default::default()
+            };
+            if stamped {
+                *msg.accepted_at.get_or_insert_default() = Timestamp {
+                    seconds: 1_762_560_000,
+                    nanos: 987_654_321,
+                    ..Default::default()
+                };
+            }
+            trigger_mutation_from_create(&msg).unwrap().accepted_ts_ns
+        };
+        assert_eq!(created(EXACT, true), EXACT);
+        assert_eq!(created(0, true), FROM_STAMP);
+        assert_eq!(created(0, false), 0);
+    }
+
     /// The OCO create and cancel and the batch trigger cancel keep the
     /// server's time to the nanosecond: the `*_ts_ns` field when sent, else
     /// its paired `Timestamp`, else 0.
