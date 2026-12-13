@@ -4477,6 +4477,16 @@ fee, progress or other times. Every flow read, transaction lookup and flow updat
 `zipper_request_id`, the Zipper request of a deposit or withdrawal: an unsigned decimal kept as
 text (`"0"` is request zero), `None` before the request is observed and for a flow without one.
 
+`get_flow`, `get_account_flow` and `subscribe_flow_detail` return a `LifecycleFlowDetail`: the
+flow's `summary`, as a list row carries it, and its `observed_steps` in sequence order. A step
+carries the amount it moved (which may be net of fees), its request fee, `milestone_tx_ref` and
+`milestone_tx_chain_id`, its `lifecycle_source`, reason, confirmation and vote counts,
+`occurred_at`, and the `activities` behind it: each validator vote, the credit of a transfer
+(`kind` `funding` or `trading`), or the ledger settlement with its `ledger_transfer_id`, a decimal
+transfer ID. A withdrawal Zipper rejected ends with a `refunded` step whose `refund_address` is
+the smart account it returned the amount to. The flow lists and transaction lookups return
+summaries, without steps.
+
 An account reads all of its own flows, including transfers between Trading accounts and Trading
 withdrawals not yet on chain, with the signed `list_account_flows` and `get_account_flow`. They take
 the filters, ordering and pagination of `list_flows`, and the account through the sub-account
@@ -4501,7 +4511,10 @@ if let Some(flow) = page.flows.first() {
         .lifecycle
         .get_account_flow(&flow.intent_id, SubAccountScope::Default)
         .await?;
-    println!("{} {}", one.intent_id, one.participation);
+    println!("{} {}", one.summary.intent_id, one.summary.participation);
+    for step in &one.observed_steps {
+        println!("{} {} {:?} {}", step.sequence, step.step, step.amount, step.milestone_tx_ref);
+    }
 }
 # Ok(())
 # }

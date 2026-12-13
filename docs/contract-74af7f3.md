@@ -19,5 +19,5 @@ Based on `74af7f3` (exchange release 0.93.1); the previous contract is `78792a5`
 | 2026-11-12T0646Z-ai-v1 | Skipped: the assistant API is not wrapped. |
 | 2026-11-12T0654Z-changelog-v1 | `list_deployment_groups`, `deployment_groups` (stream) and `get_deployment_group`; release fields on `ChangelogPostSummary` and `environment_exceptions` on `ChangelogChange`, with optional strings and timestamps kept as `Option`. |
 | 2026-11-12T0826Z-notifications-v1 | Skipped: the notification center is listed as not wrapped; the generated broker allowlist notice builds. |
-| 2026-11-12T1358Z-chain-lifecycle-v1 | Not applicable: lifecycle reads expose flow summaries, not step amounts. |
+| 2026-11-12T1358Z-chain-lifecycle-v1 | Covered by the flow detail reads, which return the observed steps: `LifecycleFlowStep::amount` and an activity's `amount` read `None` when the contract leaves them unset, as on the step that pays out a deposit Zipper's compliance screening rejected. |
 | 2026-11-12T1522Z-chain-lifecycle-v1 | Docs and a test: `ZipperReasonDetails` keeps the server's `reason_id` and `message` for an execution failure under review, whatever the code; the SDK has no text table keyed by the code. Auto-withdraw is not wrapped. |

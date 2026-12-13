@@ -1,5 +1,7 @@
 //! Policy models (Go `models/policies.go` parity).
 
+use buffa_types::google::protobuf::Timestamp;
+
 /// Allowed spot market in a policy view. `symbol` is catalog display text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpotMarketRule {
@@ -18,7 +20,7 @@ pub struct PolicyTemplateSource {
     pub template_revision: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SubaccountPolicy {
     pub policy_id: String,
     pub name: String,
@@ -46,14 +48,23 @@ pub struct SubaccountPolicy {
     pub is_template: bool,
     /// The template this policy is a copy of; `None` when it is not a copy.
     pub source_template: Option<PolicyTemplateSource>,
+    /// When the policy was created, and when it was last updated, as the
+    /// server sends them, to the nanosecond; `None` when the server sends
+    /// none.
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
+
+// Every field compares reflexively (a `Timestamp` is two integers), so the
+// equality is total and the policy models keep `Eq`.
+impl Eq for SubaccountPolicy {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubaccountPoliciesList {
     pub policies: Vec<SubaccountPolicy>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ApiPolicy {
     pub policy_id: String,
     pub name: String,
@@ -91,7 +102,15 @@ pub struct ApiPolicy {
     pub is_template: bool,
     /// The template this policy is a copy of; `None` when it is not a copy.
     pub source_template: Option<PolicyTemplateSource>,
+    /// When the policy was created, and when it was last updated, as the
+    /// server sends them, to the nanosecond; `None` when the server sends
+    /// none.
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
 }
+
+// See `SubaccountPolicy`.
+impl Eq for ApiPolicy {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiPoliciesList {

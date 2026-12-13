@@ -205,7 +205,7 @@ fn get_flow_keeps_amount_transactions_and_times() {
         ..Default::default()
     })
     .unwrap();
-    assert_open_withdraw(&flow);
+    assert_open_withdraw(&flow.summary);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn get_account_flow_keeps_amount_transactions_and_times() {
         ..Default::default()
     })
     .unwrap();
-    assert_open_withdraw(&flow);
+    assert_open_withdraw(&flow.summary);
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn realtime_flow_update_keeps_amount_transactions_and_times() {
 #[test]
 fn realtime_flow_detail_keeps_amount_transactions_and_times() {
     let flow = flow_detail_from_bytes(&detail(open_withdraw_view()).encode_to_vec()).unwrap();
-    assert_open_withdraw(&flow);
+    assert_open_withdraw(&flow.summary);
 }
 
 /// A transaction lookup carries the amount, asset, chain, transactions,
@@ -457,11 +457,14 @@ fn flow_amount_out_of_range_fails_closed() {
         };
         contract(flow_summary_message_from_proto(&msg));
         contract(flow_summary_from_bytes(&msg.encode_to_vec()));
-        contract(flow_detail_from_bytes(&detail(msg.clone()).encode_to_vec()));
-        contract(flow_from_get_response(&GetFlowResponse {
-            flow: detail(msg.clone()).into(),
-            ..Default::default()
-        }));
+        contract(flow_detail_from_bytes(&detail(msg.clone()).encode_to_vec()).map(|d| d.summary));
+        contract(
+            flow_from_get_response(&GetFlowResponse {
+                flow: detail(msg.clone()).into(),
+                ..Default::default()
+            })
+            .map(|d| d.summary),
+        );
         assert!(matches!(
             flows_list_from_proto(&ListFlowsResponse {
                 flows: vec![msg.clone()],
@@ -533,7 +536,8 @@ fn every_flow_read_keeps_the_zipper_request_id() {
                     flow: detail(summary(id)).into(),
                     ..Default::default()
                 })
-                .unwrap(),
+                .unwrap()
+                .summary,
             ),
             (
                 "ListAccountFlows",
@@ -551,7 +555,8 @@ fn every_flow_read_keeps_the_zipper_request_id() {
                     flow: detail(summary(id)).into(),
                     ..Default::default()
                 })
-                .unwrap(),
+                .unwrap()
+                .summary,
             ),
             (
                 "flow update",
@@ -559,7 +564,9 @@ fn every_flow_read_keeps_the_zipper_request_id() {
             ),
             (
                 "flow detail update",
-                flow_detail_from_bytes(&detail(summary(id)).encode_to_vec()).unwrap(),
+                flow_detail_from_bytes(&detail(summary(id)).encode_to_vec())
+                    .unwrap()
+                    .summary,
             ),
             (
                 "ListFlowsByTx",

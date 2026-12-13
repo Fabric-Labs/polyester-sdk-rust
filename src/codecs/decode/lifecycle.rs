@@ -5,13 +5,15 @@ use crate::codecs::decode::dust::e18_amount;
 use crate::codecs::decode::enums::enum_proto_name;
 use crate::errors::{Error, Result};
 use crate::models::{
-    LifecycleFlowProgress, LifecycleFlowSummary, LifecycleFlowTimelineItem, LifecycleFlowsList,
-    LifecycleRequestFee, ZipperReasonDetails,
+    LifecycleFlowDetail, LifecycleFlowProgress, LifecycleFlowStep, LifecycleFlowStepActivity,
+    LifecycleFlowSummary, LifecycleFlowTimelineItem, LifecycleFlowsList, LifecycleRequestFee,
+    ZipperReasonDetails,
 };
 use crate::proto::chain::lifecycle::v1::{
-    AssetIds, FlowDomain, FlowKind as FlowKindEnum, FlowParticipation, FlowStep,
-    FlowSummaryProgressView, FlowSummaryView, FlowTimelineItemView, FlowTimelineStatus,
-    FlowTxMatchView, GetAccountFlowResponse, GetFlowResponse, LifecycleReason,
+    AssetIds, FlowDetailView, FlowDomain, FlowKind as FlowKindEnum, FlowParticipation, FlowStep,
+    FlowStepActivityKind, FlowStepActivityView, FlowStepView, FlowSummaryProgressView,
+    FlowSummaryView, FlowTimelineItemView, FlowTimelineStatus, FlowTxMatchView,
+    GetAccountFlowResponse, GetFlowResponse, LifecycleReason, LifecycleSource,
     ListAccountFlowsResponse, ListFlowsByTxResponse, ListFlowsResponse, RequestFee,
     RequestFeeStatus,
 };
@@ -135,6 +137,32 @@ fn flow_domain_label(value: &buffa::EnumValue<FlowDomain>) -> String {
     }
 }
 
+/// Names a `LifecycleSource` lowercased without its `SOURCE_` prefix. A
+/// value newer than this SDK reads `unknown_source_<n>`, never unspecified.
+fn lifecycle_source_label(value: &buffa::EnumValue<LifecycleSource>) -> String {
+    match value.as_known() {
+        Some(LifecycleSource::SOURCE_UNSPECIFIED) => "unspecified".to_owned(),
+        Some(LifecycleSource::SOURCE_RELAYER) => "relayer".to_owned(),
+        Some(LifecycleSource::SOURCE_POLYESTER_CHAIN) => "polyester_chain".to_owned(),
+        Some(LifecycleSource::SOURCE_EXECUTOR) => "executor".to_owned(),
+        Some(LifecycleSource::SOURCE_LEDGER) => "ledger".to_owned(),
+        Some(LifecycleSource::SOURCE_LIFECYCLE) => "lifecycle".to_owned(),
+        None => format!("unknown_source_{}", value.to_i32()),
+    }
+}
+
+/// Names a `FlowStepActivityKind` lowercased without its `ACTIVITY_` prefix.
+/// A value newer than this SDK reads `unknown_activity_kind_<n>`.
+fn activity_kind_label(value: &buffa::EnumValue<FlowStepActivityKind>) -> String {
+    match value.as_known() {
+        Some(FlowStepActivityKind::ACTIVITY_UNSPECIFIED) => "unspecified".to_owned(),
+        Some(FlowStepActivityKind::ACTIVITY_MINTED) => "minted".to_owned(),
+        Some(FlowStepActivityKind::ACTIVITY_FUNDING) => "funding".to_owned(),
+        Some(FlowStepActivityKind::ACTIVITY_TRADING) => "trading".to_owned(),
+        None => format!("unknown_activity_kind_{}", value.to_i32()),
+    }
+}
+
 fn request_fee_status_label(value: &buffa::EnumValue<RequestFeeStatus>) -> String {
     match value.as_known() {
         Some(RequestFeeStatus::REQUEST_FEE_STATUS_UNSPECIFIED) => "unspecified".to_owned(),
@@ -192,17 +220,17 @@ fn ledger_amount(
         .transpose()
 }
 
-fn request_fee_from_proto(operation: &str, msg: &RequestFee) -> Result<LifecycleRequestFee> {
+/// A request fee; `field` names its amount in a refusal.
+fn request_fee_from_proto(
+    operation: &str,
+    field: &str,
+    msg: &RequestFee,
+) -> Result<LifecycleRequestFee> {
     let (zipped_asset_id, unified_asset_id) = asset_ids(&msg.asset_ids);
     Ok(LifecycleRequestFee {
         zipped_asset_id,
         unified_asset_id,
-        amount: ledger_amount(
-            operation,
-            "request_fee.amount_e18",
-            &msg.amount_e18,
-            unified_asset_id,
-        )?,
+        amount: ledger_amount(operation, field, &msg.amount_e18, unified_asset_id)?,
         recipient_address: msg.recipient_address.clone(),
         status: request_fee_status_label(&msg.status),
     })
@@ -256,7 +284,7 @@ fn flow_summary_from_proto(operation: &str, msg: &FlowSummaryView) -> Result<Lif
         request_fee: msg
             .request_fee
             .as_option()
-            .map(|fee| request_fee_from_proto(operation, fee))
+            .map(|fee| request_fee_from_proto(operation, "request_fee.amount_e18", fee))
             .transpose()?,
         source_tx_hash: msg.source_tx_hash.clone(),
         tx_occurrence_index: msg.tx_occurrence_index,
@@ -278,6 +306,128 @@ fn flow_summary_from_proto(operation: &str, msg: &FlowSummaryView) -> Result<Lif
             .iter()
             .map(flow_timeline_item_from_proto)
             .collect(),
+    })
+}
+
+/// One activity of an observed step, its amount in units of the step's
+/// unified asset; `at` names it in a refusal.
+fn flow_step_activity_from_proto(
+    operation: &str,
+    at: &str,
+    msg: &FlowStepActivityView,
+    unified_asset_id: u32,
+) -> Result<LifecycleFlowStepActivity> {
+    Ok(LifecycleFlowStepActivity {
+        sequence: msg.sequence,
+        tx_ref: msg.tx_ref.clone(),
+        tx_chain_id: msg.tx_chain_id,
+        occurred_at: unix_ms_time(msg.occurred_at_unix_ms),
+        lifecycle_source: lifecycle_source_label(&msg.lifecycle_source),
+        lifecycle_reason: lifecycle_reason_label(&msg.lifecycle_reason),
+        zipper_reason: msg.zipper_reason.as_option().map(zipper_reason_from_proto),
+        current_confirmations: msg.current_confirmations,
+        required_confirmations: msg.required_confirmations,
+        approve_count: msg.approve_count,
+        reject_count: msg.reject_count,
+        validator_count: msg.validator_count,
+        kind: activity_kind_label(&msg.kind),
+        required_approvals: msg.required_approvals,
+        required_rejections: msg.required_rejections,
+        amount: ledger_amount(
+            operation,
+            &format!("{at}.amount_e18"),
+            &msg.amount_e18,
+            unified_asset_id,
+        )?,
+        ledger_transfer_id: msg.ledger_transfer_id.clone(),
+    })
+}
+
+/// One observed step; `at` names it in a refusal.
+fn flow_step_from_proto(
+    operation: &str,
+    at: &str,
+    msg: &FlowStepView,
+) -> Result<LifecycleFlowStep> {
+    let (zipped_asset_id, unified_asset_id) = asset_ids(&msg.asset_ids);
+    Ok(LifecycleFlowStep {
+        sequence: msg.sequence,
+        step: flow_step_label(&msg.step),
+        zipped_asset_id,
+        unified_asset_id,
+        polyester_chain_id: msg.polyester_chain_id,
+        amount: ledger_amount(
+            operation,
+            &format!("{at}.amount_e18"),
+            &msg.amount_e18,
+            unified_asset_id,
+        )?,
+        request_fee: msg
+            .request_fee
+            .as_option()
+            .map(|fee| {
+                request_fee_from_proto(operation, &format!("{at}.request_fee.amount_e18"), fee)
+            })
+            .transpose()?,
+        milestone_tx_ref: msg.milestone_tx_ref.clone(),
+        milestone_tx_chain_id: msg.milestone_tx_chain_id,
+        lifecycle_source: lifecycle_source_label(&msg.lifecycle_source),
+        lifecycle_reason: lifecycle_reason_label(&msg.lifecycle_reason),
+        zipper_reason: msg.zipper_reason.as_option().map(zipper_reason_from_proto),
+        current_confirmations: msg.current_confirmations,
+        required_confirmations: msg.required_confirmations,
+        approve_count: msg.approve_count,
+        reject_count: msg.reject_count,
+        validator_count: msg.validator_count,
+        required_approvals: msg.required_approvals,
+        required_rejections: msg.required_rejections,
+        occurred_at: unix_ms_time(msg.occurred_at_unix_ms),
+        block_time_moving_average_ms: msg.block_time_moving_average_ms,
+        activities: msg
+            .activities
+            .iter()
+            .enumerate()
+            .map(|(i, activity)| {
+                flow_step_activity_from_proto(
+                    operation,
+                    &format!("{at}.activities[{i}]"),
+                    activity,
+                    unified_asset_id,
+                )
+            })
+            .collect::<Result<_>>()?,
+        refund_address: msg.refund_address.clone(),
+    })
+}
+
+/// The observed steps of a flow detail, refused with
+/// `Error::ResponseContract` under `operation` when an amount or fee is past
+/// what [`AssetAmount`] holds.
+pub(super) fn observed_steps_from_proto(
+    operation: &str,
+    msg: &FlowDetailView,
+) -> Result<Vec<LifecycleFlowStep>> {
+    msg.observed_steps
+        .iter()
+        .enumerate()
+        .map(|(i, step)| flow_step_from_proto(operation, &format!("observed_steps[{i}]"), step))
+        .collect()
+}
+
+/// A read flow detail, refused with `Error::ResponseContract` without its
+/// summary or the summary's flow ID.
+fn required_flow_detail(
+    operation: &str,
+    detail: Option<&FlowDetailView>,
+) -> Result<LifecycleFlowDetail> {
+    let detail = detail.ok_or_else(|| Error::response_contract(operation, "missing flow"))?;
+    let summary = detail
+        .summary
+        .as_option()
+        .ok_or_else(|| Error::response_contract(operation, "missing flow summary"))?;
+    Ok(LifecycleFlowDetail {
+        summary: required_flow_summary(operation, summary)?,
+        observed_steps: observed_steps_from_proto(operation, detail)?,
     })
 }
 
@@ -372,33 +522,19 @@ pub fn account_flows_list_from_proto(msg: &ListAccountFlowsResponse) -> Result<L
     })
 }
 
-/// One of the account's flows, from `GetAccountFlow`. A reply without the
-/// flow, its summary or the summary's flow ID is an
+/// One of the account's flows, from `GetAccountFlow`, with its observed
+/// steps. A reply without the flow, its summary or the summary's flow ID, or
+/// with an amount or fee past what [`AssetAmount`] holds, is an
 /// [`Error::ResponseContract`].
-pub fn account_flow_from_get_response(
-    msg: &GetAccountFlowResponse,
-) -> Result<LifecycleFlowSummary> {
-    let detail = msg
-        .flow
-        .as_option()
-        .ok_or_else(|| Error::response_contract("GetAccountFlow", "missing flow"))?;
-    let summary = detail
-        .summary
-        .as_option()
-        .ok_or_else(|| Error::response_contract("GetAccountFlow", "missing flow summary"))?;
-    required_flow_summary("GetAccountFlow", summary)
+pub fn account_flow_from_get_response(msg: &GetAccountFlowResponse) -> Result<LifecycleFlowDetail> {
+    required_flow_detail("GetAccountFlow", msg.flow.as_option())
 }
 
-pub fn flow_from_get_response(msg: &GetFlowResponse) -> Result<LifecycleFlowSummary> {
-    let detail = msg
-        .flow
-        .as_option()
-        .ok_or_else(|| Error::response_contract("GetFlowById", "missing flow"))?;
-    let summary = detail
-        .summary
-        .as_option()
-        .ok_or_else(|| Error::response_contract("GetFlowById", "missing flow summary"))?;
-    required_flow_summary("GetFlowById", summary)
+/// One flow, from `GetFlowById`, with its observed steps. A reply without
+/// the flow, its summary or the summary's flow ID, or with an amount or fee
+/// past what [`AssetAmount`] holds, is an [`Error::ResponseContract`].
+pub fn flow_from_get_response(msg: &GetFlowResponse) -> Result<LifecycleFlowDetail> {
+    required_flow_detail("GetFlowById", msg.flow.as_option())
 }
 
 /// Decode every match from a transaction lookup response.
@@ -598,7 +734,10 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(
-            (flow.intent_id.as_str(), flow.participation.as_str()),
+            (
+                flow.summary.intent_id.as_str(),
+                flow.summary.participation.as_str()
+            ),
             ("flow_b", "owner")
         );
         for reply in [
