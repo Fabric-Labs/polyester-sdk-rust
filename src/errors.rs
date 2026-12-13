@@ -4518,7 +4518,7 @@ pub(crate) fn order_error_code(code: buffa::EnumValue<OrderErrorCode>) -> String
 /// `orders.v1.ErrorCode` values the contract defines that this SDK's
 /// generated `orders.v1` does not name yet, by number. The next generation
 /// from the published protos names them; until then these names read them.
-const UNPUBLISHED_ORDER_CODES: [(i32, &str); 1] = [(338, order_codes::CELL_BOOK_FULL)];
+const UNPUBLISHED_ORDER_CODES: [(i32, &str); 1] = crate::unpublished::ORDER_CODES;
 
 /// The full name of an [`UNPUBLISHED_ORDER_CODES`] code named `code`, with
 /// or without its `ERROR_CODE_` prefix.

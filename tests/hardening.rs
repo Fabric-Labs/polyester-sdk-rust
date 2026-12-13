@@ -21,6 +21,8 @@ mod catalog_floor_quantity;
 mod catalog_hydration_wait;
 #[path = "catalog_startup_recovery/mod.rs"]
 mod catalog_startup_recovery;
+#[path = "cell_book_full_json/mod.rs"]
+mod cell_book_full_json;
 #[allow(dead_code)]
 #[path = "hardening_support/centrifugo.rs"]
 mod centrifugo;

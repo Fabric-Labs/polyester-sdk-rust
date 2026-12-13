@@ -153,21 +153,18 @@ fn trigger_terminal_reasons(reason: Option<&trigger::TerminalReason>) -> (String
     }
 }
 
-/// `triggers.v1.TriggerFailureReason` values the contract defines that this
-/// SDK's generated `triggers.v1` does not name yet, by number, as their
-/// labels. The next generation from the published protos names them.
-const UNPUBLISHED_FAILURE_REASONS: [(i32, &str); 1] = [(322, "cell_book_full")];
-
-/// A trigger's failure reason label: [`enum_label`]'s, or an
-/// [`UNPUBLISHED_FAILURE_REASONS`] label for a number the generated enum
-/// does not name.
+/// A trigger's failure or fire refusal reason label: [`enum_label`]'s, or,
+/// for a number the generated enum does not name yet, its
+/// [`crate::unpublished::TRIGGER_FAILURE_REASONS`] name as a label.
 fn trigger_failure_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> String {
     if value.as_known().is_none()
-        && let Some((_, label)) = UNPUBLISHED_FAILURE_REASONS
+        && let Some((_, name)) = crate::unpublished::TRIGGER_FAILURE_REASONS
             .iter()
             .find(|(number, _)| *number == value.to_i32())
     {
-        return (*label).to_owned();
+        return name
+            .trim_start_matches("TRIGGER_FAILURE_REASON_")
+            .to_ascii_lowercase();
     }
     enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON")
 }
@@ -933,7 +930,7 @@ pub fn trigger_event_from_proto(msg: &ProtoTriggerEvent) -> crate::errors::Resul
         fire_refusal_reason: msg
             .fire_refusal_reason
             .as_ref()
-            .map(|reason| enum_label(reason, "UNKNOWN_TRIGGER_FAILURE_REASON"))
+            .map(trigger_failure_label)
             .unwrap_or_default(),
     })
 }
@@ -2400,6 +2397,17 @@ mod tests {
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "trigger_stopping");
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
+    }
+
+    #[test]
+    fn a_fire_refusal_the_generated_enum_does_not_name_yet_is_labelled() {
+        let refused = trigger_event_from_proto(&ProtoTriggerEvent {
+            trigger_id: 5,
+            fire_refusal_reason: Some(buffa::EnumValue::Unknown(322)),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(refused.fire_refusal_reason, "cell_book_full");
     }
 
     #[test]
