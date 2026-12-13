@@ -50,6 +50,10 @@ pub struct SubAccount {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubAccountsList {
     pub subaccounts: Vec<SubAccount>,
+    /// How many sub-accounts the root has ever created, soft-deleted ones
+    /// included, so it can exceed the number listed; 0 when the server
+    /// sends none.
+    pub total_created: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -136,10 +140,28 @@ pub struct SubAccountInvitesList {
     pub invites: Vec<SubAccountInvite>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SubAccountActivityEvent {
     pub event_type: String,
+    /// `created_at` in Unix milliseconds (UTC), truncated; 0 when the event
+    /// names no time.
     pub ts_ms: i64,
+    /// When the event occurred, exactly as sent, to the nanosecond; `None`
+    /// when the event names no time.
+    pub created_at: Option<Timestamp>,
+    /// Client channel the event came from, such as `"web"`, `"mobile"` or
+    /// `"api"`, or `"system"` for an event Polyester recorded by itself;
+    /// empty when unspecified, and `"UNKNOWN(n)"` for a channel this
+    /// version does not know, as [`AccountActivityEvent::source`] reads it.
+    pub source: String,
+    /// Origin IP address, masked for callers other than the owner and
+    /// admins; empty when not recorded, as for a system event.
+    pub ip: String,
+    /// User agent of the event; empty when not recorded.
+    pub user_agent: String,
+    /// Sub-account the event belongs to, as a base58 ID; `None` when the
+    /// server sends none.
+    pub subaccount_id: Option<String>,
     /// Who performed the event; `None` only when the server sends none.
     pub actor: Option<ActivityActor>,
     /// The item the event affected; `None` for an event recorded before
@@ -149,6 +171,10 @@ pub struct SubAccountActivityEvent {
     /// deletion, or was recorded before details were.
     pub details: Option<ActivityDetails>,
 }
+
+// Every field compares reflexively (a `Timestamp` is two integers), so the
+// equality is total and the event keeps `Eq`.
+impl Eq for SubAccountActivityEvent {}
 
 /// Kind of [`ActivityActor`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

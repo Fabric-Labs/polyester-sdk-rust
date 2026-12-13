@@ -65,6 +65,17 @@ fn activity_label<T: buffa::Enumeration>(value: &buffa::EnumValue<T>, prefix: &s
     }
 }
 
+/// An event's client channel in lowercase (`"web"`, `"system"`, ...), as
+/// both activity feeds read it; empty when unspecified, and `"UNKNOWN(n)"`
+/// for a channel this version does not know.
+fn activity_source(source: &buffa::EnumValue<pb::ActivityEventSource>) -> String {
+    if source.to_i32() == 0 {
+        String::new()
+    } else {
+        activity_label(source, "ACTIVITY_SOURCE_")
+    }
+}
+
 /// The caller's role as its proto name (`"VIEWER"`, ...), as member and
 /// invite roles read. `None` when unspecified, as on a removal: no role is
 /// invented.
@@ -109,6 +120,7 @@ pub fn subaccounts_list_from_proto(msg: &ListSubaccountsResponse) -> SdkResult<S
             .iter()
             .map(|subaccount| required_subaccount("ListSubaccounts", subaccount))
             .collect::<SdkResult<_>>()?,
+        total_created: msg.total_created,
     })
 }
 
@@ -259,6 +271,11 @@ pub fn subaccount_activity_list_from_proto(
                         activity_label(&e.event_action, "ACTIVITY_ACTION_")
                     ),
                     ts_ms: timestamp_ms(e.created_at.as_option()),
+                    created_at: optional_time(&e.created_at),
+                    source: activity_source(&e.source),
+                    ip: e.ip.clone(),
+                    user_agent: e.user_agent.clone(),
+                    subaccount_id: optional_id(e.subaccount_id),
                     actor,
                     item,
                     details,
@@ -700,11 +717,7 @@ fn account_activity_event_from_proto(e: &ProtoActivityEvent) -> SdkResult<Accoun
             activity_label(&e.event_action, "ACTIVITY_ACTION_")
         ),
         ts_ms: timestamp_ms(Some(created_at)),
-        source: if e.source.to_i32() == 0 {
-            String::new()
-        } else {
-            activity_label(&e.source, "ACTIVITY_SOURCE_")
-        },
+        source: activity_source(&e.source),
         subaccount_id: optional_id(e.subaccount_id),
         ip: e.ip.clone(),
         user_agent: e.user_agent.clone(),
@@ -961,6 +974,164 @@ mod tests {
         let result = subaccount_activity_list_from_proto(&msg);
         assert_eq!(result.events[0].event_type, "invite:created");
         assert_eq!(result.next_page_token, "n");
+    }
+
+    /// A sub-account event keeps the request metadata the API sends on every
+    /// event, its source, IP, user agent and sub-account, read as the account
+    /// feed reads them, and its time to the nanosecond beside the
+    /// millisecond one.
+    #[test]
+    fn activity_list_keeps_request_metadata_and_exact_time() {
+        let msg: ListSubaccountEventsResponse = serde_json::from_str(
+            r#"{
+                "events": [
+                    {
+                        "createdAt": "2026-11-15T09:46:40.123456789Z",
+                        "entityKind": "ACTIVITY_ENTITY_API_KEY",
+                        "eventAction": "ACTIVITY_ACTION_CREATED",
+                        "source": "ACTIVITY_SOURCE_WEB",
+                        "ip": "203.0.113.7",
+                        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0",
+                        "subaccountId": "42",
+                        "actor": {"kind": "ACTIVITY_ACTOR_USER", "accountId": "7", "username": "alice"}
+                    },
+                    {
+                        "createdAt": "2026-11-15T09:46:40.000999Z",
+                        "entityKind": "ACTIVITY_ENTITY_SUBACCOUNT",
+                        "eventAction": "ACTIVITY_ACTION_UPDATED",
+                        "source": "ACTIVITY_SOURCE_SYSTEM",
+                        "subaccountId": "42"
+                    },
+                    {
+                        "createdAt": "2026-11-15T09:46:39.999999999Z",
+                        "source": 99,
+                        "subaccountId": "42"
+                    },
+                    {}
+                ],
+                "nextPageToken": "next"
+            }"#,
+        )
+        .unwrap();
+        let list = subaccount_activity_list_from_proto(&msg);
+        let time = |seconds, nanos| Timestamp {
+            seconds,
+            nanos,
+            ..Default::default()
+        };
+
+        let web = &list.events[0];
+        assert_eq!(web.event_type, "api_key:created");
+        assert_eq!(web.created_at, Some(time(1_794_736_000, 123_456_789)));
+        assert_eq!(web.ts_ms, 1_794_736_000_123);
+        assert_eq!(web.source, "web");
+        assert_eq!(web.ip, "203.0.113.7");
+        assert_eq!(
+            web.user_agent,
+            "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"
+        );
+        assert_eq!(web.subaccount_id, Some(format_uint64_id(42)));
+        assert_eq!(web.actor.as_ref().unwrap().username, "alice");
+
+        // A system event records no IP or user agent; its sub-millisecond
+        // time is kept exactly, and only the millisecond field truncates it.
+        let system = &list.events[1];
+        assert_eq!(system.created_at, Some(time(1_794_736_000, 999_000)));
+        assert_eq!(system.ts_ms, 1_794_736_000_000);
+        assert_eq!(
+            (
+                system.source.as_str(),
+                system.ip.as_str(),
+                system.user_agent.as_str()
+            ),
+            ("system", "", "")
+        );
+
+        // A source newer than this SDK reads as the account feed reads it.
+        let newer = &list.events[2];
+        assert_eq!(newer.created_at, Some(time(1_794_735_999, 999_999_999)));
+        assert_eq!(newer.ts_ms, 1_794_735_999_999);
+        assert_eq!(newer.source, "UNKNOWN(99)");
+
+        // An event that names nothing reads no time, no source and no
+        // sub-account, never invented ones.
+        let bare = &list.events[3];
+        assert_eq!((&bare.created_at, bare.ts_ms), (&None, 0));
+        assert_eq!((bare.source.as_str(), &bare.subaccount_id), ("", &None));
+        assert_eq!(list.next_page_token, "next");
+    }
+
+    /// A sub-account event reads source, IP, user agent and sub-account
+    /// exactly as the same event reads on the account feed.
+    #[test]
+    fn activity_list_metadata_matches_account_feed() {
+        use crate::proto::auth::v1::ActivityEventSource;
+
+        let event = ActivityEvent {
+            created_at: Timestamp {
+                seconds: 1_794_736_000,
+                nanos: 500_001,
+                ..Default::default()
+            }
+            .into(),
+            entity_kind: ActivityEntityKind::ACTIVITY_ENTITY_SESSION.into(),
+            event_action: ActivityEventAction::ACTIVITY_ACTION_CREATED.into(),
+            source: ActivityEventSource::ACTIVITY_SOURCE_MOBILE.into(),
+            ip: "198.51.100.23".into(),
+            user_agent: "PolyesterMobile/3.2 (iOS 18.1)".into(),
+            subaccount_id: 9,
+            ..Default::default()
+        };
+        let sub = subaccount_activity_list_from_proto(&ListSubaccountEventsResponse {
+            events: vec![event.clone()],
+            ..Default::default()
+        })
+        .events
+        .remove(0);
+        let account = account_activity_list_from_proto(&ListAccountActivityResponse {
+            events: vec![event],
+            ..Default::default()
+        })
+        .unwrap()
+        .events
+        .remove(0);
+        assert_eq!(
+            (&sub.source, &sub.ip, &sub.user_agent, &sub.subaccount_id),
+            (
+                &account.source,
+                &account.ip,
+                &account.user_agent,
+                &account.subaccount_id
+            )
+        );
+        assert_eq!(sub.source, "mobile");
+        assert_eq!(sub.ts_ms, account.ts_ms);
+        assert_eq!(sub.created_at.unwrap().nanos, 500_001);
+    }
+
+    /// The list keeps the lifetime count of sub-accounts the root created,
+    /// soft-deleted ones included, which the visible rows cannot give.
+    #[test]
+    fn subaccounts_list_keeps_total_created() {
+        let msg = ListSubaccountsResponse {
+            subaccounts: vec![Subaccount {
+                id: 12,
+                label: "trading".into(),
+                status: SubaccountStatus::Active.into(),
+                ..Default::default()
+            }],
+            total_created: 3,
+            ..Default::default()
+        };
+        let result = subaccounts_list_from_proto(&msg).unwrap();
+        assert_eq!(result.subaccounts.len(), 1);
+        assert_eq!(result.total_created, 3);
+        assert_eq!(
+            subaccounts_list_from_proto(&ListSubaccountsResponse::default())
+                .unwrap()
+                .total_created,
+            0
+        );
     }
 
     /// The security categories and actions of devnet 0.94.3 read as their
