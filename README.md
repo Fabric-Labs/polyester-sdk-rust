@@ -700,12 +700,15 @@ use polyester::types::{Price, Quantity};
 
 client.wait_for_catalogs().await?;
 
+// A post-only buy priced far below the market, so it rests and does not trade.
+// quantity × price (here 30 USDT) must clear the pair's minimum notional, or
+// the order is rejected with MIN_NOTIONAL.
 let mut params = OrdersService::create_params(
     "BTC-USDT",
     CreateSide::Buy,
     CreateOrderType::Limit,
-    Quantity::from_decimal_str("0.01", 8, None, None)?,
-    Some(Price::from_decimal_str("100", None)?),
+    Quantity::from_decimal_str("0.001", 8, None, None)?,
+    Some(Price::from_decimal_str("30000", None)?),
     Some("my-bot-001"), // recommended whenever you may retry
 );
 params.time_in_force = Some(CreateTimeInForce::Gtc);
