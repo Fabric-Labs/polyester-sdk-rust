@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: the README's "Create and cancel orders" example bought 0.01 BTC at 100 USDT, a 1 USDT notional, so a pair with a higher minimum notional rejected it with `MIN_NOTIONAL` before the cancel. It now buys 0.001 BTC at 30000 USDT (30 USDT), and says the post-only price is far from the market and that quantity × price must clear the pair's minimum notional.
 - `ERROR_CODE_CELL_BOOK_FULL` (338): an order that cannot rest because the market's order book holds its maximum number of resting orders. Nothing changed and nothing stays reserved. The maximum depends on the market and is lower than before for most markets; orders that never rest (immediate-or-cancel, fill-or-kill, market) are not refused for it.
   - An admitted order ends `REJECTED` with it: an order's or order event's `reject_reason` reads `cell_book_full`, and `order_codes::CELL_BOOK_FULL` (new) names the code. A trigger whose placed order met a full book may end failed with the failure reason `cell_book_full` (`TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`, 322).
   - Answered as an error (ConnectRPC `unavailable`, REST 503), it is an `Error::AdmissionUnavailable`, as `ERROR_CODE_PAIR_BACKLOGGED` is: a definite refusal, `is_retryable()` true and `mutation_outcome_unknown()` false. Retry with backoff, not in a tight loop: it clears only once resting orders leave the book, such as when you cancel ones no longer needed.
