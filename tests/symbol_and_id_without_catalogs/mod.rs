@@ -147,24 +147,21 @@ async fn name_and_id_without_catalogs_are_refused_before_sending() {
 #[tokio::test]
 async fn an_id_alone_without_catalogs_is_still_sent() {
     let (client, _http, _, histories) = server().await;
-    for symbol in [None, Some(String::new())] {
-        client
-            .orders
-            .list_history_with(ListOrderHistoryOpts {
-                symbol,
-                symbol_id: Some(1),
-                ..Default::default()
-            })
-            .await
-            .expect("an ID alone needs no catalog");
-    }
+    client
+        .orders
+        .list_history_with(ListOrderHistoryOpts {
+            symbol_id: Some(1),
+            ..Default::default()
+        })
+        .await
+        .expect("an ID alone needs no catalog");
     let sent: Vec<_> = histories
         .lock()
         .unwrap()
         .iter()
         .map(|req| req.symbol_id.clone())
         .collect();
-    assert_eq!(sent, vec![vec![1], vec![1]]);
+    assert_eq!(sent, vec![vec![1]]);
 }
 
 #[tokio::test]

@@ -640,6 +640,7 @@ impl OrdersService {
     }
 
     pub async fn list_history_with(&self, opts: ListOrderHistoryOpts) -> Result<OrdersList> {
+        crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
         let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
@@ -2433,6 +2434,20 @@ impl OrdersService {
                 index,
             ));
         }
+        // A blank client order ID would place the order without its caller's
+        // lookup key; the rest are sent as given.
+        if let Some(index) = items.iter().position(|item| {
+            item.client_order_id
+                .as_deref()
+                .is_some_and(|id| id.trim().is_empty())
+        }) {
+            return Err(at_batch_item(
+                Error::validation(
+                    "client_order_id must not be blank; leave it None for no client order ID",
+                ),
+                index,
+            ));
+        }
         // Batch create checks its own request ID, under `format`.
         let request_id = held.note(
             BATCH_REQUEST_ID_RANK,
@@ -3177,9 +3192,9 @@ impl OrdersService {
     ///
     /// An unset `subaccount_id` takes the configured default sub-account, as
     /// the typed helpers do; a sub-account set on `req` is sent unchanged. A
-    /// client order ID key follows the typed helpers' rule: trimmed, then 1
-    /// to 36 of `A-Z a-z 0-9 . _ : / -`, and refused before sending
-    /// otherwise.
+    /// client order ID key follows the typed helpers' rule: 1 to 36 of
+    /// `A-Z a-z 0-9 . _ : / -`, as given and never trimmed, and refused
+    /// before sending otherwise.
     pub async fn cancel(&self, mut req: CancelOrderRequest) -> Result<OrderMutationResult> {
         if let Some(cancel_order_request::Key::ClientOrderId(cid)) = &mut req.key {
             *cid = order_key_client_order_id(
@@ -3465,10 +3480,8 @@ impl OrdersService {
         let mut params = CreateOrderParams::new(symbol, side, order_type);
         params.quantity = Some(quantity);
         params.price = price;
-        params.client_order_id = client_order_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_owned());
+        // As given: a blank one is refused when the order is created.
+        params.client_order_id = client_order_id.map(str::to_owned);
         params
     }
 
@@ -5324,6 +5337,17 @@ mod tests {
             Price::from_ticks(50_000_000_000, Some("BTC-USDT".into())).unwrap(),
         );
         empty.client_order_id = None;
+        let err = client
+            .orders
+            .batch_create(
+                vec![empty.clone(), empty.clone()],
+                SubAccountScope::Default,
+                Some("batch-empty".into()),
+            )
+            .await
+            .expect_err("missing credentials should be reached for omitted ids");
+        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
+        // A blank one is refused before sending, at its item.
         let mut blank = empty.clone();
         blank.client_order_id = Some(" ".into());
         let err = client
@@ -5334,8 +5358,11 @@ mod tests {
                 Some("batch-empty".into()),
             )
             .await
-            .expect_err("missing credentials should be reached for allowed empty ids");
-        assert!(matches!(err, Error::Auth { .. }), "unexpected error: {err}");
+            .expect_err("a blank id is refused");
+        assert!(
+            matches!(&err, Error::Validation(m) if m.contains("must not be blank")),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]
@@ -5510,16 +5537,12 @@ mod tests {
                 .is_empty()
         );
 
-        params.client_order_id = Some(" ".into());
-        let whitespace = client.orders.encode_create_params(&params).unwrap();
-        assert!(
-            whitespace
-                .order
-                .as_option()
-                .unwrap()
-                .client_order_id
-                .is_empty()
-        );
+        // A blank one is refused, never sent as none.
+        for blank in ["", " "] {
+            params.client_order_id = Some(blank.into());
+            let err = client.orders.encode_create_params(&params).unwrap_err();
+            assert!(matches!(&err, Error::Validation(m) if m.contains("must not be blank")));
+        }
 
         params.client_order_id = Some("mm-create-1".into());
         params.order_type = CreateOrderType::Market;

@@ -133,8 +133,8 @@ async fn get_order_by_order_id_refuses_another_order() {
 #[tokio::test]
 async fn get_order_by_client_order_id_refuses_another_order() {
     let client = wrong_then_right(&order_reply(42, "cid-2"), &order_reply(42, "cid-1")).await;
-    // The client order ID is sent trimmed, and the reply echoes what was sent.
-    let key = OrderKey::ClientOrderId(" cid-1 ".into());
+    // The reply echoes the client order ID as sent.
+    let key = OrderKey::ClientOrderId("cid-1".into());
     assert_contract(
         client.orders.get_with(order_opts(key.clone())).await,
         "GetOrder",

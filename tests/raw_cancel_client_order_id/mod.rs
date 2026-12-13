@@ -1,5 +1,5 @@
 //! A raw `orders.cancel(CancelOrderRequest)` keyed by client order ID follows
-//! the typed helpers' rule: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`,
+//! the typed helpers' rule: as given, never trimmed, 1 to 36 of `A-Z a-z 0-9 . _ : / -`,
 //! and refused before sending otherwise. One ID gives one outcome whichever
 //! way the cancel is written.
 
@@ -91,8 +91,10 @@ async fn raw_cancel_client_order_id_follows_the_typed_rule() {
             "{id:?}: the raw cancel and the typed helper differ"
         );
     }
+    // Never trimmed: a padded ID breaks the rule, as the typed helper says.
+    assert!(outcome(&client, &sent, true, " cid-1 ").await.is_err());
     assert_eq!(
-        outcome(&client, &sent, true, " cid-1 ").await,
+        outcome(&client, &sent, true, "cid-1").await,
         Ok("cid-1".to_owned())
     );
 }

@@ -57,9 +57,23 @@ fn check_order_client_order_id(trimmed: &str, field: &str, field_path: Option<&s
     })
 }
 
-/// The trimmed ID of an optional one, or `None` when it is absent or blank.
+/// The trimmed ID of an optional request ID, or `None` when it is absent or
+/// blank.
 fn trimmed_if_any(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|trimmed| !trimmed.is_empty())
+}
+
+/// An optional client order ID `field` as given, never trimmed: `None` when
+/// absent; a blank one (empty or whitespace) is refused as an
+/// [`Error::Validation`], so an order is never placed without the lookup key
+/// its caller gave.
+fn as_given_if_any<'a>(value: Option<&'a str>, field: &str) -> Result<Option<&'a str>> {
+    match value {
+        Some(id) if id.trim().is_empty() => Err(Error::validation(format!(
+            "{field} must not be blank; leave it None for no client order ID"
+        ))),
+        other => Ok(other),
+    }
 }
 
 /// Validate a request ID the caller supplied, exactly as given: it is never
@@ -69,9 +83,9 @@ pub(crate) fn exact_request_id(value: &str) -> Result<String> {
     Ok(value.to_owned())
 }
 
-/// Trim and validate an order call's optional client order ID `field`, such
-/// as a modify's `new_client_order_id`. Blank/whitespace becomes `None`, sent
-/// as none. One too long or with a character outside the rule is refused as
+/// Validate an order call's optional client order ID `field` as given, such
+/// as a modify's `new_client_order_id`: never trimmed, and a blank one is
+/// refused ([`as_given_if_any`]). One too long or with a character outside the rule is refused as
 /// request validation answers it: [`INVALID_CLIENT_ORDER_ID`], a message
 /// naming `field`, and the violation `field_path` under the contract's string
 /// rule ([`string_violation`]: `string.max_len`, counted in characters, then
@@ -83,7 +97,7 @@ pub(crate) fn optional_client_order_id(
     field: &str,
     field_path: &str,
 ) -> Result<Option<String>> {
-    let Some(id) = trimmed_if_any(value) else {
+    let Some(id) = as_given_if_any(value, field)? else {
         return Ok(None);
     };
     if let Some(message) = correlation_id_problem(id, field, CLIENT_ORDER_ID_MAX_LEN) {
@@ -100,16 +114,25 @@ pub(crate) fn optional_client_order_id(
     Ok(Some(id.to_owned()))
 }
 
-/// [`optional_client_order_id`] without allocating: the trimmed ID borrowed
-/// from `value`, or `None` when it is empty or blank. The trade session's
-/// create takes its optional client order ID with this rule.
+/// Refuse a whitespace-only client order ID given as a string, where empty
+/// means no ID: one the trade session's batch create sends as given.
+pub(crate) fn refuse_whitespace_only_client_order_id(value: &str) -> Result<()> {
+    if value.is_empty() {
+        return Ok(());
+    }
+    as_given_if_any(Some(value), "client_order_id").map(drop)
+}
+
+/// [`optional_client_order_id`] without allocating, for the trade session's
+/// create, whose ID is a string: empty is no ID, a whitespace-only one is
+/// refused, and any other is validated as given, never trimmed.
 pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
+    if value.is_empty() {
         return Ok(None);
     }
-    validate_correlation_id(trimmed, "client_order_id", CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(Some(trimmed))
+    let id = as_given_if_any(Some(value), "client_order_id")?.unwrap_or(value);
+    validate_correlation_id(id, "client_order_id", CLIENT_ORDER_ID_MAX_LEN)?;
+    Ok(Some(id))
 }
 
 /// The client order ID prefix the API reserves for the orders a trigger
@@ -143,7 +166,7 @@ pub(crate) fn optional_new_order_client_order_id(value: Option<&str>) -> Result<
 /// A new order's client order ID: `optional_new_order_client_order_id`'s first check, the ID's length and
 /// characters, alone: the server checks the reserved prefix elsewhere.
 pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Option<String>> {
-    let Some(id) = trimmed_if_any(value) else {
+    let Some(id) = as_given_if_any(value, "client_order_id")? else {
         return Ok(None);
     };
     check_order_client_order_id(id, "client_order_id", Some("order.client_order_id"))?;
@@ -204,33 +227,31 @@ pub(crate) fn require_client_list_id(value: &str, field: &str) -> Result<String>
     }
 }
 
-/// Trim and validate the client order ID `field` an order call names an
-/// order by. Empty or blank is refused as an [`Error::Validation`]; one too
-/// long or with a character outside the rule as [`Error::Api`] with
-/// [`INVALID_CLIENT_ORDER_ID`] and no violation.
+/// Validate the client order ID `field` an order call names an order by, as
+/// given, never trimmed. Empty or blank is refused as an [`Error::Validation`];
+/// one too long or with a character outside the rule (a padded one included)
+/// as [`Error::Api`] with [`INVALID_CLIENT_ORDER_ID`] and no violation.
 pub(crate) fn require_client_style_id(value: &str, field: &str) -> Result<String> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
+    if value.trim().is_empty() {
         return Err(Error::validation(format!(
             "{field} is required and must remain stable across retries"
         )));
     }
-    check_order_client_order_id(trimmed, field, None)?;
-    Ok(trimmed.to_owned())
+    check_order_client_order_id(value, field, None)?;
+    Ok(value.to_owned())
 }
 
-/// [`require_client_style_id`] without allocating: the trimmed ID, borrowed
-/// from `value`. The trade session sends a client order ID with this rule, so
-/// one ID gives one outcome on every transport.
+/// [`require_client_style_id`] without allocating: the ID as given, never
+/// trimmed. The trade session sends a client order ID with this rule, so one
+/// ID gives one outcome on every transport.
 pub(crate) fn client_style_id<'a>(value: &'a str, field: &str) -> Result<&'a str> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
+    if value.trim().is_empty() {
         return Err(Error::validation(format!(
             "{field} is required and must remain stable across retries"
         )));
     }
-    validate_correlation_id(trimmed, field, CLIENT_ORDER_ID_MAX_LEN)?;
-    Ok(trimmed)
+    validate_correlation_id(value, field, CLIENT_ORDER_ID_MAX_LEN)?;
+    Ok(value)
 }
 
 /// The rule an order or trigger write's request ID is refused under, as the
@@ -294,21 +315,24 @@ pub(crate) fn order_key_client_order_id(
     blank: Option<(&str, &str)>,
     pattern: &str,
 ) -> Result<String> {
-    let trimmed = value.trim();
-    let message = if trimmed.is_empty() {
+    // As given, never trimmed: a padded ID breaks the rule. A blank one is
+    // refused as an empty one is.
+    let blank_key = value.trim().is_empty();
+    let value = if blank_key { "" } else { value };
+    let message = if blank_key {
         "client_order_id is required and must remain stable across retries".to_owned()
     } else {
-        match correlation_id_problem(trimmed, "client_order_id", CLIENT_ORDER_ID_MAX_LEN) {
+        match correlation_id_problem(value, "client_order_id", CLIENT_ORDER_ID_MAX_LEN) {
             Some(message) => message,
-            None => return Ok(trimmed.to_owned()),
+            None => return Ok(value.to_owned()),
         }
     };
     let (path, rule_id, detail) = match blank {
-        Some((path, rule_id)) if trimmed.is_empty() => {
+        Some((path, rule_id)) if blank_key => {
             (path, rule_id, violation_text::KEY_REQUIRED.to_owned())
         }
         _ => {
-            let (rule_id, detail) = string_violation(trimmed, CLIENT_ORDER_ID_MAX_LEN, pattern);
+            let (rule_id, detail) = string_violation(value, CLIENT_ORDER_ID_MAX_LEN, pattern);
             (field_path, rule_id, detail)
         }
     };
@@ -358,14 +382,19 @@ mod tests {
             optional_client_order_id(None, "client_order_id", "client_order_id").unwrap(),
             None
         );
-        assert_eq!(optional_client_order_id_field(Some("")).unwrap(), None);
-        assert_eq!(optional_client_order_id_field(Some("   ")).unwrap(), None);
+        for blank in ["", "   "] {
+            let err = optional_client_order_id_field(Some(blank)).unwrap_err();
+            assert!(matches!(&err, Error::Validation(m) if m.contains("must not be blank")));
+        }
         assert_eq!(
-            optional_client_order_id_field(Some(" A.B_c:1/2-3 "))
+            optional_client_order_id_field(Some("A.B_c:1/2-3"))
                 .unwrap()
                 .as_deref(),
             Some("A.B_c:1/2-3")
         );
+        // Never trimmed: a padded one breaks the rule.
+        let err = optional_client_order_id_field(Some(" A.B_c:1/2-3 ")).unwrap_err();
+        assert_eq!(err.auth_error_code(), Some(INVALID_CLIENT_ORDER_ID));
         let max = "a".repeat(CLIENT_ORDER_ID_MAX_LEN);
         assert_eq!(
             optional_client_order_id_field(Some(&max))

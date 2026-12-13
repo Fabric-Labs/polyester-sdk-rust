@@ -113,7 +113,7 @@ fn assert_reserved(err: &Error, label: &str) {
 #[tokio::test]
 async fn a_new_order_named_with_the_trigger_prefix_is_refused_before_sending() {
     let (client, http, seen) = recording().await;
-    for id in ["trg:1", CHILD, " trg:40:1 ", "trg:"] {
+    for id in ["trg:1", CHILD, "trg:"] {
         let err = client.orders.create(limit_order(id)).await.unwrap_err();
         assert_reserved(&err, &format!("create {id:?}"));
         let err = client.orders.preview(preview(id)).await.unwrap_err();
@@ -127,15 +127,15 @@ async fn a_new_order_named_with_the_trigger_prefix_is_refused_before_sending() {
     );
 }
 
-/// A batch create item named with the prefix is sent, trimmed as any client
-/// order ID that keeps the format: the API rejects that item alone, with
+/// A batch create item named with the prefix is sent as given, as any client
+/// order ID is: the API rejects that item alone, with
 /// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, and admits the others.
 #[tokio::test]
 async fn a_batch_create_item_named_with_the_trigger_prefix_is_sent() {
     for (id, want) in [
         ("trg:1", "trg:1"),
         (CHILD, CHILD),
-        (" trg:40:1 ", CHILD),
+        (" trg:40:1 ", " trg:40:1 "),
         ("trg:", "trg:"),
     ] {
         let (client, _http, seen) = recording().await;
