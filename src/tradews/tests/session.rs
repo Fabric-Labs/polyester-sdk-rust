@@ -1451,6 +1451,33 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             false,
             true,
         ),
+        // Not admitted while the engine is busy: nothing reserved, retry
+        // shortly, a batch included.
+        (
+            reject_code::RejectCode::CELL_BACKLOGGED,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::SHARD_BACKLOGGED,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
+            reject_code::RejectCode::SHARD_BACKLOGGED,
+            Command::BatchCreateOrders,
+            false,
+            true,
+        ),
+        // A market not open for trading answers the same until it opens.
+        (
+            reject_code::RejectCode::PAIR_NOT_IN_SERVICE,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
         (
             reject_code::RejectCode::RATE_LIMIT_EXCEEDED,
             Command::CancelAllOrders,
@@ -1487,6 +1514,17 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             (err.mutation_outcome_unknown(), err.is_retryable()),
             (unknown, retryable),
             "{code:?} on {command}: {err:?}"
+        );
+        let Error::TradeSession(TradeError::Rejected(r)) = &err else {
+            panic!("{code:?} on {command} is not a refusal: {err:?}")
+        };
+        assert_eq!(
+            (r.command, r.code, r.code.name()),
+            (
+                command,
+                RejectCode::from_raw(u16::from(code)),
+                Some(code.to_string())
+            )
         );
         if code == reject_code::RejectCode::REQUEST_DEADLINE_EXCEEDED {
             assert!(err.is_request_deadline_exceeded());

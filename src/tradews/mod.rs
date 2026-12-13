@@ -497,6 +497,21 @@ impl RejectCode {
     /// the reading of the clock that decided; the same command passes that
     /// check once it reads `timestamp_ms - 1000` or later.
     pub const REQUEST_TIMESTAMP_AHEAD: Self = Self(330);
+    /// Markets on the same trading engine as this one are busy with earlier
+    /// requests from accounts served with yours, so the command was not
+    /// admitted (semantic version 3.8.0). Nothing was reserved and nothing
+    /// changed: a definite refusal, retryable. Retry shortly, with backoff.
+    pub const CELL_BACKLOGGED: Self = Self(332);
+    /// The exchange is busy with earlier requests from accounts served with
+    /// yours, so the command was not admitted (semantic version 3.8.0).
+    /// Nothing was reserved and nothing changed: a definite refusal,
+    /// retryable. Retry shortly, with backoff.
+    pub const SHARD_BACKLOGGED: Self = Self(333);
+    /// The market is listed but not open for trading (semantic version
+    /// 3.8.0). The command was not processed: nothing was placed and nothing
+    /// changed. A definite refusal, not retryable: the same command answers
+    /// the same until the market's public configuration shows it open.
+    pub const PAIR_NOT_IN_SERVICE: Self = Self(335);
     /// The market's order book holds its maximum number of resting orders,
     /// so the order cannot rest (semantic version 3.5.0). Nothing changed.
     /// Retry with backoff once orders have left the book, not in a tight
@@ -1321,6 +1336,8 @@ impl TradeError {
                         RejectCode::REQUEST_DEADLINE_EXCEEDED,
                         RejectCode::REQUEST_TIMESTAMP_AHEAD,
                         RejectCode::CELL_BOOK_FULL,
+                        RejectCode::CELL_BACKLOGGED,
+                        RejectCode::SHARD_BACKLOGGED,
                     ]
                     .contains(&reject.code)
             }

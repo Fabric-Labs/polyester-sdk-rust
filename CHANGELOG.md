@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The trading WebSocket names three new refusals, with the codecs regenerated from schema 7 version 52, semantic version 3.8.0 (`tradews::sbe::SBE_SEMANTIC_VERSION`). No message layout changes, so this is not a wire break.
+  - `RejectCode` 332 `CELL_BACKLOGGED` and 333 `SHARD_BACKLOGGED` (`tradews::RejectCode::CELL_BACKLOGGED` and `SHARD_BACKLOGGED`, new): the command was not admitted because the exchange is busy with earlier requests from accounts served with yours. Nothing was reserved and nothing changed. Each is a definite refusal: `is_retryable()` is true and `mutation_outcome_unknown()` is false, for a batch too. Retry shortly, with backoff.
+  - `RejectCode` 335 `PAIR_NOT_IN_SERVICE` (`tradews::RejectCode::PAIR_NOT_IN_SERVICE`, new): the market is listed but not open for trading. The command was not processed and nothing changed. It is a definite refusal and not retryable (`is_retryable()` false): the same command gets the same answer until the market's public configuration shows it open.
+  - Before this version these codes read as `UNKNOWN(332)`, `UNKNOWN(333)` and `UNKNOWN(335)`, and none was retryable.
 - **Breaking:** `sub_accounts.list` and `sub_accounts.list_activity` keep fields the API sends and the SDK dropped.
   - `SubAccountsList` gains `total_created` (`u32`): how many sub-accounts the root has ever created, soft-deleted ones included, so it can exceed the number listed; 0 when the server sends none.
   - `SubAccountActivityEvent` gains the request metadata each event carries, read as `AccountActivityEvent` reads it: `source` (`"web"`, `"mobile"`, `"api"` or `"system"`; empty when unspecified, `"UNKNOWN(n)"` for a channel this version does not know), `ip` and `user_agent` (empty when not recorded, as for a system event) and `subaccount_id` (`Option<String>`, base58). It also gains `created_at` (`Option<Timestamp>`, the protobuf `Timestamp` the sub-account and policy models use), the event time to the nanosecond, where `ts_ms` truncates it to the millisecond; `ts_ms` is unchanged. The event stays `Eq`.
