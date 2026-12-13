@@ -1,16 +1,17 @@
 //! One client order ID gives one outcome on every transport: the trade
 //! session checks a client order ID with the Orders API's rule for the same
-//! command, so an ID the REST path trims and sends is trimmed and sent here,
-//! one it leaves out is left out here, and one it refuses is refused here.
+//! command, so an ID the REST path sends is sent here, as given and never
+//! trimmed, one it leaves out is left out here, and one it refuses is refused
+//! here.
 //!
-//! A create takes an optional ID, as REST create does
-//! (`optional_new_order_client_order_id`): empty or blank is no ID, sent as
-//! the schema's empty `clientOrderId`, and a `trg:` name is refused. A batch
-//! create item's ID is sent as REST batch create sends it: trimmed when it
-//! keeps the rule, and otherwise as given, for the server to reject that
-//! item alone. A modify, batch replace, cancel or batch cancel names an order by
-//! it, as the REST key does (`require_client_style_id`): empty or blank is
-//! refused.
+//! A create takes an optional ID as a string, where empty is REST's `None`:
+//! no ID, sent as the schema's empty `clientOrderId`. A whitespace-only one is
+//! refused, as REST refuses a blank one, and so is a `trg:` name
+//! (`optional_new_order_client_order_id`). A batch create item's ID is sent
+//! as REST batch create sends it: as given, for the server to reject that
+//! item alone when it breaks the rule, and a whitespace-only one refused. A
+//! modify, batch replace, cancel or batch cancel names an order by it, as the
+//! REST key does (`require_client_style_id`): empty or blank is refused.
 
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -95,12 +96,17 @@ fn encodings(id: &str) -> Vec<(&'static str, Result<Vec<u8>>)> {
 /// What the REST path does with `id` for `command`: the ID it sends (empty
 /// for none), or a refusal.
 fn rest(command: &str, id: &str) -> Result<String> {
+    // The trade session's empty string is REST's `None`.
+    let given = (!id.is_empty()).then_some(id);
     match command {
-        "create" => optional_new_order_client_order_id(Some(id)).map(Option::unwrap_or_default),
+        "create" => optional_new_order_client_order_id(given).map(Option::unwrap_or_default),
         // The API answers a batch create item's client order ID for that
-        // item alone: one that keeps the rule is trimmed, another is sent
-        // as given.
-        "batch create" => Ok(client_order_id_as_given(Some(id))),
+        // item alone, so it is sent as given; REST batch create refuses a
+        // blank one first.
+        "batch create" if id.trim().is_empty() && !id.is_empty() => {
+            Err(Error::validation("client_order_id must not be blank"))
+        }
+        "batch create" => Ok(client_order_id_as_given(given)),
         _ => require_client_style_id(id, "client_order_id"),
     }
 }
@@ -133,6 +139,9 @@ fn client_order_ids_follow_the_orders_api_rule() {
                     );
                 }
                 (Err(_), Err(Error::Validation(_))) => {}
+                // The create refuses as REST create does, with its code.
+                (Err(Error::Api { code: want, .. }), Err(Error::Api { code, .. }))
+                    if command == "create" && code == want => {}
                 (rest, encoded) => panic!(
                     "{command} {id:?}: REST gives {:?}, the trade session {:?}",
                     rest.map_err(|e| e.to_string()),
@@ -144,17 +153,56 @@ fn client_order_ids_follow_the_orders_api_rule() {
 }
 
 /// A create without a client order ID sends the schema's empty
-/// `clientOrderId`, its "omitted".
+/// `clientOrderId`, its "omitted". A whitespace-only one is refused, never
+/// sent as none, on create and batch create alike.
 #[test]
 fn a_create_without_a_client_order_id_sends_it_empty() {
-    for id in ["", " ", "\t\n"] {
-        let frame =
-            codec::encode_create(&order(id), 2, &deadline(), &*super::pairs()).expect("sent");
-        let header = sbe::message_header_codec::MessageHeaderDecoder::default()
-            .wrap(sbe::ReadBuf::new(&frame), 0);
-        let mut d = sbe::create_order_codec::CreateOrderDecoder::default().header(header, 0);
-        let coordinates = d.client_order_id_decoder();
-        assert_eq!(d.client_order_id_slice(coordinates), b"", "{id:?}");
+    let frame = codec::encode_create(&order(""), 2, &deadline(), &*super::pairs()).expect("sent");
+    let header = sbe::message_header_codec::MessageHeaderDecoder::default()
+        .wrap(sbe::ReadBuf::new(&frame), 0);
+    let mut d = sbe::create_order_codec::CreateOrderDecoder::default().header(header, 0);
+    let coordinates = d.client_order_id_decoder();
+    assert_eq!(d.client_order_id_slice(coordinates), b"");
+    for id in [" ", "\t\n"] {
+        for (command, encoded) in encodings(id) {
+            assert!(
+                matches!(&encoded, Err(Error::Validation(m)) if m.contains("blank")
+                    || m.contains("required")),
+                "{command} {id:?}: {:?}",
+                encoded.map(|_| "sent")
+            );
+        }
+    }
+}
+
+/// A padded client order ID on the trade session's create is refused as the
+/// REST create refuses it: `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, naming
+/// `order.client_order_id`. A whitespace-only one stays an uncoded
+/// validation error.
+#[test]
+fn a_padded_client_order_id_on_create_carries_the_api_code() {
+    for id in [" known-id ", "known-id ", "bad!", &"x".repeat(37)] {
+        let session = codec::encode_create(&order(id), 2, &deadline(), &*super::pairs())
+            .expect_err("a bad ID");
+        let rest = optional_new_order_client_order_id(Some(id)).expect_err("a bad ID");
+        let coded = |err: &Error| match err {
+            Error::Api { code, .. } => {
+                let paths: Vec<_> = err
+                    .violations()
+                    .iter()
+                    .map(|v| (v.field_path.clone(), v.rule_id.clone()))
+                    .collect();
+                (code.clone(), err.to_string(), paths)
+            }
+            other => panic!("{id:?}: want Error::Api, got {other:?}"),
+        };
+        assert_eq!(coded(&session), coded(&rest), "{id:?}");
+        assert_eq!(coded(&session).0, "ERROR_CODE_INVALID_CLIENT_ORDER_ID");
+    }
+    for id in [" ", "\t\n"] {
+        let err = codec::encode_create(&order(id), 2, &deadline(), &*super::pairs())
+            .expect_err("a blank ID");
+        assert!(matches!(&err, Error::Validation(_)), "{id:?}: {err:?}");
     }
 }
 
@@ -167,7 +215,7 @@ fn a_create_without_a_client_order_id_sends_it_empty() {
 /// canceled.
 #[test]
 fn a_new_order_cannot_take_the_trigger_prefix() {
-    for id in ["trg:1", "trg:40:1", " trg:40:1 "] {
+    for id in ["trg:1", "trg:40:1"] {
         for (command, encoded) in encodings(id) {
             match (command, encoded) {
                 ("create", Err(Error::Api { code, message, .. })) => {

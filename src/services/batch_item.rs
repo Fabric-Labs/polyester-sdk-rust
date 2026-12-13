@@ -10,7 +10,6 @@
 //! as given, or would carry as something else, is still refused before
 //! sending.
 
-use super::correlation_id::new_order_client_order_id_format;
 use super::orders::timestamp_from_system_time;
 use crate::catalogs::Market;
 use crate::models::{
@@ -106,13 +105,11 @@ pub(super) fn order_intent_as_given(
     Some(intent)
 }
 
-/// A new order's client order ID as the API reads it: trimmed when it keeps
-/// the rule, empty when blank, and as given when it breaks the rule.
+/// A new order's client order ID as given, never trimmed: empty when absent,
+/// for the API to refuse alone when it breaks the rule. A batch refuses a
+/// blank one before it gets here.
 pub(crate) fn client_order_id_as_given(id: Option<&str>) -> String {
-    match new_order_client_order_id_format(id) {
-        Ok(id) => id.unwrap_or_default(),
-        Err(_) => id.unwrap_or_default().to_owned(),
-    }
+    id.unwrap_or_default().to_owned()
 }
 
 /// A base quantity's scaled value: it must fit `pair`, the pair's scale,

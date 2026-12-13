@@ -196,7 +196,8 @@ pub enum Side {
 }
 
 /// An order named by its order ID or its client order ID. A client order ID
-/// is trimmed and checked as [`PostOnlyOrder::client_order_id`] is.
+/// is checked as [`PostOnlyOrder::client_order_id`] is, and sent as given:
+/// an empty or blank one is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OrderRef {
     Id(u64),
@@ -218,10 +219,10 @@ pub struct PostOnlyOrder {
     pub qty: Quantity,
     /// 1 to 36 of `A-Z a-z 0-9 . _ : / -`, unique in the account while the
     /// server retains it. It is how an order of an unknown outcome is found.
-    /// Surrounding whitespace is trimmed before the check and not sent, and
-    /// an empty or blank one sends the order without a client order ID, as
-    /// the Orders API's create does; such an order cannot be found by one
-    /// after an unknown outcome.
+    /// It is sent exactly as given, never trimmed, so one with surrounding
+    /// whitespace breaks the rule. An empty one sends the order without a
+    /// client order ID; such an order cannot be found by one after an
+    /// unknown outcome. A whitespace-only one is refused before sending.
     pub client_order_id: String,
 }
 
@@ -1334,16 +1335,18 @@ fn not_sent(command: Command, reason: NotSent) -> Error {
 }
 
 /// A client order ID naming an order, as the Orders API takes a client order
-/// ID key: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank
-/// is refused. The trimmed ID is what is sent.
+/// ID key: 1 to 36 of `A-Z a-z 0-9 . _ : / -`, as given, never trimmed;
+/// empty or blank is refused.
 pub(crate) fn client_order_id(id: &str) -> Result<&str> {
     crate::services::correlation_id::client_style_id(id, "client_order_id")
 }
 
 /// A new order's optional client order ID, as the Orders API's create takes
-/// it: trimmed, then 1 to 36 of `A-Z a-z 0-9 . _ : / -`; empty or blank is no
-/// ID, sent as the schema's empty `clientOrderId`. One that starts with
-/// `trg:`, reserved for the orders a trigger places, is refused with
+/// it: 1 to 36 of `A-Z a-z 0-9 . _ : / -`, as given, never trimmed; empty is
+/// no ID, sent as the schema's empty `clientOrderId`, and a whitespace-only
+/// one is refused as an [`crate::Error::Validation`]. One that breaks the rule, a
+/// padded one included, or starts with `trg:`, reserved for the orders a
+/// trigger places, is refused as the Orders API's create refuses it, with
 /// `ERROR_CODE_INVALID_CLIENT_ORDER_ID`.
 pub(crate) fn new_client_order_id(id: &str) -> Result<&str> {
     Ok(crate::services::correlation_id::new_order_client_order_id_if_any(id)?.unwrap_or_default())
@@ -1523,6 +1526,9 @@ impl PostOnlyOrder {
     /// of 0 nothing checks a quantity's scale, so only one without a scale
     /// is sent.
     pub(crate) fn batch_item(&self, pairs: &dyn Pairs) -> Result<(i64, i64, String)> {
+        crate::services::correlation_id::refuse_whitespace_only_client_order_id(
+            &self.client_order_id,
+        )?;
         let client_order_id =
             crate::services::batch_item::client_order_id_as_given(Some(&self.client_order_id));
         if self.symbol_id == 0 {
