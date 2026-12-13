@@ -114,7 +114,13 @@ pub fn enum_value_self_trade_prevention_mode(
 pub fn order_reject_reason(value: buffa::EnumValue<ErrorCode>) -> Option<String> {
     (value.to_i32() != 0).then(|| match value.as_known() {
         Some(known) => order_error_code_label(known),
-        None => crate::errors::known_or_unknown_code(None, value.to_i32()),
+        None => match crate::errors::order_code_name(value) {
+            Some(name) => name
+                .strip_prefix("ERROR_CODE_")
+                .unwrap_or(name)
+                .to_ascii_lowercase(),
+            None => crate::errors::known_or_unknown_code(None, value.to_i32()),
+        },
     })
 }
 

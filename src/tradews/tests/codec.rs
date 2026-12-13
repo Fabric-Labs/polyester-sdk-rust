@@ -1557,7 +1557,21 @@ fn request_timestamp_ahead_is_named() {
         crate::proto::orders::v1::ErrorCode::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD as i32,
         330
     );
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.4.0");
+}
+
+/// Semantic version 3.5.0 names 338, an order that cannot rest because the
+/// market's book holds its maximum number of resting orders: nothing
+/// changed, a definite refusal to retry with backoff, numbered as the orders
+/// error code. The schema is still version 52.
+#[test]
+fn cell_book_full_is_named() {
+    let reject = RejectCode::from_raw(338);
+    assert_eq!(reject, RejectCode::CELL_BOOK_FULL);
+    assert_eq!(reject.name().as_deref(), Some("CELL_BOOK_FULL"));
+    assert_eq!(reject.to_string(), "CELL_BOOK_FULL");
+    assert!(!reject.outcome_unknown());
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.5.0");
+    assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 52);
 }
 
 /// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order

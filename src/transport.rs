@@ -485,7 +485,10 @@ impl ClientTransport for GatewayTransport {
         Box::pin(async move {
             let response = response.await?;
             let Some(body_type) = inspected_failure(&response) else {
-                return Ok(response.map(Either::Left));
+                if !is_unary_json(response.headers()) {
+                    return Ok(response.map(Either::Left));
+                }
+                return with_unpublished_enum_numbers(response, &compression).await;
             };
             let (mut parts, body) = response.into_parts();
             // The answer's real status, captured here for every failed
@@ -534,6 +537,72 @@ impl ClientTransport for GatewayTransport {
             Ok(Response::from_parts(parts, Either::Right(Full::new(body))))
         })
     }
+}
+
+/// Whether a successful answer is a unary ConnectRPC JSON message.
+fn is_unary_json(headers: &http::HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            let value = value.to_ascii_lowercase();
+            value == "application/json" || value.starts_with("application/json;")
+        })
+}
+
+/// A successful unary JSON answer with every enum name of
+/// [`crate::unpublished`] as its number, which the generated JSON parse
+/// reads where it would drop the name; any other answer as received. Its
+/// body is read as connectrpc reads it, with the same limit and the same
+/// errors.
+async fn with_unpublished_enum_numbers(
+    response: Response<Incoming>,
+    compression: &CompressionRegistry,
+) -> std::result::Result<Response<GatewayResponseBody>, ConnectError> {
+    let (mut parts, body) = response.into_parts();
+    let body = match Limited::new(body, MAX_CONNECT_RESPONSE_BYTES)
+        .collect()
+        .await
+    {
+        Ok(collected) => collected.to_bytes(),
+        Err(e) if e.is::<http_body_util::LengthLimitError>() => {
+            return Err(ConnectError::new(
+                ErrorCode::ResourceExhausted,
+                format!("response body size exceeds limit {MAX_CONNECT_RESPONSE_BYTES}"),
+            ));
+        }
+        Err(e) => {
+            return Err(ConnectError::internal(format!(
+                "failed to read response body: {e}"
+            )));
+        }
+    };
+    let decoded = match parts
+        .headers
+        .get(CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+    {
+        None => Some(body.clone()),
+        Some(encoding) => compression
+            .decompress_with_limit(
+                &encoding.trim().to_ascii_lowercase(),
+                body.clone(),
+                MAX_CONNECT_RESPONSE_BYTES,
+            )
+            .ok(),
+    };
+    if let Some(rewritten) = decoded
+        .as_deref()
+        .and_then(crate::unpublished::json_with_enum_numbers)
+    {
+        parts.headers.remove(CONTENT_ENCODING);
+        parts.headers.remove(http::header::CONTENT_LENGTH);
+        return Ok(Response::from_parts(
+            parts,
+            Either::Right(Full::new(Bytes::from(rewritten))),
+        ));
+    }
+    Ok(Response::from_parts(parts, Either::Right(Full::new(body))))
 }
 
 /// Carries a failed answer's real HTTP status in the response headers of the

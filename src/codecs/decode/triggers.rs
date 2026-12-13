@@ -146,12 +146,27 @@ fn trigger_terminal_reasons(reason: Option<&trigger::TerminalReason>) -> (String
             enum_label(value, "UNKNOWN_TRIGGER_CANCEL_REASON"),
             String::new(),
         ),
-        Some(trigger::TerminalReason::FailureReason(value)) => (
-            String::new(),
-            enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON"),
-        ),
+        Some(trigger::TerminalReason::FailureReason(value)) => {
+            (String::new(), trigger_failure_label(value))
+        }
         None => (String::new(), String::new()),
     }
+}
+
+/// A trigger's failure or fire refusal reason label: [`enum_label`]'s, or,
+/// for a number the generated enum does not name yet, its
+/// [`crate::unpublished::TRIGGER_FAILURE_REASONS`] name as a label.
+fn trigger_failure_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> String {
+    if value.as_known().is_none()
+        && let Some((_, name)) = crate::unpublished::TRIGGER_FAILURE_REASONS
+            .iter()
+            .find(|(number, _)| *number == value.to_i32())
+    {
+        return name
+            .trim_start_matches("TRIGGER_FAILURE_REASON_")
+            .to_ascii_lowercase();
+    }
+    enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON")
 }
 
 fn trigger_event_terminal_reasons(
@@ -162,10 +177,9 @@ fn trigger_event_terminal_reasons(
             enum_label(value, "UNKNOWN_TRIGGER_CANCEL_REASON"),
             String::new(),
         ),
-        Some(trigger_event::TerminalReason::FailureReason(value)) => (
-            String::new(),
-            enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON"),
-        ),
+        Some(trigger_event::TerminalReason::FailureReason(value)) => {
+            (String::new(), trigger_failure_label(value))
+        }
         None => (String::new(), String::new()),
     }
 }
@@ -916,7 +930,7 @@ pub fn trigger_event_from_proto(msg: &ProtoTriggerEvent) -> crate::errors::Resul
         fire_refusal_reason: msg
             .fire_refusal_reason
             .as_ref()
-            .map(|reason| enum_label(reason, "UNKNOWN_TRIGGER_FAILURE_REASON"))
+            .map(trigger_failure_label)
             .unwrap_or_default(),
     })
 }
@@ -2383,6 +2397,46 @@ mod tests {
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "trigger_stopping");
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
+    }
+
+    #[test]
+    fn a_fire_refusal_the_generated_enum_does_not_name_yet_is_labelled() {
+        let refused = trigger_event_from_proto(&ProtoTriggerEvent {
+            trigger_id: 5,
+            fire_refusal_reason: Some(buffa::EnumValue::Unknown(322)),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(refused.fire_refusal_reason, "cell_book_full");
+    }
+
+    #[test]
+    fn a_failure_reason_the_generated_enum_does_not_name_yet_is_labelled() {
+        let failed = trigger_from_proto(&ProtoTrigger {
+            trigger_id: 5,
+            terminal_reason: Some(trigger::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(322),
+            )),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(failed.failure_reason, "cell_book_full");
+        let event = trigger_event_from_proto(&ProtoTriggerEvent {
+            terminal_reason: Some(trigger_event::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(322),
+            )),
+            ..Default::default()
+        });
+        assert_eq!(event.unwrap().failure_reason, "cell_book_full");
+        let other = trigger_from_proto(&ProtoTrigger {
+            trigger_id: 5,
+            terminal_reason: Some(trigger::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(9_999),
+            )),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(other.failure_reason, "UNKNOWN_TRIGGER_FAILURE_REASON(9999)");
     }
 
     #[test]

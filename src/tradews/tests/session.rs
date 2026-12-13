@@ -1446,6 +1446,12 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             true,
         ),
         (
+            reject_code::RejectCode::CELL_BOOK_FULL,
+            Command::CreateOrder,
+            false,
+            true,
+        ),
+        (
             reject_code::RejectCode::RATE_LIMIT_EXCEEDED,
             Command::CancelAllOrders,
             false,

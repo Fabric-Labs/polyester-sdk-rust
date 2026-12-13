@@ -21,6 +21,8 @@ mod catalog_floor_quantity;
 mod catalog_hydration_wait;
 #[path = "catalog_startup_recovery/mod.rs"]
 mod catalog_startup_recovery;
+#[path = "cell_book_full_json/mod.rs"]
+mod cell_book_full_json;
 #[allow(dead_code)]
 #[path = "hardening_support/centrifugo.rs"]
 mod centrifugo;
@@ -6419,6 +6421,7 @@ async fn l2_rest_order_unavailable_classification() {
         ("FEE_SCHEDULE_UNAVAILABLE", 503),
         ("UNAVAILABLE", 503),
         ("PAIR_BACKLOGGED", 503),
+        ("CELL_BOOK_FULL", 503),
         ("ORDER_MODIFY_IN_PROGRESS", 503),
         ("ORDER_PLACEMENT_PENDING", 503),
         ("SETTLEMENT_BACKLOGGED", 503),
