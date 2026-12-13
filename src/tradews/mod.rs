@@ -497,6 +497,12 @@ impl RejectCode {
     /// the reading of the clock that decided; the same command passes that
     /// check once it reads `timestamp_ms - 1000` or later.
     pub const REQUEST_TIMESTAMP_AHEAD: Self = Self(330);
+    /// The market's order book holds its maximum number of resting orders,
+    /// so the order cannot rest (semantic version 3.5.0). Nothing changed.
+    /// Retry with backoff once orders have left the book, not in a tight
+    /// loop; an order that never rests is not refused for it. An admitted
+    /// order ends rejected with it in its order event.
+    pub const CELL_BOOK_FULL: Self = Self(338);
     /// An admitted [`BatchReplaceOrders`] item had not applied 2 seconds
     /// after its admission, so it was refused when it applied
     /// ([`BatchReplaceItemReject`]). Nothing changed: send a new batch with
@@ -1314,6 +1320,7 @@ impl TradeError {
                         RejectCode::ACCOUNT_REPAIRING,
                         RejectCode::REQUEST_DEADLINE_EXCEEDED,
                         RejectCode::REQUEST_TIMESTAMP_AHEAD,
+                        RejectCode::CELL_BOOK_FULL,
                     ]
                     .contains(&reject.code)
             }

@@ -6419,6 +6419,7 @@ async fn l2_rest_order_unavailable_classification() {
         ("FEE_SCHEDULE_UNAVAILABLE", 503),
         ("UNAVAILABLE", 503),
         ("PAIR_BACKLOGGED", 503),
+        ("CELL_BOOK_FULL", 503),
         ("ORDER_MODIFY_IN_PROGRESS", 503),
         ("ORDER_PLACEMENT_PENDING", 503),
         ("SETTLEMENT_BACKLOGGED", 503),

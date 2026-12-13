@@ -972,6 +972,16 @@ pub mod order_codes {
     /// so that leg ended FAILED instead of placing another; the other leg keeps
     /// protecting the rest. Only a trigger's failure reason.
     pub const LEG_CHILD_LIMIT: &str = "ERROR_CODE_LEG_CHILD_LIMIT";
+    /// The market's order book held its maximum number of resting orders,
+    /// so the order could not rest (338). Nothing changed and nothing stays
+    /// reserved. An admitted order ends `REJECTED` with this reason; where an
+    /// error reply carries it, it is answered `unavailable` (REST 503) and is
+    /// retryable ([`super::Error::AdmissionUnavailable`]). Retry with
+    /// backoff, not in a tight loop: it clears only once resting orders leave
+    /// the book, such as by cancelling ones no longer needed. An
+    /// immediate-or-cancel or fill-or-kill order never rests, so it is not
+    /// refused for it.
+    pub const CELL_BOOK_FULL: &str = "ERROR_CODE_CELL_BOOK_FULL";
     /// The order is unknown, or a cancel named another market than the
     /// order's. A cancel by client order ID more than 90 seconds after the
     /// order ended can answer this once the ID no longer names the order.
@@ -1024,6 +1034,11 @@ pub mod order_codes {
         let prefixed = format!("ERROR_CODE_{code}");
         let known =
             ErrorCode::from_proto_name(code).or_else(|| ErrorCode::from_proto_name(&prefixed));
+        if known.is_none()
+            && let Some(name) = super::unpublished_order_code(code)
+        {
+            return Some(name.to_owned());
+        }
         Some(known.map_or_else(
             || code.to_owned(),
             |known| super::order_error_code(buffa::EnumValue::Known(known)),
@@ -1316,11 +1331,12 @@ const GENERIC_OUTCOME_UNKNOWN_CODES: [(&str, &str); 12] = [
 /// changed nothing: a definite refusal to retry later
 /// ([`Error::AdmissionUnavailable`]). `ACCOUNT_ROUTING_INVALID` is final
 /// instead: the contract marks it not retryable. A generic code reads first.
-const UNAVAILABLE_STATUS_NAMES: [&str; 27] = [
+const UNAVAILABLE_STATUS_NAMES: [&str; 28] = [
     "ACCOUNT_ROUTING_INVALID",
     "ACCOUNT_SHARD_UNAVAILABLE",
     "BATCH_OUTCOME_UNAVAILABLE",
     "CAPITAL_VIEW_UNAVAILABLE",
+    "CELL_BOOK_FULL",
     "CHAIN_METADATA_UNAVAILABLE",
     "DESTINATION_VALIDATION_UNAVAILABLE",
     "FEE_SCHEDULE_UNAVAILABLE",
@@ -1444,7 +1460,8 @@ fn package_code_name(package: &str, code: &str) -> Option<String> {
         .find(|candidate| T::from_proto_name(candidate).is_some_and(|c| c.to_i32() != 0))
     }
     match package {
-        ORDERS_PACKAGE => named::<OrderErrorCode>(code),
+        ORDERS_PACKAGE => named::<OrderErrorCode>(code)
+            .or_else(|| unpublished_order_code(code).map(str::to_owned)),
         #[cfg(feature = "withdraw")]
         WITHDRAW_PACKAGE => named::<WithdrawErrorCode>(code),
         #[cfg(feature = "transfers")]
@@ -1583,7 +1600,9 @@ fn future_code_label(detail: &ErrorDetail) -> Option<String> {
     let raw = if let Some(auth) = decode_auth_error_detail(detail) {
         auth.code.as_known().is_none().then(|| auth.code.to_i32())
     } else if let Some(order) = decode_order_error_detail(detail) {
-        order.code.as_known().is_none().then(|| order.code.to_i32())
+        order_code_name(order.code)
+            .is_none()
+            .then(|| order.code.to_i32())
     } else if let Some(ledger) = decode_ledger_error_detail(detail) {
         ledger
             .code
@@ -3262,6 +3281,7 @@ fn known_admission_refusal(code: &str) -> bool {
             | "POLICY_UNAVAILABLE"
             | "RATE_LIMIT_POLICY_UNAVAILABLE"
             | "PAIR_BACKLOGGED"
+            | "CELL_BOOK_FULL"
             | "SETTLEMENT_BACKLOGGED"
             | "ORDER_MODIFY_IN_PROGRESS"
             | "ORDER_PLACEMENT_PENDING"
@@ -3973,10 +3993,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             );
         }
         if let Some(order_detail) = decode_order_error_detail(detail) {
-            let code = known_or_unknown_code(
-                order_detail.code.as_known().map(|c| c.proto_name()),
-                order_detail.code.to_i32(),
-            );
+            let code = order_error_code(order_detail.code);
             let is_rate_limit = order_detail.rate_limit.is_set() || retryable_resource_code(&code);
             if is_rate_limit && !is_outcome_unknown_code(&code) && !final_resource_code(&code) {
                 let detail = order_detail
@@ -4022,7 +4039,7 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
             // every order path and the REST problem of the same refusal name it:
             // the credentials were accepted, the operation is not allowed.
             if err.code == ErrorCode::PermissionDenied
-                && order_detail.code.as_known().is_some()
+                && order_code_name(order_detail.code).is_some()
                 && code != order_codes::ACCOUNT_REPAIRING
                 && code != order_codes::REQUEST_DEADLINE_EXCEEDED
                 && code != order_codes::REQUEST_TIMESTAMP_AHEAD
@@ -4495,7 +4512,33 @@ pub(crate) fn known_or_unknown_code(known: Option<&str>, raw: i32) -> String {
 /// (`ERROR_CODE_MIN_QTY`), or `UNKNOWN_ERROR_CODE(<number>)` for a number
 /// this SDK does not know.
 pub(crate) fn order_error_code(code: buffa::EnumValue<OrderErrorCode>) -> String {
-    known_or_unknown_code(code.as_known().map(|c| c.proto_name()), code.to_i32())
+    known_or_unknown_code(order_code_name(code), code.to_i32())
+}
+
+/// `orders.v1.ErrorCode` values the contract defines that this SDK's
+/// generated `orders.v1` does not name yet, by number. The next generation
+/// from the published protos names them; until then these names read them.
+const UNPUBLISHED_ORDER_CODES: [(i32, &str); 1] = [(338, order_codes::CELL_BOOK_FULL)];
+
+/// The full name of an [`UNPUBLISHED_ORDER_CODES`] code named `code`, with
+/// or without its `ERROR_CODE_` prefix.
+fn unpublished_order_code(code: &str) -> Option<&'static str> {
+    let name = code.trim_start_matches("ERROR_CODE_");
+    UNPUBLISHED_ORDER_CODES
+        .iter()
+        .map(|(_, full)| *full)
+        .find(|full| full.trim_start_matches("ERROR_CODE_") == name)
+}
+
+/// The full `orders.v1.ErrorCode` name of `code`, from the generated enum or
+/// [`UNPUBLISHED_ORDER_CODES`]; `None` for a number this SDK does not know.
+pub(crate) fn order_code_name(code: buffa::EnumValue<OrderErrorCode>) -> Option<&'static str> {
+    code.as_known().map(|c| c.proto_name()).or_else(|| {
+        UNPUBLISHED_ORDER_CODES
+            .iter()
+            .find(|(number, _)| *number == code.to_i32())
+            .map(|(_, name)| *name)
+    })
 }
 
 /// A batch item's refusal as [`order_error_code`] names it: from the code of
@@ -4994,6 +5037,14 @@ mod tests {
             .collect();
         let listed: std::collections::BTreeSet<&str> =
             UNAVAILABLE_STATUS_NAMES.into_iter().collect();
+        // The codes the generated `orders.v1` does not name yet are newer
+        // than the catalog too.
+        let mut contract = contract;
+        contract.extend(
+            UNPUBLISHED_ORDER_CODES
+                .iter()
+                .map(|(_, name)| name.trim_start_matches("ERROR_CODE_")),
+        );
         assert_eq!(listed, contract);
     }
 
@@ -5993,6 +6044,42 @@ mod tests {
             Error::Api { code, .. } => assert_eq!(code, "ERROR_CODE_CANCEL_REQUEST_EXPIRED"),
             other => panic!("unexpected expired error: {other:?}"),
         }
+    }
+
+    /// `ERROR_CODE_CELL_BOOK_FULL` (338) is named before the generated
+    /// `orders.v1` names it: answered `unavailable` it is a definite refusal
+    /// to retry with backoff, as `PAIR_BACKLOGGED` is, never an unknown
+    /// outcome or a future code; under another status it keeps its name.
+    #[test]
+    fn cell_book_full_reads_as_an_admission_refusal() {
+        let detail = OrderErrorDetail {
+            code: EnumValue::Unknown(338),
+            ..Default::default()
+        };
+        let error = ErrorDetail::from_message("orders.v1.ErrorDetail", &detail);
+        assert!(!has_future_code(&error));
+        let mapped = map_connect_error(
+            ConnectError::new(ErrorCode::Unavailable, "book full").with_detail(error.clone()),
+        );
+        assert!(
+            matches!(&mapped, Error::AdmissionUnavailable { code, .. }
+                if code == order_codes::CELL_BOOK_FULL),
+            "{mapped:?}"
+        );
+        assert!(mapped.is_retryable(), "{mapped:?}");
+        assert!(!mapped.mutation_outcome_unknown(), "{mapped:?}");
+        let mapped = map_connect_error(
+            ConnectError::new(ErrorCode::FailedPrecondition, "book full").with_detail(error),
+        );
+        assert_eq!(mapped.auth_error_code(), Some(order_codes::CELL_BOOK_FULL));
+        assert_eq!(
+            order_codes::from_status_code("CELL_BOOK_FULL").as_deref(),
+            Some(order_codes::CELL_BOOK_FULL)
+        );
+        assert_eq!(
+            crate::codecs::decode::order_reject_reason(EnumValue::Unknown(338)).as_deref(),
+            Some("cell_book_full")
+        );
     }
 
     #[test]

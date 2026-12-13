@@ -146,12 +146,30 @@ fn trigger_terminal_reasons(reason: Option<&trigger::TerminalReason>) -> (String
             enum_label(value, "UNKNOWN_TRIGGER_CANCEL_REASON"),
             String::new(),
         ),
-        Some(trigger::TerminalReason::FailureReason(value)) => (
-            String::new(),
-            enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON"),
-        ),
+        Some(trigger::TerminalReason::FailureReason(value)) => {
+            (String::new(), trigger_failure_label(value))
+        }
         None => (String::new(), String::new()),
     }
+}
+
+/// `triggers.v1.TriggerFailureReason` values the contract defines that this
+/// SDK's generated `triggers.v1` does not name yet, by number, as their
+/// labels. The next generation from the published protos names them.
+const UNPUBLISHED_FAILURE_REASONS: [(i32, &str); 1] = [(322, "cell_book_full")];
+
+/// A trigger's failure reason label: [`enum_label`]'s, or an
+/// [`UNPUBLISHED_FAILURE_REASONS`] label for a number the generated enum
+/// does not name.
+fn trigger_failure_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> String {
+    if value.as_known().is_none()
+        && let Some((_, label)) = UNPUBLISHED_FAILURE_REASONS
+            .iter()
+            .find(|(number, _)| *number == value.to_i32())
+    {
+        return (*label).to_owned();
+    }
+    enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON")
 }
 
 fn trigger_event_terminal_reasons(
@@ -162,10 +180,9 @@ fn trigger_event_terminal_reasons(
             enum_label(value, "UNKNOWN_TRIGGER_CANCEL_REASON"),
             String::new(),
         ),
-        Some(trigger_event::TerminalReason::FailureReason(value)) => (
-            String::new(),
-            enum_label(value, "UNKNOWN_TRIGGER_FAILURE_REASON"),
-        ),
+        Some(trigger_event::TerminalReason::FailureReason(value)) => {
+            (String::new(), trigger_failure_label(value))
+        }
         None => (String::new(), String::new()),
     }
 }
@@ -2383,6 +2400,35 @@ mod tests {
         .unwrap();
         assert_eq!(refused.fire_refusal_reason, "trigger_stopping");
         assert!(refused.cancel_reason.is_empty() && refused.failure_reason.is_empty());
+    }
+
+    #[test]
+    fn a_failure_reason_the_generated_enum_does_not_name_yet_is_labelled() {
+        let failed = trigger_from_proto(&ProtoTrigger {
+            trigger_id: 5,
+            terminal_reason: Some(trigger::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(322),
+            )),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(failed.failure_reason, "cell_book_full");
+        let event = trigger_event_from_proto(&ProtoTriggerEvent {
+            terminal_reason: Some(trigger_event::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(322),
+            )),
+            ..Default::default()
+        });
+        assert_eq!(event.unwrap().failure_reason, "cell_book_full");
+        let other = trigger_from_proto(&ProtoTrigger {
+            trigger_id: 5,
+            terminal_reason: Some(trigger::TerminalReason::FailureReason(
+                buffa::EnumValue::Unknown(9_999),
+            )),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(other.failure_reason, "UNKNOWN_TRIGGER_FAILURE_REASON(9999)");
     }
 
     #[test]
