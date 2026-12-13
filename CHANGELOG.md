@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: the README's "Create and cancel orders" example bought 0.01 BTC at 100 USDT, a 1 USDT notional, so a pair with a higher minimum notional rejected it with `MIN_NOTIONAL` before the cancel. It now buys 0.001 BTC at 30000 USDT (30 USDT), and says the post-only price is far from the market and that quantity × price must clear the pair's minimum notional.
 - **Breaking:** A client order ID is sent exactly as given, never trimmed, and a blank one is refused before sending, where it was sent as none and the order placed without the caller's lookup key.
   - `Some("")` or a whitespace-only `client_order_id` is refused with `Error::Validation` ("client_order_id must not be blank; leave it None for no client order ID") on `orders.create`, an order built with `OrdersService::create_params`, a `orders.batch_create` item (named by its index), a `orders.modify` `new_client_order_id` and a `orders.batch_replace` item's `new_client_order_id`. Nothing is sent. `None` still sends no ID.
   - A client order ID with surrounding whitespace keeps it, so it breaks the contract's rule (1 to 36 of `A-Z a-z 0-9 . _ : / -`): create, modify, batch replace, `orders.get` and the cancels by client order ID refuse it before sending with `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, where they trimmed it and sent the rest; a batch create item sends it for the API to refuse that item alone. A blank key on `orders.get`, a modify, a batch replace and the cancels is still refused as an empty one is.
