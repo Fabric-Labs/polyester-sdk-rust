@@ -362,7 +362,7 @@ fn inventory_lists_every_reply_id_field() {
 /// 0.94.5 statement history read, and the lifecycle flow views, whose every
 /// field the SDK sets from a parameter or exposes on a model, unless the
 /// inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 76] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 79] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -410,6 +410,9 @@ const FIELD_INVENTORY_MESSAGES: [&str; 76] = [
     "chain.lifecycle.v1.RequestFee",
     "chain.lifecycle.v1.FlowSummaryProgressView",
     "chain.lifecycle.v1.FlowTimelineItemView",
+    "chain.lifecycle.v1.FlowDetailView",
+    "chain.lifecycle.v1.FlowStepView",
+    "chain.lifecycle.v1.FlowStepActivityView",
     "orders.v1.ErrorDetail",
     "ledger.read.v1.ErrorDetail",
     "auth.v1.AuthErrorDetail",

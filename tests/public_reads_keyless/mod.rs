@@ -227,7 +227,7 @@ async fn call_public(client: &Client, procedure: &str) -> Vec<(&'static str, Res
                 .lifecycle
                 .get_flow(FLOW_ID)
                 .await
-                .map(|flow| assert_eq!(flow.intent_id, FLOW_ID));
+                .map(|flow| assert_eq!(flow.summary.intent_id, FLOW_ID));
             vec![("lifecycle.get_flow", flow)]
         }
         "/chain.lifecycle.v1.LifecycleReadService/ListFlowsByTx" => {

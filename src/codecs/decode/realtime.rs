@@ -22,9 +22,9 @@ use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountIdentity, AddressBookViewInvalidation, ApiData, ApiKeySummary, ApiPolicy, BalanceUpdate,
-    Candle, LedgerTransfer, LifecycleFlowSummary, MarketOverviewList, MarketTrade,
-    OrderBookDeltaUpdate, PriceQtyPair, SubAccount, SubaccountPolicy, Trigger, TriggerEvent,
-    UserTrade, ZippedAssetSupplyBatch,
+    Candle, LedgerTransfer, LifecycleFlowDetail, LifecycleFlowSummary, MarketOverviewList,
+    MarketTrade, OrderBookDeltaUpdate, PriceQtyPair, SubAccount, SubaccountPolicy, Trigger,
+    TriggerEvent, UserTrade, ZippedAssetSupplyBatch,
 };
 #[cfg(feature = "privatews")]
 use crate::models::{
@@ -163,12 +163,19 @@ pub fn flow_summary_from_bytes(payload: &[u8]) -> Result<LifecycleFlowSummary> {
 
 #[cfg(feature = "lifecycle")]
 #[cfg_attr(docsrs, doc(cfg(feature = "lifecycle")))]
-pub fn flow_detail_from_bytes(payload: &[u8]) -> Result<LifecycleFlowSummary> {
+/// A flow detail update: the flow's summary and the steps observed so far.
+/// An update without its summary is an `Error::Realtime`; an amount or fee
+/// past what [`crate::types::AssetAmount`] holds is an
+/// `Error::ResponseContract`.
+pub fn flow_detail_from_bytes(payload: &[u8]) -> Result<LifecycleFlowDetail> {
     let msg = decode_proto::<FlowDetailView>(payload)?;
     let summary = msg.summary.as_option().ok_or_else(|| {
         Error::realtime("proto decode: flow detail is missing summary".to_owned())
     })?;
-    flow_summary_message_from_proto(summary)
+    Ok(LifecycleFlowDetail {
+        summary: flow_summary_message_from_proto(summary)?,
+        observed_steps: super::lifecycle::observed_steps_from_proto("FlowDetail", &msg)?,
+    })
 }
 
 pub fn account_identity_from_bytes(payload: &[u8]) -> Result<AccountIdentity> {

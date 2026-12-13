@@ -204,6 +204,135 @@ pub struct LifecycleFlowTimelineItem {
     pub expected_duration_ms: u64,
 }
 
+/// One lifecycle flow in detail, as `lifecycle.get_flow`,
+/// `lifecycle.get_account_flow` and `lifecycle.subscribe_flow_detail` read
+/// it: its summary and the steps observed so far.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LifecycleFlowDetail {
+    /// The flow's summary, as a list row carries it.
+    pub summary: LifecycleFlowSummary,
+    /// The steps observed for the flow, in `sequence` order. While the flow
+    /// is open, `summary.latest_step` may be ahead of the last observed step.
+    /// Empty when the server sends none.
+    pub observed_steps: Vec<LifecycleFlowStep>,
+}
+
+/// One observed step of a lifecycle flow: what it moved, the transaction
+/// behind it, and the activities that advanced it. A count that does not
+/// apply to the step is 0: confirmations to a step that waits on
+/// source-chain confirmations, votes to a validation step.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LifecycleFlowStep {
+    /// The step's one-based position among the observed steps.
+    pub sequence: u32,
+    /// Names the step as [`LifecycleFlowSummary::latest_step`] does.
+    pub step: String,
+    /// The step's asset, as on [`LifecycleFlowSummary`]; 0 when the server
+    /// sends none.
+    pub zipped_asset_id: u32,
+    pub unified_asset_id: u32,
+    /// The Polyester Chain of the step; 0 when it is not known.
+    pub polyester_chain_id: u32,
+    /// The amount the step moved, exact, at the 18-decimal ledger scale in
+    /// units of `unified_asset_id` (none when it is 0). A step may carry the
+    /// net amount once fees were taken: a refunded withdrawal's `refunded`
+    /// step carries the amount returned, net of the request fee Zipper kept.
+    /// `None` when the server sends none, as on the step that pays out a
+    /// deposit Zipper's compliance screening rejected (`refunded`, or
+    /// `failed` with `zipper_compliance_transferred`): Zipper does not report
+    /// what it paid, and the summary's deposited amount is not that.
+    pub amount: Option<AssetAmount>,
+    /// The request's fee when one applies to the step; `None` otherwise.
+    pub request_fee: Option<LifecycleRequestFee>,
+    /// The transaction most relevant to the step. It is opaque: a chain
+    /// transaction hash or another reference, such as a decimal ledger
+    /// transfer ID. Empty when there is none.
+    pub milestone_tx_ref: String,
+    /// The chain that holds `milestone_tx_ref`, as the `chain_id` of a chain
+    /// `GetDepositWithdrawConfig` returns, to link the transaction with that
+    /// chain's explorer; 0 when `milestone_tx_ref` is empty or is not a chain
+    /// transaction.
+    pub milestone_tx_chain_id: u32,
+    /// What produced the step: `relayer` (the source-chain observation),
+    /// `polyester_chain`, `executor`, `ledger` or `lifecycle` (lifecycle
+    /// tracking itself, for an outcome it concludes when expected progress
+    /// does not arrive in time); `unspecified` when the server sends none,
+    /// and `unknown_source_<n>` for a source newer than this SDK.
+    pub lifecycle_source: String,
+    /// The reason of a failed, dropped or otherwise notable step, labelled
+    /// as [`LifecycleFlowSummary::lifecycle_reason`] is.
+    pub lifecycle_reason: String,
+    pub zipper_reason: Option<ZipperReasonDetails>,
+    pub current_confirmations: u32,
+    pub required_confirmations: u32,
+    pub approve_count: u32,
+    pub reject_count: u32,
+    /// The validator set's size.
+    pub validator_count: u32,
+    /// The approvals the step needs (`required_approvals`), and the
+    /// rejections that would fail it (`required_rejections`).
+    pub required_approvals: u32,
+    pub required_rejections: u32,
+    /// When the step occurred; `None` when the server sends none.
+    pub occurred_at: Option<SystemTime>,
+    /// The source chain's moving average block time, in milliseconds; 0 when
+    /// it is not known.
+    pub block_time_moving_average_ms: u64,
+    /// The activities behind the step, such as each validator vote or the
+    /// credit of a transfer; empty when the server sends none.
+    pub activities: Vec<LifecycleFlowStepActivity>,
+    /// Set only on a withdrawal's `refunded` step: the Polyester Chain smart
+    /// account Zipper returned `amount` to, as zTokens, when it rejected the
+    /// withdrawal. The zTokens stay in that smart account; nothing moves them
+    /// back to Funding or Trading. Empty otherwise.
+    pub refund_address: String,
+}
+
+/// One activity behind an observed lifecycle flow step: the on-chain or
+/// ledger evidence that advanced it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LifecycleFlowStepActivity {
+    /// The activity's one-based position within its step: each step counts
+    /// its activities from 1.
+    pub sequence: u32,
+    /// The activity's transaction, opaque as
+    /// [`LifecycleFlowStep::milestone_tx_ref`] is; empty when there is none.
+    pub tx_ref: String,
+    /// The chain that holds `tx_ref`, as
+    /// [`LifecycleFlowStep::milestone_tx_chain_id`]; 0 when `tx_ref` is empty
+    /// or is not a chain transaction.
+    pub tx_chain_id: u32,
+    /// When the activity occurred; `None` when the server sends none.
+    pub occurred_at: Option<SystemTime>,
+    /// What produced the activity, labelled as
+    /// [`LifecycleFlowStep::lifecycle_source`] is.
+    pub lifecycle_source: String,
+    /// Labelled as [`LifecycleFlowSummary::lifecycle_reason`] is.
+    pub lifecycle_reason: String,
+    pub zipper_reason: Option<ZipperReasonDetails>,
+    pub current_confirmations: u32,
+    pub required_confirmations: u32,
+    pub approve_count: u32,
+    pub reject_count: u32,
+    pub validator_count: u32,
+    /// `minted` (the mapped asset was minted on Polyester Chain), `funding`
+    /// or `trading` (that account received the credit); `unspecified` when
+    /// the server sends none, and `unknown_activity_kind_<n>` for a kind
+    /// newer than this SDK.
+    pub kind: String,
+    pub required_approvals: u32,
+    pub required_rejections: u32,
+    /// The amount the activity's movement posted, exact, at the 18-decimal
+    /// ledger scale in units of its step's `unified_asset_id`. It may be net
+    /// of fees. `None` when the server sends none.
+    pub amount: Option<AssetAmount>,
+    /// The ledger transfer of a ledger settlement activity: an unsigned
+    /// 128-bit integer as a decimal string, as
+    /// [`crate::models::LedgerTransfer::transfer_id`] carries it. Empty for
+    /// any other activity.
+    pub ledger_transfer_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LifecycleFlowsList {
     pub flows: Vec<LifecycleFlowSummary>,

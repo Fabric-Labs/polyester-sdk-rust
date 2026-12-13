@@ -217,7 +217,7 @@ async fn get_flow_refuses_another_flow() {
     let client = wrong_then_right(&reply("flow_b"), &reply("flow_a")).await;
     assert_contract(client.lifecycle.get_flow("flow_a").await, "GetFlowById");
     let read = client.lifecycle.get_flow("flow_a").await.unwrap();
-    assert_eq!(read.intent_id, "flow_a");
+    assert_eq!(read.summary.intent_id, "flow_a");
 }
 
 #[tokio::test]
@@ -239,7 +239,7 @@ async fn get_account_flow_refuses_another_flow() {
         .get_account_flow("flow_a", SubAccountScope::Default)
         .await
         .unwrap();
-    assert_eq!(read.intent_id, "flow_a");
+    assert_eq!(read.summary.intent_id, "flow_a");
 }
 
 #[tokio::test]

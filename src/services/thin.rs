@@ -2299,15 +2299,16 @@ impl LifecycleService {
         flows_list_from_proto(&resp)
     }
 
-    /// One lifecycle flow a chain transaction started, by flow ID. A flow
-    /// settled without one, such as a transfer between Trading accounts or a
-    /// Trading withdrawal not yet sent to a chain, is not found: its account
-    /// reads it with [`Self::get_account_flow`]. A public read, sent
-    /// unsigned: a client without an API key can call it.
+    /// One lifecycle flow a chain transaction started, by flow ID: its
+    /// summary and its observed steps. A flow settled without one, such as a
+    /// transfer between Trading accounts or a Trading withdrawal not yet sent
+    /// to a chain, is not found: its account reads it with
+    /// [`Self::get_account_flow`]. A public read, sent unsigned: a client
+    /// without an API key can call it.
     pub async fn get_flow(
         &self,
         flow_id: &str,
-    ) -> crate::errors::Result<crate::models::LifecycleFlowSummary> {
+    ) -> crate::errors::Result<crate::models::LifecycleFlowDetail> {
         use crate::codecs::decode::flow_from_get_response;
         use crate::proto::chain::lifecycle::v1::GetFlowByIdRequest;
         check_flow_id("get_flow", flow_id)?;
@@ -2324,7 +2325,7 @@ impl LifecycleService {
         crate::codecs::decode::require_echoed_id(
             "GetFlowById",
             "flow_id",
-            &flow.intent_id,
+            &flow.summary.intent_id,
             flow_id,
         )?;
         Ok(flow)
@@ -2393,16 +2394,17 @@ impl LifecycleService {
     }
 
     /// One lifecycle flow the authenticated account owns or receives, by
-    /// flow ID, including one no chain transaction started; its
-    /// `participation` says which. A flow the account takes no part in is
-    /// not found. Signed like [`Self::list_account_flows`], with the account
-    /// chosen by `subaccount_id` as there. A reply without the flow or its
-    /// flow ID is an [`crate::errors::Error::ResponseContract`].
+    /// flow ID, including one no chain transaction started: its summary,
+    /// whose `participation` says which, and its observed steps. A flow the
+    /// account takes no part in is not found. Signed like
+    /// [`Self::list_account_flows`], with the account chosen by
+    /// `subaccount_id` as there. A reply without the flow or its flow ID is
+    /// an [`crate::errors::Error::ResponseContract`].
     pub async fn get_account_flow(
         &self,
         flow_id: &str,
         subaccount_id: SubAccountScope,
-    ) -> crate::errors::Result<crate::models::LifecycleFlowSummary> {
+    ) -> crate::errors::Result<crate::models::LifecycleFlowDetail> {
         use crate::codecs::decode::account_flow_from_get_response;
         use crate::proto::chain::lifecycle::v1::GetAccountFlowRequest;
         check_flow_id("get_account_flow", flow_id)?;
@@ -2424,7 +2426,7 @@ impl LifecycleService {
         crate::codecs::decode::require_echoed_id(
             "GetAccountFlow",
             "flow_id",
-            &flow.intent_id,
+            &flow.summary.intent_id,
             flow_id,
         )?;
         Ok(flow)
@@ -2511,13 +2513,13 @@ impl LifecycleService {
         }
     }
 
-    /// Subscribe to a single flow's detail updates (requires `realtime` feature).
+    /// Subscribe to a single flow's detail updates, each its summary and its
+    /// observed steps (requires `realtime` feature).
     pub async fn subscribe_flow_detail(
         &self,
         flow_id: &str,
-    ) -> crate::errors::Result<
-        crate::realtime::TypedSubscription<crate::models::LifecycleFlowSummary>,
-    > {
+    ) -> crate::errors::Result<crate::realtime::TypedSubscription<crate::models::LifecycleFlowDetail>>
+    {
         check_flow_id("subscribe_flow_detail", flow_id)?;
         let channel = format!("public:chain:lifecycle:flow:{flow_id}:proto");
         self.ctx

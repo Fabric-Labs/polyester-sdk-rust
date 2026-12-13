@@ -159,7 +159,7 @@ async fn account_flow_reads_are_signed_and_scoped() {
         .get_account_flow("flow_a", SubAccountScope::Id(77))
         .await
         .unwrap();
-    assert_eq!(flow.participation, "owner");
+    assert_eq!(flow.summary.participation, "owner");
 
     let sent = requests(&seen);
     assert_eq!(sent.len(), 2);
