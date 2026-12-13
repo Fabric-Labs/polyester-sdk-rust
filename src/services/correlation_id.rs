@@ -123,15 +123,16 @@ pub(crate) fn refuse_whitespace_only_client_order_id(value: &str) -> Result<()> 
     as_given_if_any(Some(value), "client_order_id").map(drop)
 }
 
-/// [`optional_client_order_id`] without allocating, for the trade session's
-/// create, whose ID is a string: empty is no ID, a whitespace-only one is
-/// refused, and any other is validated as given, never trimmed.
+/// [`new_order_client_order_id_format`] without allocating, for the trade
+/// session's create, whose ID is a string: empty is no ID, a whitespace-only
+/// one is refused as an [`Error::Validation`], and any other is checked as
+/// given, never trimmed, and refused as the Orders API's create refuses it.
 pub(crate) fn client_order_id_if_any(value: &str) -> Result<Option<&str>> {
     if value.is_empty() {
         return Ok(None);
     }
     let id = as_given_if_any(Some(value), "client_order_id")?.unwrap_or(value);
-    validate_correlation_id(id, "client_order_id", CLIENT_ORDER_ID_MAX_LEN)?;
+    check_order_client_order_id(id, "client_order_id", Some("order.client_order_id"))?;
     Ok(Some(id))
 }
 
@@ -174,8 +175,8 @@ pub(crate) fn new_order_client_order_id_format(value: Option<&str>) -> Result<Op
 }
 
 /// `optional_new_order_client_order_id`'s rule without allocating, for the
-/// trade session's create and batch create: a bad ID is an
-/// [`Error::Validation`] there, and a `trg:` one the same [`Error::Api`].
+/// trade session's create: a bad ID and a `trg:` one are the same
+/// [`Error::Api`] there, and a whitespace-only one an [`Error::Validation`].
 pub(crate) fn new_order_client_order_id_if_any(value: &str) -> Result<Option<&str>> {
     let id = client_order_id_if_any(value)?;
     if let Some(id) = id {

@@ -1780,7 +1780,7 @@ async fn invalid_commands_are_refused_before_they_are_queued() {
     bad.client_order_id = "x".repeat(37);
     assert!(matches!(
         session.create_order(&bad, within(500)).await,
-        Err(Error::Validation(_))
+        Err(Error::Api { code, .. }) if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID"
     ));
     assert!(matches!(
         session

@@ -229,7 +229,11 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
                     Err(_) => continue,
                 }
             }
-            OrderKey::ClientOrderId(cid) => format!("c:{}", cid.trim()),
+            // As sent: never trimmed, so a padded ID names no other item's
+            // order. A blank one is refused as an empty one, so it reads as
+            // the empty one here.
+            OrderKey::ClientOrderId(cid) if cid.trim().is_empty() => "c:".to_owned(),
+            OrderKey::ClientOrderId(cid) => format!("c:{cid}"),
         };
         if !seen.insert(target) {
             return Some(violation_text::rule_refusal(

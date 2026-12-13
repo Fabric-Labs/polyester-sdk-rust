@@ -1327,11 +1327,19 @@ fn commands_the_server_would_refuse_are_refused_here() {
     assert_eq!(d.expires_at(), UNIX_EPOCH + ms(1_790_000_000_623));
     let pairs = &*super::pairs();
 
+    // An empty client order ID is no ID, as the Orders API's create takes it
+    // (see client_order_id.rs); a bad one is refused as that create refuses
+    // it, with its code.
+    for id in ["x".repeat(37), "has space".to_owned()] {
+        assert!(
+            matches!(
+                codec::encode_create(&order(Side::Buy, 1, &id), 1, &d, pairs),
+                Err(Error::Api { code, .. }) if code == "ERROR_CODE_INVALID_CLIENT_ORDER_ID"
+            ),
+            "{id:?}"
+        );
+    }
     let bad_orders = [
-        order(Side::Buy, 1, &"x".repeat(37)),
-        // An empty client order ID is no ID, as the Orders API's create
-        // takes it (see client_order_id.rs); a bad one is refused.
-        order(Side::Buy, 1, "has space"),
         order(Side::Buy, 0, "zero-price"),
         PostOnlyOrder {
             symbol_id: 0,

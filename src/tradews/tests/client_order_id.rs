@@ -139,6 +139,9 @@ fn client_order_ids_follow_the_orders_api_rule() {
                     );
                 }
                 (Err(_), Err(Error::Validation(_))) => {}
+                // The create refuses as REST create does, with its code.
+                (Err(Error::Api { code: want, .. }), Err(Error::Api { code, .. }))
+                    if command == "create" && code == want => {}
                 (rest, encoded) => panic!(
                     "{command} {id:?}: REST gives {:?}, the trade session {:?}",
                     rest.map_err(|e| e.to_string()),
@@ -169,6 +172,37 @@ fn a_create_without_a_client_order_id_sends_it_empty() {
                 encoded.map(|_| "sent")
             );
         }
+    }
+}
+
+/// A padded client order ID on the trade session's create is refused as the
+/// REST create refuses it: `ERROR_CODE_INVALID_CLIENT_ORDER_ID`, naming
+/// `order.client_order_id`. A whitespace-only one stays an uncoded
+/// validation error.
+#[test]
+fn a_padded_client_order_id_on_create_carries_the_api_code() {
+    for id in [" known-id ", "known-id ", "bad!", &"x".repeat(37)] {
+        let session = codec::encode_create(&order(id), 2, &deadline(), &*super::pairs())
+            .expect_err("a bad ID");
+        let rest = optional_new_order_client_order_id(Some(id)).expect_err("a bad ID");
+        let coded = |err: &Error| match err {
+            Error::Api { code, .. } => {
+                let paths: Vec<_> = err
+                    .violations()
+                    .iter()
+                    .map(|v| (v.field_path.clone(), v.rule_id.clone()))
+                    .collect();
+                (code.clone(), err.to_string(), paths)
+            }
+            other => panic!("{id:?}: want Error::Api, got {other:?}"),
+        };
+        assert_eq!(coded(&session), coded(&rest), "{id:?}");
+        assert_eq!(coded(&session).0, "ERROR_CODE_INVALID_CLIENT_ORDER_ID");
+    }
+    for id in [" ", "\t\n"] {
+        let err = codec::encode_create(&order(id), 2, &deadline(), &*super::pairs())
+            .expect_err("a blank ID");
+        assert!(matches!(&err, Error::Validation(_)), "{id:?}: {err:?}");
     }
 }
 

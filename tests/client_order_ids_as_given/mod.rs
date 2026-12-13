@@ -233,6 +233,42 @@ async fn a_padded_client_order_id_is_never_trimmed() {
     assert_eq!(batch.items[1].client_order_id, padded);
 }
 
+/// Two batch replace items name the same order only when their client order
+/// IDs are equal as given: a padded one names no other item's order, and
+/// breaks the rule itself, at its item.
+#[tokio::test]
+async fn batch_replace_compares_client_order_ids_as_given() {
+    let (client, http, _seen) = recording().await;
+    let key = |id: &str| BatchReplaceItem {
+        key: OrderKey::ClientOrderId(id.into()),
+        ..replace_item("new-1")
+    };
+    let err = client
+        .orders
+        .batch_replace(
+            vec![key("known-id"), key(" known-id ")],
+            "BTC-USDT",
+            SubAccountScope::Default,
+            None,
+        )
+        .await
+        .expect_err("a padded key");
+    assert!(
+        matches!(&err, Error::Api { code, .. } if code == INVALID),
+        "{err:?}"
+    );
+    let [violation] = err.violations() else {
+        panic!("one violation: {err:?}");
+    };
+    assert_eq!(violation.field_path, "items[1].client_order_id");
+    assert_eq!(violation.rule_id, "string.pattern");
+    assert_eq!(
+        http.requests.load(Ordering::SeqCst),
+        0,
+        "a padded key was sent"
+    );
+}
+
 #[tokio::test]
 async fn a_client_order_id_keeping_the_rule_is_sent_as_given() {
     let (client, _http, seen) = recording().await;
