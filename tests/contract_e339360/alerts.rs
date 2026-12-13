@@ -1,5 +1,5 @@
-//! Price alerts (`alerts.v1.PriceAlertService`), on devnet only: request
-//! encoding, decoding, paging and refusals.
+//! Price alerts (`alerts.v1.PriceAlertService`): request encoding, decoding,
+//! paging and refusals.
 
 use super::super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use base64::Engine as _;

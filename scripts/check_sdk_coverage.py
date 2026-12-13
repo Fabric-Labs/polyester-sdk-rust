@@ -704,7 +704,7 @@ CAPABILITY_DEFS: list[dict[str, Any]] = [
     },
     {
         "id": "price_alerts",
-        "label": "Price alerts (devnet)",
+        "label": "Price alerts",
         "any_services": ["alerts.v1.PriceAlertService"],
     },
     {

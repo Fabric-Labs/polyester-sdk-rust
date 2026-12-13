@@ -106,7 +106,7 @@
     },
     {
       "id": "price_alerts",
-      "label": "Price alerts (devnet)",
+      "label": "Price alerts",
       "supported": true
     },
     {

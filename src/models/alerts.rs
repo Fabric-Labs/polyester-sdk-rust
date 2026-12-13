@@ -1,8 +1,7 @@
 //! Price alerts (`alerts.v1.PriceAlertService`).
 //!
-//! Available on devnet; not yet routed on testnet, where the calls fail
-//! with a route or not-implemented error. Alerts belong to the root account:
-//! only an API key scoped to the root account manages them.
+//! Alerts belong to the root account: only an API key scoped to the root
+//! account manages them.
 
 use crate::types::Price;
 use buffa_types::google::protobuf::Timestamp;

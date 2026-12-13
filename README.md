@@ -39,7 +39,7 @@ Licensed under the [Apache License 2.0](LICENSE). API-key only; no browser login
 | Daily rewards (status + claim) | Yes |
 | Product changelog (posts + changes) | Yes |
 | Server build version | Yes |
-| Price alerts (devnet) | Yes |
+| Price alerts | Yes |
 | Balances and equity history | Yes |
 | Orders (create, cancel, modify, batch, cancel-all) | Yes |
 | User trades | Yes |
@@ -1700,10 +1700,9 @@ let api_changes = client
 
 ## Price alerts
 
-Price alerts are devnet only; they are not yet available on testnet, where
-these calls fail. An API key needs `READ_PRICE_ALERTS` on its policy to list
-alerts and `MANAGE_PRICE_ALERTS` to create, update or cancel them (devnet-only
-policy actions); without it the call is refused with `permission_denied` and
+An API key needs `READ_PRICE_ALERTS` on its policy to list alerts and
+`MANAGE_PRICE_ALERTS` to create, update or cancel them; without it the call
+is refused with `permission_denied` and
 `Error::auth_error_code()` `AUTH_API_KEY_ACCESS_DENIED`. `client.alerts` creates durable alerts ("tell me when
 BTC-USDT falls to 90,000") that the exchange evaluates and delivers in-app
 and/or to your linked Telegram account. Alerts belong to the main account:
