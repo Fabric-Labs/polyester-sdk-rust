@@ -1,9 +1,7 @@
 //! Price alerts (`alerts.v1.PriceAlertService`).
 //!
-//! Devnet only: the price-alert service, and its two policy actions, are not
-//! available on testnet yet, where these calls fail. Alerts belong to the root
-//! account: an API key scoped to a sub-account is refused with
-//! [`Error::PermissionDenied`] and code `SUBACCOUNT_KEY_REFUSED`.
+//! Alerts belong to the root account: an API key scoped to a sub-account is
+//! refused with [`Error::PermissionDenied`] and code `SUBACCOUNT_KEY_REFUSED`.
 //!
 //! An API key needs `READ_PRICE_ALERTS` on its API-key policy to list alerts
 //! ([`AlertsService::list`], [`AlertsService::all`]) and `MANAGE_PRICE_ALERTS`

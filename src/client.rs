@@ -259,9 +259,9 @@ pub struct Client {
     pub withdraw: WithdrawService,
     #[cfg(feature = "alerts")]
     #[cfg_attr(docsrs, doc(cfg(feature = "alerts")))]
-    /// Price alerts of the root account. Devnet only: not yet available on
-    /// testnet. An API key needs `READ_PRICE_ALERTS` to list and
-    /// `MANAGE_PRICE_ALERTS` to create, update or cancel.
+    /// Price alerts of the root account. An API key needs
+    /// `READ_PRICE_ALERTS` to list and `MANAGE_PRICE_ALERTS` to create, update
+    /// or cancel.
     pub alerts: AlertsService,
     #[cfg(feature = "claims")]
     #[cfg_attr(docsrs, doc(cfg(feature = "claims")))]
