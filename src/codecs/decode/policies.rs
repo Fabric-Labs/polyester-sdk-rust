@@ -89,6 +89,8 @@ pub fn subaccount_policy_from_proto(msg: &SubaccountPolicyView) -> Result<Subacc
             msg.source_template_id,
             msg.source_template_revision,
         )?,
+        created_at: msg.created_at.as_option().cloned(),
+        updated_at: msg.updated_at.as_option().cloned(),
     })
 }
 
@@ -154,6 +156,8 @@ pub fn api_policy_from_proto(msg: &ApiPolicyView) -> Result<ApiPolicy> {
             msg.source_template_id,
             msg.source_template_revision,
         )?,
+        created_at: msg.created_at.as_option().cloned(),
+        updated_at: msg.updated_at.as_option().cloned(),
     })
 }
 
@@ -498,5 +502,106 @@ mod tests {
                 .any(|name| name == "READ_WITHDRAW_VALIDATION")
         );
         assert!(api.actions.iter().any(|name| name == "CLAIM_DAILY_REWARD"));
+    }
+
+    /// Every policy read keeps when the policy was created and last updated,
+    /// to the nanosecond, and reads `None` for a time the server leaves out:
+    /// the list and get reads, the writes and both policy streams.
+    #[test]
+    fn policies_keep_their_created_and_updated_times() {
+        use buffa::Message;
+        use buffa_types::google::protobuf::Timestamp;
+
+        let created = Timestamp {
+            seconds: 1_794_505_093,
+            nanos: 825_341_001,
+            ..Default::default()
+        };
+        let updated = Timestamp {
+            seconds: 1_794_591_493,
+            nanos: 1,
+            ..Default::default()
+        };
+        for (created_at, updated_at) in [
+            (Some(created.clone()), Some(updated.clone())),
+            (Some(created.clone()), None),
+            (None, None),
+        ] {
+            let sub = SubaccountPolicyView {
+                id: 42,
+                created_at: created_at.clone().into(),
+                updated_at: updated_at.clone().into(),
+                ..Default::default()
+            };
+            let api = ApiPolicyView {
+                id: 7,
+                created_at: created_at.clone().into(),
+                updated_at: updated_at.clone().into(),
+                ..Default::default()
+            };
+            let want = (created_at.as_ref(), updated_at.as_ref());
+            let subs = [
+                subaccount_policies_list_from_proto(&ListSubaccountPoliciesResponse {
+                    policies: vec![sub.clone()],
+                    ..Default::default()
+                })
+                .unwrap()
+                .policies
+                .remove(0),
+                get_subaccount_policy_from_proto(&GetSubaccountPolicyResponse {
+                    policy: sub.clone().into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+                update_subaccount_policy_from_proto(&UpdateSubaccountPolicyResponse {
+                    policy: sub.clone().into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+                super::super::subaccount_policy_from_bytes(&sub.encode_to_vec()).unwrap(),
+            ];
+            for policy in &subs {
+                assert_eq!(
+                    (policy.created_at.as_ref(), policy.updated_at.as_ref()),
+                    want
+                );
+            }
+            let apis = [
+                api_policies_list_from_proto(&ListApiPoliciesResponse {
+                    policies: vec![api.clone()],
+                    ..Default::default()
+                })
+                .unwrap()
+                .policies
+                .remove(0),
+                get_api_policy_from_proto(&GetApiPolicyResponse {
+                    policy: api.clone().into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+                create_api_policy_from_proto(&CreateApiPolicyResponse {
+                    policy: api.clone().into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+                super::super::api_policy_from_bytes(&api.encode_to_vec()).unwrap(),
+            ];
+            for policy in &apis {
+                assert_eq!(
+                    (policy.created_at.as_ref(), policy.updated_at.as_ref()),
+                    want
+                );
+            }
+        }
+    }
+
+    /// The policy models stay `Eq` now that they hold times.
+    #[test]
+    fn policy_models_stay_eq() {
+        fn eq<T: Eq>() {}
+        eq::<SubaccountPolicy>();
+        eq::<SubaccountPoliciesList>();
+        eq::<ApiPolicy>();
+        eq::<ApiPoliciesList>();
     }
 }

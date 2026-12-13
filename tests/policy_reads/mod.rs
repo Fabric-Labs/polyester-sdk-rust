@@ -5,6 +5,7 @@
 use super::hardening_support::{HttpScript, MockHttpServer};
 use base64::Engine as _;
 use buffa::Message as _;
+use buffa_types::google::protobuf::Timestamp;
 use polyester::codecs::format_uint64_id;
 use polyester::models::SubAccountScope;
 use polyester::proto::auth::v1::{
@@ -161,9 +162,29 @@ fn denied() -> HttpScript {
     }
 }
 
+/// When the server says a policy was created and last updated; the
+/// nanoseconds are kept.
+fn created() -> Timestamp {
+    Timestamp {
+        seconds: 1_794_505_093,
+        nanos: 825_341_001,
+        ..Default::default()
+    }
+}
+
+fn updated() -> Timestamp {
+    Timestamp {
+        seconds: 1_794_591_493,
+        nanos: 7,
+        ..Default::default()
+    }
+}
+
 fn subaccount_view(id: u64) -> SubaccountPolicyView {
     SubaccountPolicyView {
         id,
+        created_at: created().into(),
+        updated_at: updated().into(),
         name: "desk".into(),
         revision: 3,
         max_open_orders: 50,
@@ -183,6 +204,7 @@ fn subaccount_view(id: u64) -> SubaccountPolicyView {
 fn api_view(id: u64) -> ApiPolicyView {
     ApiPolicyView {
         id,
+        created_at: created().into(),
         name: "bot".into(),
         revision: 1,
         actions: vec![PolicyAction::READ_PNL.into()],
@@ -280,6 +302,8 @@ async fn policy_reads_return_the_policies() {
     assert_eq!(p.actions, ["TRADE_SPOT"]);
     assert_eq!(p.spot_markets[0].symbol_id, 1);
     assert_eq!(p.spot_markets[0].symbol, "BTC-USDT");
+    assert_eq!(p.created_at, Some(created()));
+    assert_eq!(p.updated_at, Some(updated()));
     let template = p.source_template.as_ref().unwrap();
     assert_eq!(template.template_id, format_uint64_id(TEMPLATE));
     assert_eq!(template.template_revision, 2);
@@ -297,6 +321,11 @@ async fn policy_reads_return_the_policies() {
         ("bot", "ALL")
     );
     assert_eq!(a.actions, ["READ_PNL"]);
+    // An API policy never updated: the server sends no update time.
+    assert_eq!(
+        (a.created_at.as_ref(), a.updated_at.as_ref()),
+        (Some(&created()), None)
+    );
     let got = policies
         .get_api_policy(&format_uint64_id(POLICY), None)
         .await
