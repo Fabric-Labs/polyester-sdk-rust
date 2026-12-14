@@ -176,6 +176,11 @@ chain.lifecycle.v1.FlowSummaryView.zipper_request_id	not_required	reference to a
 chain.lifecycle.v1.FlowTxMatchView.flow_id	required	
 chain.lifecycle.v1.FlowTxMatchView.polyester_chain_id	not_required	reference to a chain
 chain.lifecycle.v1.FlowTxMatchView.zipper_request_id	not_required	reference to a Zipper request; absent before the request exists and for a flow without one, and "0" is request zero
+chain.withdraw.v1.AutoWithdrawCheck.blocking_run_id	not_required	reference to another object; 0 or empty when none
+chain.withdraw.v1.AutoWithdrawCheck.rule_id	not_required	reference to the rule the check is for
+chain.withdraw.v1.AutoWithdrawCheck.run_id	not_required	reference to another object; 0 or empty when none
+chain.withdraw.v1.AutoWithdrawCheckAsset.asset_id	not_required	reference to an asset
+chain.withdraw.v1.AutoWithdrawConversion.payout_asset_id	not_required	reference to an asset
 chain.withdraw.v1.AutoWithdrawConversion.source_asset_id	not_required	reference to an asset
 chain.withdraw.v1.AutoWithdrawConversion.swap_id	not_required	reference to the swap; 0 when the asset was not converted
 chain.withdraw.v1.AutoWithdrawConversionSource.asset_id	not_required	reference to an asset
@@ -263,6 +268,9 @@ lending.v1.FundLot.debt_asset_id	not_required	reference to an asset
 lending.v1.FundLot.lot_id	required	
 lending.v1.FundLot.parent_lot_id	not_required	reference to another object; 0 or empty when none
 lending.v1.FundLot.receipt_id	not_required	reference to the liquidation the holding came from
+lending.v1.LendingPosition.asset_id	not_required	reference to an asset
+lending.v1.LendingRequest.lending_request_id	required	
+lending.v1.LendingRequestTerms.asset_id	not_required	reference to an asset
 lending.v1.LiquidationPenalty.asset_id	not_required	reference to an asset
 lending.v1.LiquidationReceipt.receipt_id	required	
 lending.v1.LiquidationSale.debt_asset_id	not_required	reference to an asset
@@ -276,9 +284,11 @@ lending.v1.PoolLoss.loss_id	required
 lending.v1.Repay.asset_id	not_required	reference to an asset
 lending.v1.SaleLeg.symbol_id	not_required	reference to a market
 lending.v1.SetAutoLendResponse.asset_id	not_required	reference to an asset
+lending.v1.SupplyResponse.lending_request_id	required	
 lending.v1.Takeover.debt_asset_id	not_required	reference to an asset
 lending.v1.TakeoverItem.lot_id	not_required	reference to another object; 0 or empty when none
 lending.v1.TriggerPrice.asset_id	not_required	reference to an asset
+lending.v1.WithdrawResponse.lending_request_id	required	
 lending.v1.WithdrawalCancel.asset_id	not_required	reference to an asset
 marketdata.v1.AssetConfig.ledger_id	not_required	reference to an asset
 marketdata.v1.AssetInfo.asset_id	not_required	reference to an asset
@@ -315,6 +325,12 @@ notifications.v1.BrokerAllowlistNotice.change_id	not_required	reference to anoth
 notifications.v1.BrokerAllowlistNotice.destination_chain_id	not_required	reference to a chain
 notifications.v1.BrokerAllowlistNotice.requested_by_account_id	not_required	reference to an account; 0 or empty where the contract allows
 notifications.v1.BrokerAllowlistNotice.vault_account_id	not_required	reference to an account; 0 or empty where the contract allows
+notifications.v1.LendingPoolCoveringNotice.asset_id	not_required	reference to an asset
+notifications.v1.LiquidationEndedNotice.receipt_id	not_required	reference to another object; 0 or empty when none
+notifications.v1.LiquidationEndedNotice.trading_account_id	not_required	reference to an account; 0 or empty where the contract allows
+notifications.v1.LiquidationStartedNotice.receipt_id	not_required	reference to another object; 0 or empty when none
+notifications.v1.LiquidationStartedNotice.trading_account_id	not_required	reference to an account; 0 or empty where the contract allows
+notifications.v1.MarginRestrictedNotice.trading_account_id	not_required	reference to an account; 0 or empty where the contract allows
 notifications.v1.Notification.notification_id	required	
 notifications.v1.PriceAlertNotice.alert_id	not_required	reference to another object; 0 or empty when none
 notifications.v1.PriceAlertNotice.symbol_id	not_required	reference to a market
@@ -497,6 +513,8 @@ swap.quickswap.v1.PayoutRuleConversion.payout_asset_id	not_required	reference to
 swap.quickswap.v1.PayoutRuleConversionSource.asset_id	not_required	reference to an asset
 swap.quickswap.v1.PayoutRuleDestination.asset_id	not_required	reference to an asset
 swap.quickswap.v1.PayoutRuleDestination.destination_chain_id	not_required	reference to a chain
+swap.quickswap.v1.PayoutRuleFixedDestination.asset_id	not_required	reference to an asset
+swap.quickswap.v1.PayoutRuleFixedDestination.destination_chain_id	not_required	reference to a chain
 swap.quickswap.v1.PayoutStep.asset_id	not_required	reference to an asset
 swap.quickswap.v1.PayoutStep.destination_chain_id	not_required	reference to a chain
 swap.quickswap.v1.QuickSwap.refund_zipped_asset_id	not_required	reference to an asset
