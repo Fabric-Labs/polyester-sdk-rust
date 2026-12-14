@@ -460,15 +460,17 @@ fn modify_bps(bps: i32) -> ModifyTriggerParams {
     }
 }
 
-/// Modify accepts `max_slippage_bps` from 0 (clear) to 10000, as the
-/// contract does, and leaves the side and type checks to the server; a
-/// buy stop-loss or take-profit market child may take 10000, as on create.
-/// 10001 and negatives are still refused before sending.
+/// Modify accepts any `max_slippage_bps` from 0 (clear), as the contract
+/// does, and leaves the side and type checks to the server; a buy stop-loss
+/// or take-profit market child may take 10000, as on create, and above 10000
+/// a trailing stop answers MAX_SLIPPAGE_INVALID and a stop-loss or
+/// take-profit SLIPPAGE_BPS_INVALID. A negative value is still refused
+/// before sending.
 #[tokio::test]
-async fn modify_sends_a_10000_bps_cap() {
+async fn modify_sends_any_bps_cap_from_zero() {
     for wire in WIRES {
         let s = server(wire, true).await;
-        for bps in [0, 1, 9_999, 10_000] {
+        for bps in [0, 1, 9_999, 10_000, 10_001, i32::MAX] {
             s.client
                 .triggers
                 .modify(modify_bps(bps))
@@ -482,16 +484,16 @@ async fn modify_sends_a_10000_bps_cap() {
             );
         }
         let sent = s.modifies.lock().unwrap().len();
-        for bps in [10_001, -1] {
+        for bps in [-1, i32::MIN] {
             let err = s
                 .client
                 .triggers
                 .modify(modify_bps(bps))
                 .await
-                .expect_err("out of range");
+                .expect_err("negative");
             assert!(
                 err.to_string()
-                    .contains("max_slippage_bps must be between 1 and 10000"),
+                    .contains("max_slippage_bps must be non-negative"),
                 "{err}"
             );
         }
