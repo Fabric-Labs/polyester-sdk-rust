@@ -37,6 +37,19 @@ pub struct DustBalance {
     pub usd_value: Option<AssetAmount>,
 }
 
+/// One balance an `ERROR_CODE_DUST_NOT_ELIGIBLE` refusal names, read with
+/// [`crate::Error::dust_not_eligible`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DustIneligibleSource {
+    /// Numeric asset ID.
+    pub asset_id: u32,
+    /// Why the balance does not convert, labelled as
+    /// [`DustBalance::eligibility`] is: `target_asset`, `tradable`,
+    /// `above_value_limit`, `no_price`, `unsupported_asset` or
+    /// `no_balance`; `UNKNOWN(<n>)` for a value this SDK does not know.
+    pub eligibility: String,
+}
+
 /// The account's Trading balances judged for one target, from
 /// [`crate::services::DustConversionService::list_balances`]. It reserves
 /// nothing.
