@@ -1524,7 +1524,7 @@ fn integrator_fee_refusals_are_named() {
         assert_eq!(reject.to_string(), name);
         assert!(!reject.outcome_unknown(), "{name}");
     }
-    assert_eq!(RejectCode::from_raw(332).to_string(), "UNKNOWN(332)");
+    assert_eq!(RejectCode::from_raw(999).to_string(), "UNKNOWN(999)");
 }
 
 /// Semantic version 3.3.0 names 329, a maximum price on a trailing stop
@@ -1562,7 +1562,7 @@ fn request_timestamp_ahead_is_named() {
 /// Semantic version 3.5.0 names 338, an order that cannot rest because the
 /// market's book holds its maximum number of resting orders: nothing
 /// changed, a definite refusal to retry with backoff, numbered as the orders
-/// error code. The schema is still version 52.
+/// error code. Later versions keep it.
 #[test]
 fn cell_book_full_is_named() {
     let reject = RejectCode::from_raw(338);
@@ -1570,7 +1570,28 @@ fn cell_book_full_is_named() {
     assert_eq!(reject.name().as_deref(), Some("CELL_BOOK_FULL"));
     assert_eq!(reject.to_string(), "CELL_BOOK_FULL");
     assert!(!reject.outcome_unknown());
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.5.0");
+}
+
+/// Semantic version 3.8.0 names 332 and 333, a request not admitted because
+/// the engine is busy with earlier requests from accounts served with the
+/// caller's, and 335, a market listed but not open for trading. Each is a
+/// definite refusal that changed nothing. The schema is still version 52.
+#[test]
+fn backlog_and_not_in_service_refusals_are_named() {
+    for (raw, code, name) in [
+        (332, RejectCode::CELL_BACKLOGGED, "CELL_BACKLOGGED"),
+        (333, RejectCode::SHARD_BACKLOGGED, "SHARD_BACKLOGGED"),
+        (335, RejectCode::PAIR_NOT_IN_SERVICE, "PAIR_NOT_IN_SERVICE"),
+    ] {
+        let reject = RejectCode::from_raw(raw);
+        assert_eq!(reject, code);
+        assert_eq!(reject.raw(), raw);
+        assert_eq!(reject.name().as_deref(), Some(name));
+        assert_eq!(reject.to_string(), name);
+        assert!(!reject.outcome_unknown(), "{name}");
+    }
+    assert_eq!(RejectCode::from_raw(334).name(), None);
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.8.0");
     assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 52);
 }
 
