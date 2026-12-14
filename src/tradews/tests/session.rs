@@ -1478,6 +1478,20 @@ async fn refusals_are_typed_and_say_whether_the_outcome_is_unknown() {
             false,
             false,
         ),
+        // An OCO exit order still working answers the same until it
+        // completes, a batch included.
+        (
+            reject_code::RejectCode::OCO_EXIT_WORKING,
+            Command::CreateOrder,
+            false,
+            false,
+        ),
+        (
+            reject_code::RejectCode::OCO_EXIT_WORKING,
+            Command::BatchCreateOrders,
+            false,
+            false,
+        ),
         (
             reject_code::RejectCode::RATE_LIMIT_EXCEEDED,
             Command::CancelAllOrders,

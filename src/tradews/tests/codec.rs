@@ -1591,7 +1591,26 @@ fn backlog_and_not_in_service_refusals_are_named() {
         assert!(!reject.outcome_unknown(), "{name}");
     }
     assert_eq!(RejectCode::from_raw(334).name(), None);
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.8.0");
+}
+
+/// Semantic version 3.9.0 names 337, an OCO whose leg placed an exit order
+/// that is still working: neither leg can be edited, paused or resumed
+/// until it completes. A definite refusal that changed nothing. The schema
+/// is still version 52.
+#[test]
+fn oco_exit_working_is_named() {
+    let reject = RejectCode::from_raw(337);
+    assert_eq!(reject, RejectCode::OCO_EXIT_WORKING);
+    assert_eq!(reject.raw(), 337);
+    assert_eq!(reject.name().as_deref(), Some("OCO_EXIT_WORKING"));
+    assert_eq!(reject.to_string(), "OCO_EXIT_WORKING");
+    assert!(!reject.outcome_unknown());
+    assert_eq!(
+        u16::from(reject_code::RejectCode::from(337)),
+        337,
+        "the generated code round-trips"
+    );
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.9.0");
     assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 52);
 }
 

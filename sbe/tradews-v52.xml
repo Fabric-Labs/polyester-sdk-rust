@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<messageSchema package="tradews" id="7" version="52" semanticVersion="3.8.0" byteOrder="littleEndian" description="Public SBE WebSocket contract for low-latency trading commands, acknowledgements, and authenticated private events">
+<messageSchema package="tradews" id="7" version="52" semanticVersion="3.9.0" byteOrder="littleEndian" description="Public SBE WebSocket contract for low-latency trading commands, acknowledgements, and authenticated private events">
   <types>
     <enum name="CancelAllListingStatus" encodingType="uint8" description="Availability of the cancel-all order listing, independent of its submission outcome">
       <validValue name="UNSPECIFIED" description="Listing status was not provided; used for other commands">0</validValue>
@@ -307,6 +307,7 @@
       <validValue name="SHARD_BACKLOGGED" description="The exchange is busy with earlier requests from accounts served with yours, so this request was not admitted and nothing was reserved. Retry shortly">333</validValue>
       <validValue name="CELL_BOOK_FULL" description="The order book of the market holds its maximum number of resting orders, so this order cannot rest. Nothing changed. Retry once orders have left the book">338</validValue>
       <validValue name="PAIR_NOT_IN_SERVICE" description="The market is listed but not open for trading right now. The command was not processed: nothing was placed and nothing changed. Retry once the market's public configuration shows it open; retrying sooner returns the same answer">335</validValue>
+      <validValue name="OCO_EXIT_WORKING" description="An exit order placed by one of the OCO's legs is still working, so neither leg, the one that placed it included, can be edited, paused or resumed now; canceling the OCO is still accepted. Nothing changed; retry once that order completes, or cancel the OCO">337</validValue>
     </enum>
 
     <enum name="CancelReason" encodingType="ZeroNullUint8" description="Why a CANCELED order ended, with the numbers of the Orders API's CancelReason. A cancel is no error: a refused order is REJECTED with a RejectCode instead. Zero means the order is not canceled">
