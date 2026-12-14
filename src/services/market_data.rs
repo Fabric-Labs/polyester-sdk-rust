@@ -1338,10 +1338,7 @@ impl OrderbookService {
         &self,
         opts: CreateSubscriptionOptions,
     ) -> Result<crate::orderbook::Subscription> {
-        use crate::orderbook::{
-            BookSide, apply_buffered_delta, apply_delta, build_orderbook_data,
-            levels_from_orderbook_side, parse_bucket_ticks,
-        };
+        use crate::orderbook::{build_orderbook_data, parse_bucket_ticks};
         use crate::realtime::{SnapshotThenStream, SnapshotThenStreamConfig};
         use std::sync::atomic::AtomicBool;
         use std::sync::{Arc, Mutex};
@@ -1409,19 +1406,7 @@ impl OrderbookService {
                 ))
             })?;
 
-        let state = Arc::new(Mutex::new(BookState {
-            bids: BookSide::new(),
-            asks: BookSide::new(),
-            book_seq: 0,
-            available: false,
-            ts: None,
-            awaiting_reset: false,
-            applied_position: None,
-            last_view_unavailable: false,
-            recheck_pending: false,
-            recheck_delay: UNAVAILABLE_SNAPSHOT_INITIAL_DELAY,
-            recheck_generation: 0,
-        }));
+        let state = Arc::new(Mutex::new(BookState::new()));
         let closed = Arc::new(AtomicBool::new(false));
         let last_error: Arc<Mutex<Option<crate::Error>>> = Arc::new(Mutex::new(None));
         let (tx, rx) = mpsc::channel::<OrderbookData>(200);
@@ -1508,49 +1493,12 @@ impl OrderbookService {
         // now would not line up with the stream either, so none is requested.
         // A live reset replaces the book and ends the wait whatever its
         // sequence; one `buffered` behind a snapshot may predate it, and
-        // applies only when it advances the sequence.
+        // applies only when it advances the sequence, until one buffered
+        // update has moved the book past the snapshot.
         let apply_one = {
             let state = state.clone();
             Arc::new(move |delta: OrderBookDeltaUpdate, buffered: bool| {
-                let mut s = crate::realtime::lock_unpoisoned(&state);
-                if s.awaiting_reset && !delta.reset {
-                    return false;
-                }
-                let BookState {
-                    bids,
-                    asks,
-                    book_seq,
-                    ..
-                } = &mut *s;
-                let (new_seq, out_of_sync) = if buffered {
-                    apply_buffered_delta(bids, asks, *book_seq, &delta)
-                } else {
-                    apply_delta(bids, asks, *book_seq, &delta)
-                };
-                let applied = !out_of_sync && (new_seq != *book_seq || (delta.reset && !buffered));
-                *book_seq = new_seq;
-                if applied {
-                    // Applied: the book is now this update's state, at its
-                    // time. A stale or out-of-sequence update is not applied
-                    // and leaves the book's time as it was.
-                    s.ts = delta.ts;
-                    if s.available
-                        && let Some((epoch, _)) = s.applied_position
-                    {
-                        s.applied_position = Some((epoch, new_seq));
-                    }
-                }
-                if out_of_sync {
-                    // The first gap of an episode changes the view: it is no
-                    // longer current.
-                    let first = !s.awaiting_reset;
-                    s.awaiting_reset = true;
-                    return first;
-                }
-                if delta.reset && applied {
-                    s.awaiting_reset = false;
-                }
-                true
+                crate::realtime::lock_unpoisoned(&state).apply_update(&delta, buffered)
             }) as Arc<dyn Fn(OrderBookDeltaUpdate, bool) -> bool + Send + Sync>
         };
         // A live delta is one book state: one view. A drained one may predate
@@ -1653,19 +1601,18 @@ impl OrderbookService {
                                 return;
                             }
                         };
-                        let epoch = snapshot.book_epoch.parse::<u64>().ok();
-                        let stale = {
-                            let s = crate::realtime::lock_unpoisoned(&state);
-                            snapshot.available
-                                && matches!(
-                                    (epoch, s.applied_position),
-                                    (Some(epoch), Some((applied_epoch, applied_seq)))
-                                        if epoch == applied_epoch && parsed_seq < applied_seq
-                                )
+                        // A repeated unavailable answer adds no view.
+                        let (taken, repeated) = {
+                            let mut s = crate::realtime::lock_unpoisoned(&state);
+                            let repeated = !snapshot.available
+                                && s.last_view_unavailable
+                                && buffered.is_empty();
+                            (s.take_snapshot(&snapshot, parsed_seq), repeated)
                         };
-                        if stale {
+                        if !taken {
                             // Older than the book already shown, such as a
-                            // lagging read after a reconnect: keep the book,
+                            // lagging read after a reconnect or one of an
+                            // older epoch: keep the book,
                             // and continue it from the updates buffered
                             // meanwhile. One that no longer lines up waits for
                             // the next reset.
@@ -1680,22 +1627,6 @@ impl OrderbookService {
                             recheck_unavailable_snapshot(available);
                             return;
                         }
-                        // A repeated unavailable answer adds no view.
-                        let repeated = {
-                            let mut s = crate::realtime::lock_unpoisoned(&state);
-                            if snapshot.available
-                                && let Some(epoch) = epoch
-                            {
-                                s.applied_position = Some((epoch, parsed_seq));
-                            }
-                            s.bids = levels_from_orderbook_side(&snapshot.bids);
-                            s.asks = levels_from_orderbook_side(&snapshot.asks);
-                            s.book_seq = parsed_seq;
-                            s.available = snapshot.available;
-                            s.ts = snapshot.ts;
-                            s.awaiting_reset = false;
-                            !snapshot.available && s.last_view_unavailable && buffered.is_empty()
-                        };
                         // The snapshot and the deltas buffered behind it are one
                         // book state, so they yield one view: a view per delta
                         // would queue stale copies of it. A buffered update that
@@ -1767,10 +1698,15 @@ struct BookState {
     /// reset or snapshot.
     awaiting_reset: bool,
     /// `(book_epoch, book_seq)` of the book last shown available, `None`
-    /// before the first available snapshot. A snapshot behind it in the same
-    /// epoch is older than the book; a newer epoch may restart lower. Updates
-    /// carry no epoch: a reset that restarts the sequence keeps it.
+    /// before the first available snapshot. A snapshot of an older epoch, or
+    /// behind it in the same epoch, is older than the book; a newer epoch is
+    /// newer whatever its sequence. Updates carry no epoch: a reset that
+    /// restarts the sequence keeps it.
     applied_position: Option<(u64, u64)>,
+    /// An update buffered or drained behind the last snapshot has moved the
+    /// book past it: what follows that update in the stream is newer than
+    /// the snapshot, so it takes the live rule.
+    past_snapshot: bool,
     /// Whether the last view emitted reported the book unavailable.
     last_view_unavailable: bool,
     /// A request for an unavailable snapshot is scheduled.
@@ -1782,11 +1718,218 @@ struct BookState {
 }
 
 #[cfg(feature = "orderbook")]
+impl BookState {
+    fn new() -> Self {
+        Self {
+            bids: crate::orderbook::BookSide::new(),
+            asks: crate::orderbook::BookSide::new(),
+            book_seq: 0,
+            available: false,
+            ts: None,
+            awaiting_reset: false,
+            applied_position: None,
+            past_snapshot: false,
+            last_view_unavailable: false,
+            recheck_pending: false,
+            recheck_delay: UNAVAILABLE_SNAPSHOT_INITIAL_DELAY,
+            recheck_generation: 0,
+        }
+    }
+
+    /// Applies one update to the book without a view, and reports whether
+    /// the view changed. An update that does not continue the book leaves it
+    /// out of sync until a reset or a new snapshot. A live reset replaces the
+    /// book and ends the wait whatever its sequence; one `buffered` behind a
+    /// snapshot may predate it, and applies only when it advances the
+    /// sequence, until one buffered update has moved the book past the
+    /// snapshot.
+    fn apply_update(&mut self, delta: &OrderBookDeltaUpdate, buffered: bool) -> bool {
+        if self.awaiting_reset && !delta.reset {
+            return false;
+        }
+        // Once one buffered update moved the book past the snapshot,
+        // the rest follow it in the stream: a reset among them
+        // replaces the book.
+        let buffered = buffered && !self.past_snapshot;
+        let BookState {
+            bids,
+            asks,
+            book_seq,
+            ..
+        } = self;
+        let (new_seq, out_of_sync) = if buffered {
+            crate::orderbook::apply_buffered_delta(bids, asks, *book_seq, delta)
+        } else {
+            crate::orderbook::apply_delta(bids, asks, *book_seq, delta)
+        };
+        let applied = !out_of_sync && (new_seq != *book_seq || (delta.reset && !buffered));
+        *book_seq = new_seq;
+        if applied && buffered {
+            self.past_snapshot = true;
+        }
+        if applied {
+            // Applied: the book is now this update's state, at its
+            // time. A stale or out-of-sequence update is not applied
+            // and leaves the book's time as it was.
+            self.ts = delta.ts;
+            if self.available
+                && let Some((epoch, _)) = self.applied_position
+            {
+                self.applied_position = Some((epoch, new_seq));
+            }
+        }
+        if out_of_sync {
+            // The first gap of an episode changes the view: it is no
+            // longer current.
+            let first = !self.awaiting_reset;
+            self.awaiting_reset = true;
+            return first;
+        }
+        if delta.reset && applied {
+            self.awaiting_reset = false;
+        }
+        true
+    }
+
+    /// Takes `snapshot`, at `seq`, as the book, unless it is older than the
+    /// book already shown available: of an older epoch whatever its sequence,
+    /// or behind it in the same epoch, such as a lagging read after a
+    /// reconnect. Returns whether it was taken; a discarded one leaves the
+    /// book as it was, to continue from the updates buffered behind it.
+    fn take_snapshot(&mut self, snapshot: &OrderbookData, seq: u64) -> bool {
+        self.past_snapshot = false;
+        let epoch = snapshot.book_epoch.parse::<u64>().ok();
+        if snapshot.available
+            && matches!(
+                (epoch, self.applied_position),
+                (Some(epoch), Some(applied)) if (epoch, seq) < applied
+            )
+        {
+            return false;
+        }
+        if snapshot.available
+            && let Some(epoch) = epoch
+        {
+            self.applied_position = Some((epoch, seq));
+        }
+        self.bids = crate::orderbook::levels_from_orderbook_side(&snapshot.bids);
+        self.asks = crate::orderbook::levels_from_orderbook_side(&snapshot.asks);
+        self.book_seq = seq;
+        self.available = snapshot.available;
+        self.ts = snapshot.ts;
+        self.awaiting_reset = false;
+        true
+    }
+}
+
+#[cfg(feature = "orderbook")]
 /// A snapshot that came back unavailable is requested again after these delays:
 /// the first delay doubles up to the limit, for as long as the stream runs.
 const UNAVAILABLE_SNAPSHOT_INITIAL_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 #[cfg(feature = "orderbook")]
 const UNAVAILABLE_SNAPSHOT_MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(8);
+
+#[cfg(all(test, feature = "orderbook"))]
+mod book_state_tests {
+    //! The managed book's state as the coordinator drives it: `take_snapshot`,
+    //! then `apply_update(_, true)` for each update buffered while the
+    //! snapshot was read (`apply_snapshot`), and for each one drained while it
+    //! was applied (`apply_drained_publications`); live ones take `false`.
+    use super::BookState;
+    use crate::models::{OrderBookDeltaUpdate, OrderbookData, PriceQtyPair};
+    use crate::orderbook::{BookSide, build_orderbook_data};
+
+    const PRICE: i64 = 100;
+
+    fn snapshot(epoch: u64, seq: u64, qty: i64) -> OrderbookData {
+        let bids = BookSide::from([(PRICE, qty)]);
+        OrderbookData {
+            book_epoch: epoch.to_string(),
+            ..build_orderbook_data("BTC-USDT", 10, seq, &bids, &BookSide::new(), 0, 8, true)
+                .unwrap()
+        }
+    }
+
+    fn update(start: u64, end: u64, qty: i64, reset: bool) -> OrderBookDeltaUpdate {
+        OrderBookDeltaUpdate {
+            symbol_id: 1,
+            book_seq_start: start,
+            book_seq_end: end,
+            reset,
+            bids: vec![PriceQtyPair {
+                price_ticks: PRICE,
+                qty_scaled: qty,
+            }],
+            asks: Vec::new(),
+            ts: None,
+        }
+    }
+
+    /// `(book_seq, best bid quantity, awaiting a reset)`.
+    fn book(state: &BookState) -> (u64, Option<i64>, bool) {
+        (
+            state.book_seq,
+            state.bids.get(&PRICE).copied(),
+            state.awaiting_reset,
+        )
+    }
+
+    fn at_snapshot() -> BookState {
+        let mut state = BookState::new();
+        assert!(state.take_snapshot(&snapshot(7, 5, 1), 5));
+        state
+    }
+
+    #[test]
+    fn a_buffered_reset_at_or_below_the_snapshot_is_dropped() {
+        for end in [3, 5] {
+            let mut state = at_snapshot();
+            state.apply_update(&update(0, end, 9, true), true);
+            assert_eq!(book(&state), (5, Some(1), false), "reset ending at {end}");
+        }
+    }
+
+    #[test]
+    fn a_drained_reset_at_or_below_the_snapshot_is_dropped() {
+        for end in [3, 5] {
+            let mut state = at_snapshot();
+            // Nothing was buffered; the reset is drained after the snapshot.
+            state.apply_update(&update(0, end, 9, true), true);
+            state.apply_update(&update(5, 6, 6, false), true);
+            assert_eq!(book(&state), (6, Some(6), false), "reset ending at {end}");
+        }
+    }
+
+    #[test]
+    fn a_drained_reset_after_a_buffered_one_past_the_snapshot_replaces_the_book() {
+        let mut state = at_snapshot();
+        state.apply_update(&update(0, 150, 150, true), true);
+        state.apply_update(&update(0, 150, 7, true), true);
+        assert_eq!(book(&state), (150, Some(7), false));
+    }
+
+    #[test]
+    fn a_live_reset_at_or_below_the_book_replaces_it() {
+        for end in [3, 5] {
+            let mut state = at_snapshot();
+            state.apply_update(&update(0, end, 9, true), false);
+            assert_eq!(book(&state), (end, Some(9), false), "reset ending at {end}");
+        }
+    }
+
+    #[test]
+    fn a_snapshot_older_than_the_book_is_not_taken() {
+        let mut state = at_snapshot();
+        state.apply_update(&update(5, 6, 6, false), false);
+        // Behind the book in its epoch, or of an older epoch at any sequence.
+        assert!(!state.take_snapshot(&snapshot(7, 5, 2), 5));
+        assert!(!state.take_snapshot(&snapshot(6, 5000, 2), 5000));
+        assert_eq!(book(&state), (6, Some(6), false));
+        // A newer epoch is newer at any sequence.
+        assert!(state.take_snapshot(&snapshot(8, 1, 3), 1));
+        assert_eq!(book(&state), (1, Some(3), false));
+    }
+}
 
 #[cfg(test)]
 mod tests {

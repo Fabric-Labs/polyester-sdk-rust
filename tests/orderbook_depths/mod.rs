@@ -99,6 +99,8 @@ struct Book {
     published: HashMap<u32, Published>,
     /// When set, every snapshot names this tier instead of the one served.
     served_tier: Option<buffa::EnumValue<DepthTier>>,
+    /// When set, the next snapshot is answered after this delay.
+    snapshot_delay: Option<Duration>,
 }
 
 impl Book {
@@ -126,6 +128,7 @@ impl Book {
             epoch: 3,
             published,
             served_tier: None,
+            snapshot_delay: None,
         }
     }
 
@@ -180,8 +183,27 @@ impl Market {
         let http = MockHttpServer::spawn(move |request| {
             if request.method == "POST" && request.path.ends_with("/GetOrderBook") {
                 let message = GetOrderBookRequest::decode_from_slice(&request.body).unwrap();
-                match answering.lock().unwrap().snapshot(&message) {
-                    Some(snapshot) => connect_proto_ok(&snapshot),
+                let (snapshot, delay) = {
+                    let mut book = answering.lock().unwrap();
+                    (book.snapshot(&message), book.snapshot_delay.take())
+                };
+                match snapshot {
+                    Some(snapshot) => match (delay, connect_proto_ok(&snapshot)) {
+                        (
+                            Some(delay),
+                            HttpScript::Raw {
+                                status,
+                                headers,
+                                body,
+                            },
+                        ) => HttpScript::RawAfter {
+                            delay,
+                            status,
+                            headers,
+                            body,
+                        },
+                        (_, script) => script,
+                    },
                     None => HttpScript::Json {
                         status: 400,
                         body: format!(
@@ -1033,6 +1055,75 @@ async fn a_live_reset_at_the_book_sequence_replaces_the_book() {
 }
 
 #[tokio::test]
+async fn two_live_resets_in_a_row_each_replace_the_book() {
+    let market = Market::spawn(600).await;
+    let client = market.client();
+    let mut sub = open_epoch_book(&market, &client).await;
+    market.send(20, 0, 1, &bid(1), &Side::new(), true);
+    expect_view(&mut sub, "view of the first reset", ("1", true, 1)).await;
+    market.send(20, 0, 1, &bid(3), &Side::new(), true);
+    expect_view(&mut sub, "view of the second reset", ("1", true, 3)).await;
+    market.send(20, 1, 2, &bid(2), &Side::new(), false);
+    expect_view(&mut sub, "view after the resets", ("2", true, 2)).await;
+}
+
+/// Refreshes the book from a snapshot at 101, as it is, while `deltas`
+/// (start, end, best bid, reset) arrive: they are buffered behind it.
+async fn deltas_during_refresh(
+    market: &Market,
+    sub: &Subscription,
+    deltas: &[(u64, u64, i64, bool)],
+) {
+    market.update(|book| {
+        book.seq = 101;
+        book.bids.insert(BEST_BID, 101);
+        book.snapshot_delay = Some(Duration::from_millis(300));
+    });
+    let send = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        for &(start, end, qty, reset) in deltas {
+            market.send(20, start, end, &bid(qty), &Side::new(), reset);
+        }
+    };
+    let (refreshed, ()) = tokio::join!(sub.refresh_snapshot(), send);
+    refreshed.unwrap();
+}
+
+#[tokio::test]
+async fn a_buffered_reset_after_one_past_the_snapshot_replaces_the_book() {
+    let market = Market::spawn(600).await;
+    let client = market.client();
+    let mut sub = open_epoch_book(&market, &client).await;
+    deltas_during_refresh(&market, &sub, &[(0, 150, 150, true), (0, 150, 7, true)]).await;
+    expect_view(&mut sub, "view after the refresh", ("150", true, 7)).await;
+    market.send(20, 150, 151, &bid(8), &Side::new(), false);
+    expect_view(&mut sub, "view of 151", ("151", true, 8)).await;
+}
+
+#[tokio::test]
+async fn a_buffered_reset_restarting_lower_after_one_past_the_snapshot_applies() {
+    let market = Market::spawn(600).await;
+    let client = market.client();
+    let mut sub = open_epoch_book(&market, &client).await;
+    deltas_during_refresh(
+        &market,
+        &sub,
+        &[(0, 150, 150, true), (0, 1, 1, true), (1, 2, 2, false)],
+    )
+    .await;
+    expect_view(&mut sub, "view after the refresh", ("2", true, 2)).await;
+}
+
+#[tokio::test]
+async fn control_a_buffered_stale_reset_before_any_applied_update_is_dropped() {
+    let market = Market::spawn(600).await;
+    let client = market.client();
+    let mut sub = open_epoch_book(&market, &client).await;
+    deltas_during_refresh(&market, &sub, &[(100, 101, 9, false), (0, 50, 50, true)]).await;
+    expect_view(&mut sub, "view after the refresh", ("101", true, 101)).await;
+}
+
+#[tokio::test]
 async fn control_a_live_reset_to_a_higher_sequence_replaces_the_book() {
     let market = Market::spawn(600).await;
     let client = market.client();
@@ -1049,6 +1140,24 @@ async fn a_reconnect_snapshot_behind_the_book_in_its_epoch_is_not_published() {
     let client = market.client();
     let mut sub = open_epoch_book(&market, &client).await;
     // The snapshot read after the reconnect still answers the book at 100.
+    reconnect(&market).await;
+    market.send(20, 101, 102, &bid(102), &Side::new(), false);
+    expect_view(&mut sub, "view after the reconnect", ("102", true, 102)).await;
+    assert_eq!(market.snapshots(), [20, 20]);
+    assert!(sub.err().is_none(), "{:?}", sub.err());
+}
+
+#[tokio::test]
+async fn a_reconnect_snapshot_of_an_older_epoch_is_not_published() {
+    let market = Market::spawn(600).await;
+    let client = market.client();
+    let mut sub = open_epoch_book(&market, &client).await;
+    // An older epoch is older whatever its sequence.
+    market.update(|book| {
+        book.epoch = 6;
+        book.seq = 5000;
+        book.bids.insert(BEST_BID, 5000);
+    });
     reconnect(&market).await;
     market.send(20, 101, 102, &bid(102), &Side::new(), false);
     expect_view(&mut sub, "view after the reconnect", ("102", true, 102)).await;
