@@ -4600,9 +4600,10 @@ polyester-sdk 0.33.0 is outdated: 0.34.0 is available. Update with: cargo update
 
 The header never changes an answer or turns it into an error. To turn the
 warning off, set `POLYESTER_SDK_NO_UPDATE_WARNING=1` (or `true`) for the whole
-process, or `Config::update_warning` to `false` for one client. The
-standalone trading WebSocket and market stream sessions follow the
-environment variable only.
+process, or `Config::update_warning` to `false` for one client, which holds
+for the market streams `Client::market_stream` opens too. A standalone market
+stream has its own `marketstream::Config::update_warning`; a standalone trading
+WebSocket session follows the environment variable only.
 
 An environment can also refuse a version below its minimum. The refusal is an
 ordinary API error, `Error::Api` with code `SDK_VERSION_UNSUPPORTED` (a REST

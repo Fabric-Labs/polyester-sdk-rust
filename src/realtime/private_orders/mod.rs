@@ -160,7 +160,10 @@ impl Transport for LiveTransport {
             )
             .await
             .map_err(|_| Error::realtime("private WebSocket connect timed out"))?
-            .map_err(|e| super::upgrade_error(format!("private WebSocket connect: {e}"), &e))?;
+            .map_err(|e| {
+                super::note_refused_upgrade(&e, warn);
+                super::upgrade_error(format!("private WebSocket connect: {e}"), &e)
+            })?;
             crate::update_warning::note(response.headers(), warn);
             if response
                 .headers()

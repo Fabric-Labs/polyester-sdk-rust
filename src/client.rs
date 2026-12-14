@@ -111,9 +111,11 @@ pub struct Config {
     /// ([`crate::update_warning::LATEST_HEADER`]), the first such answer in
     /// the process logs one `tracing` warning naming it and how to update.
     /// `true`, the default; `false` turns it off for this client, and
-    /// [`crate::update_warning::NO_UPDATE_WARNING_ENV`] for every client. The
-    /// standalone [`crate::tradews`] and [`crate::marketstream`] sessions
-    /// follow the environment variable only.
+    /// [`crate::update_warning::NO_UPDATE_WARNING_ENV`] for every client. It
+    /// also holds for the market streams [`Client::market_stream`] opens; a
+    /// standalone [`crate::tradews`] session follows the environment variable
+    /// only, and a standalone [`crate::marketstream`] stream its own
+    /// [`crate::marketstream::Config::update_warning`].
     pub update_warning: bool,
 }
 
@@ -290,6 +292,8 @@ pub struct Client {
     funding_last_error: Arc<std::sync::Mutex<Option<Error>>>,
     hydrate_catalogs_enabled: bool,
     catalog_timeout: Duration,
+    /// [`Config::update_warning`], for the market streams it opens.
+    update_warning: bool,
     factory: Factory,
 }
 
@@ -482,6 +486,7 @@ impl Client {
             funding_last_error,
             hydrate_catalogs_enabled,
             catalog_timeout,
+            update_warning: config.update_warning,
         };
 
         client.start_catalog_hydration();
@@ -630,6 +635,7 @@ impl Client {
             funding_last_error,
             hydrate_catalogs_enabled,
             catalog_timeout,
+            update_warning: config.update_warning,
         };
         client.start_catalog_hydration();
         Ok(client)
@@ -784,6 +790,7 @@ impl Client {
             }));
         }
         config.history = Some(Arc::new(self.market_data.clone()));
+        config.update_warning = self.update_warning;
         configure(&mut config);
         crate::marketstream::connect(config).await
     }

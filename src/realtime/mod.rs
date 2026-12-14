@@ -182,7 +182,10 @@ impl Transport for CentrifugoTransport {
             )
             .await
             .map_err(|_| Error::realtime("websocket connect timed out".to_owned()))?
-            .map_err(|e| upgrade_error(format!("ws connect: {e}"), &e))?;
+            .map_err(|e| {
+                note_refused_upgrade(&e, warn);
+                upgrade_error(format!("ws connect: {e}"), &e)
+            })?;
             crate::update_warning::note(response.headers(), warn);
             if response
                 .headers()
@@ -1513,6 +1516,14 @@ where
 /// A WebSocket connect failure as [`Error::Realtime`]; a refused upgrade is an
 /// answer, so its error carries the answer's status and delay. A connect that
 /// got no answer, such as a refused connection, carries none.
+/// Reads a refused upgrade's answer for the update warning, as an accepted
+/// upgrade's is: the answer may name a newer release of this SDK.
+pub(crate) fn note_refused_upgrade(err: &tokio_tungstenite::tungstenite::Error, warn: bool) {
+    if let tokio_tungstenite::tungstenite::Error::Http(response) = err {
+        crate::update_warning::note(response.headers(), warn);
+    }
+}
+
 pub(crate) fn upgrade_error(message: String, err: &tokio_tungstenite::tungstenite::Error) -> Error {
     let error = Error::realtime(message);
     match err {

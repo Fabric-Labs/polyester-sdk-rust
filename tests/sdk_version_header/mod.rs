@@ -20,6 +20,8 @@ const GET_TRIGGER: &str = "/triggers.v1.TriggersService/GetTrigger";
 
 fn client(api_url: String, update_warning: bool) -> Client {
     Client::new(Config {
+        // The market stream upgrades on the same local server.
+        ws_url: Some(api_url.replacen("http", "ws", 1)),
         api_url: Some(api_url),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
@@ -197,7 +199,8 @@ impl Warnings {
 }
 
 /// The only test in this process whose answers name a newer release: the
-/// warning is the process's, so a second such test would race it.
+/// warning is the process's, so a second such test would race it. A client
+/// with the warning off, its market streams included, leaves it to the next.
 #[tokio::test]
 async fn the_latest_header_warns_once_per_process_and_never_changes_an_answer() {
     let warnings = Warnings::default();
@@ -212,6 +215,12 @@ async fn the_latest_header_warns_once_per_process_and_never_changes_an_answer() 
                 404,
                 serde_json::json!({"status": 404, "code": "TRIGGER_NOT_FOUND", "detail": "no such trigger"}),
             ),
+            // The market stream's upgrade, refused.
+            path if path.ends_with("market.sbe") => HttpScript::Raw {
+                status: 503,
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
             _ => HttpScript::NotFound,
         };
         with_latest(script, latest.as_deref())
@@ -235,6 +244,11 @@ async fn the_latest_header_warns_once_per_process_and_never_changes_an_answer() 
         assert_eq!(refused(&quiet).await, error);
     }
     assert!(warnings.updates().is_empty(), "{:?}", warnings.updates());
+    // So do its market streams, whose refused upgrade names a newer release.
+    for _ in 0..2 {
+        assert!(quiet.market_stream().await.is_err());
+    }
+    assert!(warnings.updates().is_empty(), "{:?}", warnings.updates());
 
     // An unreadable value warns nothing and changes nothing.
     let long = "9".repeat(65);
@@ -252,6 +266,7 @@ async fn the_latest_header_warns_once_per_process_and_never_changes_an_answer() 
     }
     set_latest(Some("100.0.0"));
     assert_eq!(read(&loud).await, config);
+    assert!(loud.market_stream().await.is_err());
     let updates = warnings.updates();
     assert_eq!(
         updates,
