@@ -512,6 +512,13 @@ impl RejectCode {
     /// changed. A definite refusal, not retryable: the same command answers
     /// the same until the market's public configuration shows it open.
     pub const PAIR_NOT_IN_SERVICE: Self = Self(335);
+    /// An exit order placed by one of an OCO's legs is still working, so
+    /// neither leg, the one that placed it included, can be edited, paused
+    /// or resumed now; canceling the OCO is still accepted (semantic version
+    /// 3.9.0). Nothing changed. A definite refusal, not retryable: the same
+    /// command answers the same until that order completes. Retry after it
+    /// completes, or cancel the OCO.
+    pub const OCO_EXIT_WORKING: Self = Self(337);
     /// The market's order book holds its maximum number of resting orders,
     /// so the order cannot rest (semantic version 3.5.0). Nothing changed.
     /// Retry with backoff once orders have left the book, not in a tight

@@ -218,6 +218,7 @@ pub enum RejectCode {
     SHARD_BACKLOGGED = 0x14d_u16,
     CELL_BOOK_FULL = 0x152_u16,
     PAIR_NOT_IN_SERVICE = 0x14f_u16,
+    OCO_EXIT_WORKING = 0x151_u16,
     #[default]
     NullVal = 0xffff_u16,
 }
@@ -442,6 +443,7 @@ impl From<u16> for RejectCode {
             0x14d_u16 => Self::SHARD_BACKLOGGED,
             0x152_u16 => Self::CELL_BOOK_FULL,
             0x14f_u16 => Self::PAIR_NOT_IN_SERVICE,
+            0x151_u16 => Self::OCO_EXIT_WORKING,
             _ => Self::NullVal,
         }
     }
@@ -667,6 +669,7 @@ impl From<RejectCode> for u16 {
             RejectCode::SHARD_BACKLOGGED => 0x14d_u16,
             RejectCode::CELL_BOOK_FULL => 0x152_u16,
             RejectCode::PAIR_NOT_IN_SERVICE => 0x14f_u16,
+            RejectCode::OCO_EXIT_WORKING => 0x151_u16,
             RejectCode::NullVal => 0xffff_u16,
         }
     }
@@ -904,6 +907,7 @@ impl core::str::FromStr for RejectCode {
             "SHARD_BACKLOGGED" => Ok(Self::SHARD_BACKLOGGED),
             "CELL_BOOK_FULL" => Ok(Self::CELL_BOOK_FULL),
             "PAIR_NOT_IN_SERVICE" => Ok(Self::PAIR_NOT_IN_SERVICE),
+            "OCO_EXIT_WORKING" => Ok(Self::OCO_EXIT_WORKING),
             _ => Ok(Self::NullVal),
         }
     }
@@ -1157,6 +1161,7 @@ impl core::fmt::Display for RejectCode {
             Self::SHARD_BACKLOGGED => write!(f, "SHARD_BACKLOGGED"),
             Self::CELL_BOOK_FULL => write!(f, "CELL_BOOK_FULL"),
             Self::PAIR_NOT_IN_SERVICE => write!(f, "PAIR_NOT_IN_SERVICE"),
+            Self::OCO_EXIT_WORKING => write!(f, "OCO_EXIT_WORKING"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }
