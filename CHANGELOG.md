@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The generated `proto` modules carry the public contract of Polyester backend 0.94.7 (`manifest.json` `backendRelease`). The daily claim status's `claim_id` and the dust quote's `quote_id` have explicit presence in the generated messages; `DailyClaimStatus::claim_id` and `DustQuote::quote_id` stay `Option<String>`, `None` when the server sends no ID or an empty one. The new auto-withdraw check and run reads, and the lending supply, withdraw and request reads, are not wrapped yet.
 - The trading WebSocket names `RejectCode` 337 `OCO_EXIT_WORKING` (`tradews::RejectCode::OCO_EXIT_WORKING`, new), with the codecs regenerated from schema 7 version 52, semantic version 3.9.0 (`tradews::sbe::SBE_SEMANTIC_VERSION`). No message layout changes, so this is not a wire break.
   - An exit order placed by one of an OCO's legs is still working, so neither leg, including the one that placed it, can be edited, paused or resumed now. Canceling the OCO is still accepted. Nothing changed.
   - It is a definite refusal and not retryable: `is_retryable()` and `mutation_outcome_unknown()` are false, for a batch too. An automatic retry gets the same answer until that order completes. Retry once it completes, or cancel the OCO.
