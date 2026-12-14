@@ -136,11 +136,39 @@ pub fn levels_from_orderbook_side(levels: &[OrderbookLevel]) -> BookSide {
 /// sync recovers with the next `reset`, the full view the publisher sends
 /// periodically and after a gap; fetching a snapshot does not line it up
 /// with the stream.
+///
+/// A `reset` replaces the book whatever its sequence, which may restart lower
+/// or stay unchanged, and the book continues from its `book_seq_end`. Use
+/// [`apply_buffered_delta`] for an update received while the book's snapshot
+/// was read, which may predate it.
 pub fn apply_delta(
+    bids: &mut BookSide,
+    asks: &mut BookSide,
+    current_seq: u64,
+    delta: &OrderBookDeltaUpdate,
+) -> (u64, bool) {
+    apply(bids, asks, current_seq, delta, false)
+}
+
+/// [`apply_delta`] for an update received while the book's snapshot was read:
+/// it may predate that snapshot, so a reset that ends at or before
+/// `current_seq` is dropped like any other update the book already holds, and
+/// cannot rewind the snapshot.
+pub fn apply_buffered_delta(
+    bids: &mut BookSide,
+    asks: &mut BookSide,
+    current_seq: u64,
+    delta: &OrderBookDeltaUpdate,
+) -> (u64, bool) {
+    apply(bids, asks, current_seq, delta, true)
+}
+
+fn apply(
     bids: &mut BookSide,
     asks: &mut BookSide,
     mut current_seq: u64,
     delta: &OrderBookDeltaUpdate,
+    buffered: bool,
 ) -> (u64, bool) {
     // Reject the whole update atomically. Skipping only corrupt rows while
     // advancing the sequence leaves a stale book that can no longer self-heal.
@@ -160,12 +188,10 @@ pub fn apply_delta(
     if seq_end < seq_start {
         return (current_seq, true);
     }
-    // A reset is a replacement state at seq_end, not permission to rewind a
-    // newer snapshot. Equal is an idempotent replay; older is stale.
-    if delta.reset && seq_end <= current_seq {
-        return (current_seq, false);
-    }
-    if !delta.reset && seq_end <= current_seq {
+    // A live reset replaces the book whatever its sequence. A buffered one may
+    // predate the snapshot: it replaces it only when it advances the sequence,
+    // so a stale or equal reset cannot rewind a newer snapshot.
+    if seq_end <= current_seq && (!delta.reset || buffered) {
         return (current_seq, false);
     }
     if !delta.reset && seq_start != current_seq {
@@ -478,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_or_equal_reset_never_rewinds_or_mutates_newer_snapshot() {
+    fn stale_or_equal_buffered_reset_never_rewinds_or_mutates_newer_snapshot() {
         let mut bids = BookSide::from([(100, 5)]);
         let mut asks = BookSide::from([(200, 3)]);
         for reset in [
@@ -487,12 +513,36 @@ mod tests {
         ] {
             let before_bids = bids.clone();
             let before_asks = asks.clone();
-            let (seq, out_of_sync) = apply_delta(&mut bids, &mut asks, 100, &reset);
+            let (seq, out_of_sync) = apply_buffered_delta(&mut bids, &mut asks, 100, &reset);
             assert!(!out_of_sync);
             assert_eq!(seq, 100);
             assert_eq!(bids, before_bids);
             assert_eq!(asks, before_asks);
         }
+    }
+
+    #[test]
+    fn live_reset_restarting_the_sequence_replaces_the_book() {
+        let mut bids = BookSide::from([(100, 101)]);
+        let mut asks = BookSide::from([(101, 2)]);
+        let reset = delta(0, 1, &[(100, 1)], &[], true);
+        let (seq, out_of_sync) = apply_delta(&mut bids, &mut asks, 101, &reset);
+        assert!(!out_of_sync);
+        assert_eq!(seq, 1);
+        assert_eq!(bids, BookSide::from([(100, 1)]));
+        assert!(asks.is_empty());
+    }
+
+    #[test]
+    fn buffered_reset_behind_the_snapshot_is_dropped() {
+        let mut bids = BookSide::from([(100, 101)]);
+        let mut asks = BookSide::from([(101, 2)]);
+        let reset = delta(0, 1, &[(100, 1)], &[], true);
+        let (seq, out_of_sync) = apply_buffered_delta(&mut bids, &mut asks, 101, &reset);
+        assert!(!out_of_sync);
+        assert_eq!(seq, 101);
+        assert_eq!(bids, BookSide::from([(100, 101)]));
+        assert_eq!(asks, BookSide::from([(101, 2)]));
     }
 
     #[test]

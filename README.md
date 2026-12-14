@@ -4242,6 +4242,15 @@ snapshot on a gap: one would not line up with the stream either. A manual
 `refresh_snapshot()` or a reconnect also brings it back. `polyester::orderbook::apply_delta`
 follows the same rule and reports a gap as out of sync.
 
+A reset always replaces the book, whatever its sequence: after a reset the sequence
+may restart lower or stay unchanged, and the book continues from the reset's
+`book_seq_end`. A reset buffered behind a snapshot may predate it, so the managed
+book applies one only when it advances the sequence, as
+`polyester::orderbook::apply_buffered_delta` does. A snapshot read after a reconnect
+or by `refresh_snapshot()` that is behind the book in the same `book_epoch` is
+discarded: the book keeps its levels and continues from the stream, and the older
+book is never published. A newer epoch replaces the book even at a lower sequence.
+
 A stream that stops and a market with nothing to report look alike, since no view
 arrives in either case. `since_last_publication()` on a managed order book tells them
 apart: the time since its stream last delivered a publication (or since the

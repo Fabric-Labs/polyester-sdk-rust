@@ -1339,8 +1339,8 @@ impl OrderbookService {
         opts: CreateSubscriptionOptions,
     ) -> Result<crate::orderbook::Subscription> {
         use crate::orderbook::{
-            BookSide, apply_delta, build_orderbook_data, levels_from_orderbook_side,
-            parse_bucket_ticks,
+            BookSide, apply_buffered_delta, apply_delta, build_orderbook_data,
+            levels_from_orderbook_side, parse_bucket_ticks,
         };
         use crate::realtime::{SnapshotThenStream, SnapshotThenStreamConfig};
         use std::sync::atomic::AtomicBool;
@@ -1416,6 +1416,7 @@ impl OrderbookService {
             available: false,
             ts: None,
             awaiting_reset: false,
+            applied_position: None,
             last_view_unavailable: false,
             recheck_pending: false,
             recheck_delay: UNAVAILABLE_SNAPSHOT_INITIAL_DELAY,
@@ -1505,9 +1506,12 @@ impl OrderbookService {
         // a reset, the full view the publisher sends about every 30 seconds
         // and after a gap, or a new snapshot replaces it. A snapshot fetched
         // now would not line up with the stream either, so none is requested.
+        // A live reset replaces the book and ends the wait whatever its
+        // sequence; one `buffered` behind a snapshot may predate it, and
+        // applies only when it advances the sequence.
         let apply_one = {
             let state = state.clone();
-            Arc::new(move |delta: OrderBookDeltaUpdate| {
+            Arc::new(move |delta: OrderBookDeltaUpdate, buffered: bool| {
                 let mut s = crate::realtime::lock_unpoisoned(&state);
                 if s.awaiting_reset && !delta.reset {
                     return false;
@@ -1518,14 +1522,23 @@ impl OrderbookService {
                     book_seq,
                     ..
                 } = &mut *s;
-                let (new_seq, out_of_sync) = apply_delta(bids, asks, *book_seq, &delta);
-                let advanced = new_seq != *book_seq;
+                let (new_seq, out_of_sync) = if buffered {
+                    apply_buffered_delta(bids, asks, *book_seq, &delta)
+                } else {
+                    apply_delta(bids, asks, *book_seq, &delta)
+                };
+                let applied = !out_of_sync && (new_seq != *book_seq || (delta.reset && !buffered));
                 *book_seq = new_seq;
-                if advanced {
+                if applied {
                     // Applied: the book is now this update's state, at its
                     // time. A stale or out-of-sequence update is not applied
                     // and leaves the book's time as it was.
                     s.ts = delta.ts;
+                    if s.available
+                        && let Some((epoch, _)) = s.applied_position
+                    {
+                        s.applied_position = Some((epoch, new_seq));
+                    }
                 }
                 if out_of_sync {
                     // The first gap of an episode changes the view: it is no
@@ -1534,23 +1547,24 @@ impl OrderbookService {
                     s.awaiting_reset = true;
                     return first;
                 }
-                if delta.reset && advanced {
+                if delta.reset && applied {
                     s.awaiting_reset = false;
                 }
                 true
-            }) as Arc<dyn Fn(OrderBookDeltaUpdate) -> bool + Send + Sync>
+            }) as Arc<dyn Fn(OrderBookDeltaUpdate, bool) -> bool + Send + Sync>
         };
-        // A live delta is one book state: one view.
+        // A live delta is one book state: one view. A drained one may predate
+        // the snapshot just applied, as a buffered one may.
         let handle_delta = {
             let apply_one = apply_one.clone();
             let emit = emit.clone();
-            Arc::new(move |delta: OrderBookDeltaUpdate| {
-                let applied = apply_one(delta);
+            Arc::new(move |delta: OrderBookDeltaUpdate, buffered: bool| {
+                let applied = apply_one(delta, buffered);
                 if applied {
                     emit();
                 }
                 applied
-            }) as Arc<dyn Fn(OrderBookDeltaUpdate) -> bool + Send + Sync>
+            }) as Arc<dyn Fn(OrderBookDeltaUpdate, bool) -> bool + Send + Sync>
         };
 
         // An unavailable book's levels are unknown, not empty: ask again later,
@@ -1639,9 +1653,41 @@ impl OrderbookService {
                                 return;
                             }
                         };
+                        let epoch = snapshot.book_epoch.parse::<u64>().ok();
+                        let stale = {
+                            let s = crate::realtime::lock_unpoisoned(&state);
+                            snapshot.available
+                                && matches!(
+                                    (epoch, s.applied_position),
+                                    (Some(epoch), Some((applied_epoch, applied_seq)))
+                                        if epoch == applied_epoch && parsed_seq < applied_seq
+                                )
+                        };
+                        if stale {
+                            // Older than the book already shown, such as a
+                            // lagging read after a reconnect: keep the book,
+                            // and continue it from the updates buffered
+                            // meanwhile. One that no longer lines up waits for
+                            // the next reset.
+                            let mut changed = false;
+                            for delta in buffered {
+                                changed |= apply_one(delta, true);
+                            }
+                            if changed {
+                                emit();
+                            }
+                            let available = crate::realtime::lock_unpoisoned(&state).available;
+                            recheck_unavailable_snapshot(available);
+                            return;
+                        }
                         // A repeated unavailable answer adds no view.
                         let repeated = {
                             let mut s = crate::realtime::lock_unpoisoned(&state);
+                            if snapshot.available
+                                && let Some(epoch) = epoch
+                            {
+                                s.applied_position = Some((epoch, parsed_seq));
+                            }
                             s.bids = levels_from_orderbook_side(&snapshot.bids);
                             s.asks = levels_from_orderbook_side(&snapshot.asks);
                             s.book_seq = parsed_seq;
@@ -1656,7 +1702,7 @@ impl OrderbookService {
                         // does not continue the snapshot leaves that view
                         // unavailable until a reset, which may be buffered too.
                         for delta in buffered {
-                            apply_one(delta);
+                            apply_one(delta, true);
                         }
                         if !repeated {
                             emit();
@@ -1669,11 +1715,18 @@ impl OrderbookService {
                 let handle_delta = handle_delta.clone();
                 Arc::new(move |deltas: Vec<OrderBookDeltaUpdate>| {
                     for delta in deltas {
-                        handle_delta(delta);
+                        handle_delta(delta, false);
                     }
                 })
             },
-            apply_drained_publications: None,
+            apply_drained_publications: Some({
+                let handle_delta = handle_delta.clone();
+                Arc::new(move |deltas: Vec<OrderBookDeltaUpdate>| {
+                    for delta in deltas {
+                        handle_delta(delta, true);
+                    }
+                })
+            }),
             max_buffered: 200,
             on_reconnect: None,
             on_snapshot_refresh: None,
@@ -1713,6 +1766,11 @@ struct BookState {
     /// An update did not continue the book: it is out of sync until the next
     /// reset or snapshot.
     awaiting_reset: bool,
+    /// `(book_epoch, book_seq)` of the book last shown available, `None`
+    /// before the first available snapshot. A snapshot behind it in the same
+    /// epoch is older than the book; a newer epoch may restart lower. Updates
+    /// carry no epoch: a reset that restarts the sequence keeps it.
+    applied_position: Option<(u64, u64)>,
     /// Whether the last view emitted reported the book unavailable.
     last_view_unavailable: bool,
     /// A request for an unavailable snapshot is scheduled.
