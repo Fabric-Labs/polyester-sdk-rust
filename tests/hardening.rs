@@ -2734,6 +2734,8 @@ async fn l2_wait_for_order_trades_complete_polls_get_order_until_trade_sum_match
                 trades: vec![
                     UserTrade {
                         symbol_id: 1,
+                        match_id: 1,
+                        order_id: 1,
                         qty_scaled: 40,
                         fee_amount_e18: polyester::proto::polyester::r#type::v1::U128 {
                             hi: 0,
@@ -2752,6 +2754,8 @@ async fn l2_wait_for_order_trades_complete_polls_get_order_until_trade_sum_match
                     },
                     UserTrade {
                         symbol_id: 1,
+                        match_id: 2,
+                        order_id: 1,
                         qty_scaled: 60,
                         ..Default::default()
                     },
@@ -6318,6 +6322,7 @@ async fn l2_execution_pages_pin_the_returned_generation() {
             }
             .into(),
             trades: vec![UserTrade {
+                match_id: if first { 1 } else { 2 },
                 order_id: 9,
                 symbol_id: 1,
                 qty_scaled: if first { 40 } else { 60 },
