@@ -1,5 +1,6 @@
 //! Market overview decoders.
 
+use super::common::require_id;
 use super::money::{
     decode_price_ticks, decode_price_ticks_allow_zero, decode_qty_scaled_allow_zero,
 };
@@ -200,9 +201,18 @@ pub fn spot_volume_history_from_proto(msg: &GetSpotVolumeHistoryResponse) -> Spo
     }
 }
 
+/// A `ListMarketOverview` reply, refused with `Error::ResponseContract` when a
+/// market has no `symbol_id`.
 pub fn market_overview_list_from_proto(
     msg: &ListMarketOverviewResponse,
 ) -> Result<MarketOverviewList> {
+    for market in &msg.markets {
+        require_id(
+            "ListMarketOverview",
+            "symbol_id",
+            u64::from(market.symbol_id),
+        )?;
+    }
     Ok(MarketOverviewList {
         markets: msg
             .markets

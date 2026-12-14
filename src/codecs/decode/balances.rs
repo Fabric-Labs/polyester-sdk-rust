@@ -1,6 +1,6 @@
 //! Ledger balance / transfer decoders.
 
-use crate::codecs::decode::common::require_str_id;
+use crate::codecs::decode::common::{require_id, require_str_id};
 use crate::codecs::decode::money::decode_asset_amount_u128;
 use crate::codecs::scalars::{LEDGER_SCALE, format_uint64_id, u128_to_str};
 use crate::errors::{Error, Result};
@@ -48,13 +48,22 @@ pub fn asset_balance_from_proto(msg: &ProtoAssetBalance) -> AssetBalance {
     }
 }
 
-pub fn balances_list_from_proto(msg: &GetBalancesResponse) -> BalancesList {
-    BalancesList {
+/// A `GetBalances` reply, refused with `Error::ResponseContract` when a
+/// balance has no `asset_id`.
+pub fn balances_list_from_proto(msg: &GetBalancesResponse) -> Result<BalancesList> {
+    balances_list("GetBalances", msg)
+}
+
+pub(crate) fn balances_list(operation: &str, msg: &GetBalancesResponse) -> Result<BalancesList> {
+    for balance in &msg.balances {
+        require_id(operation, "asset_id", u64::from(balance.asset_id))?;
+    }
+    Ok(BalancesList {
         balances: msg.balances.iter().map(asset_balance_from_proto).collect(),
         trading_epoch: TradingEpoch::new(msg.trading_epoch),
         trading_sequence: msg.trading_sequence,
         trading_applied_through_ts_ns: msg.trading_applied_through_ts_ns,
-    }
+    })
 }
 
 fn optional_u128(msg: Option<&U128>) -> Option<String> {
@@ -123,6 +132,7 @@ pub fn balance_history_from_proto(msg: &GetBalanceHistoryResponse) -> Result<Bal
         .series
         .iter()
         .map(|s| {
+            require_id("GetBalanceHistory", "asset_id", u64::from(s.asset_id))?;
             if s.balance.len() != points {
                 return Err(Error::response_contract(
                     "GetBalanceHistory",
@@ -341,7 +351,7 @@ mod tests {
             trading_applied_through_ts_ns: u64::MAX - 3,
             ..Default::default()
         };
-        let list = balances_list_from_proto(&msg);
+        let list = balances_list_from_proto(&msg).unwrap();
         assert_eq!(list.balances.len(), 1);
         assert_eq!(list.balances[0].asset_id, 7);
         assert_eq!(list.balances[0].trading, "500");
@@ -366,13 +376,13 @@ mod tests {
             }],
             ..Default::default()
         };
-        let list = balances_list_from_proto(&one_e18);
+        let list = balances_list_from_proto(&one_e18).unwrap();
         assert_eq!(list.balances[0].trading, "1000000000000000000");
     }
 
     #[test]
     fn balances_list_without_a_position_reads_zero() {
-        let list = balances_list_from_proto(&GetBalancesResponse::default());
+        let list = balances_list_from_proto(&GetBalancesResponse::default()).unwrap();
         assert!(list.balances.is_empty());
         assert_eq!(list.trading_epoch, TradingEpoch::default());
         assert_eq!(
@@ -561,7 +571,10 @@ mod tests {
         }
         let empty = GetBalanceHistoryResponse {
             points: 0,
-            series: vec![BalanceSeries::default()],
+            series: vec![BalanceSeries {
+                asset_id: 3,
+                ..Default::default()
+            }],
             ..Default::default()
         };
         assert!(

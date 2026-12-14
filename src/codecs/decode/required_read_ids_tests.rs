@@ -66,7 +66,9 @@ fn order(order_id: u64, lineage_id: u64) -> Order {
 
 fn trade(lineage_id: u64) -> UserTrade {
     UserTrade {
+        match_id: 1,
         order_id: 9,
+        symbol_id: 1,
         lineage: lineage(lineage_id),
         ..Default::default()
     }
@@ -242,7 +244,15 @@ fn order_reads_refuse_a_zero_order_or_lineage_id() {
     check("GetOrderHistory lineage.id", history(9, 0), None);
     let trades = |lineage_id| {
         user_trades_list_from_proto(&GetUserTradesResponse {
-            trades: vec![trade(lineage_id), UserTrade::default()],
+            trades: vec![
+                trade(lineage_id),
+                UserTrade {
+                    match_id: 2,
+                    order_id: 9,
+                    symbol_id: 1,
+                    ..Default::default()
+                },
+            ],
             ..Default::default()
         })
     };

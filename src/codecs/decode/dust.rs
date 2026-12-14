@@ -1,7 +1,7 @@
 //! Dust conversion decoders (`transfer.v1.DustConversionService`).
 
 #[cfg(feature = "transfers")]
-use crate::codecs::decode::common::require_str_id;
+use crate::codecs::decode::common::{require_id, require_str_id};
 use crate::codecs::decode::money::decode_asset_amount_u128;
 use crate::codecs::scalars::LEDGER_SCALE;
 use crate::errors::{Error, Result};
@@ -88,6 +88,7 @@ fn optional_e18_amount(
 
 #[cfg(feature = "transfers")]
 fn dust_balance(operation: &str, msg: &ProtoDustBalance) -> Result<DustBalance> {
+    require_id(operation, "asset_id", u64::from(msg.asset_id))?;
     Ok(DustBalance {
         asset_id: msg.asset_id,
         amount: e18_amount(
