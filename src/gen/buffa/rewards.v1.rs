@@ -366,6 +366,7 @@ pub struct RewardAward {
     )]
     pub asset_id: u32,
     /// Exact integer amount in the asset's smallest base unit.
+    /// Encoded as a base-10 integer string.
     ///
     /// Field 5: `amount_base_units`
     #[serde(
@@ -423,7 +424,8 @@ pub struct RewardAward {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub fulfillment_revision: u64,
-    /// Recipient payout destination once submitted. Empty until provided.
+    /// Recipient payout destination once submitted.
+    /// Empty when `fulfillment_state` is `AWAITING_DESTINATION`.
     ///
     /// Field 11: `destination_address`
     #[serde(
@@ -433,7 +435,8 @@ pub struct RewardAward {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub destination_address: ::buffa::alloc::string::String,
-    /// External transaction identifier once staff records delivery. Empty until delivered.
+    /// External transaction identifier once delivery is recorded.
+    /// Set only when `fulfillment_state` is `PAID`.
     ///
     /// Field 12: `transaction_id`
     #[serde(
@@ -453,6 +456,7 @@ pub struct RewardAward {
     )]
     pub revealed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Time the recipient first acknowledged seeing delivery of this paid award. Absent until explicitly acknowledged; independent of revealed_at.
+    /// Set only when `fulfillment_state` is `PAID`.
     ///
     /// Field 14: `delivery_seen_at`
     #[serde(
@@ -1861,6 +1865,7 @@ pub mod __buffa {
             /// Field 4: `asset_id`
             pub asset_id: u32,
             /// Exact integer amount in the asset's smallest base unit.
+            /// Encoded as a base-10 integer string.
             ///
             /// Field 5: `amount_base_units`
             pub amount_base_units: &'a str,
@@ -1890,11 +1895,13 @@ pub mod __buffa {
             ///
             /// Field 10: `fulfillment_revision`
             pub fulfillment_revision: u64,
-            /// Recipient payout destination once submitted. Empty until provided.
+            /// Recipient payout destination once submitted.
+            /// Empty when `fulfillment_state` is `AWAITING_DESTINATION`.
             ///
             /// Field 11: `destination_address`
             pub destination_address: &'a str,
-            /// External transaction identifier once staff records delivery. Empty until delivered.
+            /// External transaction identifier once delivery is recorded.
+            /// Set only when `fulfillment_state` is `PAID`.
             ///
             /// Field 12: `transaction_id`
             pub transaction_id: &'a str,
@@ -1905,6 +1912,7 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Time the recipient first acknowledged seeing delivery of this paid award. Absent until explicitly acknowledged; independent of revealed_at.
+            /// Set only when `fulfillment_state` is `PAID`.
             ///
             /// Field 14: `delivery_seen_at`
             pub delivery_seen_at: ::buffa::MessageFieldView<
@@ -2574,6 +2582,7 @@ pub mod __buffa {
                 self.0.reborrow().asset_id
             }
             /// Exact integer amount in the asset's smallest base unit.
+            /// Encoded as a base-10 integer string.
             ///
             /// Field 5: `amount_base_units`
             #[must_use]
@@ -2623,14 +2632,16 @@ pub mod __buffa {
             pub fn fulfillment_revision(&self) -> u64 {
                 self.0.reborrow().fulfillment_revision
             }
-            /// Recipient payout destination once submitted. Empty until provided.
+            /// Recipient payout destination once submitted.
+            /// Empty when `fulfillment_state` is `AWAITING_DESTINATION`.
             ///
             /// Field 11: `destination_address`
             #[must_use]
             pub fn destination_address(&self) -> &'_ str {
                 self.0.reborrow().destination_address
             }
-            /// External transaction identifier once staff records delivery. Empty until delivered.
+            /// External transaction identifier once delivery is recorded.
+            /// Set only when `fulfillment_state` is `PAID`.
             ///
             /// Field 12: `transaction_id`
             #[must_use]
@@ -2649,6 +2660,7 @@ pub mod __buffa {
                 &self.0.reborrow().revealed_at
             }
             /// Time the recipient first acknowledged seeing delivery of this paid award. Absent until explicitly acknowledged; independent of revealed_at.
+            /// Set only when `fulfillment_state` is `PAID`.
             ///
             /// Field 14: `delivery_seen_at`
             #[must_use]

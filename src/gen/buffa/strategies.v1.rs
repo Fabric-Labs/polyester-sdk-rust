@@ -118,9 +118,9 @@ pub enum ErrorCode {
     /// The deploy proposal expired before it was deployed. Propose the deploy
     /// again.
     PROPOSAL_EXPIRED = 33i32,
-    /// The deploy needs a new subaccount, and the request carries no signed
-    /// authorization for it, or one that can no longer be used: a challenge
-    /// since replaced or expired. Request a new subaccount challenge, have the
+    /// The deploy's request carries no signed authorization for the bot's new
+    /// subaccount, or one that can no longer be used: a challenge since
+    /// replaced or expired. Request a new subaccount challenge, have the
     /// user sign it, and deploy again with it. The deploy keeps its progress.
     SUBACCOUNT_AUTHORIZATION_REQUIRED = 34i32,
     /// The strategy's notes were saved since expected_notes_revision: another
@@ -6253,6 +6253,16 @@ pub struct StrategyTemplate {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub version_id: ::buffa::alloc::string::String,
+    /// The price history the template's bot needs at its default settings,
+    /// against the history a live bot would see when the list is read.
+    ///
+    /// Field 9: `price_history`
+    #[serde(
+        rename = "priceHistory",
+        alias = "price_history",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub price_history: ::buffa::MessageField<PriceHistory>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6268,6 +6278,7 @@ impl ::core::fmt::Debug for StrategyTemplate {
             .field("runtime_version", &self.runtime_version)
             .field("money_card", &self.money_card)
             .field("version_id", &self.version_id)
+            .field("price_history", &self.price_history)
             .finish()
     }
 }
@@ -6332,6 +6343,14 @@ impl ::buffa::Message for StrategyTemplate {
         if !self.version_id.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.version_id) as u32;
         }
+        if self.price_history.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.price_history.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6367,6 +6386,10 @@ impl ::buffa::Message for StrategyTemplate {
         }
         if !self.version_id.is_empty() {
             ::buffa::types::put_string_field(8u32, &self.version_id, buf);
+        }
+        if self.price_history.is_set() {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            self.price_history.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6445,6 +6468,17 @@ impl ::buffa::Message for StrategyTemplate {
                 )?;
                 ::buffa::types::merge_string(&mut self.version_id, buf)?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.price_history.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6461,6 +6495,7 @@ impl ::buffa::Message for StrategyTemplate {
         self.runtime_version.clear();
         self.money_card = ::buffa::MessageField::none();
         self.version_id.clear();
+        self.price_history = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6491,6 +6526,430 @@ pub const __STRATEGY_TEMPLATE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = :
     type_url: "type.googleapis.com/strategies.v1.StrategyTemplate",
     to_json: ::buffa::type_registry::any_to_json::<StrategyTemplate>,
     from_json: ::buffa::type_registry::any_from_json::<StrategyTemplate>,
+    is_wkt: false,
+};
+/// PriceHistory is how many closed candles a bot's indicators need before
+/// they have values, against the history the live bot will see. A bot
+/// deploys whatever that history holds: until a series has its candles,
+/// the indicators on it read no value, and the bot's code decides what it
+/// does without them.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct PriceHistory {
+    /// Each candle series an indicator of the bot reads, once, sorted by market
+    /// and then timeframe, shortest first. Empty when the bot reads no
+    /// indicator.
+    ///
+    /// Field 1: `series`
+    #[serde(
+        rename = "series",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub series: ::buffa::alloc::vec::Vec<SeriesHistory>,
+    /// When the last series that is short has its candles: from then on every
+    /// indicator the bot reads has a value. Until then some indicators are
+    /// still warming up; those on a series that is ready earlier have values
+    /// from that series' ready_at. The latest of the series' ready_at; unset
+    /// when no series is short, so the bot has its history at once.
+    ///
+    /// Field 2: `ready_at`
+    #[serde(
+        rename = "readyAt",
+        alias = "ready_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub ready_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for PriceHistory {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("PriceHistory")
+            .field("series", &self.series)
+            .field("ready_at", &self.ready_at)
+            .finish()
+    }
+}
+impl PriceHistory {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.PriceHistory";
+}
+::buffa::impl_default_instance!(PriceHistory);
+impl ::buffa::MessageName for PriceHistory {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "PriceHistory";
+    const FULL_NAME: &'static str = "strategies.v1.PriceHistory";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.PriceHistory";
+}
+impl ::buffa::Message for PriceHistory {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.series {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.ready_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.ready_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.series {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.ready_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.ready_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.series.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.ready_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.series.clear();
+        self.ready_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for PriceHistory {
+    const PROTO_FQN: &'static str = "strategies.v1.PriceHistory";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PriceHistory {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __PRICE_HISTORY_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.PriceHistory",
+    to_json: ::buffa::type_registry::any_to_json::<PriceHistory>,
+    from_json: ::buffa::type_registry::any_from_json::<PriceHistory>,
+    is_wkt: false,
+};
+/// SeriesHistory is one candle series' history: what the indicators read on
+/// it need, against the history the live bot will see.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SeriesHistory {
+    /// The market, for example BTC-USDT.
+    ///
+    /// Field 1: `market`
+    #[serde(
+        rename = "market",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub market: ::buffa::alloc::string::String,
+    /// The candle timeframe, as manifests write it, for example 1d.
+    ///
+    /// Field 2: `timeframe`
+    #[serde(
+        rename = "timeframe",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub timeframe: ::buffa::alloc::string::String,
+    /// Closed candles needed before every indicator on the series has a value:
+    /// the most any of them needs (Indicator.warmup_bars, with the bot's
+    /// settings).
+    ///
+    /// Field 3: `bars_needed`
+    #[serde(
+        rename = "barsNeeded",
+        alias = "bars_needed",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub bars_needed: u32,
+    /// Closed candles of the series in the history the live bot will see,
+    /// counted up to bars_needed. On a market whose own candles start at its
+    /// listing, an estimate from the listing time, counted from the first whole
+    /// minute after it: the actual history can be shorter when the market had
+    /// no trades for a while after its listing.
+    ///
+    /// Field 4: `bars_available`
+    #[serde(
+        rename = "barsAvailable",
+        alias = "bars_available",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub bars_available: u32,
+    /// When the series' bars_needed-th closed candle closes. Unset when
+    /// bars_available is bars_needed. An estimate, as bars_available is: later
+    /// when the market had no trades for a while after its listing.
+    ///
+    /// Field 5: `ready_at`
+    #[serde(
+        rename = "readyAt",
+        alias = "ready_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub ready_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SeriesHistory {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SeriesHistory")
+            .field("market", &self.market)
+            .field("timeframe", &self.timeframe)
+            .field("bars_needed", &self.bars_needed)
+            .field("bars_available", &self.bars_available)
+            .field("ready_at", &self.ready_at)
+            .finish()
+    }
+}
+impl SeriesHistory {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.SeriesHistory";
+}
+::buffa::impl_default_instance!(SeriesHistory);
+impl ::buffa::MessageName for SeriesHistory {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "SeriesHistory";
+    const FULL_NAME: &'static str = "strategies.v1.SeriesHistory";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.SeriesHistory";
+}
+impl ::buffa::Message for SeriesHistory {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.market.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.market) as u32;
+        }
+        if !self.timeframe.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.timeframe) as u32;
+        }
+        if self.bars_needed != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.bars_needed) as u32;
+        }
+        if self.bars_available != 0u32 {
+            size
+                += 1u32 + ::buffa::types::uint32_encoded_len(self.bars_available) as u32;
+        }
+        if self.ready_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.ready_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.market.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.market, buf);
+        }
+        if !self.timeframe.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.timeframe, buf);
+        }
+        if self.bars_needed != 0u32 {
+            ::buffa::types::put_uint32_field(3u32, self.bars_needed, buf);
+        }
+        if self.bars_available != 0u32 {
+            ::buffa::types::put_uint32_field(4u32, self.bars_available, buf);
+        }
+        if self.ready_at.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.ready_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.market, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.timeframe, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.bars_needed = ::buffa::types::decode_uint32(buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.bars_available = ::buffa::types::decode_uint32(buf)?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.ready_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.market.clear();
+        self.timeframe.clear();
+        self.bars_needed = 0u32;
+        self.bars_available = 0u32;
+        self.ready_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SeriesHistory {
+    const PROTO_FQN: &'static str = "strategies.v1.SeriesHistory";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SeriesHistory {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SERIES_HISTORY_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.SeriesHistory",
+    to_json: ::buffa::type_registry::any_to_json::<SeriesHistory>,
+    from_json: ::buffa::type_registry::any_from_json::<SeriesHistory>,
     is_wkt: false,
 };
 /// ListStrategyTemplatesRequest lists the bot templates.
@@ -6769,7 +7228,9 @@ pub struct ValidationIssue {
     pub column: u32,
     /// Stable rule identifier, for example UNSUPPORTED_SYNTAX, UNKNOWN_CALL,
     /// MISSING_REASON, LIMIT_ABOVE_MAXIMUM or SCENARIO_UNPARSEABLE. A runtime
-    /// version may add rules.
+    /// version may add rules. The warning HANDLER_ALWAYS_RAISES names a handler
+    /// whose every call raises an error before it can return, at the line of
+    /// that raise.
     ///
     /// Field 4: `rule`
     #[serde(
@@ -10518,6 +10979,31 @@ pub struct BacktestReport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub data_gaps_left_out: u32,
+    /// Calls of the bot's code that failed over the whole window, under the
+    /// base cost scenario: the code raised an error, or a rule refused its
+    /// result, and the backtest went on to the next event. 0 when every call
+    /// ran. A result with failed calls may not show what the bot was meant to
+    /// do: a bot whose code fails on every candle ends with no trades.
+    ///
+    /// Field 23: `failed_calls`
+    #[serde(
+        rename = "failedCalls",
+        alias = "failed_calls",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub failed_calls: u64,
+    /// The first of those calls: when its event reached the bot, in simulated
+    /// time, the handler it woke and what failed. Unset when failed_calls is 0,
+    /// or when the backtest kept no detail of its failed calls.
+    ///
+    /// Field 24: `first_failed_call`
+    #[serde(
+        rename = "firstFailedCall",
+        alias = "first_failed_call",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub first_failed_call: ::buffa::MessageField<BotError>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -10544,6 +11030,8 @@ impl ::core::fmt::Debug for BacktestReport {
             .field("window_max_drawdown_end", &self.window_max_drawdown_end)
             .field("held_back_seen", &self.held_back_seen)
             .field("data_gaps_left_out", &self.data_gaps_left_out)
+            .field("failed_calls", &self.failed_calls)
+            .field("first_failed_call", &self.first_failed_call)
             .finish()
     }
 }
@@ -10703,6 +11191,17 @@ impl ::buffa::Message for BacktestReport {
                 += 2u32
                     + ::buffa::types::uint32_encoded_len(self.data_gaps_left_out) as u32;
         }
+        if self.failed_calls != 0u64 {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(self.failed_calls) as u32;
+        }
+        if self.first_failed_call.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.first_failed_call.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -10789,6 +11288,13 @@ impl ::buffa::Message for BacktestReport {
         }
         if self.data_gaps_left_out != 0u32 {
             ::buffa::types::put_uint32_field(22u32, self.data_gaps_left_out, buf);
+        }
+        if self.failed_calls != 0u64 {
+            ::buffa::types::put_uint64_field(23u32, self.failed_calls, buf);
+        }
+        if self.first_failed_call.is_set() {
+            ::buffa::types::put_len_delimited_header(24u32, __cache.consume_next(), buf);
+            self.first_failed_call.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10981,6 +11487,24 @@ impl ::buffa::Message for BacktestReport {
                 )?;
                 self.data_gaps_left_out = ::buffa::types::decode_uint32(buf)?;
             }
+            23u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.failed_calls = ::buffa::types::decode_uint64(buf)?;
+            }
+            24u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.first_failed_call.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -11008,6 +11532,8 @@ impl ::buffa::Message for BacktestReport {
         self.window_max_drawdown_end = ::buffa::MessageField::none();
         self.held_back_seen = false;
         self.data_gaps_left_out = 0u32;
+        self.failed_calls = 0u64;
+        self.first_failed_call = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -13220,6 +13746,27 @@ pub struct BacktestSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub attempts: u32,
+    /// Calls of the bot's code that failed in the backtest, as
+    /// BacktestReport.failed_calls. A DONE backtest ran without errors only
+    /// when it is 0. Always 0 unless status is DONE.
+    ///
+    /// Field 6: `failed_calls`
+    #[serde(
+        rename = "failedCalls",
+        alias = "failed_calls",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub failed_calls: u64,
+    /// The first of those calls, as BacktestReport.first_failed_call.
+    ///
+    /// Field 7: `first_failed_call`
+    #[serde(
+        rename = "firstFailedCall",
+        alias = "first_failed_call",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub first_failed_call: ::buffa::MessageField<BotError>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -13232,6 +13779,8 @@ impl ::core::fmt::Debug for BacktestSummary {
             .field("metrics", &self.metrics)
             .field("held_back_metrics", &self.held_back_metrics)
             .field("attempts", &self.attempts)
+            .field("failed_calls", &self.failed_calls)
+            .field("first_failed_call", &self.first_failed_call)
             .finish()
     }
 }
@@ -13288,6 +13837,17 @@ impl ::buffa::Message for BacktestSummary {
         if self.attempts != 0u32 {
             size += 1u32 + ::buffa::types::uint32_encoded_len(self.attempts) as u32;
         }
+        if self.failed_calls != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.failed_calls) as u32;
+        }
+        if self.first_failed_call.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.first_failed_call.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -13317,6 +13877,13 @@ impl ::buffa::Message for BacktestSummary {
         }
         if self.attempts != 0u32 {
             ::buffa::types::put_uint32_field(5u32, self.attempts, buf);
+        }
+        if self.failed_calls != 0u64 {
+            ::buffa::types::put_uint64_field(6u32, self.failed_calls, buf);
+        }
+        if self.first_failed_call.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.first_failed_call.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -13376,6 +13943,24 @@ impl ::buffa::Message for BacktestSummary {
                 )?;
                 self.attempts = ::buffa::types::decode_uint32(buf)?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.failed_calls = ::buffa::types::decode_uint64(buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.first_failed_call.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -13389,6 +13974,8 @@ impl ::buffa::Message for BacktestSummary {
         self.metrics = ::buffa::MessageField::none();
         self.held_back_metrics = ::buffa::MessageField::none();
         self.attempts = 0u32;
+        self.failed_calls = 0u64;
+        self.first_failed_call = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -13655,7 +14242,8 @@ pub struct ExplainStrategyResponse {
     )]
     pub backtest_absent_reason: ::buffa::alloc::string::String,
     /// What to weigh before deploying, for example "no completed backtest
-    /// available" or "trades a thin market".
+    /// available", "trades a thin market", or "no behaviour examples: nothing
+    /// checked what the bot does before it trades" for a version without any.
     ///
     /// Field 7: `warnings`
     #[serde(
@@ -14510,6 +15098,20 @@ pub struct DeployProposalSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub required_funding: ::buffa::MessageField<Money>,
+    /// The price history the bot needs with the proposal's settings, against
+    /// the history the live bot would see when the proposal was recorded. The
+    /// deploy page warns when ready_at is still ahead: the bot runs from its
+    /// deploy while some of its indicators are still warming up. It never
+    /// refuses the deploy. Unset when the bot's needs couldn't be determined,
+    /// as on a proposal recorded before price history was reported.
+    ///
+    /// Field 13: `price_history`
+    #[serde(
+        rename = "priceHistory",
+        alias = "price_history",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub price_history: ::buffa::MessageField<PriceHistory>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -14529,6 +15131,7 @@ impl ::core::fmt::Debug for DeployProposalSummary {
             .field("revision", &self.revision)
             .field("not_backtestable_reason", &self.not_backtestable_reason)
             .field("required_funding", &self.required_funding)
+            .field("price_history", &self.price_history)
             .finish()
     }
 }
@@ -14623,6 +15226,14 @@ impl ::buffa::Message for DeployProposalSummary {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.price_history.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.price_history.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -14676,6 +15287,10 @@ impl ::buffa::Message for DeployProposalSummary {
         if self.required_funding.is_set() {
             ::buffa::types::put_len_delimited_header(12u32, __cache.consume_next(), buf);
             self.required_funding.write_to(__cache, buf);
+        }
+        if self.price_history.is_set() {
+            ::buffa::types::put_len_delimited_header(13u32, __cache.consume_next(), buf);
+            self.price_history.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -14792,6 +15407,17 @@ impl ::buffa::Message for DeployProposalSummary {
                     ctx,
                 )?;
             }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.price_history.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -14812,6 +15438,7 @@ impl ::buffa::Message for DeployProposalSummary {
         self.revision = 0u64;
         self.not_backtestable_reason = ::buffa::EnumValue::from(0);
         self.required_funding = ::buffa::MessageField::none();
+        self.price_history = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -16758,10 +17385,10 @@ pub struct DeployBotRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub proposal_id: u64,
-    /// The user's signed authorization for the bot's new subaccount. Needed
-    /// only when the deploy creates a subaccount: without it, such a deploy
-    /// answers SUBACCOUNT_AUTHORIZATION_REQUIRED. A deploy that reuses one of
-    /// the caller's closed bot subaccounts ignores it.
+    /// The user's signed authorization for the bot's new subaccount: every
+    /// deploy creates one, so a deploy without it answers
+    /// SUBACCOUNT_AUTHORIZATION_REQUIRED. A retry of a deploy that already
+    /// created its subaccount may omit it.
     /// Validation: optional; when set, each of its fields is checked.
     ///
     /// Field 2: `subaccount_authorization`
@@ -17659,6 +18286,24 @@ pub struct Bot {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub attention: ::buffa::MessageField<BotAttention>,
+    /// Set while calls of the bot's code keep failing: its code raised an
+    /// error, ran out of its time or memory, couldn't finish, or returned a
+    /// result a rule refused. Says how many failed since the first of them, the
+    /// first and the latest, and which handlers still fail. Omitted once every
+    /// handler that failed has run without error again, after an environment
+    /// reset, and while the bot is deploying, stopping or stopped. A failed
+    /// on_start, which runs once, shows in the bot's errors only. It never
+    /// changes the bot's status: the bot keeps running with its last good
+    /// state and keeps being called. Lags the bot by up to about a minute, as
+    /// activity does.
+    ///
+    /// Field 21: `call_failures`
+    #[serde(
+        rename = "callFailures",
+        alias = "call_failures",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub call_failures: ::buffa::MessageField<BotCallFailures>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -17685,6 +18330,7 @@ impl ::core::fmt::Debug for Bot {
             .field("revision", &self.revision)
             .field("pause_id", &self.pause_id)
             .field("attention", &self.attention)
+            .field("call_failures", &self.call_failures)
             .finish()
     }
 }
@@ -17807,6 +18453,14 @@ impl ::buffa::Message for Bot {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.call_failures.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.call_failures.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -17885,6 +18539,10 @@ impl ::buffa::Message for Bot {
         if self.attention.is_set() {
             ::buffa::types::put_len_delimited_header(20u32, __cache.consume_next(), buf);
             self.attention.write_to(__cache, buf);
+        }
+        if self.call_failures.is_set() {
+            ::buffa::types::put_len_delimited_header(21u32, __cache.consume_next(), buf);
+            self.call_failures.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -18058,6 +18716,17 @@ impl ::buffa::Message for Bot {
                     ctx,
                 )?;
             }
+            21u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.call_failures.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -18085,6 +18754,7 @@ impl ::buffa::Message for Bot {
         self.revision = 0u64;
         self.pause_id.clear();
         self.attention = ::buffa::MessageField::none();
+        self.call_failures = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -18351,7 +19021,10 @@ pub mod bot {
         /// its start-up work ran past its time limit on every try; its runtime
         /// version is no longer supported; or the platform couldn't start it,
         /// for example for lack of capacity.
-        /// ResumeBot tries to start it again; StopBot stops it.
+        /// status_reason names what helps. ResumeBot starts the same code and
+        /// settings again, so it helps only for the platform's own trouble;
+        /// otherwise change the strategy if it needs it, then stop the bot,
+        /// return its funds and deploy a new bot.
         START_FAILED = 7i32,
     }
     impl PauseReason {
@@ -18541,6 +19214,261 @@ pub mod bot {
         }
     }
 }
+/// BotCallFailures says that calls of a bot's code keep failing.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BotCallFailures {
+    /// How many calls failed since the first of them: at least 1.
+    ///
+    /// Field 1: `failed_calls`
+    #[serde(
+        rename = "failedCalls",
+        alias = "failed_calls",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub failed_calls: u32,
+    /// When the first of them failed: first's time.
+    ///
+    /// Field 2: `since`
+    #[serde(
+        rename = "since",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub since: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// The first failed call, as GetBotResponse.errors shows a failed call.
+    ///
+    /// Field 3: `first`
+    #[serde(
+        rename = "first",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub first: ::buffa::MessageField<BotError>,
+    /// The latest failed call: the first while it is the only one.
+    ///
+    /// Field 4: `latest`
+    #[serde(
+        rename = "latest",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub latest: ::buffa::MessageField<BotError>,
+    /// The handlers whose latest call failed, for example on_candle, in the
+    /// order they first failed since the first failed call: at least one. A
+    /// handler leaves the list once it runs without error, and takes its place
+    /// again if it fails again.
+    ///
+    /// Field 5: `failing_handlers`
+    #[serde(
+        rename = "failingHandlers",
+        alias = "failing_handlers",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub failing_handlers: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BotCallFailures {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BotCallFailures")
+            .field("failed_calls", &self.failed_calls)
+            .field("since", &self.since)
+            .field("first", &self.first)
+            .field("latest", &self.latest)
+            .field("failing_handlers", &self.failing_handlers)
+            .finish()
+    }
+}
+impl BotCallFailures {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotCallFailures";
+}
+::buffa::impl_default_instance!(BotCallFailures);
+impl ::buffa::MessageName for BotCallFailures {
+    const PACKAGE: &'static str = "strategies.v1";
+    const NAME: &'static str = "BotCallFailures";
+    const FULL_NAME: &'static str = "strategies.v1.BotCallFailures";
+    const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotCallFailures";
+}
+impl ::buffa::Message for BotCallFailures {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.failed_calls != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.failed_calls) as u32;
+        }
+        if self.since.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.since.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.first.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.first.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.latest.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.latest.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.failing_handlers {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.failed_calls != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.failed_calls, buf);
+        }
+        if self.since.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.since.write_to(__cache, buf);
+        }
+        if self.first.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.first.write_to(__cache, buf);
+        }
+        if self.latest.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.latest.write_to(__cache, buf);
+        }
+        for v in &self.failing_handlers {
+            ::buffa::types::put_string_field(5u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.failed_calls = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.since.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.first.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.latest.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                self.failing_handlers.push(::buffa::types::decode_string(buf)?);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.failed_calls = 0u32;
+        self.since = ::buffa::MessageField::none();
+        self.first = ::buffa::MessageField::none();
+        self.latest = ::buffa::MessageField::none();
+        self.failing_handlers.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BotCallFailures {
+    const PROTO_FQN: &'static str = "strategies.v1.BotCallFailures";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BotCallFailures {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BOT_CALL_FAILURES_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/strategies.v1.BotCallFailures",
+    to_json: ::buffa::type_registry::any_to_json::<BotCallFailures>,
+    from_json: ::buffa::type_registry::any_from_json::<BotCallFailures>,
+    is_wkt: false,
+};
 /// BotAttention says that a bot's orders keep being refused or not sent.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -20264,6 +21192,7 @@ pub struct BotError {
     pub message: ::buffa::alloc::string::String,
     /// The call's sequence number within the bot, as BotDecision.call_seq: it
     /// names this failed call even when another has the same time and event.
+    /// Always 0 for a backtest's failed call.
     ///
     /// Field 4: `call_seq`
     #[serde(
@@ -22616,8 +23545,8 @@ pub mod bot_funding_change {
         /// settles by itself, and a read shows it.
         FUNDING_CHANGE_PROCESSING = 1i32,
         /// The credit to the bot's subaccount was confirmed, in the environment
-        /// current then. A later core reset of the environment clears the
-        /// credited balance, as it clears every balance; the change itself stays.
+        /// current then. A later core reset of the environment may clear or
+        /// refund the subaccount's balances; the change itself stays.
         /// delivery says whether the bot received a balance update covering it.
         FUNDING_CHANGE_COMPLETED = 2i32,
         /// The change left no funds in the bot's subaccount, and won't; refusal
@@ -22791,7 +23720,7 @@ pub mod bot_funding_change {
         TRANSFER_NOT_READY = 3i32,
         /// The environment had a core reset before the credit was confirmed. Its
         /// funds may have reached the bot's subaccount before the reset, which
-        /// cleared every balance.
+        /// may have cleared or refunded its balances.
         ENVIRONMENT_RESET = 4i32,
         /// The transfer was refused for another reason; nothing moved.
         TRANSFER_REFUSED = 5i32,
@@ -24512,9 +25441,7 @@ pub const __GET_BOT_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
 /// BotUpdate is a bot as GetBot shows it, sent on the bot's private channel
 /// each time it changes. Each update is the whole of what it carries, not a
 /// change to apply: keep the one with the highest version, GetBot's version
-/// included, and ignore one at the same or a lower version. The channel is
-/// per subaccount, and a later bot can take the subaccount over: an update
-/// for another bot_id is not about the bot shown.
+/// included, and ignore one at the same or a lower version.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -61143,6 +62070,13 @@ pub mod __buffa {
             ///
             /// Field 8: `version_id`
             pub version_id: &'a str,
+            /// The price history the template's bot needs at its default settings,
+            /// against the history a live bot would see when the list is read.
+            ///
+            /// Field 9: `price_history`
+            pub price_history: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PriceHistoryView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for StrategyTemplateView<'a> {
@@ -61268,6 +62202,31 @@ pub mod __buffa {
                         )?;
                         view.version_id = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.price_history.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.price_history = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PriceHistoryView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -61319,6 +62278,14 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     version_id: self.version_id.to_string(),
+                    price_history: match self.price_history.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::PriceHistory,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -61379,6 +62346,14 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.version_id)
                                 as u32;
                 }
+                if self.price_history.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.price_history.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -61423,6 +62398,14 @@ pub mod __buffa {
                 }
                 if !self.version_id.is_empty() {
                     ::buffa::types::put_string_field(8u32, &self.version_id, buf);
+                }
+                if self.price_history.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.price_history.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -61476,6 +62459,14 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.version_id) {
                     __map.serialize_entry("versionId", self.version_id)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .price_history
+                        .as_option()
+                    {
+                        __map.serialize_entry("priceHistory", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -61642,6 +62633,18 @@ pub mod __buffa {
             pub fn version_id(&self) -> &'_ str {
                 self.0.reborrow().version_id
             }
+            /// The price history the template's bot needs at its default settings,
+            /// against the history a live bot would see when the list is read.
+            ///
+            /// Field 9: `price_history`
+            #[must_use]
+            pub fn price_history(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PriceHistoryView<'_>,
+            > {
+                &self.0.reborrow().price_history
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<StrategyTemplateView<'static>>>
         for StrategyTemplateOwnedView {
@@ -61666,6 +62669,845 @@ pub mod __buffa {
             type ViewHandle = StrategyTemplateOwnedView;
         }
         impl ::serde::Serialize for StrategyTemplateOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// PriceHistory is how many closed candles a bot's indicators need before
+        /// they have values, against the history the live bot will see. A bot
+        /// deploys whatever that history holds: until a series has its candles,
+        /// the indicators on it read no value, and the bot's code decides what it
+        /// does without them.
+        #[derive(Clone, Debug, Default)]
+        pub struct PriceHistoryView<'a> {
+            /// Each candle series an indicator of the bot reads, once, sorted by market
+            /// and then timeframe, shortest first. Empty when the bot reads no
+            /// indicator.
+            ///
+            /// Field 1: `series`
+            pub series: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SeriesHistoryView<'a>,
+            >,
+            /// When the last series that is short has its candles: from then on every
+            /// indicator the bot reads has a value. Until then some indicators are
+            /// still warming up; those on a series that is ready earlier have values
+            /// from that series' ready_at. The latest of the series' ready_at; unset
+            /// when no series is short, so the bot has its history at once.
+            ///
+            /// Field 2: `ready_at`
+            pub ready_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for PriceHistoryView<'a> {
+            type Owned = super::super::PriceHistory;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.ready_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.ready_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.series
+                            .push(
+                                <super::super::__buffa::view::SeriesHistoryView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PriceHistory,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::PriceHistory,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::PriceHistory {
+                    series: self
+                        .series
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    ready_at: match self.ready_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for PriceHistoryView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.series {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.ready_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.ready_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.series {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.ready_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.ready_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for PriceHistoryView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.series.is_empty() {
+                    __map.serialize_entry("series", &*self.series)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.ready_at.as_option()
+                    {
+                        __map.serialize_entry("readyAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for PriceHistoryView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "PriceHistory";
+            const FULL_NAME: &'static str = "strategies.v1.PriceHistory";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.PriceHistory";
+        }
+        ::buffa::impl_default_view_instance!(PriceHistoryView);
+        ::buffa::impl_view_reborrow!(PriceHistoryView);
+        /** Self-contained, `'static` owned view of a `PriceHistory` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`PriceHistoryView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`PriceHistoryView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct PriceHistoryOwnedView(::buffa::OwnedView<PriceHistoryView<'static>>);
+        impl PriceHistoryOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PriceHistoryOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PriceHistoryOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::PriceHistory,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    PriceHistoryOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`PriceHistoryView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &PriceHistoryView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::PriceHistory,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Each candle series an indicator of the bot reads, once, sorted by market
+            /// and then timeframe, shortest first. Empty when the bot reads no
+            /// indicator.
+            ///
+            /// Field 1: `series`
+            #[must_use]
+            pub fn series(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SeriesHistoryView<'_>,
+            > {
+                &self.0.reborrow().series
+            }
+            /// When the last series that is short has its candles: from then on every
+            /// indicator the bot reads has a value. Until then some indicators are
+            /// still warming up; those on a series that is ready earlier have values
+            /// from that series' ready_at. The latest of the series' ready_at; unset
+            /// when no series is short, so the bot has its history at once.
+            ///
+            /// Field 2: `ready_at`
+            #[must_use]
+            pub fn ready_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().ready_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<PriceHistoryView<'static>>>
+        for PriceHistoryOwnedView {
+            fn from(inner: ::buffa::OwnedView<PriceHistoryView<'static>>) -> Self {
+                PriceHistoryOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<PriceHistoryOwnedView>
+        for ::buffa::OwnedView<PriceHistoryView<'static>> {
+            fn from(wrapper: PriceHistoryOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<PriceHistoryView<'static>>>
+        for PriceHistoryOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<PriceHistoryView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::PriceHistory {
+            type View<'a> = PriceHistoryView<'a>;
+            type ViewHandle = PriceHistoryOwnedView;
+        }
+        impl ::serde::Serialize for PriceHistoryOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// SeriesHistory is one candle series' history: what the indicators read on
+        /// it need, against the history the live bot will see.
+        #[derive(Clone, Debug, Default)]
+        pub struct SeriesHistoryView<'a> {
+            /// The market, for example BTC-USDT.
+            ///
+            /// Field 1: `market`
+            pub market: &'a str,
+            /// The candle timeframe, as manifests write it, for example 1d.
+            ///
+            /// Field 2: `timeframe`
+            pub timeframe: &'a str,
+            /// Closed candles needed before every indicator on the series has a value:
+            /// the most any of them needs (Indicator.warmup_bars, with the bot's
+            /// settings).
+            ///
+            /// Field 3: `bars_needed`
+            pub bars_needed: u32,
+            /// Closed candles of the series in the history the live bot will see,
+            /// counted up to bars_needed. On a market whose own candles start at its
+            /// listing, an estimate from the listing time, counted from the first whole
+            /// minute after it: the actual history can be shorter when the market had
+            /// no trades for a while after its listing.
+            ///
+            /// Field 4: `bars_available`
+            pub bars_available: u32,
+            /// When the series' bars_needed-th closed candle closes. Unset when
+            /// bars_available is bars_needed. An estimate, as bars_available is: later
+            /// when the market had no trades for a while after its listing.
+            ///
+            /// Field 5: `ready_at`
+            pub ready_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for SeriesHistoryView<'a> {
+            type Owned = super::super::SeriesHistory;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.market = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.timeframe = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.bars_needed = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.bars_available = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.ready_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.ready_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SeriesHistory,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SeriesHistory,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SeriesHistory {
+                    market: self.market.to_string(),
+                    timeframe: self.timeframe.to_string(),
+                    bars_needed: self.bars_needed,
+                    bars_available: self.bars_available,
+                    ready_at: match self.ready_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for SeriesHistoryView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.market.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.market) as u32;
+                }
+                if !self.timeframe.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.timeframe) as u32;
+                }
+                if self.bars_needed != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.bars_needed)
+                                as u32;
+                }
+                if self.bars_available != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.bars_available)
+                                as u32;
+                }
+                if self.ready_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.ready_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.market.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.market, buf);
+                }
+                if !self.timeframe.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.timeframe, buf);
+                }
+                if self.bars_needed != 0u32 {
+                    ::buffa::types::put_uint32_field(3u32, self.bars_needed, buf);
+                }
+                if self.bars_available != 0u32 {
+                    ::buffa::types::put_uint32_field(4u32, self.bars_available, buf);
+                }
+                if self.ready_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.ready_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SeriesHistoryView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.market) {
+                    __map.serialize_entry("market", self.market)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.timeframe) {
+                    __map.serialize_entry("timeframe", self.timeframe)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.bars_needed) {
+                    __map
+                        .serialize_entry(
+                            "barsNeeded",
+                            &::buffa::json_helpers::ProtoJson(&self.bars_needed),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.bars_available) {
+                    __map
+                        .serialize_entry(
+                            "barsAvailable",
+                            &::buffa::json_helpers::ProtoJson(&self.bars_available),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.ready_at.as_option()
+                    {
+                        __map.serialize_entry("readyAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SeriesHistoryView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "SeriesHistory";
+            const FULL_NAME: &'static str = "strategies.v1.SeriesHistory";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.SeriesHistory";
+        }
+        ::buffa::impl_default_view_instance!(SeriesHistoryView);
+        ::buffa::impl_view_reborrow!(SeriesHistoryView);
+        /** Self-contained, `'static` owned view of a `SeriesHistory` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SeriesHistoryView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SeriesHistoryView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SeriesHistoryOwnedView(
+            ::buffa::OwnedView<SeriesHistoryView<'static>>,
+        );
+        impl SeriesHistoryOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SeriesHistoryOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SeriesHistoryOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SeriesHistory,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SeriesHistoryOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`SeriesHistoryView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SeriesHistoryView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SeriesHistory,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The market, for example BTC-USDT.
+            ///
+            /// Field 1: `market`
+            #[must_use]
+            pub fn market(&self) -> &'_ str {
+                self.0.reborrow().market
+            }
+            /// The candle timeframe, as manifests write it, for example 1d.
+            ///
+            /// Field 2: `timeframe`
+            #[must_use]
+            pub fn timeframe(&self) -> &'_ str {
+                self.0.reborrow().timeframe
+            }
+            /// Closed candles needed before every indicator on the series has a value:
+            /// the most any of them needs (Indicator.warmup_bars, with the bot's
+            /// settings).
+            ///
+            /// Field 3: `bars_needed`
+            #[must_use]
+            pub fn bars_needed(&self) -> u32 {
+                self.0.reborrow().bars_needed
+            }
+            /// Closed candles of the series in the history the live bot will see,
+            /// counted up to bars_needed. On a market whose own candles start at its
+            /// listing, an estimate from the listing time, counted from the first whole
+            /// minute after it: the actual history can be shorter when the market had
+            /// no trades for a while after its listing.
+            ///
+            /// Field 4: `bars_available`
+            #[must_use]
+            pub fn bars_available(&self) -> u32 {
+                self.0.reborrow().bars_available
+            }
+            /// When the series' bars_needed-th closed candle closes. Unset when
+            /// bars_available is bars_needed. An estimate, as bars_available is: later
+            /// when the market had no trades for a while after its listing.
+            ///
+            /// Field 5: `ready_at`
+            #[must_use]
+            pub fn ready_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().ready_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<SeriesHistoryView<'static>>>
+        for SeriesHistoryOwnedView {
+            fn from(inner: ::buffa::OwnedView<SeriesHistoryView<'static>>) -> Self {
+                SeriesHistoryOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SeriesHistoryOwnedView>
+        for ::buffa::OwnedView<SeriesHistoryView<'static>> {
+            fn from(wrapper: SeriesHistoryOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<SeriesHistoryView<'static>>>
+        for SeriesHistoryOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<SeriesHistoryView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::SeriesHistory {
+            type View<'a> = SeriesHistoryView<'a>;
+            type ViewHandle = SeriesHistoryOwnedView;
+        }
+        impl ::serde::Serialize for SeriesHistoryOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -62249,7 +64091,9 @@ pub mod __buffa {
             pub column: u32,
             /// Stable rule identifier, for example UNSUPPORTED_SYNTAX, UNKNOWN_CALL,
             /// MISSING_REASON, LIMIT_ABOVE_MAXIMUM or SCENARIO_UNPARSEABLE. A runtime
-            /// version may add rules.
+            /// version may add rules. The warning HANDLER_ALWAYS_RAISES names a handler
+            /// whose every call raises an error before it can return, at the line of
+            /// that raise.
             ///
             /// Field 4: `rule`
             pub rule: &'a str,
@@ -62607,7 +64451,9 @@ pub mod __buffa {
             }
             /// Stable rule identifier, for example UNSUPPORTED_SYNTAX, UNKNOWN_CALL,
             /// MISSING_REASON, LIMIT_ABOVE_MAXIMUM or SCENARIO_UNPARSEABLE. A runtime
-            /// version may add rules.
+            /// version may add rules. The warning HANDLER_ALWAYS_RAISES names a handler
+            /// whose every call raises an error before it can return, at the line of
+            /// that raise.
             ///
             /// Field 4: `rule`
             #[must_use]
@@ -68585,6 +70431,22 @@ pub mod __buffa {
             ///
             /// Field 22: `data_gaps_left_out`
             pub data_gaps_left_out: u32,
+            /// Calls of the bot's code that failed over the whole window, under the
+            /// base cost scenario: the code raised an error, or a rule refused its
+            /// result, and the backtest went on to the next event. 0 when every call
+            /// ran. A result with failed calls may not show what the bot was meant to
+            /// do: a bot whose code fails on every candle ends with no trades.
+            ///
+            /// Field 23: `failed_calls`
+            pub failed_calls: u64,
+            /// The first of those calls: when its event reached the bot, in simulated
+            /// time, the handler it woke and what failed. Unset when failed_calls is 0,
+            /// or when the backtest kept no detail of its failed calls.
+            ///
+            /// Field 24: `first_failed_call`
+            pub first_failed_call: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BacktestReportView<'a> {
@@ -68834,6 +70696,38 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    23u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.failed_calls = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    24u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.first_failed_call.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.first_failed_call = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotErrorView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     7u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -69060,6 +70954,15 @@ pub mod __buffa {
                     },
                     held_back_seen: self.held_back_seen,
                     data_gaps_left_out: self.data_gaps_left_out,
+                    failed_calls: self.failed_calls,
+                    first_failed_call: match self.first_failed_call.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotError,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -69210,6 +71113,20 @@ pub mod __buffa {
                             + ::buffa::types::uint32_encoded_len(self.data_gaps_left_out)
                                 as u32;
                 }
+                if self.failed_calls != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(self.failed_calls)
+                                as u32;
+                }
+                if self.first_failed_call.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.first_failed_call.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -69354,6 +71271,17 @@ pub mod __buffa {
                         buf,
                     );
                 }
+                if self.failed_calls != 0u64 {
+                    ::buffa::types::put_uint64_field(23u32, self.failed_calls, buf);
+                }
+                if self.first_failed_call.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        24u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.first_failed_call.write_to(__cache, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -69478,6 +71406,21 @@ pub mod __buffa {
                             "dataGapsLeftOut",
                             &::buffa::json_helpers::ProtoJson(&self.data_gaps_left_out),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.failed_calls) {
+                    __map
+                        .serialize_entry(
+                            "failedCalls",
+                            &::buffa::json_helpers::ProtoJson(&self.failed_calls),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .first_failed_call
+                        .as_option()
+                    {
+                        __map.serialize_entry("firstFailedCall", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -69784,6 +71727,30 @@ pub mod __buffa {
             #[must_use]
             pub fn data_gaps_left_out(&self) -> u32 {
                 self.0.reborrow().data_gaps_left_out
+            }
+            /// Calls of the bot's code that failed over the whole window, under the
+            /// base cost scenario: the code raised an error, or a rule refused its
+            /// result, and the backtest went on to the next event. 0 when every call
+            /// ran. A result with failed calls may not show what the bot was meant to
+            /// do: a bot whose code fails on every candle ends with no trades.
+            ///
+            /// Field 23: `failed_calls`
+            #[must_use]
+            pub fn failed_calls(&self) -> u64 {
+                self.0.reborrow().failed_calls
+            }
+            /// The first of those calls: when its event reached the bot, in simulated
+            /// time, the handler it woke and what failed. Unset when failed_calls is 0,
+            /// or when the backtest kept no detail of its failed calls.
+            ///
+            /// Field 24: `first_failed_call`
+            #[must_use]
+            pub fn first_failed_call(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'_>,
+            > {
+                &self.0.reborrow().first_failed_call
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<BacktestReportView<'static>>>
@@ -73302,6 +75269,18 @@ pub mod __buffa {
             ///
             /// Field 5: `attempts`
             pub attempts: u32,
+            /// Calls of the bot's code that failed in the backtest, as
+            /// BacktestReport.failed_calls. A DONE backtest ran without errors only
+            /// when it is 0. Always 0 unless status is DONE.
+            ///
+            /// Field 6: `failed_calls`
+            pub failed_calls: u64,
+            /// The first of those calls, as BacktestReport.first_failed_call.
+            ///
+            /// Field 7: `first_failed_call`
+            pub first_failed_call: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BacktestSummaryView<'a> {
@@ -73408,6 +75387,38 @@ pub mod __buffa {
                         )?;
                         view.attempts = ::buffa::types::decode_uint32(&mut cur)?;
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.failed_calls = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.first_failed_call.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.first_failed_call = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotErrorView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -73456,6 +75467,15 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     attempts: self.attempts,
+                    failed_calls: self.failed_calls,
+                    first_failed_call: match self.first_failed_call.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotError,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -73500,6 +75520,20 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint32_encoded_len(self.attempts) as u32;
                 }
+                if self.failed_calls != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.failed_calls)
+                                as u32;
+                }
+                if self.first_failed_call.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.first_failed_call.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -73538,6 +75572,17 @@ pub mod __buffa {
                 }
                 if self.attempts != 0u32 {
                     ::buffa::types::put_uint32_field(5u32, self.attempts, buf);
+                }
+                if self.failed_calls != 0u64 {
+                    ::buffa::types::put_uint64_field(6u32, self.failed_calls, buf);
+                }
+                if self.first_failed_call.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.first_failed_call.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -73589,6 +75634,21 @@ pub mod __buffa {
                             "attempts",
                             &::buffa::json_helpers::ProtoJson(&self.attempts),
                         )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.failed_calls) {
+                    __map
+                        .serialize_entry(
+                            "failedCalls",
+                            &::buffa::json_helpers::ProtoJson(&self.failed_calls),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .first_failed_call
+                        .as_option()
+                    {
+                        __map.serialize_entry("firstFailedCall", __v)?;
+                    }
                 }
                 __map.end()
             }
@@ -73728,6 +75788,26 @@ pub mod __buffa {
             #[must_use]
             pub fn attempts(&self) -> u32 {
                 self.0.reborrow().attempts
+            }
+            /// Calls of the bot's code that failed in the backtest, as
+            /// BacktestReport.failed_calls. A DONE backtest ran without errors only
+            /// when it is 0. Always 0 unless status is DONE.
+            ///
+            /// Field 6: `failed_calls`
+            #[must_use]
+            pub fn failed_calls(&self) -> u64 {
+                self.0.reborrow().failed_calls
+            }
+            /// The first of those calls, as BacktestReport.first_failed_call.
+            ///
+            /// Field 7: `first_failed_call`
+            #[must_use]
+            pub fn first_failed_call(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'_>,
+            > {
+                &self.0.reborrow().first_failed_call
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<BacktestSummaryView<'static>>>
@@ -74147,7 +76227,8 @@ pub mod __buffa {
             /// Field 6: `backtest_absent_reason`
             pub backtest_absent_reason: &'a str,
             /// What to weigh before deploying, for example "no completed backtest
-            /// available" or "trades a thin market".
+            /// available", "trades a thin market", or "no behaviour examples: nothing
+            /// checked what the bot does before it trades" for a version without any.
             ///
             /// Field 7: `warnings`
             pub warnings: ::buffa::RepeatedView<'a, &'a str>,
@@ -74834,7 +76915,8 @@ pub mod __buffa {
                 self.0.reborrow().backtest_absent_reason
             }
             /// What to weigh before deploying, for example "no completed backtest
-            /// available" or "trades a thin market".
+            /// available", "trades a thin market", or "no behaviour examples: nothing
+            /// checked what the bot does before it trades" for a version without any.
             ///
             /// Field 7: `warnings`
             #[must_use]
@@ -75670,6 +77752,17 @@ pub mod __buffa {
             pub required_funding: ::buffa::MessageFieldView<
                 super::super::__buffa::view::MoneyView<'a>,
             >,
+            /// The price history the bot needs with the proposal's settings, against
+            /// the history the live bot would see when the proposal was recorded. The
+            /// deploy page warns when ready_at is still ahead: the bot runs from its
+            /// deploy while some of its indicators are still warming up. It never
+            /// refuses the deploy. Unset when the bot's needs couldn't be determined,
+            /// as on a proposal recorded before price history was reported.
+            ///
+            /// Field 13: `price_history`
+            pub price_history: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PriceHistoryView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for DeployProposalSummaryView<'a> {
@@ -75831,6 +77924,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.price_history.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.price_history = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PriceHistoryView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -75931,6 +78049,14 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    price_history: match self.price_history.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::PriceHistory,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -76019,6 +78145,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.price_history.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.price_history.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -76097,6 +78231,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.required_funding.write_to(__cache, buf);
+                }
+                if self.price_history.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        13u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.price_history.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -76192,6 +78334,14 @@ pub mod __buffa {
                         .as_option()
                     {
                         __map.serialize_entry("requiredFunding", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .price_history
+                        .as_option()
+                    {
+                        __map.serialize_entry("priceHistory", __v)?;
                     }
                 }
                 __map.end()
@@ -76397,6 +78547,22 @@ pub mod __buffa {
                 &self,
             ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
                 &self.0.reborrow().required_funding
+            }
+            /// The price history the bot needs with the proposal's settings, against
+            /// the history the live bot would see when the proposal was recorded. The
+            /// deploy page warns when ready_at is still ahead: the bot runs from its
+            /// deploy while some of its indicators are still warming up. It never
+            /// refuses the deploy. Unset when the bot's needs couldn't be determined,
+            /// as on a proposal recorded before price history was reported.
+            ///
+            /// Field 13: `price_history`
+            #[must_use]
+            pub fn price_history(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PriceHistoryView<'_>,
+            > {
+                &self.0.reborrow().price_history
             }
         }
         impl ::core::convert::From<
@@ -79391,10 +81557,10 @@ pub mod __buffa {
             ///
             /// Field 1: `proposal_id`
             pub proposal_id: u64,
-            /// The user's signed authorization for the bot's new subaccount. Needed
-            /// only when the deploy creates a subaccount: without it, such a deploy
-            /// answers SUBACCOUNT_AUTHORIZATION_REQUIRED. A deploy that reuses one of
-            /// the caller's closed bot subaccounts ignores it.
+            /// The user's signed authorization for the bot's new subaccount: every
+            /// deploy creates one, so a deploy without it answers
+            /// SUBACCOUNT_AUTHORIZATION_REQUIRED. A retry of a deploy that already
+            /// created its subaccount may omit it.
             /// Validation: optional; when set, each of its fields is checked.
             ///
             /// Field 2: `subaccount_authorization`
@@ -79693,10 +81859,10 @@ pub mod __buffa {
             pub fn proposal_id(&self) -> u64 {
                 self.0.reborrow().proposal_id
             }
-            /// The user's signed authorization for the bot's new subaccount. Needed
-            /// only when the deploy creates a subaccount: without it, such a deploy
-            /// answers SUBACCOUNT_AUTHORIZATION_REQUIRED. A deploy that reuses one of
-            /// the caller's closed bot subaccounts ignores it.
+            /// The user's signed authorization for the bot's new subaccount: every
+            /// deploy creates one, so a deploy without it answers
+            /// SUBACCOUNT_AUTHORIZATION_REQUIRED. A retry of a deploy that already
+            /// created its subaccount may omit it.
             /// Validation: optional; when set, each of its fields is checked.
             ///
             /// Field 2: `subaccount_authorization`
@@ -81013,6 +83179,21 @@ pub mod __buffa {
             pub attention: ::buffa::MessageFieldView<
                 super::super::__buffa::view::BotAttentionView<'a>,
             >,
+            /// Set while calls of the bot's code keep failing: its code raised an
+            /// error, ran out of its time or memory, couldn't finish, or returned a
+            /// result a rule refused. Says how many failed since the first of them, the
+            /// first and the latest, and which handlers still fail. Omitted once every
+            /// handler that failed has run without error again, after an environment
+            /// reset, and while the bot is deploying, stopping or stopped. A failed
+            /// on_start, which runs once, shows in the bot's errors only. It never
+            /// changes the bot's status: the bot keeps running with its last good
+            /// state and keeps being called. Lags the bot by up to about a minute, as
+            /// activity does.
+            ///
+            /// Field 21: `call_failures`
+            pub call_failures: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotCallFailuresView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BotView<'a> {
@@ -81259,6 +83440,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    21u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.call_failures.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.call_failures = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotCallFailuresView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     11u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -81358,6 +83564,14 @@ pub mod __buffa {
                         Some(v) => {
                             ::buffa::MessageField::<
                                 super::super::BotAttention,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    call_failures: match self.call_failures.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotCallFailures,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
@@ -81485,6 +83699,14 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.call_failures.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.call_failures.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -81588,6 +83810,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.attention.write_to(__cache, buf);
+                }
+                if self.call_failures.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        21u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.call_failures.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -81703,6 +83933,14 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.attention.as_option()
                     {
                         __map.serialize_entry("attention", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .call_failures
+                        .as_option()
+                    {
+                        __map.serialize_entry("callFailures", __v)?;
                     }
                 }
                 __map.end()
@@ -81992,6 +84230,26 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().attention
             }
+            /// Set while calls of the bot's code keep failing: its code raised an
+            /// error, ran out of its time or memory, couldn't finish, or returned a
+            /// result a rule refused. Says how many failed since the first of them, the
+            /// first and the latest, and which handlers still fail. Omitted once every
+            /// handler that failed has run without error again, after an environment
+            /// reset, and while the bot is deploying, stopping or stopped. A failed
+            /// on_start, which runs once, shows in the bot's errors only. It never
+            /// changes the bot's status: the bot keeps running with its last good
+            /// state and keeps being called. Lags the bot by up to about a minute, as
+            /// activity does.
+            ///
+            /// Field 21: `call_failures`
+            #[must_use]
+            pub fn call_failures(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotCallFailuresView<'_>,
+            > {
+                &self.0.reborrow().call_failures
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<BotView<'static>>>
         for BotOwnedView {
@@ -82016,6 +84274,531 @@ pub mod __buffa {
             type ViewHandle = BotOwnedView;
         }
         impl ::serde::Serialize for BotOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BotCallFailures says that calls of a bot's code keep failing.
+        #[derive(Clone, Debug, Default)]
+        pub struct BotCallFailuresView<'a> {
+            /// How many calls failed since the first of them: at least 1.
+            ///
+            /// Field 1: `failed_calls`
+            pub failed_calls: u32,
+            /// When the first of them failed: first's time.
+            ///
+            /// Field 2: `since`
+            pub since: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// The first failed call, as GetBotResponse.errors shows a failed call.
+            ///
+            /// Field 3: `first`
+            pub first: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'a>,
+            >,
+            /// The latest failed call: the first while it is the only one.
+            ///
+            /// Field 4: `latest`
+            pub latest: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'a>,
+            >,
+            /// The handlers whose latest call failed, for example on_candle, in the
+            /// order they first failed since the first failed call: at least one. A
+            /// handler leaves the list once it runs without error, and takes its place
+            /// again if it fails again.
+            ///
+            /// Field 5: `failing_handlers`
+            pub failing_handlers: ::buffa::RepeatedView<'a, &'a str>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BotCallFailuresView<'a> {
+            type Owned = super::super::BotCallFailures;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.failed_calls = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.since.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.since = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.first.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.first = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotErrorView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.latest.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.latest = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotErrorView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.failing_handlers
+                            .push(::buffa::types::borrow_str(&mut cur)?);
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotCallFailures,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::BotCallFailures,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BotCallFailures {
+                    failed_calls: self.failed_calls,
+                    since: match self.since.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    first: match self.first.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotError,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    latest: match self.latest.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotError,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    failing_handlers: self
+                        .failing_handlers
+                        .iter()
+                        .map(|s| s.to_string())
+                        .collect(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BotCallFailuresView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.failed_calls != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.failed_calls)
+                                as u32;
+                }
+                if self.since.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.since.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.first.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.first.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.latest.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.latest.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.failing_handlers {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.failed_calls != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.failed_calls, buf);
+                }
+                if self.since.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.since.write_to(__cache, buf);
+                }
+                if self.first.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.first.write_to(__cache, buf);
+                }
+                if self.latest.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.latest.write_to(__cache, buf);
+                }
+                for v in &self.failing_handlers {
+                    ::buffa::types::put_string_field(5u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BotCallFailuresView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.failed_calls) {
+                    __map
+                        .serialize_entry(
+                            "failedCalls",
+                            &::buffa::json_helpers::ProtoJson(&self.failed_calls),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.since.as_option() {
+                        __map.serialize_entry("since", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.first.as_option() {
+                        __map.serialize_entry("first", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.latest.as_option() {
+                        __map.serialize_entry("latest", __v)?;
+                    }
+                }
+                if !self.failing_handlers.is_empty() {
+                    __map.serialize_entry("failingHandlers", &*self.failing_handlers)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BotCallFailuresView<'a> {
+            const PACKAGE: &'static str = "strategies.v1";
+            const NAME: &'static str = "BotCallFailures";
+            const FULL_NAME: &'static str = "strategies.v1.BotCallFailures";
+            const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotCallFailures";
+        }
+        ::buffa::impl_default_view_instance!(BotCallFailuresView);
+        ::buffa::impl_view_reborrow!(BotCallFailuresView);
+        /** Self-contained, `'static` owned view of a `BotCallFailures` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BotCallFailuresView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BotCallFailuresView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BotCallFailuresOwnedView(
+            ::buffa::OwnedView<BotCallFailuresView<'static>>,
+        );
+        impl BotCallFailuresOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotCallFailuresOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotCallFailuresOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BotCallFailures,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotCallFailuresOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`BotCallFailuresView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BotCallFailuresView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotCallFailures,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// How many calls failed since the first of them: at least 1.
+            ///
+            /// Field 1: `failed_calls`
+            #[must_use]
+            pub fn failed_calls(&self) -> u32 {
+                self.0.reborrow().failed_calls
+            }
+            /// When the first of them failed: first's time.
+            ///
+            /// Field 2: `since`
+            #[must_use]
+            pub fn since(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().since
+            }
+            /// The first failed call, as GetBotResponse.errors shows a failed call.
+            ///
+            /// Field 3: `first`
+            #[must_use]
+            pub fn first(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'_>,
+            > {
+                &self.0.reborrow().first
+            }
+            /// The latest failed call: the first while it is the only one.
+            ///
+            /// Field 4: `latest`
+            #[must_use]
+            pub fn latest(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotErrorView<'_>,
+            > {
+                &self.0.reborrow().latest
+            }
+            /// The handlers whose latest call failed, for example on_candle, in the
+            /// order they first failed since the first failed call: at least one. A
+            /// handler leaves the list once it runs without error, and takes its place
+            /// again if it fails again.
+            ///
+            /// Field 5: `failing_handlers`
+            #[must_use]
+            pub fn failing_handlers(&self) -> &::buffa::RepeatedView<'_, &'_ str> {
+                &self.0.reborrow().failing_handlers
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<BotCallFailuresView<'static>>>
+        for BotCallFailuresOwnedView {
+            fn from(inner: ::buffa::OwnedView<BotCallFailuresView<'static>>) -> Self {
+                BotCallFailuresOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BotCallFailuresOwnedView>
+        for ::buffa::OwnedView<BotCallFailuresView<'static>> {
+            fn from(wrapper: BotCallFailuresOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<BotCallFailuresView<'static>>>
+        for BotCallFailuresOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<BotCallFailuresView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BotCallFailures {
+            type View<'a> = BotCallFailuresView<'a>;
+            type ViewHandle = BotCallFailuresOwnedView;
+        }
+        impl ::serde::Serialize for BotCallFailuresOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -85263,6 +88046,7 @@ pub mod __buffa {
             pub message: &'a str,
             /// The call's sequence number within the bot, as BotDecision.call_seq: it
             /// names this failed call even when another has the same time and event.
+            /// Always 0 for a backtest's failed call.
             ///
             /// Field 4: `call_seq`
             pub call_seq: u64,
@@ -85603,6 +88387,7 @@ pub mod __buffa {
             }
             /// The call's sequence number within the bot, as BotDecision.call_seq: it
             /// names this failed call even when another has the same time and event.
+            /// Always 0 for a backtest's failed call.
             ///
             /// Field 4: `call_seq`
             #[must_use]
@@ -92759,9 +95544,7 @@ pub mod __buffa {
         /// BotUpdate is a bot as GetBot shows it, sent on the bot's private channel
         /// each time it changes. Each update is the whole of what it carries, not a
         /// change to apply: keep the one with the highest version, GetBot's version
-        /// included, and ignore one at the same or a lower version. The channel is
-        /// per subaccount, and a later bot can take the subaccount over: an update
-        /// for another bot_id is not about the bot shown.
+        /// included, and ignore one at the same or a lower version.
         #[derive(Clone, Debug, Default)]
         pub struct BotUpdateView<'a> {
             /// The bot, as GetBotResponse.bot.
@@ -139966,6 +142749,8 @@ pub mod __buffa {
         reg.register_json_any(super::__GET_STRATEGY_REFERENCE_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__SKILL_DOCUMENT_JSON_ANY);
         reg.register_json_any(super::__STRATEGY_TEMPLATE_JSON_ANY);
+        reg.register_json_any(super::__PRICE_HISTORY_JSON_ANY);
+        reg.register_json_any(super::__SERIES_HISTORY_JSON_ANY);
         reg.register_json_any(super::__LIST_STRATEGY_TEMPLATES_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_STRATEGY_TEMPLATES_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__VALIDATION_ISSUE_JSON_ANY);
@@ -140008,6 +142793,7 @@ pub mod __buffa {
         reg.register_json_any(super::__GET_DEPLOY_PROPOSAL_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_DEPLOY_PROPOSAL_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__BOT_JSON_ANY);
+        reg.register_json_any(super::__BOT_CALL_FAILURES_JSON_ANY);
         reg.register_json_any(super::__BOT_ATTENTION_JSON_ANY);
         reg.register_json_any(super::__BOT_REFUSAL_JSON_ANY);
         reg.register_json_any(super::__BOT_ACTIVITY_HOUR_JSON_ANY);
@@ -140216,6 +143002,14 @@ pub use self::__buffa::view::StrategyTemplateView;
 #[doc(inline)]
 pub use self::__buffa::view::StrategyTemplateOwnedView;
 #[doc(inline)]
+pub use self::__buffa::view::PriceHistoryView;
+#[doc(inline)]
+pub use self::__buffa::view::PriceHistoryOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SeriesHistoryView;
+#[doc(inline)]
+pub use self::__buffa::view::SeriesHistoryOwnedView;
+#[doc(inline)]
 pub use self::__buffa::view::ListStrategyTemplatesRequestView;
 #[doc(inline)]
 pub use self::__buffa::view::ListStrategyTemplatesRequestOwnedView;
@@ -140383,6 +143177,10 @@ pub use self::__buffa::view::GetDeployProposalResponseOwnedView;
 pub use self::__buffa::view::BotView;
 #[doc(inline)]
 pub use self::__buffa::view::BotOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::BotCallFailuresView;
+#[doc(inline)]
+pub use self::__buffa::view::BotCallFailuresOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::BotAttentionView;
 #[doc(inline)]

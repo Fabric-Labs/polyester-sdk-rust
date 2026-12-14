@@ -370,6 +370,15 @@ pub enum PolicyAction {
     /// orders that allow it. It needs a session login and a fresh step-up, and
     /// is never available to API keys, whatever their policy lists.
     ENABLE_MARGIN = 57i32,
+    /// Allow supplying to a lending pool from the account's free balance
+    /// (lending.v1 Supply). It moves funds within the account, never off the
+    /// platform, and needs no step-up.
+    LENDING_SUPPLY = 58i32,
+    /// Allow withdrawing from a lending pool to the account's free balance,
+    /// and cancelling a queued withdrawal (lending.v1 Withdraw and
+    /// CancelWithdrawal). It moves funds within the account, never off the
+    /// platform, and needs no step-up.
+    LENDING_WITHDRAW = 59i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -534,6 +543,12 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::ENABLE_MARGIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const EnableMargin: Self = Self::ENABLE_MARGIN;
+    ///Idiomatic alias for [`Self::LENDING_SUPPLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingSupply: Self = Self::LENDING_SUPPLY;
+    ///Idiomatic alias for [`Self::LENDING_WITHDRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingWithdraw: Self = Self::LENDING_WITHDRAW;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -683,6 +698,8 @@ impl ::buffa::Enumeration for PolicyAction {
             55i32 => ::core::option::Option::Some(Self::READ_LENDING),
             56i32 => ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS),
             57i32 => ::core::option::Option::Some(Self::ENABLE_MARGIN),
+            58i32 => ::core::option::Option::Some(Self::LENDING_SUPPLY),
+            59i32 => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
             _ => ::core::option::Option::None,
         }
     }
@@ -745,6 +762,8 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::READ_LENDING => "READ_LENDING",
             Self::MANAGE_LENDING_SETTINGS => "MANAGE_LENDING_SETTINGS",
             Self::ENABLE_MARGIN => "ENABLE_MARGIN",
+            Self::LENDING_SUPPLY => "LENDING_SUPPLY",
+            Self::LENDING_WITHDRAW => "LENDING_WITHDRAW",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -857,6 +876,8 @@ impl ::buffa::Enumeration for PolicyAction {
                 ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS)
             }
             "ENABLE_MARGIN" => ::core::option::Option::Some(Self::ENABLE_MARGIN),
+            "LENDING_SUPPLY" => ::core::option::Option::Some(Self::LENDING_SUPPLY),
+            "LENDING_WITHDRAW" => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
             _ => ::core::option::Option::None,
         }
     }
@@ -916,6 +937,8 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::READ_LENDING,
             Self::MANAGE_LENDING_SETTINGS,
             Self::ENABLE_MARGIN,
+            Self::LENDING_SUPPLY,
+            Self::LENDING_WITHDRAW,
         ]
     }
 }
@@ -17969,6 +17992,11 @@ pub enum SubaccountPermission {
     /// Switch margin on for the sub-account. Needs a session login and a fresh
     /// step-up, and is never available to API keys.
     SUBACCOUNT_PERMISSION_ENABLE_MARGIN = 36i32,
+    /// Supply to a lending pool from the sub-account's free balance.
+    SUBACCOUNT_PERMISSION_LENDING_SUPPLY = 37i32,
+    /// Withdraw from a lending pool to the sub-account's free balance, and
+    /// cancel a queued withdrawal.
+    SUBACCOUNT_PERMISSION_LENDING_WITHDRAW = 38i32,
 }
 impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -18082,6 +18110,12 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const EnableMargin: Self = Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingSupply: Self = Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingWithdraw: Self = Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW;
 }
 impl ::core::default::Default for SubaccountPermission {
     fn default() -> Self {
@@ -18317,6 +18351,14 @@ impl ::buffa::Enumeration for SubaccountPermission {
             36i32 => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN)
             }
+            37i32 => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY)
+            }
+            38i32 => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -18427,6 +18469,12 @@ impl ::buffa::Enumeration for SubaccountPermission {
             }
             Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN => {
                 "SUBACCOUNT_PERMISSION_ENABLE_MARGIN"
+            }
+            Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY => {
+                "SUBACCOUNT_PERMISSION_LENDING_SUPPLY"
+            }
+            Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW => {
+                "SUBACCOUNT_PERMISSION_LENDING_WITHDRAW"
             }
         }
     }
@@ -18579,6 +18627,14 @@ impl ::buffa::Enumeration for SubaccountPermission {
             "SUBACCOUNT_PERMISSION_ENABLE_MARGIN" => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN)
             }
+            "SUBACCOUNT_PERMISSION_LENDING_SUPPLY" => {
+                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY)
+            }
+            "SUBACCOUNT_PERMISSION_LENDING_WITHDRAW" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -18621,6 +18677,8 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_READ_LENDING,
             Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS,
             Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN,
+            Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY,
+            Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
         ]
     }
 }
@@ -23754,9 +23812,11 @@ pub struct ListSubaccountsResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub subaccounts: ::buffa::alloc::vec::Vec<Subaccount>,
-    /// Total number of sub-accounts that have ever been created for this root,
-    /// including soft-deleted ones. Request CreateSubaccountChallenge to obtain
-    /// the canonical next smart-account address and salt.
+    /// For root-scoped callers, the total number of sub-accounts ever created for
+    /// this root, including soft-deleted ones. For sub-account-scoped API keys,
+    /// the number of sub-accounts visible to the caller.
+    /// Request CreateSubaccountChallenge to obtain the canonical next
+    /// smart-account address and salt.
     ///
     /// Field 2: `total_created`
     #[serde(
@@ -26805,7 +26865,8 @@ pub struct SubaccountInvite {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Time when the invitation was accepted, declined, or cancelled. Empty while pending.
+    /// Time when the invitation was accepted, declined, or cancelled.
+    /// Empty when `status` is `SUBACCOUNT_INVITE_STATUS_PENDING`.
     ///
     /// Field 8: `responded_at`
     #[serde(
@@ -28007,7 +28068,8 @@ pub const __RESPOND_SUBACCOUNT_INVITE_REQUEST_JSON_ANY: ::buffa::type_registry::
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct RespondSubaccountInviteResponse {
-    /// Invitation after applying the response action.
+    /// Resolved invitation with the time when it was accepted, declined, or canceled.
+    /// Example: `status` is `SUBACCOUNT_INVITE_STATUS_ACCEPTED`.
     ///
     /// Field 1: `invite`
     #[serde(
@@ -39883,7 +39945,8 @@ pub struct AccountScopeRef {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub root_account_id: u64,
-    /// Subaccount for subaccount-scoped books. Empty for root account books.
+    /// Subaccount for subaccount-scoped books.
+    /// Set only when `scope_type` is `SCOPE_SUBACCOUNT`.
     ///
     /// Field 3: `subaccount_id`
     #[serde(
@@ -57119,6 +57182,9 @@ pub enum ProfileErrorCode {
     PROFILE_URL_INVALID = 3i32,
     /// URL scheme is not allowed (e.g., non-http(s)).
     PROFILE_URL_SCHEME_INVALID = 4i32,
+    /// Avatar URL is not an uploaded avatar on the Polyester avatar host under
+    /// the caller's own root account.
+    PROFILE_AVATAR_URL_NOT_ALLOWED = 5i32,
 }
 impl ProfileErrorCode {
     ///Idiomatic alias for [`Self::PROFILE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -57136,6 +57202,9 @@ impl ProfileErrorCode {
     ///Idiomatic alias for [`Self::PROFILE_URL_SCHEME_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ProfileUrlSchemeInvalid: Self = Self::PROFILE_URL_SCHEME_INVALID;
+    ///Idiomatic alias for [`Self::PROFILE_AVATAR_URL_NOT_ALLOWED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ProfileAvatarUrlNotAllowed: Self = Self::PROFILE_AVATAR_URL_NOT_ALLOWED;
 }
 impl ::core::default::Default for ProfileErrorCode {
     fn default() -> Self {
@@ -57238,6 +57307,7 @@ impl ::buffa::Enumeration for ProfileErrorCode {
             2i32 => ::core::option::Option::Some(Self::PROFILE_FIELD_TOO_LONG),
             3i32 => ::core::option::Option::Some(Self::PROFILE_URL_INVALID),
             4i32 => ::core::option::Option::Some(Self::PROFILE_URL_SCHEME_INVALID),
+            5i32 => ::core::option::Option::Some(Self::PROFILE_AVATAR_URL_NOT_ALLOWED),
             _ => ::core::option::Option::None,
         }
     }
@@ -57251,6 +57321,7 @@ impl ::buffa::Enumeration for ProfileErrorCode {
             Self::PROFILE_FIELD_TOO_LONG => "PROFILE_FIELD_TOO_LONG",
             Self::PROFILE_URL_INVALID => "PROFILE_URL_INVALID",
             Self::PROFILE_URL_SCHEME_INVALID => "PROFILE_URL_SCHEME_INVALID",
+            Self::PROFILE_AVATAR_URL_NOT_ALLOWED => "PROFILE_AVATAR_URL_NOT_ALLOWED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -57270,6 +57341,9 @@ impl ::buffa::Enumeration for ProfileErrorCode {
             "PROFILE_URL_SCHEME_INVALID" => {
                 ::core::option::Option::Some(Self::PROFILE_URL_SCHEME_INVALID)
             }
+            "PROFILE_AVATAR_URL_NOT_ALLOWED" => {
+                ::core::option::Option::Some(Self::PROFILE_AVATAR_URL_NOT_ALLOWED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -57280,6 +57354,7 @@ impl ::buffa::Enumeration for ProfileErrorCode {
             Self::PROFILE_FIELD_TOO_LONG,
             Self::PROFILE_URL_INVALID,
             Self::PROFILE_URL_SCHEME_INVALID,
+            Self::PROFILE_AVATAR_URL_NOT_ALLOWED,
         ]
     }
 }
@@ -57979,8 +58054,13 @@ pub struct UserProfilePatch {
     /// Field 3: `website`
     #[serde(rename = "website", skip_serializing_if = "::core::option::Option::is_none")]
     pub website: ::core::option::Option<::buffa::alloc::string::String>,
-    /// Avatar URL. Use an empty string to clear it. Non-empty values must be valid
-    /// http(s) URLs up to 256 characters.
+    /// Avatar URL. Use an empty string to clear it. A non-empty value must be an
+    /// uploaded avatar on the Polyester avatar host, under the caller's own root
+    /// account: `https://<avatar host>/<account_id>/<file>`, where `account_id` is
+    /// the caller's `acc_` account ID and `<file>` is one path segment of
+    /// letters, digits, dots, underscores, or hyphens starting with a letter or
+    /// digit. User info, ports, query strings, fragments, and percent-encoding
+    /// are refused with `PROFILE_AVATAR_URL_NOT_ALLOWED`. Up to 256 characters.
     ///
     /// Field 5: `avatar_url`
     #[serde(
@@ -60840,6 +60920,7 @@ pub struct SocialVerification {
     )]
     pub requested_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Time in UTC when the current challenge code expires.
+    /// Exactly 15 minutes after `requested_at`.
     ///
     /// Field 6: `expires_at`
     #[serde(
@@ -60870,6 +60951,7 @@ pub struct SocialVerification {
     pub attempts: i32,
     /// Last verification error, if the most recent check failed. Empty when there
     /// is no recorded error.
+    /// Omitted when `status` is `STATUS_PENDING_USER_ACTION`.
     ///
     /// Field 10: `last_error`
     #[serde(
@@ -60883,6 +60965,7 @@ pub struct SocialVerification {
     /// Unspecified when no typed error applies. REST JSON writes the value
     /// without the AUTH_ prefix, for example SOCIAL_ACCOUNT_COOLDOWN; ConnectRPC
     /// writes its full name, AUTH_SOCIAL_ACCOUNT_COOLDOWN.
+    /// Set only when `status` is `STATUS_FAILED`.
     ///
     /// Field 16: `error_code`
     #[serde(
@@ -61597,6 +61680,7 @@ pub struct StartSocialVerificationResponse {
     pub challenge_code: ::buffa::alloc::string::String,
     /// Time in UTC when the challenge code expires. Social verification challenges
     /// expire after 15 minutes.
+    /// Equal to `verification.expires_at`.
     ///
     /// Field 2: `expires_at`
     #[serde(
@@ -97632,9 +97716,11 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::SubaccountView<'a>,
             >,
-            /// Total number of sub-accounts that have ever been created for this root,
-            /// including soft-deleted ones. Request CreateSubaccountChallenge to obtain
-            /// the canonical next smart-account address and salt.
+            /// For root-scoped callers, the total number of sub-accounts ever created for
+            /// this root, including soft-deleted ones. For sub-account-scoped API keys,
+            /// the number of sub-accounts visible to the caller.
+            /// Request CreateSubaccountChallenge to obtain the canonical next
+            /// smart-account address and salt.
             ///
             /// Field 2: `total_created`
             pub total_created: u32,
@@ -97919,9 +98005,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().subaccounts
             }
-            /// Total number of sub-accounts that have ever been created for this root,
-            /// including soft-deleted ones. Request CreateSubaccountChallenge to obtain
-            /// the canonical next smart-account address and salt.
+            /// For root-scoped callers, the total number of sub-accounts ever created for
+            /// this root, including soft-deleted ones. For sub-account-scoped API keys,
+            /// the number of sub-accounts visible to the caller.
+            /// Request CreateSubaccountChallenge to obtain the canonical next
+            /// smart-account address and salt.
             ///
             /// Field 2: `total_created`
             #[must_use]
@@ -103668,7 +103756,8 @@ pub mod __buffa {
             pub created_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Time when the invitation was accepted, declined, or cancelled. Empty while pending.
+            /// Time when the invitation was accepted, declined, or cancelled.
+            /// Empty when `status` is `SUBACCOUNT_INVITE_STATUS_PENDING`.
             ///
             /// Field 8: `responded_at`
             pub responded_at: ::buffa::MessageFieldView<
@@ -104370,7 +104459,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().created_at
             }
-            /// Time when the invitation was accepted, declined, or cancelled. Empty while pending.
+            /// Time when the invitation was accepted, declined, or cancelled.
+            /// Empty when `status` is `SUBACCOUNT_INVITE_STATUS_PENDING`.
             ///
             /// Field 8: `responded_at`
             #[must_use]
@@ -106048,7 +106138,8 @@ pub mod __buffa {
         /// Response containing the updated invitation.
         #[derive(Clone, Debug, Default)]
         pub struct RespondSubaccountInviteResponseView<'a> {
-            /// Invitation after applying the response action.
+            /// Resolved invitation with the time when it was accepted, declined, or canceled.
+            /// Example: `status` is `SUBACCOUNT_INVITE_STATUS_ACCEPTED`.
             ///
             /// Field 1: `invite`
             pub invite: ::buffa::MessageFieldView<
@@ -106316,7 +106407,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Invitation after applying the response action.
+            /// Resolved invitation with the time when it was accepted, declined, or canceled.
+            /// Example: `status` is `SUBACCOUNT_INVITE_STATUS_ACCEPTED`.
             ///
             /// Field 1: `invite`
             #[must_use]
@@ -126225,7 +126317,8 @@ pub mod __buffa {
             ///
             /// Field 2: `root_account_id`
             pub root_account_id: u64,
-            /// Subaccount for subaccount-scoped books. Empty for root account books.
+            /// Subaccount for subaccount-scoped books.
+            /// Set only when `scope_type` is `SCOPE_SUBACCOUNT`.
             ///
             /// Field 3: `subaccount_id`
             pub subaccount_id: u64,
@@ -126518,7 +126611,8 @@ pub mod __buffa {
             pub fn root_account_id(&self) -> u64 {
                 self.0.reborrow().root_account_id
             }
-            /// Subaccount for subaccount-scoped books. Empty for root account books.
+            /// Subaccount for subaccount-scoped books.
+            /// Set only when `scope_type` is `SCOPE_SUBACCOUNT`.
             ///
             /// Field 3: `subaccount_id`
             #[must_use]
@@ -156988,8 +157082,13 @@ pub mod __buffa {
             ///
             /// Field 3: `website`
             pub website: ::core::option::Option<&'a str>,
-            /// Avatar URL. Use an empty string to clear it. Non-empty values must be valid
-            /// http(s) URLs up to 256 characters.
+            /// Avatar URL. Use an empty string to clear it. A non-empty value must be an
+            /// uploaded avatar on the Polyester avatar host, under the caller's own root
+            /// account: `https://<avatar host>/<account_id>/<file>`, where `account_id` is
+            /// the caller's `acc_` account ID and `<file>` is one path segment of
+            /// letters, digits, dots, underscores, or hyphens starting with a letter or
+            /// digit. User info, ports, query strings, fragments, and percent-encoding
+            /// are refused with `PROFILE_AVATAR_URL_NOT_ALLOWED`. Up to 256 characters.
             ///
             /// Field 5: `avatar_url`
             pub avatar_url: ::core::option::Option<&'a str>,
@@ -157290,8 +157389,13 @@ pub mod __buffa {
             pub fn website(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().website
             }
-            /// Avatar URL. Use an empty string to clear it. Non-empty values must be valid
-            /// http(s) URLs up to 256 characters.
+            /// Avatar URL. Use an empty string to clear it. A non-empty value must be an
+            /// uploaded avatar on the Polyester avatar host, under the caller's own root
+            /// account: `https://<avatar host>/<account_id>/<file>`, where `account_id` is
+            /// the caller's `acc_` account ID and `<file>` is one path segment of
+            /// letters, digits, dots, underscores, or hyphens starting with a letter or
+            /// digit. User info, ports, query strings, fragments, and percent-encoding
+            /// are refused with `PROFILE_AVATAR_URL_NOT_ALLOWED`. Up to 256 characters.
             ///
             /// Field 5: `avatar_url`
             #[must_use]
@@ -160884,6 +160988,7 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Time in UTC when the current challenge code expires.
+            /// Exactly 15 minutes after `requested_at`.
             ///
             /// Field 6: `expires_at`
             pub expires_at: ::buffa::MessageFieldView<
@@ -160903,6 +161008,7 @@ pub mod __buffa {
             pub attempts: i32,
             /// Last verification error, if the most recent check failed. Empty when there
             /// is no recorded error.
+            /// Omitted when `status` is `STATUS_PENDING_USER_ACTION`.
             ///
             /// Field 10: `last_error`
             pub last_error: &'a str,
@@ -160910,6 +161016,7 @@ pub mod __buffa {
             /// Unspecified when no typed error applies. REST JSON writes the value
             /// without the AUTH_ prefix, for example SOCIAL_ACCOUNT_COOLDOWN; ConnectRPC
             /// writes its full name, AUTH_SOCIAL_ACCOUNT_COOLDOWN.
+            /// Set only when `status` is `STATUS_FAILED`.
             ///
             /// Field 16: `error_code`
             pub error_code: ::buffa::EnumValue<super::super::AuthErrorCode>,
@@ -161818,6 +161925,7 @@ pub mod __buffa {
                 &self.0.reborrow().requested_at
             }
             /// Time in UTC when the current challenge code expires.
+            /// Exactly 15 minutes after `requested_at`.
             ///
             /// Field 6: `expires_at`
             #[must_use]
@@ -161850,6 +161958,7 @@ pub mod __buffa {
             }
             /// Last verification error, if the most recent check failed. Empty when there
             /// is no recorded error.
+            /// Omitted when `status` is `STATUS_PENDING_USER_ACTION`.
             ///
             /// Field 10: `last_error`
             #[must_use]
@@ -161860,6 +161969,7 @@ pub mod __buffa {
             /// Unspecified when no typed error applies. REST JSON writes the value
             /// without the AUTH_ prefix, for example SOCIAL_ACCOUNT_COOLDOWN; ConnectRPC
             /// writes its full name, AUTH_SOCIAL_ACCOUNT_COOLDOWN.
+            /// Set only when `status` is `STATUS_FAILED`.
             ///
             /// Field 16: `error_code`
             #[must_use]
@@ -162316,6 +162426,7 @@ pub mod __buffa {
             pub challenge_code: &'a str,
             /// Time in UTC when the challenge code expires. Social verification challenges
             /// expire after 15 minutes.
+            /// Equal to `verification.expires_at`.
             ///
             /// Field 2: `expires_at`
             pub expires_at: ::buffa::MessageFieldView<
@@ -162705,6 +162816,7 @@ pub mod __buffa {
             }
             /// Time in UTC when the challenge code expires. Social verification challenges
             /// expire after 15 minutes.
+            /// Equal to `verification.expires_at`.
             ///
             /// Field 2: `expires_at`
             #[must_use]

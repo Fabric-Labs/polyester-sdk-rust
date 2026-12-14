@@ -12,7 +12,8 @@ pub enum ErrorCode {
     /// The market is not listed.
     UNKNOWN_SYMBOL = 2i32,
     /// The market has no current price of the requested price source, so the
-    /// alert cannot record the price it starts from. Retry shortly.
+    /// alert cannot record the price it starts from. Nothing changed; retry
+    /// shortly.
     PRICE_UNAVAILABLE = 3i32,
     /// The market has no index price; use LAST_PRICE.
     PRICE_SOURCE_UNSUPPORTED = 4i32,
@@ -30,7 +31,11 @@ pub enum ErrorCode {
     /// The idempotency key was already used with a different request. The
     /// original alert, or the original update, stands.
     IDEMPOTENCY_CONFLICT = 9i32,
-    /// A required service is temporarily unavailable; retry the same request.
+    /// A required service is temporarily unavailable. A ListAlerts call changed
+    /// nothing: retry it. On CreateAlert, UpdateAlert or CancelAlert the outcome
+    /// is unknown, since the change may have been applied: resend the same
+    /// request with the same idempotency_key (CancelAlert is idempotent), or read
+    /// the alerts back with ListAlerts.
     SERVICE_UNAVAILABLE = 10i32,
     /// The API key is scoped to a subaccount. Price alerts belong to the root
     /// account: use a session or an API key of the root account.
@@ -46,6 +51,13 @@ pub enum ErrorCode {
     /// The alert asks for TELEGRAM, but Telegram delivery is not available in
     /// this environment. Choose IN_APP only.
     TELEGRAM_UNAVAILABLE = 14i32,
+    /// The caller already has an active alert of the same market, direction,
+    /// price source and price, so nothing was created, or, for UpdateAlert,
+    /// nothing changed: the update would have given the alert that condition (a
+    /// new direction or price, or a TRIGGERED alert set again). ErrorDetail's
+    /// existing_alert_id is that other alert: keep it, change it, or cancel one of
+    /// the two.
+    ALERT_ALREADY_EXISTS = 15i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -93,6 +105,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::TELEGRAM_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TelegramUnavailable: Self = Self::TELEGRAM_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::ALERT_ALREADY_EXISTS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AlertAlreadyExists: Self = Self::ALERT_ALREADY_EXISTS;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -203,6 +218,7 @@ impl ::buffa::Enumeration for ErrorCode {
             12i32 => ::core::option::Option::Some(Self::ALERT_UPDATE_LIMIT_REACHED),
             13i32 => ::core::option::Option::Some(Self::TELEGRAM_NOT_LINKED),
             14i32 => ::core::option::Option::Some(Self::TELEGRAM_UNAVAILABLE),
+            15i32 => ::core::option::Option::Some(Self::ALERT_ALREADY_EXISTS),
             _ => ::core::option::Option::None,
         }
     }
@@ -226,6 +242,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ALERT_UPDATE_LIMIT_REACHED => "ALERT_UPDATE_LIMIT_REACHED",
             Self::TELEGRAM_NOT_LINKED => "TELEGRAM_NOT_LINKED",
             Self::TELEGRAM_UNAVAILABLE => "TELEGRAM_UNAVAILABLE",
+            Self::ALERT_ALREADY_EXISTS => "ALERT_ALREADY_EXISTS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -261,6 +278,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "TELEGRAM_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::TELEGRAM_UNAVAILABLE)
             }
+            "ALERT_ALREADY_EXISTS" => {
+                ::core::option::Option::Some(Self::ALERT_ALREADY_EXISTS)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -281,6 +301,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ALERT_UPDATE_LIMIT_REACHED,
             Self::TELEGRAM_NOT_LINKED,
             Self::TELEGRAM_UNAVAILABLE,
+            Self::ALERT_ALREADY_EXISTS,
         ]
     }
 }
@@ -1068,13 +1089,27 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub code: ::buffa::EnumValue<ErrorCode>,
+    /// The caller's active alert the request matches, for ALERT_ALREADY_EXISTS.
+    /// Omitted for every other code.
+    ///
+    /// Field 2: `existing_alert_id`
+    #[serde(
+        rename = "existingAlertId",
+        alias = "existing_alert_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub existing_alert_id: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
 impl ::core::fmt::Debug for ErrorDetail {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("ErrorDetail").field("code", &self.code).finish()
+        f.debug_struct("ErrorDetail")
+            .field("code", &self.code)
+            .field("existing_alert_id", &self.existing_alert_id)
+            .finish()
     }
 }
 impl ErrorDetail {
@@ -1108,6 +1143,9 @@ impl ::buffa::Message for ErrorDetail {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.existing_alert_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -1123,6 +1161,9 @@ impl ::buffa::Message for ErrorDetail {
             if val != 0 {
                 ::buffa::types::put_int32_field(1u32, val, buf);
             }
+        }
+        if self.existing_alert_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.existing_alert_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -1144,6 +1185,13 @@ impl ::buffa::Message for ErrorDetail {
                 )?;
                 self.code = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.existing_alert_id = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1153,6 +1201,7 @@ impl ::buffa::Message for ErrorDetail {
     }
     fn clear(&mut self) {
         self.code = ::buffa::EnumValue::from(0);
+        self.existing_alert_id = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3555,6 +3604,11 @@ pub mod __buffa {
             ///
             /// Field 1: `code`
             pub code: ::buffa::EnumValue<super::super::ErrorCode>,
+            /// The caller's active alert the request matches, for ALERT_ALREADY_EXISTS.
+            /// Omitted for every other code.
+            ///
+            /// Field 2: `existing_alert_id`
+            pub existing_alert_id: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -3597,6 +3651,15 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.existing_alert_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -3627,6 +3690,7 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ErrorDetail {
                     code: self.code,
+                    existing_alert_id: self.existing_alert_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -3647,6 +3711,9 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.existing_alert_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -3663,6 +3730,9 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(1u32, val, buf);
                     }
+                }
+                if self.existing_alert_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.existing_alert_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -3687,6 +3757,15 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.code) {
                     __map.serialize_entry("code", &self.code)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.existing_alert_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "existingAlertId",
+                            &::buffa::json_helpers::ProtoJson(&self.existing_alert_id),
+                        )?;
                 }
                 __map.end()
             }
@@ -3788,6 +3867,14 @@ pub mod __buffa {
             #[must_use]
             pub fn code(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
                 self.0.reborrow().code
+            }
+            /// The caller's active alert the request matches, for ALERT_ALREADY_EXISTS.
+            /// Omitted for every other code.
+            ///
+            /// Field 2: `existing_alert_id`
+            #[must_use]
+            pub fn existing_alert_id(&self) -> u64 {
+                self.0.reborrow().existing_alert_id
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>

@@ -142,8 +142,8 @@ impl ::buffa::Enumeration for PoolKind {
     }
 }
 /// ErrorCode identifies the stable, machine-readable errors of the lending
-/// read, settings and explorer APIs. REST answers the value name as the
-/// problem code. Each RPC's comment says which codes it returns.
+/// command, read, settings and explorer APIs. REST answers the value name as
+/// the problem code. Each RPC's comment says which codes it returns.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum ErrorCode {
@@ -166,10 +166,11 @@ pub enum ErrorCode {
     RANKING_ASSET_UNKNOWN = 4i32,
     /// Auto-lend is not offered for the pool named. FailedPrecondition.
     AUTO_LEND_UNAVAILABLE = 5i32,
-    /// The change switches margin on, which needs a session login and a fresh,
-    /// single-use step-up proof; the request carried none, or one that was
-    /// already used or expired. Complete a step-up challenge and send the
-    /// request again with its proof. PermissionDenied.
+    /// The change switches margin on and the step-up proof is missing, invalid
+    /// or expired. A proof used by a completed request returns
+    /// AUTH_STEP_UP_PROOF_CONSUMED. A proof already claimed by another request
+    /// returns AUTH_STEP_UP_ALREADY_CLAIMED. Complete a fresh step-up and send
+    /// the request again with the new proof. PermissionDenied.
     STEP_UP_REQUIRED = 6i32,
     /// No liquidation has the receipt ID named. NotFound.
     RECEIPT_NOT_FOUND = 7i32,
@@ -177,16 +178,100 @@ pub enum ErrorCode {
     LOSS_NOT_FOUND = 8i32,
     /// No fund holding has the lot ID named. NotFound.
     LOT_NOT_FOUND = 9i32,
-    /// The previous change to this setting is still being applied to the
-    /// account's trading, so a new one cannot be taken yet. Nothing was
-    /// written. Retry once the previous change is in force. Never answered to
-    /// a change that only switches margin off: switching margin off is taken
-    /// even while an earlier change, an enable included, is being applied.
+    /// An earlier change is still being applied to the account's trading, so a
+    /// new one cannot be taken yet: for the account's lending settings, a
+    /// change to any of their fields; for auto-lend, a change to that pool's
+    /// setting. Nothing was written. Retry once the earlier change is in
+    /// force. Never answered to a change that only switches margin off:
+    /// switching margin off is not held back by an earlier change, an enable
+    /// included, though it still needs its authority and the current revision.
     /// Aborted.
     SETTINGS_CHANGE_PENDING = 10i32,
     /// The account is not ready for lending settings yet. Nothing was written.
     /// FailedPrecondition.
     ACCOUNT_NOT_READY = 11i32,
+    /// The supply or withdrawal carried no not_after. Every copy of it is
+    /// refused the same way, so it never took effect: send the intent again at
+    /// once, with a deadline. InvalidArgument.
+    NOT_AFTER_REQUIRED = 12i32,
+    /// not_after is more than 15 minutes after the time the request was taken.
+    /// This request can never take effect: send the intent again at once as a
+    /// new request, with a new request_id and a nearer deadline.
+    /// InvalidArgument.
+    NOT_AFTER_TOO_FAR = 13i32,
+    /// This delivery arrived after not_after and was refused; no later one can
+    /// take effect. An earlier delivery of the same request may have: look the
+    /// request up, and do not send the intent under a new request_id while the
+    /// answer is UNRESOLVED. FailedPrecondition.
+    REQUEST_EXPIRED = 14i32,
+    /// The request_id is held by a queued withdrawal of the account. A
+    /// request_id is never used twice. This request stays alive until its
+    /// not_after. FailedPrecondition.
+    REQUEST_ID_IN_USE = 15i32,
+    /// The request_id was already taken, within its 15 minutes, for other
+    /// terms: another command, pool, amount, expected revision or not_after.
+    /// Use a new request_id for a new request. FailedPrecondition.
+    REQUEST_ID_CONFLICT = 16i32,
+    /// The position's revision is not expected_position_revision, and nothing
+    /// moved. ErrorDetail.current_position_revision carries the current one.
+    /// Below it, the request can never take effect: read the account and
+    /// decide again. Above it, the request stays alive until its not_after.
+    /// FailedPrecondition.
+    POSITION_CHANGED = 17i32,
+    /// The position's revision count, or the account's count of lending
+    /// requests taken, has reached its bound, so the position, or the account,
+    /// takes no further supply or withdrawal. Nothing moved. Final.
+    /// FailedPrecondition.
+    POSITION_REVISION_EXHAUSTED = 18i32,
+    /// The pool cannot take a request now: its current state is not known yet.
+    /// Nothing was taken; the request stays alive until its not_after, and the
+    /// same request may be sent again. Unavailable.
+    POOL_UNAVAILABLE = 19i32,
+    /// The free balance does not cover the supply, or the free part of the
+    /// position does not cover the withdrawal, or a withdrawal of everything
+    /// found nothing free. The request stays alive until its not_after.
+    /// FailedPrecondition.
+    INSUFFICIENT_FUNDS = 20i32,
+    /// The account has too many requests in flight to take another now. Keep
+    /// the same request_id and terms, and send it again later; it stays alive
+    /// until its not_after. ResourceExhausted.
+    REQUEST_RECEIPTS_EXHAUSTED = 21i32,
+    /// No new lending position can be opened for the account now. Keep the
+    /// same request_id and terms, and send it again later; it stays alive
+    /// until its not_after. ResourceExhausted.
+    POSITIONS_FULL = 22i32,
+    /// An earlier copy of the same request is still being taken. Send the same
+    /// request again, with the same request_id and terms: it answers as the
+    /// first copy did. Never a final refusal. Unavailable.
+    REQUEST_IN_PROGRESS = 23i32,
+    /// The service had too many requests waiting to reach the account to take
+    /// this one now. Nothing was sent, so nothing was taken: send the same
+    /// request again shortly. Unavailable.
+    OVERLOADED = 24i32,
+    /// The request was sent but no answer came in time, so whether it was
+    /// taken is not known. Never a final refusal: send the same request again,
+    /// with the same request_id and terms, which answers as the first delivery
+    /// did (a cancel sent again changes nothing), or read the request with the
+    /// request lookup. Unavailable.
+    OUTCOME_UNKNOWN = 25i32,
+    /// The account's request rate limit, which lending commands share with
+    /// order entry, is exhausted. Nothing was taken: send the same request
+    /// again later, before its not_after. ResourceExhausted.
+    RATE_LIMIT_EXCEEDED = 29i32,
+    /// The venue's shared admission capacity is exhausted right now; the
+    /// account's own limit was not reached. Nothing was taken: send the same
+    /// request again shortly, before its not_after. ResourceExhausted.
+    SYSTEM_RATE_LIMITED = 30i32,
+    /// The account's rate limits cannot be evaluated right now, so the request
+    /// was refused rather than taken without a limit. Nothing was taken: send
+    /// the same request again later, before its not_after. Unavailable.
+    RATE_LIMIT_POLICY_UNAVAILABLE = 31i32,
+    /// An earlier change to this setting could not be completed, and the
+    /// setting takes no further change until the venue has resolved it. Nothing
+    /// was written. The same request is refused again until then, so do not
+    /// retry it: contact support. Never answered to a change that only
+    /// switches margin off, which is still taken. FailedPrecondition.
+    SETTINGS_FROZEN = 32i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -225,6 +310,60 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ACCOUNT_NOT_READY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const AccountNotReady: Self = Self::ACCOUNT_NOT_READY;
+    ///Idiomatic alias for [`Self::NOT_AFTER_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NotAfterRequired: Self = Self::NOT_AFTER_REQUIRED;
+    ///Idiomatic alias for [`Self::NOT_AFTER_TOO_FAR`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NotAfterTooFar: Self = Self::NOT_AFTER_TOO_FAR;
+    ///Idiomatic alias for [`Self::REQUEST_EXPIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestExpired: Self = Self::REQUEST_EXPIRED;
+    ///Idiomatic alias for [`Self::REQUEST_ID_IN_USE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestIdInUse: Self = Self::REQUEST_ID_IN_USE;
+    ///Idiomatic alias for [`Self::REQUEST_ID_CONFLICT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestIdConflict: Self = Self::REQUEST_ID_CONFLICT;
+    ///Idiomatic alias for [`Self::POSITION_CHANGED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PositionChanged: Self = Self::POSITION_CHANGED;
+    ///Idiomatic alias for [`Self::POSITION_REVISION_EXHAUSTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PositionRevisionExhausted: Self = Self::POSITION_REVISION_EXHAUSTED;
+    ///Idiomatic alias for [`Self::POOL_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolUnavailable: Self = Self::POOL_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::INSUFFICIENT_FUNDS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const InsufficientFunds: Self = Self::INSUFFICIENT_FUNDS;
+    ///Idiomatic alias for [`Self::REQUEST_RECEIPTS_EXHAUSTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestReceiptsExhausted: Self = Self::REQUEST_RECEIPTS_EXHAUSTED;
+    ///Idiomatic alias for [`Self::POSITIONS_FULL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PositionsFull: Self = Self::POSITIONS_FULL;
+    ///Idiomatic alias for [`Self::REQUEST_IN_PROGRESS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestInProgress: Self = Self::REQUEST_IN_PROGRESS;
+    ///Idiomatic alias for [`Self::OVERLOADED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Overloaded: Self = Self::OVERLOADED;
+    ///Idiomatic alias for [`Self::OUTCOME_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OutcomeUnknown: Self = Self::OUTCOME_UNKNOWN;
+    ///Idiomatic alias for [`Self::RATE_LIMIT_EXCEEDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RateLimitExceeded: Self = Self::RATE_LIMIT_EXCEEDED;
+    ///Idiomatic alias for [`Self::SYSTEM_RATE_LIMITED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SystemRateLimited: Self = Self::SYSTEM_RATE_LIMITED;
+    ///Idiomatic alias for [`Self::RATE_LIMIT_POLICY_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RateLimitPolicyUnavailable: Self = Self::RATE_LIMIT_POLICY_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::SETTINGS_FROZEN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SettingsFrozen: Self = Self::SETTINGS_FROZEN;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -332,6 +471,24 @@ impl ::buffa::Enumeration for ErrorCode {
             9i32 => ::core::option::Option::Some(Self::LOT_NOT_FOUND),
             10i32 => ::core::option::Option::Some(Self::SETTINGS_CHANGE_PENDING),
             11i32 => ::core::option::Option::Some(Self::ACCOUNT_NOT_READY),
+            12i32 => ::core::option::Option::Some(Self::NOT_AFTER_REQUIRED),
+            13i32 => ::core::option::Option::Some(Self::NOT_AFTER_TOO_FAR),
+            14i32 => ::core::option::Option::Some(Self::REQUEST_EXPIRED),
+            15i32 => ::core::option::Option::Some(Self::REQUEST_ID_IN_USE),
+            16i32 => ::core::option::Option::Some(Self::REQUEST_ID_CONFLICT),
+            17i32 => ::core::option::Option::Some(Self::POSITION_CHANGED),
+            18i32 => ::core::option::Option::Some(Self::POSITION_REVISION_EXHAUSTED),
+            19i32 => ::core::option::Option::Some(Self::POOL_UNAVAILABLE),
+            20i32 => ::core::option::Option::Some(Self::INSUFFICIENT_FUNDS),
+            21i32 => ::core::option::Option::Some(Self::REQUEST_RECEIPTS_EXHAUSTED),
+            22i32 => ::core::option::Option::Some(Self::POSITIONS_FULL),
+            23i32 => ::core::option::Option::Some(Self::REQUEST_IN_PROGRESS),
+            24i32 => ::core::option::Option::Some(Self::OVERLOADED),
+            25i32 => ::core::option::Option::Some(Self::OUTCOME_UNKNOWN),
+            29i32 => ::core::option::Option::Some(Self::RATE_LIMIT_EXCEEDED),
+            30i32 => ::core::option::Option::Some(Self::SYSTEM_RATE_LIMITED),
+            31i32 => ::core::option::Option::Some(Self::RATE_LIMIT_POLICY_UNAVAILABLE),
+            32i32 => ::core::option::Option::Some(Self::SETTINGS_FROZEN),
             _ => ::core::option::Option::None,
         }
     }
@@ -352,6 +509,24 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::LOT_NOT_FOUND => "LOT_NOT_FOUND",
             Self::SETTINGS_CHANGE_PENDING => "SETTINGS_CHANGE_PENDING",
             Self::ACCOUNT_NOT_READY => "ACCOUNT_NOT_READY",
+            Self::NOT_AFTER_REQUIRED => "NOT_AFTER_REQUIRED",
+            Self::NOT_AFTER_TOO_FAR => "NOT_AFTER_TOO_FAR",
+            Self::REQUEST_EXPIRED => "REQUEST_EXPIRED",
+            Self::REQUEST_ID_IN_USE => "REQUEST_ID_IN_USE",
+            Self::REQUEST_ID_CONFLICT => "REQUEST_ID_CONFLICT",
+            Self::POSITION_CHANGED => "POSITION_CHANGED",
+            Self::POSITION_REVISION_EXHAUSTED => "POSITION_REVISION_EXHAUSTED",
+            Self::POOL_UNAVAILABLE => "POOL_UNAVAILABLE",
+            Self::INSUFFICIENT_FUNDS => "INSUFFICIENT_FUNDS",
+            Self::REQUEST_RECEIPTS_EXHAUSTED => "REQUEST_RECEIPTS_EXHAUSTED",
+            Self::POSITIONS_FULL => "POSITIONS_FULL",
+            Self::REQUEST_IN_PROGRESS => "REQUEST_IN_PROGRESS",
+            Self::OVERLOADED => "OVERLOADED",
+            Self::OUTCOME_UNKNOWN => "OUTCOME_UNKNOWN",
+            Self::RATE_LIMIT_EXCEEDED => "RATE_LIMIT_EXCEEDED",
+            Self::SYSTEM_RATE_LIMITED => "SYSTEM_RATE_LIMITED",
+            Self::RATE_LIMIT_POLICY_UNAVAILABLE => "RATE_LIMIT_POLICY_UNAVAILABLE",
+            Self::SETTINGS_FROZEN => "SETTINGS_FROZEN",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -378,6 +553,42 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::SETTINGS_CHANGE_PENDING)
             }
             "ACCOUNT_NOT_READY" => ::core::option::Option::Some(Self::ACCOUNT_NOT_READY),
+            "NOT_AFTER_REQUIRED" => {
+                ::core::option::Option::Some(Self::NOT_AFTER_REQUIRED)
+            }
+            "NOT_AFTER_TOO_FAR" => ::core::option::Option::Some(Self::NOT_AFTER_TOO_FAR),
+            "REQUEST_EXPIRED" => ::core::option::Option::Some(Self::REQUEST_EXPIRED),
+            "REQUEST_ID_IN_USE" => ::core::option::Option::Some(Self::REQUEST_ID_IN_USE),
+            "REQUEST_ID_CONFLICT" => {
+                ::core::option::Option::Some(Self::REQUEST_ID_CONFLICT)
+            }
+            "POSITION_CHANGED" => ::core::option::Option::Some(Self::POSITION_CHANGED),
+            "POSITION_REVISION_EXHAUSTED" => {
+                ::core::option::Option::Some(Self::POSITION_REVISION_EXHAUSTED)
+            }
+            "POOL_UNAVAILABLE" => ::core::option::Option::Some(Self::POOL_UNAVAILABLE),
+            "INSUFFICIENT_FUNDS" => {
+                ::core::option::Option::Some(Self::INSUFFICIENT_FUNDS)
+            }
+            "REQUEST_RECEIPTS_EXHAUSTED" => {
+                ::core::option::Option::Some(Self::REQUEST_RECEIPTS_EXHAUSTED)
+            }
+            "POSITIONS_FULL" => ::core::option::Option::Some(Self::POSITIONS_FULL),
+            "REQUEST_IN_PROGRESS" => {
+                ::core::option::Option::Some(Self::REQUEST_IN_PROGRESS)
+            }
+            "OVERLOADED" => ::core::option::Option::Some(Self::OVERLOADED),
+            "OUTCOME_UNKNOWN" => ::core::option::Option::Some(Self::OUTCOME_UNKNOWN),
+            "RATE_LIMIT_EXCEEDED" => {
+                ::core::option::Option::Some(Self::RATE_LIMIT_EXCEEDED)
+            }
+            "SYSTEM_RATE_LIMITED" => {
+                ::core::option::Option::Some(Self::SYSTEM_RATE_LIMITED)
+            }
+            "RATE_LIMIT_POLICY_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::RATE_LIMIT_POLICY_UNAVAILABLE)
+            }
+            "SETTINGS_FROZEN" => ::core::option::Option::Some(Self::SETTINGS_FROZEN),
             _ => ::core::option::Option::None,
         }
     }
@@ -395,6 +606,24 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::LOT_NOT_FOUND,
             Self::SETTINGS_CHANGE_PENDING,
             Self::ACCOUNT_NOT_READY,
+            Self::NOT_AFTER_REQUIRED,
+            Self::NOT_AFTER_TOO_FAR,
+            Self::REQUEST_EXPIRED,
+            Self::REQUEST_ID_IN_USE,
+            Self::REQUEST_ID_CONFLICT,
+            Self::POSITION_CHANGED,
+            Self::POSITION_REVISION_EXHAUSTED,
+            Self::POOL_UNAVAILABLE,
+            Self::INSUFFICIENT_FUNDS,
+            Self::REQUEST_RECEIPTS_EXHAUSTED,
+            Self::POSITIONS_FULL,
+            Self::REQUEST_IN_PROGRESS,
+            Self::OVERLOADED,
+            Self::OUTCOME_UNKNOWN,
+            Self::RATE_LIMIT_EXCEEDED,
+            Self::SYSTEM_RATE_LIMITED,
+            Self::RATE_LIMIT_POLICY_UNAVAILABLE,
+            Self::SETTINGS_FROZEN,
         ]
     }
 }
@@ -420,13 +649,27 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub code: ::buffa::EnumValue<ErrorCode>,
+    /// With POSITION_CHANGED only: the position's current revision, the whole
+    /// value, to compare with expected_position_revision. 0 otherwise.
+    ///
+    /// Field 2: `current_position_revision`
+    #[serde(
+        rename = "currentPositionRevision",
+        alias = "current_position_revision",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub current_position_revision: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
 impl ::core::fmt::Debug for ErrorDetail {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        f.debug_struct("ErrorDetail").field("code", &self.code).finish()
+        f.debug_struct("ErrorDetail")
+            .field("code", &self.code)
+            .field("current_position_revision", &self.current_position_revision)
+            .finish()
     }
 }
 impl ErrorDetail {
@@ -460,6 +703,9 @@ impl ::buffa::Message for ErrorDetail {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.current_position_revision != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -475,6 +721,9 @@ impl ::buffa::Message for ErrorDetail {
             if val != 0 {
                 ::buffa::types::put_int32_field(1u32, val, buf);
             }
+        }
+        if self.current_position_revision != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.current_position_revision, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -496,6 +745,13 @@ impl ::buffa::Message for ErrorDetail {
                 )?;
                 self.code = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.current_position_revision = ::buffa::types::decode_fixed64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -505,6 +761,7 @@ impl ::buffa::Message for ErrorDetail {
     }
     fn clear(&mut self) {
         self.code = ::buffa::EnumValue::from(0);
+        self.current_position_revision = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -828,6 +1085,993 @@ impl ::buffa::Enumeration for RateInterval {
     }
     fn values() -> &'static [Self] {
         &[Self::INTERVAL_UNSPECIFIED, Self::ONE_MINUTE, Self::ONE_HOUR]
+    }
+}
+/// LendingCommand is the command a lending request carried.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum LendingCommand {
+    /// Not set.
+    COMMAND_UNSPECIFIED = 0i32,
+    /// A supply to a pool.
+    SUPPLY = 1i32,
+    /// A withdrawal from a pool.
+    WITHDRAW = 2i32,
+}
+impl LendingCommand {
+    ///Idiomatic alias for [`Self::COMMAND_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CommandUnspecified: Self = Self::COMMAND_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::SUPPLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Supply: Self = Self::SUPPLY;
+    ///Idiomatic alias for [`Self::WITHDRAW`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Withdraw: Self = Self::WITHDRAW;
+}
+impl ::core::default::Default for LendingCommand {
+    fn default() -> Self {
+        Self::COMMAND_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for LendingCommand {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LendingCommand {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = LendingCommand;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ", stringify!(LendingCommand)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<LendingCommand, E> {
+                <LendingCommand as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<LendingCommand, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingCommand as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<LendingCommand, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingCommand as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<LendingCommand, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingCommand {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for LendingCommand {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::COMMAND_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::SUPPLY),
+            2i32 => ::core::option::Option::Some(Self::WITHDRAW),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::COMMAND_UNSPECIFIED => "COMMAND_UNSPECIFIED",
+            Self::SUPPLY => "SUPPLY",
+            Self::WITHDRAW => "WITHDRAW",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "COMMAND_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::COMMAND_UNSPECIFIED)
+            }
+            "SUPPLY" => ::core::option::Option::Some(Self::SUPPLY),
+            "WITHDRAW" => ::core::option::Option::Some(Self::WITHDRAW),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::COMMAND_UNSPECIFIED, Self::SUPPLY, Self::WITHDRAW]
+    }
+}
+/// LendingRequestAnswer is what the request lookup can prove about a
+/// request.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum LendingRequestAnswer {
+    /// Not set.
+    ANSWER_UNSPECIFIED = 0i32,
+    /// The request was taken: the request field holds it, with its result.
+    ADMITTED = 1i32,
+    /// The request was not taken and never can be: send the intent again as a
+    /// new request. Answered for a request looked up by request_id with its
+    /// terms, once its not_after has passed and the records prove it.
+    NO_EFFECT = 2i32,
+    /// Neither can be proved yet: unresolved_reason says why. Never final. Do
+    /// not send the intent under a new request_id meanwhile, and do not count
+    /// it as done: a withdrawal behind it may be queued and paid at any time.
+    UNRESOLVED = 3i32,
+}
+impl LendingRequestAnswer {
+    ///Idiomatic alias for [`Self::ANSWER_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AnswerUnspecified: Self = Self::ANSWER_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::ADMITTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Admitted: Self = Self::ADMITTED;
+    ///Idiomatic alias for [`Self::NO_EFFECT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NoEffect: Self = Self::NO_EFFECT;
+    ///Idiomatic alias for [`Self::UNRESOLVED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unresolved: Self = Self::UNRESOLVED;
+}
+impl ::core::default::Default for LendingRequestAnswer {
+    fn default() -> Self {
+        Self::ANSWER_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for LendingRequestAnswer {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LendingRequestAnswer {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = LendingRequestAnswer;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(LendingRequestAnswer)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<LendingRequestAnswer, E> {
+                <LendingRequestAnswer as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<LendingRequestAnswer, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingRequestAnswer as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<LendingRequestAnswer, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingRequestAnswer as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<LendingRequestAnswer, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingRequestAnswer {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for LendingRequestAnswer {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::ANSWER_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::ADMITTED),
+            2i32 => ::core::option::Option::Some(Self::NO_EFFECT),
+            3i32 => ::core::option::Option::Some(Self::UNRESOLVED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ANSWER_UNSPECIFIED => "ANSWER_UNSPECIFIED",
+            Self::ADMITTED => "ADMITTED",
+            Self::NO_EFFECT => "NO_EFFECT",
+            Self::UNRESOLVED => "UNRESOLVED",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ANSWER_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::ANSWER_UNSPECIFIED)
+            }
+            "ADMITTED" => ::core::option::Option::Some(Self::ADMITTED),
+            "NO_EFFECT" => ::core::option::Option::Some(Self::NO_EFFECT),
+            "UNRESOLVED" => ::core::option::Option::Some(Self::UNRESOLVED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::ANSWER_UNSPECIFIED, Self::ADMITTED, Self::NO_EFFECT, Self::UNRESOLVED]
+    }
+}
+/// UnresolvedReason says why a request is UNRESOLVED.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum UnresolvedReason {
+    /// Not set.
+    UNRESOLVED_REASON_UNSPECIFIED = 0i32,
+    /// not_after has not passed: the request can still be taken.
+    DEADLINE_NOT_PASSED = 1i32,
+    /// Looked up by request_id without its terms, and no request was taken
+    /// under it: send the terms to tell this request from another one sent
+    /// under the same request_id. NO_EFFECT is answered only with the terms.
+    TERMS_REQUIRED = 2i32,
+    /// The records that settle the request are not all in yet. Ask again: once
+    /// not_after has passed they are usually in within a minute.
+    EVIDENCE_PENDING = 3i32,
+    /// The records needed to settle the request have a gap. The answer cannot
+    /// be NO_EFFECT while the gap remains.
+    HISTORY_GAP = 4i32,
+    /// The records cannot verify that the 15-minute limit on request deadlines
+    /// was in effect from 15 minutes before not_after.
+    WINDOW_NOT_PROVED = 5i32,
+    /// The request_id names another request than the terms sent, or more than
+    /// one request: admissions lists the public ID of each, to read it
+    /// exactly.
+    REQUEST_ID_REUSED = 6i32,
+}
+impl UnresolvedReason {
+    ///Idiomatic alias for [`Self::UNRESOLVED_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const UnresolvedReasonUnspecified: Self = Self::UNRESOLVED_REASON_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::DEADLINE_NOT_PASSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const DeadlineNotPassed: Self = Self::DEADLINE_NOT_PASSED;
+    ///Idiomatic alias for [`Self::TERMS_REQUIRED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TermsRequired: Self = Self::TERMS_REQUIRED;
+    ///Idiomatic alias for [`Self::EVIDENCE_PENDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const EvidencePending: Self = Self::EVIDENCE_PENDING;
+    ///Idiomatic alias for [`Self::HISTORY_GAP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const HistoryGap: Self = Self::HISTORY_GAP;
+    ///Idiomatic alias for [`Self::WINDOW_NOT_PROVED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WindowNotProved: Self = Self::WINDOW_NOT_PROVED;
+    ///Idiomatic alias for [`Self::REQUEST_ID_REUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RequestIdReused: Self = Self::REQUEST_ID_REUSED;
+}
+impl ::core::default::Default for UnresolvedReason {
+    fn default() -> Self {
+        Self::UNRESOLVED_REASON_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for UnresolvedReason {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for UnresolvedReason {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = UnresolvedReason;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ", stringify!(UnresolvedReason)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<UnresolvedReason, E> {
+                <UnresolvedReason as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<UnresolvedReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <UnresolvedReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<UnresolvedReason, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <UnresolvedReason as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<UnresolvedReason, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for UnresolvedReason {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for UnresolvedReason {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::UNRESOLVED_REASON_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::DEADLINE_NOT_PASSED),
+            2i32 => ::core::option::Option::Some(Self::TERMS_REQUIRED),
+            3i32 => ::core::option::Option::Some(Self::EVIDENCE_PENDING),
+            4i32 => ::core::option::Option::Some(Self::HISTORY_GAP),
+            5i32 => ::core::option::Option::Some(Self::WINDOW_NOT_PROVED),
+            6i32 => ::core::option::Option::Some(Self::REQUEST_ID_REUSED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::UNRESOLVED_REASON_UNSPECIFIED => "UNRESOLVED_REASON_UNSPECIFIED",
+            Self::DEADLINE_NOT_PASSED => "DEADLINE_NOT_PASSED",
+            Self::TERMS_REQUIRED => "TERMS_REQUIRED",
+            Self::EVIDENCE_PENDING => "EVIDENCE_PENDING",
+            Self::HISTORY_GAP => "HISTORY_GAP",
+            Self::WINDOW_NOT_PROVED => "WINDOW_NOT_PROVED",
+            Self::REQUEST_ID_REUSED => "REQUEST_ID_REUSED",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "UNRESOLVED_REASON_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::UNRESOLVED_REASON_UNSPECIFIED)
+            }
+            "DEADLINE_NOT_PASSED" => {
+                ::core::option::Option::Some(Self::DEADLINE_NOT_PASSED)
+            }
+            "TERMS_REQUIRED" => ::core::option::Option::Some(Self::TERMS_REQUIRED),
+            "EVIDENCE_PENDING" => ::core::option::Option::Some(Self::EVIDENCE_PENDING),
+            "HISTORY_GAP" => ::core::option::Option::Some(Self::HISTORY_GAP),
+            "WINDOW_NOT_PROVED" => ::core::option::Option::Some(Self::WINDOW_NOT_PROVED),
+            "REQUEST_ID_REUSED" => ::core::option::Option::Some(Self::REQUEST_ID_REUSED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::UNRESOLVED_REASON_UNSPECIFIED,
+            Self::DEADLINE_NOT_PASSED,
+            Self::TERMS_REQUIRED,
+            Self::EVIDENCE_PENDING,
+            Self::HISTORY_GAP,
+            Self::WINDOW_NOT_PROVED,
+            Self::REQUEST_ID_REUSED,
+        ]
+    }
+}
+/// LendingRequestResult is where a request that was taken stands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum LendingRequestResult {
+    /// Not set.
+    RESULT_UNSPECIFIED = 0i32,
+    /// Taken; the pool has not decided yet. Not finished: wait.
+    PENDING = 1i32,
+    /// A withdrawal has paid settled_e18 so far and the remainder is waiting
+    /// in the pool's queue. A queued supply is waiting to be priced and has
+    /// yet to be booked.
+    QUEUED = 2i32,
+    /// Booked in full (a supply) or paid in full (a withdrawal), for
+    /// settled_e18.
+    DONE = 3i32,
+    /// A withdrawal whose queued rest was cancelled, after paying settled_e18.
+    CANCELLED = 4i32,
+    /// The pool refused the request and nothing moved: pool_refusal says why.
+    /// Final, so the intent may be sent again as a new request at once.
+    POOL_REFUSED = 5i32,
+}
+impl LendingRequestResult {
+    ///Idiomatic alias for [`Self::RESULT_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ResultUnspecified: Self = Self::RESULT_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::PENDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Pending: Self = Self::PENDING;
+    ///Idiomatic alias for [`Self::QUEUED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Queued: Self = Self::QUEUED;
+    ///Idiomatic alias for [`Self::DONE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Done: Self = Self::DONE;
+    ///Idiomatic alias for [`Self::CANCELLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Cancelled: Self = Self::CANCELLED;
+    ///Idiomatic alias for [`Self::POOL_REFUSED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolRefused: Self = Self::POOL_REFUSED;
+}
+impl ::core::default::Default for LendingRequestResult {
+    fn default() -> Self {
+        Self::RESULT_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for LendingRequestResult {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LendingRequestResult {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = LendingRequestResult;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ",
+                        stringify!(LendingRequestResult)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<LendingRequestResult, E> {
+                <LendingRequestResult as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<LendingRequestResult, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingRequestResult as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<LendingRequestResult, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <LendingRequestResult as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<LendingRequestResult, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingRequestResult {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for LendingRequestResult {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::RESULT_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::PENDING),
+            2i32 => ::core::option::Option::Some(Self::QUEUED),
+            3i32 => ::core::option::Option::Some(Self::DONE),
+            4i32 => ::core::option::Option::Some(Self::CANCELLED),
+            5i32 => ::core::option::Option::Some(Self::POOL_REFUSED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::RESULT_UNSPECIFIED => "RESULT_UNSPECIFIED",
+            Self::PENDING => "PENDING",
+            Self::QUEUED => "QUEUED",
+            Self::DONE => "DONE",
+            Self::CANCELLED => "CANCELLED",
+            Self::POOL_REFUSED => "POOL_REFUSED",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "RESULT_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::RESULT_UNSPECIFIED)
+            }
+            "PENDING" => ::core::option::Option::Some(Self::PENDING),
+            "QUEUED" => ::core::option::Option::Some(Self::QUEUED),
+            "DONE" => ::core::option::Option::Some(Self::DONE),
+            "CANCELLED" => ::core::option::Option::Some(Self::CANCELLED),
+            "POOL_REFUSED" => ::core::option::Option::Some(Self::POOL_REFUSED),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::RESULT_UNSPECIFIED,
+            Self::PENDING,
+            Self::QUEUED,
+            Self::DONE,
+            Self::CANCELLED,
+            Self::POOL_REFUSED,
+        ]
+    }
+}
+/// PoolRefusal is why the pool refused a request it was given.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum PoolRefusal {
+    /// Not set.
+    POOL_REFUSAL_UNSPECIFIED = 0i32,
+    /// The supply would take the pool above its supply cap.
+    SUPPLY_CAP_REACHED = 1i32,
+    /// The pool is covering a loss, and takes no supply meanwhile.
+    POOL_COVERING = 2i32,
+    /// The pool is not open.
+    POOL_NOT_ENABLED = 3i32,
+    /// The amount is below the pool's minimum, or too small to buy or pay
+    /// anything.
+    AMOUNT_BELOW_MINIMUM = 4i32,
+    /// Rounding the amount to the pool's shares would cost the lender too
+    /// much; a nearby amount is accepted.
+    ROUNDING_COST_TOO_HIGH = 5i32,
+    /// The pool has paid what it can pay at once in this interval.
+    POOL_INTERVAL_BUDGET_SPENT = 6i32,
+    /// The supply would give the account more of the pool's shares than one
+    /// account may hold.
+    SUPPLY_SHARES_LIMIT = 7i32,
+    /// The pool had too many operations in progress to take the supply.
+    POOL_BUSY = 8i32,
+    /// The pool could not price its shares for the supply.
+    SHARE_PRICE_UNAVAILABLE = 9i32,
+    /// The pool took the supply but could not settle it, and gave it back:
+    /// nothing moved.
+    SUPPLY_NOT_SETTLED = 10i32,
+    /// The withdrawal would pay nothing: what its shares are worth rounds to
+    /// zero, or the pool has no cash to pay with now.
+    WITHDRAWAL_PAYS_NOTHING = 11i32,
+    /// The pool changed between the withdrawal being sent and the pool
+    /// deciding it, so it was priced on another state of the pool: nothing was
+    /// queued or paid.
+    POOL_CHANGED = 12i32,
+    /// The pool's supply shares were reissued after the request was sent, so
+    /// it no longer names shares the pool holds: nothing moved.
+    SHARES_REISSUED = 13i32,
+    /// A restart came between the request and the pool, and the pool proved it
+    /// never took the request: nothing moved.
+    NOT_TAKEN_AFTER_RESTART = 14i32,
+    /// The pool's queue was full: it already holds as many waiting withdrawals,
+    /// or as many supplies waiting to be priced, as it takes. Nothing moved;
+    /// send the intent again later, as a new request.
+    POOL_QUEUE_FULL = 15i32,
+}
+impl PoolRefusal {
+    ///Idiomatic alias for [`Self::POOL_REFUSAL_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolRefusalUnspecified: Self = Self::POOL_REFUSAL_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::SUPPLY_CAP_REACHED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SupplyCapReached: Self = Self::SUPPLY_CAP_REACHED;
+    ///Idiomatic alias for [`Self::POOL_COVERING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolCovering: Self = Self::POOL_COVERING;
+    ///Idiomatic alias for [`Self::POOL_NOT_ENABLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolNotEnabled: Self = Self::POOL_NOT_ENABLED;
+    ///Idiomatic alias for [`Self::AMOUNT_BELOW_MINIMUM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AmountBelowMinimum: Self = Self::AMOUNT_BELOW_MINIMUM;
+    ///Idiomatic alias for [`Self::ROUNDING_COST_TOO_HIGH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const RoundingCostTooHigh: Self = Self::ROUNDING_COST_TOO_HIGH;
+    ///Idiomatic alias for [`Self::POOL_INTERVAL_BUDGET_SPENT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolIntervalBudgetSpent: Self = Self::POOL_INTERVAL_BUDGET_SPENT;
+    ///Idiomatic alias for [`Self::SUPPLY_SHARES_LIMIT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SupplySharesLimit: Self = Self::SUPPLY_SHARES_LIMIT;
+    ///Idiomatic alias for [`Self::POOL_BUSY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolBusy: Self = Self::POOL_BUSY;
+    ///Idiomatic alias for [`Self::SHARE_PRICE_UNAVAILABLE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SharePriceUnavailable: Self = Self::SHARE_PRICE_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::SUPPLY_NOT_SETTLED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SupplyNotSettled: Self = Self::SUPPLY_NOT_SETTLED;
+    ///Idiomatic alias for [`Self::WITHDRAWAL_PAYS_NOTHING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalPaysNothing: Self = Self::WITHDRAWAL_PAYS_NOTHING;
+    ///Idiomatic alias for [`Self::POOL_CHANGED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolChanged: Self = Self::POOL_CHANGED;
+    ///Idiomatic alias for [`Self::SHARES_REISSUED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SharesReissued: Self = Self::SHARES_REISSUED;
+    ///Idiomatic alias for [`Self::NOT_TAKEN_AFTER_RESTART`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const NotTakenAfterRestart: Self = Self::NOT_TAKEN_AFTER_RESTART;
+    ///Idiomatic alias for [`Self::POOL_QUEUE_FULL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolQueueFull: Self = Self::POOL_QUEUE_FULL;
+}
+impl ::core::default::Default for PoolRefusal {
+    fn default() -> Self {
+        Self::POOL_REFUSAL_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for PoolRefusal {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for PoolRefusal {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = PoolRefusal;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!("a string, integer, or null for ", stringify!(PoolRefusal)),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<PoolRefusal, E> {
+                <PoolRefusal as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<PoolRefusal, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <PoolRefusal as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<PoolRefusal, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <PoolRefusal as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<PoolRefusal, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for PoolRefusal {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for PoolRefusal {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::POOL_REFUSAL_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::SUPPLY_CAP_REACHED),
+            2i32 => ::core::option::Option::Some(Self::POOL_COVERING),
+            3i32 => ::core::option::Option::Some(Self::POOL_NOT_ENABLED),
+            4i32 => ::core::option::Option::Some(Self::AMOUNT_BELOW_MINIMUM),
+            5i32 => ::core::option::Option::Some(Self::ROUNDING_COST_TOO_HIGH),
+            6i32 => ::core::option::Option::Some(Self::POOL_INTERVAL_BUDGET_SPENT),
+            7i32 => ::core::option::Option::Some(Self::SUPPLY_SHARES_LIMIT),
+            8i32 => ::core::option::Option::Some(Self::POOL_BUSY),
+            9i32 => ::core::option::Option::Some(Self::SHARE_PRICE_UNAVAILABLE),
+            10i32 => ::core::option::Option::Some(Self::SUPPLY_NOT_SETTLED),
+            11i32 => ::core::option::Option::Some(Self::WITHDRAWAL_PAYS_NOTHING),
+            12i32 => ::core::option::Option::Some(Self::POOL_CHANGED),
+            13i32 => ::core::option::Option::Some(Self::SHARES_REISSUED),
+            14i32 => ::core::option::Option::Some(Self::NOT_TAKEN_AFTER_RESTART),
+            15i32 => ::core::option::Option::Some(Self::POOL_QUEUE_FULL),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::POOL_REFUSAL_UNSPECIFIED => "POOL_REFUSAL_UNSPECIFIED",
+            Self::SUPPLY_CAP_REACHED => "SUPPLY_CAP_REACHED",
+            Self::POOL_COVERING => "POOL_COVERING",
+            Self::POOL_NOT_ENABLED => "POOL_NOT_ENABLED",
+            Self::AMOUNT_BELOW_MINIMUM => "AMOUNT_BELOW_MINIMUM",
+            Self::ROUNDING_COST_TOO_HIGH => "ROUNDING_COST_TOO_HIGH",
+            Self::POOL_INTERVAL_BUDGET_SPENT => "POOL_INTERVAL_BUDGET_SPENT",
+            Self::SUPPLY_SHARES_LIMIT => "SUPPLY_SHARES_LIMIT",
+            Self::POOL_BUSY => "POOL_BUSY",
+            Self::SHARE_PRICE_UNAVAILABLE => "SHARE_PRICE_UNAVAILABLE",
+            Self::SUPPLY_NOT_SETTLED => "SUPPLY_NOT_SETTLED",
+            Self::WITHDRAWAL_PAYS_NOTHING => "WITHDRAWAL_PAYS_NOTHING",
+            Self::POOL_CHANGED => "POOL_CHANGED",
+            Self::SHARES_REISSUED => "SHARES_REISSUED",
+            Self::NOT_TAKEN_AFTER_RESTART => "NOT_TAKEN_AFTER_RESTART",
+            Self::POOL_QUEUE_FULL => "POOL_QUEUE_FULL",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "POOL_REFUSAL_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::POOL_REFUSAL_UNSPECIFIED)
+            }
+            "SUPPLY_CAP_REACHED" => {
+                ::core::option::Option::Some(Self::SUPPLY_CAP_REACHED)
+            }
+            "POOL_COVERING" => ::core::option::Option::Some(Self::POOL_COVERING),
+            "POOL_NOT_ENABLED" => ::core::option::Option::Some(Self::POOL_NOT_ENABLED),
+            "AMOUNT_BELOW_MINIMUM" => {
+                ::core::option::Option::Some(Self::AMOUNT_BELOW_MINIMUM)
+            }
+            "ROUNDING_COST_TOO_HIGH" => {
+                ::core::option::Option::Some(Self::ROUNDING_COST_TOO_HIGH)
+            }
+            "POOL_INTERVAL_BUDGET_SPENT" => {
+                ::core::option::Option::Some(Self::POOL_INTERVAL_BUDGET_SPENT)
+            }
+            "SUPPLY_SHARES_LIMIT" => {
+                ::core::option::Option::Some(Self::SUPPLY_SHARES_LIMIT)
+            }
+            "POOL_BUSY" => ::core::option::Option::Some(Self::POOL_BUSY),
+            "SHARE_PRICE_UNAVAILABLE" => {
+                ::core::option::Option::Some(Self::SHARE_PRICE_UNAVAILABLE)
+            }
+            "SUPPLY_NOT_SETTLED" => {
+                ::core::option::Option::Some(Self::SUPPLY_NOT_SETTLED)
+            }
+            "WITHDRAWAL_PAYS_NOTHING" => {
+                ::core::option::Option::Some(Self::WITHDRAWAL_PAYS_NOTHING)
+            }
+            "POOL_CHANGED" => ::core::option::Option::Some(Self::POOL_CHANGED),
+            "SHARES_REISSUED" => ::core::option::Option::Some(Self::SHARES_REISSUED),
+            "NOT_TAKEN_AFTER_RESTART" => {
+                ::core::option::Option::Some(Self::NOT_TAKEN_AFTER_RESTART)
+            }
+            "POOL_QUEUE_FULL" => ::core::option::Option::Some(Self::POOL_QUEUE_FULL),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::POOL_REFUSAL_UNSPECIFIED,
+            Self::SUPPLY_CAP_REACHED,
+            Self::POOL_COVERING,
+            Self::POOL_NOT_ENABLED,
+            Self::AMOUNT_BELOW_MINIMUM,
+            Self::ROUNDING_COST_TOO_HIGH,
+            Self::POOL_INTERVAL_BUDGET_SPENT,
+            Self::SUPPLY_SHARES_LIMIT,
+            Self::POOL_BUSY,
+            Self::SHARE_PRICE_UNAVAILABLE,
+            Self::SUPPLY_NOT_SETTLED,
+            Self::WITHDRAWAL_PAYS_NOTHING,
+            Self::POOL_CHANGED,
+            Self::SHARES_REISSUED,
+            Self::NOT_TAKEN_AFTER_RESTART,
+            Self::POOL_QUEUE_FULL,
+        ]
     }
 }
 /// PoolRecordPosition is a position in the pool's own ordered record of
@@ -1678,6 +2922,19 @@ pub struct Pool {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub position: ::buffa::MessageField<PoolRecordPosition>,
+    /// Approximate value of one supply share, in asset atoms per share. An
+    /// asset atom is 10^-18 of the asset. This decimal string has up to 27
+    /// fractional digits, rounded down. Use it to estimate live position
+    /// value. It does not determine the amount booked or paid.
+    ///
+    /// Field 22: `lender_ratio`
+    #[serde(
+        rename = "lenderRatio",
+        alias = "lender_ratio",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub lender_ratio: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -1709,6 +2966,7 @@ impl ::core::fmt::Debug for Pool {
             )
             .field("covering", &self.covering)
             .field("position", &self.position)
+            .field("lender_ratio", &self.lender_ratio)
             .finish()
     }
 }
@@ -1880,6 +3138,9 @@ impl ::buffa::Message for Pool {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.lender_ratio.is_empty() {
+            size += 2u32 + ::buffa::types::string_encoded_len(&self.lender_ratio) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -1970,6 +3231,9 @@ impl ::buffa::Message for Pool {
         if self.position.is_set() {
             ::buffa::types::put_len_delimited_header(21u32, __cache.consume_next(), buf);
             self.position.write_to(__cache, buf);
+        }
+        if !self.lender_ratio.is_empty() {
+            ::buffa::types::put_string_field(22u32, &self.lender_ratio, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -2183,6 +3447,13 @@ impl ::buffa::Message for Pool {
                     ctx,
                 )?;
             }
+            22u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.lender_ratio, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2212,6 +3483,7 @@ impl ::buffa::Message for Pool {
         self.interest_charged_undistributed_e18 = ::buffa::MessageField::none();
         self.covering = ::buffa::MessageField::none();
         self.position = ::buffa::MessageField::none();
+        self.lender_ratio.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -3762,6 +5034,2425 @@ pub const __GET_POOL_RATE_HISTORY_RESPONSE_JSON_ANY: ::buffa::type_registry::Jso
     type_url: "type.googleapis.com/lending.v1.GetPoolRateHistoryResponse",
     to_json: ::buffa::type_registry::any_to_json::<GetPoolRateHistoryResponse>,
     from_json: ::buffa::type_registry::any_from_json::<GetPoolRateHistoryResponse>,
+    is_wkt: false,
+};
+/// LendingRequestTerms are a request's terms, as it was sent.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LendingRequestTerms {
+    /// Asset of the pool: an asset ID above 0 and below 2^29.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Kind of the pool. Required.
+    ///
+    /// Field 2: `pool_kind`
+    #[serde(
+        rename = "poolKind",
+        alias = "pool_kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_kind: ::buffa::EnumValue<PoolKind>,
+    /// The command. Required.
+    ///
+    /// Field 3: `command`
+    #[serde(
+        rename = "command",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub command: ::buffa::EnumValue<LendingCommand>,
+    /// The amount, in whole units of the asset scaled by 10^18. Absent for a
+    /// withdrawal of everything.
+    ///
+    /// Field 4: `amount_e18`
+    #[serde(
+        rename = "amountE18",
+        alias = "amount_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// A withdrawal of everything the position held free.
+    ///
+    /// Field 5: `all`
+    #[serde(
+        rename = "all",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub all: bool,
+    /// The request's deadline, inclusive. Required.
+    ///
+    /// Field 6: `not_after`
+    #[serde(
+        rename = "notAfter",
+        alias = "not_after",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub not_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// A withdrawal's expected_position_revision, when it had one.
+    ///
+    /// Field 7: `expected_position_revision`
+    #[serde(
+        rename = "expectedPositionRevision",
+        alias = "expected_position_revision",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected_position_revision: ::core::option::Option<u64>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LendingRequestTerms {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LendingRequestTerms")
+            .field("asset_id", &self.asset_id)
+            .field("pool_kind", &self.pool_kind)
+            .field("command", &self.command)
+            .field("amount_e18", &self.amount_e18)
+            .field("all", &self.all)
+            .field("not_after", &self.not_after)
+            .field("expected_position_revision", &self.expected_position_revision)
+            .finish()
+    }
+}
+impl LendingRequestTerms {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequestTerms";
+}
+impl LendingRequestTerms {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::expected_position_revision`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_expected_position_revision(mut self, value: u64) -> Self {
+        self.expected_position_revision = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(LendingRequestTerms);
+impl ::buffa::MessageName for LendingRequestTerms {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "LendingRequestTerms";
+    const FULL_NAME: &'static str = "lending.v1.LendingRequestTerms";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequestTerms";
+}
+impl ::buffa::Message for LendingRequestTerms {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        {
+            let val = self.command.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.amount_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.amount_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.all {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.not_after.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.not_after.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.expected_position_revision.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        {
+            let val = self.command.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if self.amount_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.amount_e18.write_to(__cache, buf);
+        }
+        if self.all {
+            ::buffa::types::put_bool_field(5u32, self.all, buf);
+        }
+        if self.not_after.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.not_after.write_to(__cache, buf);
+        }
+        if let Some(v) = self.expected_position_revision {
+            ::buffa::types::put_fixed64_field(7u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_kind = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.command = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.amount_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.all = ::buffa::types::decode_bool(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.not_after.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.expected_position_revision = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.pool_kind = ::buffa::EnumValue::from(0);
+        self.command = ::buffa::EnumValue::from(0);
+        self.amount_e18 = ::buffa::MessageField::none();
+        self.all = false;
+        self.not_after = ::buffa::MessageField::none();
+        self.expected_position_revision = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LendingRequestTerms {
+    const PROTO_FQN: &'static str = "lending.v1.LendingRequestTerms";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingRequestTerms {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LENDING_REQUEST_TERMS_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.LendingRequestTerms",
+    to_json: ::buffa::type_registry::any_to_json::<LendingRequestTerms>,
+    from_json: ::buffa::type_registry::any_from_json::<LendingRequestTerms>,
+    is_wkt: false,
+};
+/// LendingRequest is one request that was taken, and where it stands.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LendingRequest {
+    /// Public ID of the request, unique within its account.
+    ///
+    /// Field 1: `lending_request_id`
+    #[serde(
+        rename = "lendingRequestId",
+        alias = "lending_request_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub lending_request_id: u64,
+    /// The terms as taken.
+    ///
+    /// Field 2: `terms`
+    #[serde(
+        rename = "terms",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub terms: ::buffa::MessageField<LendingRequestTerms>,
+    /// When the request was taken.
+    ///
+    /// Field 3: `admitted_at`
+    #[serde(
+        rename = "admittedAt",
+        alias = "admitted_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub admitted_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Where the request stands.
+    ///
+    /// Field 4: `result`
+    #[serde(
+        rename = "result",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub result: ::buffa::EnumValue<LendingRequestResult>,
+    /// What the request has booked or paid so far, in whole units of the
+    /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
+    /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+    ///
+    /// Field 5: `settled_e18`
+    #[serde(
+        rename = "settledE18",
+        alias = "settled_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub settled_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// Why the pool refused it, with POOL_REFUSED.
+    ///
+    /// Field 6: `pool_refusal`
+    #[serde(
+        rename = "poolRefusal",
+        alias = "pool_refusal",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_refusal: ::buffa::EnumValue<PoolRefusal>,
+    /// The time up to which every cancel taken for this withdrawal is in the
+    /// result. A QUEUED result settles a cancel as not applied only when this
+    /// is strictly after the cancel's not_after; at or before it, nothing is
+    /// known yet. Absent while that time cannot be stated.
+    ///
+    /// Field 7: `covered_until`
+    #[serde(
+        rename = "coveredUntil",
+        alias = "covered_until",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub covered_until: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Current queue position. Present while this withdrawal is waiting.
+    ///
+    /// Field 8: `withdrawal_queue`
+    #[serde(
+        rename = "withdrawalQueue",
+        alias = "withdrawal_queue",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub withdrawal_queue: ::buffa::MessageField<WithdrawalQueue>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LendingRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LendingRequest")
+            .field("lending_request_id", &self.lending_request_id)
+            .field("terms", &self.terms)
+            .field("admitted_at", &self.admitted_at)
+            .field("result", &self.result)
+            .field("settled_e18", &self.settled_e18)
+            .field("pool_refusal", &self.pool_refusal)
+            .field("covered_until", &self.covered_until)
+            .field("withdrawal_queue", &self.withdrawal_queue)
+            .finish()
+    }
+}
+impl LendingRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequest";
+}
+::buffa::impl_default_instance!(LendingRequest);
+impl ::buffa::MessageName for LendingRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "LendingRequest";
+    const FULL_NAME: &'static str = "lending.v1.LendingRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequest";
+}
+impl ::buffa::Message for LendingRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.lending_request_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.terms.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.terms.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.admitted_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.admitted_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.settled_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.settled_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.pool_refusal.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.covered_until.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.covered_until.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.withdrawal_queue.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.withdrawal_queue.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.lending_request_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.lending_request_id, buf);
+        }
+        if self.terms.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.terms.write_to(__cache, buf);
+        }
+        if self.admitted_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.admitted_at.write_to(__cache, buf);
+        }
+        {
+            let val = self.result.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(4u32, val, buf);
+            }
+        }
+        if self.settled_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.settled_e18.write_to(__cache, buf);
+        }
+        {
+            let val = self.pool_refusal.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(6u32, val, buf);
+            }
+        }
+        if self.covered_until.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.covered_until.write_to(__cache, buf);
+        }
+        if self.withdrawal_queue.is_set() {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            self.withdrawal_queue.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lending_request_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.terms.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.admitted_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.result = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.settled_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_refusal = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.covered_until.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.withdrawal_queue.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.lending_request_id = 0u64;
+        self.terms = ::buffa::MessageField::none();
+        self.admitted_at = ::buffa::MessageField::none();
+        self.result = ::buffa::EnumValue::from(0);
+        self.settled_e18 = ::buffa::MessageField::none();
+        self.pool_refusal = ::buffa::EnumValue::from(0);
+        self.covered_until = ::buffa::MessageField::none();
+        self.withdrawal_queue = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LendingRequest {
+    const PROTO_FQN: &'static str = "lending.v1.LendingRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LENDING_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.LendingRequest",
+    to_json: ::buffa::type_registry::any_to_json::<LendingRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<LendingRequest>,
+    is_wkt: false,
+};
+/// WithdrawalQueue describes a withdrawal's place in its pool's queue.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct WithdrawalQueue {
+    /// Number of withdrawals ahead when this request was read. Zero means this
+    /// withdrawal is first in the queue.
+    ///
+    /// Field 1: `withdrawals_ahead`
+    #[serde(
+        rename = "withdrawalsAhead",
+        alias = "withdrawals_ahead",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub withdrawals_ahead: ::core::option::Option<u64>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for WithdrawalQueue {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("WithdrawalQueue")
+            .field("withdrawals_ahead", &self.withdrawals_ahead)
+            .finish()
+    }
+}
+impl WithdrawalQueue {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawalQueue";
+}
+impl WithdrawalQueue {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::withdrawals_ahead`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_withdrawals_ahead(mut self, value: u64) -> Self {
+        self.withdrawals_ahead = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(WithdrawalQueue);
+impl ::buffa::MessageName for WithdrawalQueue {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "WithdrawalQueue";
+    const FULL_NAME: &'static str = "lending.v1.WithdrawalQueue";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawalQueue";
+}
+impl ::buffa::Message for WithdrawalQueue {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if let Some(v) = self.withdrawals_ahead {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.withdrawals_ahead {
+            ::buffa::types::put_uint64_field(1u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.withdrawals_ahead = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.withdrawals_ahead = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for WithdrawalQueue {
+    const PROTO_FQN: &'static str = "lending.v1.WithdrawalQueue";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for WithdrawalQueue {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __WITHDRAWAL_QUEUE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.WithdrawalQueue",
+    to_json: ::buffa::type_registry::any_to_json::<WithdrawalQueue>,
+    from_json: ::buffa::type_registry::any_from_json::<WithdrawalQueue>,
+    is_wkt: false,
+};
+/// GetLendingRequestRequest names one request of the account: exactly by its
+/// public ID, or by its request_id, best with its terms.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
+#[serde(default)]
+pub struct GetLendingRequestRequest {
+    /// Subaccount that sent the request; omit for the caller's root account.
+    /// Above 0 when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// With request_id: the terms the request was sent with. Needed to tell
+    /// this request from another one sent under the same request_id.
+    /// NO_EFFECT is answered only with them. Ignored with lending_request_id.
+    ///
+    /// Field 4: `terms`
+    #[serde(
+        rename = "terms",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub terms: ::buffa::MessageField<LendingRequestTerms>,
+    #[serde(flatten)]
+    pub target: ::core::option::Option<
+        __buffa::oneof::get_lending_request_request::Target,
+    >,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetLendingRequestRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetLendingRequestRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("terms", &self.terms)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+impl GetLendingRequestRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestRequest";
+}
+impl GetLendingRequestRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(GetLendingRequestRequest);
+impl ::buffa::MessageName for GetLendingRequestRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "GetLendingRequestRequest";
+    const FULL_NAME: &'static str = "lending.v1.GetLendingRequestRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestRequest";
+}
+impl ::buffa::Message for GetLendingRequestRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if let ::core::option::Option::Some(ref v) = self.target {
+            match v {
+                __buffa::oneof::get_lending_request_request::Target::LendingRequestId(
+                    _x,
+                ) => {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                __buffa::oneof::get_lending_request_request::Target::RequestId(x) => {
+                    size += 1u32 + ::buffa::types::string_encoded_len(x) as u32;
+                }
+            }
+        }
+        if self.terms.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.terms.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if let ::core::option::Option::Some(ref v) = self.target {
+            match v {
+                __buffa::oneof::get_lending_request_request::Target::LendingRequestId(
+                    x,
+                ) => {
+                    ::buffa::types::put_fixed64_field(2u32, *x, buf);
+                }
+                __buffa::oneof::get_lending_request_request::Target::RequestId(x) => {
+                    ::buffa::types::put_string_field(3u32, x, buf);
+                }
+            }
+        }
+        if self.terms.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.terms.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.target = ::core::option::Option::Some(
+                    __buffa::oneof::get_lending_request_request::Target::LendingRequestId(
+                        ::buffa::types::decode_fixed64(buf)?,
+                    ),
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                self.target = ::core::option::Option::Some(
+                    __buffa::oneof::get_lending_request_request::Target::RequestId(
+                        ::buffa::types::decode_string(buf)?,
+                    ),
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.terms.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.target = ::core::option::Option::None;
+        self.terms = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetLendingRequestRequest {
+    const PROTO_FQN: &'static str = "lending.v1.GetLendingRequestRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for GetLendingRequestRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = GetLendingRequestRequest;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct GetLendingRequestRequest")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<GetLendingRequestRequest, A::Error> {
+                let mut __f_subaccount_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_terms: ::core::option::Option<
+                    ::buffa::MessageField<LendingRequestTerms>,
+                > = None;
+                let mut __oneof_target: ::core::option::Option<
+                    __buffa::oneof::get_lending_request_request::Target,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "subaccountId" | "subaccount_id" => {
+                            __f_subaccount_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "terms" => {
+                            __f_terms = Some(
+                                map
+                                    .next_value::<::buffa::MessageField<LendingRequestTerms>>()?,
+                            );
+                        }
+                        "lendingRequestId" | "lending_request_id" => {
+                            struct _DeserSeed;
+                            impl<'de> serde::de::DeserializeSeed<'de> for _DeserSeed {
+                                type Value = u64;
+                                fn deserialize<D: serde::Deserializer<'de>>(
+                                    self,
+                                    d: D,
+                                ) -> ::core::result::Result<u64, D::Error> {
+                                    ::buffa::json_helpers::uint64::deserialize(d)
+                                }
+                            }
+                            let v: ::core::option::Option<u64> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(_DeserSeed),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_target.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'target'",
+                                        ),
+                                    );
+                                }
+                                __oneof_target = Some(
+                                    __buffa::oneof::get_lending_request_request::Target::LendingRequestId(
+                                        v,
+                                    ),
+                                );
+                            }
+                        }
+                        "requestId" | "request_id" => {
+                            let v: ::core::option::Option<
+                                ::buffa::alloc::string::String,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            ::buffa::alloc::string::String,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_target.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'target'",
+                                        ),
+                                    );
+                                }
+                                __oneof_target = Some(
+                                    __buffa::oneof::get_lending_request_request::Target::RequestId(
+                                        v,
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <GetLendingRequestRequest as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_subaccount_id {
+                    __r.subaccount_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_terms {
+                    __r.terms = v;
+                }
+                __r.target = __oneof_target;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetLendingRequestRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_LENDING_REQUEST_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.GetLendingRequestRequest",
+    to_json: ::buffa::type_registry::any_to_json::<GetLendingRequestRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<GetLendingRequestRequest>,
+    is_wkt: false,
+};
+pub mod get_lending_request_request {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::get_lending_request_request::Target;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::get_lending_request_request::Target as TargetView;
+}
+/// GetLendingRequestResponse is what can be proved about one request.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetLendingRequestResponse {
+    /// The answer.
+    ///
+    /// Field 1: `answer`
+    #[serde(
+        rename = "answer",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub answer: ::buffa::EnumValue<LendingRequestAnswer>,
+    /// With ADMITTED: the request, with its terms as taken and its result.
+    ///
+    /// Field 2: `request`
+    #[serde(
+        rename = "request",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub request: ::buffa::MessageField<LendingRequest>,
+    /// With UNRESOLVED: why.
+    ///
+    /// Field 3: `unresolved_reason`
+    #[serde(
+        rename = "unresolvedReason",
+        alias = "unresolved_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub unresolved_reason: ::buffa::EnumValue<UnresolvedReason>,
+    /// With REQUEST_ID_REUSED: the public ID of every request taken under the
+    /// request_id, oldest first. Read each one by its public ID.
+    ///
+    /// Field 4: `admissions`
+    #[serde(
+        rename = "admissions",
+        with = "::buffa::json_helpers::proto_seq",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub admissions: ::buffa::alloc::vec::Vec<u64>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetLendingRequestResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetLendingRequestResponse")
+            .field("answer", &self.answer)
+            .field("request", &self.request)
+            .field("unresolved_reason", &self.unresolved_reason)
+            .field("admissions", &self.admissions)
+            .finish()
+    }
+}
+impl GetLendingRequestResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestResponse";
+}
+::buffa::impl_default_instance!(GetLendingRequestResponse);
+impl ::buffa::MessageName for GetLendingRequestResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "GetLendingRequestResponse";
+    const FULL_NAME: &'static str = "lending.v1.GetLendingRequestResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestResponse";
+}
+impl ::buffa::Message for GetLendingRequestResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.answer.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.request.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.request.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.unresolved_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if !self.admissions.is_empty() {
+            let payload: u32 = self.admissions.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.answer.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        if self.request.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.request.write_to(__cache, buf);
+        }
+        {
+            let val = self.unresolved_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if !self.admissions.is_empty() {
+            let payload: u32 = self.admissions.len() as u32
+                * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+            ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+            for &v in &self.admissions {
+                ::buffa::types::encode_fixed64(v, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.answer = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.request.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.unresolved_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.admissions.reserve(len / 8usize);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.admissions
+                            .push(::buffa::types::decode_fixed64(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64 {
+                    self.admissions.push(::buffa::types::decode_fixed64(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.answer = ::buffa::EnumValue::from(0);
+        self.request = ::buffa::MessageField::none();
+        self.unresolved_reason = ::buffa::EnumValue::from(0);
+        self.admissions.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetLendingRequestResponse {
+    const PROTO_FQN: &'static str = "lending.v1.GetLendingRequestResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetLendingRequestResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_LENDING_REQUEST_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.GetLendingRequestResponse",
+    to_json: ::buffa::type_registry::any_to_json::<GetLendingRequestResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<GetLendingRequestResponse>,
+    is_wkt: false,
+};
+/// ListLendingRequestsRequest lists the lending requests of one account.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListLendingRequestsRequest {
+    /// Subaccount that sent the requests; omit for the caller's root account.
+    /// Above 0 when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// Maximum number of requests to return; 0 means 50, at most 200.
+    ///
+    /// Field 2: `limit`
+    #[serde(
+        rename = "limit",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub limit: u32,
+    /// Opaque keyset cursor from a previous next_page_token, exclusive. It is
+    /// bound to the account and the newest-first order by lending_request_id,
+    /// not to limit. Empty for the first page.
+    /// A page_token that is not unpadded base64url of a possible length or is
+    /// longer than 256 characters is malformed: INVALID_ARGUMENT, before the
+    /// read. A well-formed one that is not a token of this request answers
+    /// PAGE_TOKEN_INVALID.
+    ///
+    /// Field 3: `page_token`
+    #[serde(
+        rename = "pageToken",
+        alias = "page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub page_token: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListLendingRequestsRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListLendingRequestsRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("limit", &self.limit)
+            .field("page_token", &self.page_token)
+            .finish()
+    }
+}
+impl ListLendingRequestsRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsRequest";
+}
+impl ListLendingRequestsRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(ListLendingRequestsRequest);
+impl ::buffa::MessageName for ListLendingRequestsRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "ListLendingRequestsRequest";
+    const FULL_NAME: &'static str = "lending.v1.ListLendingRequestsRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsRequest";
+}
+impl ::buffa::Message for ListLendingRequestsRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.limit != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+        }
+        if !self.page_token.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.page_token) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if self.limit != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+        }
+        if !self.page_token.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.limit = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.page_token, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.limit = 0u32;
+        self.page_token.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListLendingRequestsRequest {
+    const PROTO_FQN: &'static str = "lending.v1.ListLendingRequestsRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListLendingRequestsRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_LENDING_REQUESTS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.ListLendingRequestsRequest",
+    to_json: ::buffa::type_registry::any_to_json::<ListLendingRequestsRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<ListLendingRequestsRequest>,
+    is_wkt: false,
+};
+/// ListLendingRequestsResponse is one page of the account's lending
+/// requests.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListLendingRequestsResponse {
+    /// The requests, newest first. A request appears once its admission has
+    /// reached the read side, usually within seconds of its answer.
+    ///
+    /// Field 1: `requests`
+    #[serde(
+        rename = "requests",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub requests: ::buffa::alloc::vec::Vec<LendingRequest>,
+    /// Cursor for the next page. Empty when no more results exist.
+    ///
+    /// Field 2: `next_page_token`
+    #[serde(
+        rename = "nextPageToken",
+        alias = "next_page_token",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub next_page_token: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListLendingRequestsResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListLendingRequestsResponse")
+            .field("requests", &self.requests)
+            .field("next_page_token", &self.next_page_token)
+            .finish()
+    }
+}
+impl ListLendingRequestsResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsResponse";
+}
+::buffa::impl_default_instance!(ListLendingRequestsResponse);
+impl ::buffa::MessageName for ListLendingRequestsResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "ListLendingRequestsResponse";
+    const FULL_NAME: &'static str = "lending.v1.ListLendingRequestsResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsResponse";
+}
+impl ::buffa::Message for ListLendingRequestsResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.requests {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.next_page_token.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.next_page_token) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.requests {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if !self.next_page_token.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.requests.push(elem);
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.next_page_token, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.requests.clear();
+        self.next_page_token.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListLendingRequestsResponse {
+    const PROTO_FQN: &'static str = "lending.v1.ListLendingRequestsResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListLendingRequestsResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_LENDING_REQUESTS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.ListLendingRequestsResponse",
+    to_json: ::buffa::type_registry::any_to_json::<ListLendingRequestsResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<ListLendingRequestsResponse>,
+    is_wkt: false,
+};
+/// LendingPosition is what the account has supplied to one pool, valued at
+/// the pool's last checkpoint (position). Amounts are in whole units of the
+/// pool's asset scaled by 10^18. A supply in progress is not in it until the
+/// pool books it; a withdrawal in progress, or waiting in the pool's queue,
+/// is in it until it is paid.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LendingPosition {
+    /// Asset of the pool.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Kind of the pool.
+    ///
+    /// Field 2: `pool_kind`
+    #[serde(
+        rename = "poolKind",
+        alias = "pool_kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_kind: ::buffa::EnumValue<PoolKind>,
+    /// The account's supply shares in the pool.
+    ///
+    /// Field 3: `shares`
+    #[serde(
+        rename = "shares",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub shares: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// What the shares can claim from the pool, less the account's share of
+    /// any loss: principal_e18 plus interest_e18.
+    ///
+    /// Field 4: `value_e18`
+    #[serde(
+        rename = "valueE18",
+        alias = "value_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub value_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// What the account supplied and has not withdrawn.
+    ///
+    /// Field 5: `principal_e18`
+    #[serde(
+        rename = "principalE18",
+        alias = "principal_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub principal_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// The interest value_e18 holds above principal_e18.
+    ///
+    /// Field 6: `interest_e18`
+    #[serde(
+        rename = "interestE18",
+        alias = "interest_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub interest_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// Position of the pool's record at which every figure of this row was
+    /// read.
+    ///
+    /// Field 7: `position`
+    #[serde(
+        rename = "position",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub position: ::buffa::MessageField<PoolRecordPosition>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LendingPosition {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LendingPosition")
+            .field("asset_id", &self.asset_id)
+            .field("pool_kind", &self.pool_kind)
+            .field("shares", &self.shares)
+            .field("value_e18", &self.value_e18)
+            .field("principal_e18", &self.principal_e18)
+            .field("interest_e18", &self.interest_e18)
+            .field("position", &self.position)
+            .finish()
+    }
+}
+impl LendingPosition {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingPosition";
+}
+::buffa::impl_default_instance!(LendingPosition);
+impl ::buffa::MessageName for LendingPosition {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "LendingPosition";
+    const FULL_NAME: &'static str = "lending.v1.LendingPosition";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingPosition";
+}
+impl ::buffa::Message for LendingPosition {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.shares.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.shares.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.value_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.value_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.principal_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.principal_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.interest_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.interest_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.position.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.position.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if self.shares.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.shares.write_to(__cache, buf);
+        }
+        if self.value_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.value_e18.write_to(__cache, buf);
+        }
+        if self.principal_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
+            self.principal_e18.write_to(__cache, buf);
+        }
+        if self.interest_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.interest_e18.write_to(__cache, buf);
+        }
+        if self.position.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.position.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_kind = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.shares.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.value_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.principal_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.interest_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.position.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.pool_kind = ::buffa::EnumValue::from(0);
+        self.shares = ::buffa::MessageField::none();
+        self.value_e18 = ::buffa::MessageField::none();
+        self.principal_e18 = ::buffa::MessageField::none();
+        self.interest_e18 = ::buffa::MessageField::none();
+        self.position = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LendingPosition {
+    const PROTO_FQN: &'static str = "lending.v1.LendingPosition";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingPosition {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LENDING_POSITION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.LendingPosition",
+    to_json: ::buffa::type_registry::any_to_json::<LendingPosition>,
+    from_json: ::buffa::type_registry::any_from_json::<LendingPosition>,
+    is_wkt: false,
+};
+/// ListLendingPositionsRequest lists one account's lending positions.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListLendingPositionsRequest {
+    /// Subaccount whose positions to list; omit for the caller's root account.
+    /// Above 0 when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListLendingPositionsRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListLendingPositionsRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .finish()
+    }
+}
+impl ListLendingPositionsRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsRequest";
+}
+impl ListLendingPositionsRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(ListLendingPositionsRequest);
+impl ::buffa::MessageName for ListLendingPositionsRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "ListLendingPositionsRequest";
+    const FULL_NAME: &'static str = "lending.v1.ListLendingPositionsRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsRequest";
+}
+impl ::buffa::Message for ListLendingPositionsRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListLendingPositionsRequest {
+    const PROTO_FQN: &'static str = "lending.v1.ListLendingPositionsRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListLendingPositionsRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_LENDING_POSITIONS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.ListLendingPositionsRequest",
+    to_json: ::buffa::type_registry::any_to_json::<ListLendingPositionsRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<ListLendingPositionsRequest>,
+    is_wkt: false,
+};
+/// ListLendingPositionsResponse is every pool the account holds supply
+/// shares of: a finite list, not paginated, ordered by asset_id ascending,
+/// then by pool kind. Each row is read at its own pool's position.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct ListLendingPositionsResponse {
+    /// The positions.
+    ///
+    /// Field 1: `positions`
+    #[serde(
+        rename = "positions",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub positions: ::buffa::alloc::vec::Vec<LendingPosition>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for ListLendingPositionsResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ListLendingPositionsResponse")
+            .field("positions", &self.positions)
+            .finish()
+    }
+}
+impl ListLendingPositionsResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsResponse";
+}
+::buffa::impl_default_instance!(ListLendingPositionsResponse);
+impl ::buffa::MessageName for ListLendingPositionsResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "ListLendingPositionsResponse";
+    const FULL_NAME: &'static str = "lending.v1.ListLendingPositionsResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsResponse";
+}
+impl ::buffa::Message for ListLendingPositionsResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        for v in &self.positions {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        for v in &self.positions {
+            ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.positions.push(elem);
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.positions.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for ListLendingPositionsResponse {
+    const PROTO_FQN: &'static str = "lending.v1.ListLendingPositionsResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ListLendingPositionsResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIST_LENDING_POSITIONS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.ListLendingPositionsResponse",
+    to_json: ::buffa::type_registry::any_to_json::<ListLendingPositionsResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<ListLendingPositionsResponse>,
     is_wkt: false,
 };
 /// FundOwner is who owns a backstop's money or a holding: the pool's
@@ -15109,6 +18800,1527 @@ pub const __GET_LIQUIDATION_RECEIPT_RESPONSE_JSON_ANY: ::buffa::type_registry::J
     from_json: ::buffa::type_registry::any_from_json::<GetLiquidationReceiptResponse>,
     is_wkt: false,
 };
+/// SupplyRequest supplies an amount of an asset from the account's free
+/// balance to one lending pool.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SupplyRequest {
+    /// Subaccount that supplies; omit for the caller's root account. Above 0
+    /// when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// Asset of the pool: an asset ID above 0 and below 2^29.
+    ///
+    /// Field 2: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Kind of the pool. Required.
+    ///
+    /// Field 3: `pool_kind`
+    #[serde(
+        rename = "poolKind",
+        alias = "pool_kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_kind: ::buffa::EnumValue<PoolKind>,
+    /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+    ///
+    /// Field 4: `amount_e18`
+    #[serde(
+        rename = "amountE18",
+        alias = "amount_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// The client's identifier of this request: 1 to 64 ASCII characters using
+    /// letters, digits, period, underscore, colon, slash or hyphen, not
+    /// starting with "yr:", which is reserved. It names one request of the
+    /// account for ever, across every pool and both commands: never use one
+    /// twice. Send a copy of a request under the same request_id and the same
+    /// terms, not_after included: a copy never takes effect twice.
+    ///
+    /// Field 5: `request_id`
+    #[serde(
+        rename = "requestId",
+        alias = "request_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub request_id: ::buffa::alloc::string::String,
+    /// Deadline of the request, inclusive. Required: the request is taken only
+    /// at or before it, and must be at most 15 minutes after the moment the
+    /// request is taken. A default of 10 minutes after sending leaves room for
+    /// a client clock that runs ahead.
+    ///
+    /// Field 6: `not_after`
+    #[serde(
+        rename = "notAfter",
+        alias = "not_after",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub not_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SupplyRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SupplyRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("asset_id", &self.asset_id)
+            .field("pool_kind", &self.pool_kind)
+            .field("amount_e18", &self.amount_e18)
+            .field("request_id", &self.request_id)
+            .field("not_after", &self.not_after)
+            .finish()
+    }
+}
+impl SupplyRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyRequest";
+}
+impl SupplyRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(SupplyRequest);
+impl ::buffa::MessageName for SupplyRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "SupplyRequest";
+    const FULL_NAME: &'static str = "lending.v1.SupplyRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyRequest";
+}
+impl ::buffa::Message for SupplyRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.amount_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.amount_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.request_id.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.request_id) as u32;
+        }
+        if self.not_after.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.not_after.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.asset_id, buf);
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if self.amount_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.amount_e18.write_to(__cache, buf);
+        }
+        if !self.request_id.is_empty() {
+            ::buffa::types::put_string_field(5u32, &self.request_id, buf);
+        }
+        if self.not_after.is_set() {
+            ::buffa::types::put_len_delimited_header(6u32, __cache.consume_next(), buf);
+            self.not_after.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_kind = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.amount_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.request_id, buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.not_after.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.asset_id = 0u32;
+        self.pool_kind = ::buffa::EnumValue::from(0);
+        self.amount_e18 = ::buffa::MessageField::none();
+        self.request_id.clear();
+        self.not_after = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SupplyRequest {
+    const PROTO_FQN: &'static str = "lending.v1.SupplyRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SupplyRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SUPPLY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.SupplyRequest",
+    to_json: ::buffa::type_registry::any_to_json::<SupplyRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<SupplyRequest>,
+    is_wkt: false,
+};
+/// SupplyResponse says the supply was taken. The amount leaves the free
+/// balance at once; the pool's outcome follows, and the request lookup reads
+/// it.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SupplyResponse {
+    /// Public ID of this request, one per request taken. Unique within the
+    /// account only: read the request with it, naming the same account.
+    ///
+    /// Field 1: `lending_request_id`
+    #[serde(
+        rename = "lendingRequestId",
+        alias = "lending_request_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub lending_request_id: u64,
+    /// When the request was taken.
+    ///
+    /// Field 2: `admitted_at`
+    #[serde(
+        rename = "admittedAt",
+        alias = "admitted_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub admitted_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SupplyResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SupplyResponse")
+            .field("lending_request_id", &self.lending_request_id)
+            .field("admitted_at", &self.admitted_at)
+            .finish()
+    }
+}
+impl SupplyResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyResponse";
+}
+::buffa::impl_default_instance!(SupplyResponse);
+impl ::buffa::MessageName for SupplyResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "SupplyResponse";
+    const FULL_NAME: &'static str = "lending.v1.SupplyResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyResponse";
+}
+impl ::buffa::Message for SupplyResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.lending_request_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.admitted_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.admitted_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.lending_request_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.lending_request_id, buf);
+        }
+        if self.admitted_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.admitted_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lending_request_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.admitted_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.lending_request_id = 0u64;
+        self.admitted_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SupplyResponse {
+    const PROTO_FQN: &'static str = "lending.v1.SupplyResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SupplyResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SUPPLY_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.SupplyResponse",
+    to_json: ::buffa::type_registry::any_to_json::<SupplyResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<SupplyResponse>,
+    is_wkt: false,
+};
+/// WithdrawRequest withdraws from one lending pool to the account's free
+/// balance: an amount, or everything the position holds free.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
+#[serde(default)]
+pub struct WithdrawRequest {
+    /// Subaccount that withdraws; omit for the caller's root account. Above 0
+    /// when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// Asset of the pool: an asset ID above 0 and below 2^29.
+    ///
+    /// Field 2: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Kind of the pool. Required.
+    ///
+    /// Field 3: `pool_kind`
+    #[serde(
+        rename = "poolKind",
+        alias = "pool_kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_kind: ::buffa::EnumValue<PoolKind>,
+    /// The client's identifier of this request, as SupplyRequest.request_id
+    /// says: 1 to 64 ASCII characters, not starting with "yr:", never used
+    /// twice.
+    ///
+    /// Field 6: `request_id`
+    #[serde(
+        rename = "requestId",
+        alias = "request_id",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub request_id: ::buffa::alloc::string::String,
+    /// Deadline of the request, inclusive, as SupplyRequest.not_after says.
+    /// Required, and at most 15 minutes after the moment the request is taken.
+    ///
+    /// Field 7: `not_after`
+    #[serde(
+        rename = "notAfter",
+        alias = "not_after",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub not_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Withdraw only if the position's revision is this one. The revision
+    /// rises with every request the position takes and never goes back. No
+    /// read returns it yet: omit this field to withdraw whatever the revision.
+    /// The only source of a revision today is the current_position_revision of
+    /// a POSITION_CHANGED refusal.
+    ///
+    /// Field 8: `expected_position_revision`
+    #[serde(
+        rename = "expectedPositionRevision",
+        alias = "expected_position_revision",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected_position_revision: ::core::option::Option<u64>,
+    #[serde(flatten)]
+    pub amount: ::core::option::Option<__buffa::oneof::withdraw_request::Amount>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for WithdrawRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("WithdrawRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("asset_id", &self.asset_id)
+            .field("pool_kind", &self.pool_kind)
+            .field("request_id", &self.request_id)
+            .field("not_after", &self.not_after)
+            .field("expected_position_revision", &self.expected_position_revision)
+            .field("amount", &self.amount)
+            .finish()
+    }
+}
+impl WithdrawRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawRequest";
+}
+impl WithdrawRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::expected_position_revision`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_expected_position_revision(mut self, value: u64) -> Self {
+        self.expected_position_revision = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(WithdrawRequest);
+impl ::buffa::MessageName for WithdrawRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "WithdrawRequest";
+    const FULL_NAME: &'static str = "lending.v1.WithdrawRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawRequest";
+}
+impl ::buffa::Message for WithdrawRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if let ::core::option::Option::Some(ref v) = self.amount {
+            match v {
+                __buffa::oneof::withdraw_request::Amount::AmountE18(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::withdraw_request::Amount::All(_x) => {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+            }
+        }
+        if !self.request_id.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.request_id) as u32;
+        }
+        if self.not_after.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.not_after.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.expected_position_revision.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(2u32, self.asset_id, buf);
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(3u32, val, buf);
+            }
+        }
+        if let ::core::option::Option::Some(ref v) = self.amount {
+            match v {
+                __buffa::oneof::withdraw_request::Amount::AmountE18(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::withdraw_request::Amount::All(x) => {
+                    ::buffa::types::put_bool_field(5u32, *x, buf);
+                }
+            }
+        }
+        if !self.request_id.is_empty() {
+            ::buffa::types::put_string_field(6u32, &self.request_id, buf);
+        }
+        if self.not_after.is_set() {
+            ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
+            self.not_after.write_to(__cache, buf);
+        }
+        if let Some(v) = self.expected_position_revision {
+            ::buffa::types::put_fixed64_field(8u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_kind = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::withdraw_request::Amount::AmountE18(ref mut existing),
+                ) = self.amount
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.amount = ::core::option::Option::Some(
+                        __buffa::oneof::withdraw_request::Amount::AmountE18(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.amount = ::core::option::Option::Some(
+                    __buffa::oneof::withdraw_request::Amount::All(
+                        ::buffa::types::decode_bool(buf)?,
+                    ),
+                );
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.request_id, buf)?;
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.not_after.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.expected_position_revision = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.asset_id = 0u32;
+        self.pool_kind = ::buffa::EnumValue::from(0);
+        self.amount = ::core::option::Option::None;
+        self.request_id.clear();
+        self.not_after = ::buffa::MessageField::none();
+        self.expected_position_revision = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for WithdrawRequest {
+    const PROTO_FQN: &'static str = "lending.v1.WithdrawRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for WithdrawRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = WithdrawRequest;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct WithdrawRequest")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<WithdrawRequest, A::Error> {
+                let mut __f_subaccount_id: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __f_asset_id: ::core::option::Option<u32> = None;
+                let mut __f_pool_kind: ::core::option::Option<
+                    ::buffa::EnumValue<PoolKind>,
+                > = None;
+                let mut __f_request_id: ::core::option::Option<
+                    ::buffa::alloc::string::String,
+                > = None;
+                let mut __f_not_after: ::core::option::Option<
+                    ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+                > = None;
+                let mut __f_expected_position_revision: ::core::option::Option<
+                    ::core::option::Option<u64>,
+                > = None;
+                let mut __oneof_amount: ::core::option::Option<
+                    __buffa::oneof::withdraw_request::Amount,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "subaccountId" | "subaccount_id" => {
+                            __f_subaccount_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "assetId" | "asset_id" => {
+                            __f_asset_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u32;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u32, D::Error> {
+                                        ::buffa::json_helpers::uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "poolKind" | "pool_kind" => {
+                            __f_pool_kind = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<PoolKind>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<PoolKind>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "requestId" | "request_id" => {
+                            __f_request_id = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::string::String;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::string::String,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_string::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "notAfter" | "not_after" => {
+                            __f_not_after = Some(
+                                map
+                                    .next_value::<
+                                        ::buffa::MessageField<
+                                            ::buffa_types::google::protobuf::Timestamp,
+                                        >,
+                                    >()?,
+                            );
+                        }
+                        "expectedPositionRevision" | "expected_position_revision" => {
+                            __f_expected_position_revision = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u64>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u64>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "amountE18" | "amount_e18" => {
+                            let v: ::core::option::Option<
+                                super::super::polyester::r#type::v1::U128,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::polyester::r#type::v1::U128,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_amount.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'amount'",
+                                        ),
+                                    );
+                                }
+                                __oneof_amount = Some(
+                                    __buffa::oneof::withdraw_request::Amount::AmountE18(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "all" => {
+                            let v: ::core::option::Option<bool> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<bool>::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_amount.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'amount'",
+                                        ),
+                                    );
+                                }
+                                __oneof_amount = Some(
+                                    __buffa::oneof::withdraw_request::Amount::All(v),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <WithdrawRequest as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_subaccount_id {
+                    __r.subaccount_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_asset_id {
+                    __r.asset_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_pool_kind {
+                    __r.pool_kind = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_request_id {
+                    __r.request_id = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_not_after {
+                    __r.not_after = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_expected_position_revision {
+                    __r.expected_position_revision = v;
+                }
+                __r.amount = __oneof_amount;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for WithdrawRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __WITHDRAW_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.WithdrawRequest",
+    to_json: ::buffa::type_registry::any_to_json::<WithdrawRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<WithdrawRequest>,
+    is_wkt: false,
+};
+pub mod withdraw_request {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::withdraw_request::Amount;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::withdraw_request::Amount as AmountView;
+}
+/// WithdrawResponse says the withdrawal was taken. The pool pays what it can
+/// at once and queues the rest; the request lookup reads the outcome and a
+/// queued withdrawal's place.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct WithdrawResponse {
+    /// Public ID of this request, one per request taken. Unique within the
+    /// account only: read the request and cancel a queued withdrawal with it,
+    /// naming the same account.
+    ///
+    /// Field 1: `lending_request_id`
+    #[serde(
+        rename = "lendingRequestId",
+        alias = "lending_request_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub lending_request_id: u64,
+    /// When the request was taken.
+    ///
+    /// Field 2: `admitted_at`
+    #[serde(
+        rename = "admittedAt",
+        alias = "admitted_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub admitted_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for WithdrawResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("WithdrawResponse")
+            .field("lending_request_id", &self.lending_request_id)
+            .field("admitted_at", &self.admitted_at)
+            .finish()
+    }
+}
+impl WithdrawResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawResponse";
+}
+::buffa::impl_default_instance!(WithdrawResponse);
+impl ::buffa::MessageName for WithdrawResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "WithdrawResponse";
+    const FULL_NAME: &'static str = "lending.v1.WithdrawResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawResponse";
+}
+impl ::buffa::Message for WithdrawResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.lending_request_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.admitted_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.admitted_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.lending_request_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.lending_request_id, buf);
+        }
+        if self.admitted_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.admitted_at.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lending_request_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.admitted_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.lending_request_id = 0u64;
+        self.admitted_at = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for WithdrawResponse {
+    const PROTO_FQN: &'static str = "lending.v1.WithdrawResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for WithdrawResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __WITHDRAW_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.WithdrawResponse",
+    to_json: ::buffa::type_registry::any_to_json::<WithdrawResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<WithdrawResponse>,
+    is_wkt: false,
+};
+/// CancelWithdrawalRequest cancels the queued part of one withdrawal, named
+/// by its public ID.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct CancelWithdrawalRequest {
+    /// Subaccount that owns the withdrawal; omit for the caller's root account.
+    /// Above 0 when set.
+    ///
+    /// Field 1: `subaccount_id`
+    #[serde(
+        rename = "subaccountId",
+        alias = "subaccount_id",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub subaccount_id: ::core::option::Option<u64>,
+    /// Public ID of the withdrawal, from WithdrawResponse or the request
+    /// lookup, of the account named above: an ID is unique within its account
+    /// only. A request_id is never enough to cancel.
+    ///
+    /// Field 2: `lending_request_id`
+    #[serde(
+        rename = "lendingRequestId",
+        alias = "lending_request_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub lending_request_id: u64,
+    /// Deadline of this cancel, inclusive, unrelated to the withdrawal's own:
+    /// the cancel is taken only at or before it, and must be at most 15
+    /// minutes after the moment it is taken. Required.
+    ///
+    /// Field 3: `not_after`
+    #[serde(
+        rename = "notAfter",
+        alias = "not_after",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub not_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for CancelWithdrawalRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("CancelWithdrawalRequest")
+            .field("subaccount_id", &self.subaccount_id)
+            .field("lending_request_id", &self.lending_request_id)
+            .field("not_after", &self.not_after)
+            .finish()
+    }
+}
+impl CancelWithdrawalRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalRequest";
+}
+impl CancelWithdrawalRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::subaccount_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_subaccount_id(mut self, value: u64) -> Self {
+        self.subaccount_id = Some(value);
+        self
+    }
+}
+::buffa::impl_default_instance!(CancelWithdrawalRequest);
+impl ::buffa::MessageName for CancelWithdrawalRequest {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "CancelWithdrawalRequest";
+    const FULL_NAME: &'static str = "lending.v1.CancelWithdrawalRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalRequest";
+}
+impl ::buffa::Message for CancelWithdrawalRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.subaccount_id.is_some() {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.lending_request_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.not_after.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.not_after.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if let Some(v) = self.subaccount_id {
+            ::buffa::types::put_fixed64_field(1u32, v, buf);
+        }
+        if self.lending_request_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.lending_request_id, buf);
+        }
+        if self.not_after.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.not_after.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.subaccount_id = ::core::option::Option::Some(
+                    ::buffa::types::decode_fixed64(buf)?,
+                );
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.lending_request_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.not_after.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.subaccount_id = ::core::option::Option::None;
+        self.lending_request_id = 0u64;
+        self.not_after = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for CancelWithdrawalRequest {
+    const PROTO_FQN: &'static str = "lending.v1.CancelWithdrawalRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for CancelWithdrawalRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __CANCEL_WITHDRAWAL_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.CancelWithdrawalRequest",
+    to_json: ::buffa::type_registry::any_to_json::<CancelWithdrawalRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<CancelWithdrawalRequest>,
+    is_wkt: false,
+};
+/// CancelWithdrawalResponse says the cancel was taken. Its outcome is the
+/// withdrawal's: cancelled with what had been paid by then, or already paid
+/// in full. The request lookup reads it.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct CancelWithdrawalResponse {
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for CancelWithdrawalResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("CancelWithdrawalResponse").finish()
+    }
+}
+impl CancelWithdrawalResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalResponse";
+}
+::buffa::impl_default_instance!(CancelWithdrawalResponse);
+impl ::buffa::MessageName for CancelWithdrawalResponse {
+    const PACKAGE: &'static str = "lending.v1";
+    const NAME: &'static str = "CancelWithdrawalResponse";
+    const FULL_NAME: &'static str = "lending.v1.CancelWithdrawalResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalResponse";
+}
+impl ::buffa::Message for CancelWithdrawalResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for CancelWithdrawalResponse {
+    const PROTO_FQN: &'static str = "lending.v1.CancelWithdrawalResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for CancelWithdrawalResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __CANCEL_WITHDRAWAL_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/lending.v1.CancelWithdrawalResponse",
+    to_json: ::buffa::type_registry::any_to_json::<CancelWithdrawalResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<CancelWithdrawalResponse>,
+    is_wkt: false,
+};
 /// OpenOrderPriority says what a liquidation does first with an account's
 /// open orders.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -15271,8 +20483,14 @@ impl ::buffa::Enumeration for OpenOrderPriority {
 pub struct LendingSettings {
     /// Whether the account may borrow to fund orders that allow it. Switching
     /// it on needs a session login and a fresh step-up. Switching it off is
-    /// never refused: the account stops borrowing, its resting orders funded by
-    /// borrowing are cancelled, and its debt stays to be repaid.
+    /// never refused because the account has debt. A request that only
+    /// switches margin off, naming no other field, can be saved while an
+    /// earlier change is still being applied; it takes effect when applied. A
+    /// request that also changes another field, such as asset_ranking, still
+    /// gets SETTINGS_CHANGE_PENDING. Either way it needs its authority and the
+    /// current expected_revision. Once off, the account stops borrowing
+    /// and its debt stays to be repaid. Switching it off does not cancel the
+    /// account's open orders.
     ///
     /// Field 1: `margin_enabled`
     #[serde(
@@ -17580,6 +22798,11 @@ pub mod __buffa {
             ///
             /// Field 1: `code`
             pub code: ::buffa::EnumValue<super::super::ErrorCode>,
+            /// With POSITION_CHANGED only: the position's current revision, the whole
+            /// value, to compare with expected_position_revision. 0 otherwise.
+            ///
+            /// Field 2: `current_position_revision`
+            pub current_position_revision: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -17622,6 +22845,15 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.current_position_revision = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -17652,6 +22884,7 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ErrorDetail {
                     code: self.code,
+                    current_position_revision: self.current_position_revision,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -17672,6 +22905,9 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.current_position_revision != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -17688,6 +22924,13 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(1u32, val, buf);
                     }
+                }
+                if self.current_position_revision != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        2u32,
+                        self.current_position_revision,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -17712,6 +22955,17 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.code) {
                     __map.serialize_entry("code", &self.code)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.current_position_revision,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "currentPositionRevision",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.current_position_revision,
+                            ),
+                        )?;
                 }
                 __map.end()
             }
@@ -17813,6 +23067,14 @@ pub mod __buffa {
             #[must_use]
             pub fn code(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
                 self.0.reborrow().code
+            }
+            /// With POSITION_CHANGED only: the position's current revision, the whole
+            /// value, to compare with expected_position_revision. 0 otherwise.
+            ///
+            /// Field 2: `current_position_revision`
+            #[must_use]
+            pub fn current_position_revision(&self) -> u64 {
+                self.0.reborrow().current_position_revision
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>
@@ -19204,6 +24466,13 @@ pub mod __buffa {
             pub position: ::buffa::MessageFieldView<
                 super::super::__buffa::view::PoolRecordPositionView<'a>,
             >,
+            /// Approximate value of one supply share, in asset atoms per share. An
+            /// asset atom is 10^-18 of the asset. This decimal string has up to 27
+            /// fractional digits, rounded down. Use it to estimate live position
+            /// value. It does not determine the amount booked or paid.
+            ///
+            /// Field 22: `lender_ratio`
+            pub lender_ratio: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for PoolView<'a> {
@@ -19606,6 +24875,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    22u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.lender_ratio = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -19740,6 +25016,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    lender_ratio: self.lender_ratio.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -19905,6 +25182,12 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.lender_ratio.is_empty() {
+                    size
+                        += 2u32
+                            + ::buffa::types::string_encoded_len(&self.lender_ratio)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -20060,6 +25343,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.position.write_to(__cache, buf);
+                }
+                if !self.lender_ratio.is_empty() {
+                    ::buffa::types::put_string_field(22u32, &self.lender_ratio, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -20221,6 +25507,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("position", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.lender_ratio) {
+                    __map.serialize_entry("lenderRatio", self.lender_ratio)?;
                 }
                 __map.end()
             }
@@ -20539,6 +25828,16 @@ pub mod __buffa {
                 super::super::__buffa::view::PoolRecordPositionView<'_>,
             > {
                 &self.0.reborrow().position
+            }
+            /// Approximate value of one supply share, in asset atoms per share. An
+            /// asset atom is 10^-18 of the asset. This decimal string has up to 27
+            /// fractional digits, rounded down. Use it to estimate live position
+            /// value. It does not determine the amount booked or paid.
+            ///
+            /// Field 22: `lender_ratio`
+            #[must_use]
+            pub fn lender_ratio(&self) -> &'_ str {
+                self.0.reborrow().lender_ratio
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<PoolView<'static>>>
@@ -23662,6 +28961,4487 @@ pub mod __buffa {
             type ViewHandle = GetPoolRateHistoryResponseOwnedView;
         }
         impl ::serde::Serialize for GetPoolRateHistoryResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LendingRequestTerms are a request's terms, as it was sent.
+        #[derive(Clone, Debug, Default)]
+        pub struct LendingRequestTermsView<'a> {
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Kind of the pool. Required.
+            ///
+            /// Field 2: `pool_kind`
+            pub pool_kind: ::buffa::EnumValue<super::super::PoolKind>,
+            /// The command. Required.
+            ///
+            /// Field 3: `command`
+            pub command: ::buffa::EnumValue<super::super::LendingCommand>,
+            /// The amount, in whole units of the asset scaled by 10^18. Absent for a
+            /// withdrawal of everything.
+            ///
+            /// Field 4: `amount_e18`
+            pub amount_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// A withdrawal of everything the position held free.
+            ///
+            /// Field 5: `all`
+            pub all: bool,
+            /// The request's deadline, inclusive. Required.
+            ///
+            /// Field 6: `not_after`
+            pub not_after: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// A withdrawal's expected_position_revision, when it had one.
+            ///
+            /// Field 7: `expected_position_revision`
+            pub expected_position_revision: ::core::option::Option<u64>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LendingRequestTermsView<'a> {
+            type Owned = super::super::LendingRequestTerms;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.command = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.amount_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.amount_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.all = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.not_after.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.not_after = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.expected_position_revision = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingRequestTerms,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LendingRequestTerms,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LendingRequestTerms {
+                    asset_id: self.asset_id,
+                    pool_kind: self.pool_kind,
+                    command: self.command,
+                    amount_e18: match self.amount_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    all: self.all,
+                    not_after: match self.not_after.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    expected_position_revision: self.expected_position_revision,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LendingRequestTermsView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                {
+                    let val = self.command.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.amount_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.amount_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.all {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.not_after.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.not_after.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.expected_position_revision.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                {
+                    let val = self.command.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if self.amount_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.amount_e18.write_to(__cache, buf);
+                }
+                if self.all {
+                    ::buffa::types::put_bool_field(5u32, self.all, buf);
+                }
+                if self.not_after.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.not_after.write_to(__cache, buf);
+                }
+                if let Some(v) = self.expected_position_revision {
+                    ::buffa::types::put_fixed64_field(7u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LendingRequestTermsView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_kind,
+                ) {
+                    __map.serialize_entry("poolKind", &self.pool_kind)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.command,
+                ) {
+                    __map.serialize_entry("command", &self.command)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .amount_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("amountE18", __v)?;
+                    }
+                }
+                if self.all {
+                    __map.serialize_entry("all", &self.all)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.not_after.as_option()
+                    {
+                        __map.serialize_entry("notAfter", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .expected_position_revision
+                {
+                    __map
+                        .serialize_entry(
+                            "expectedPositionRevision",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LendingRequestTermsView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "LendingRequestTerms";
+            const FULL_NAME: &'static str = "lending.v1.LendingRequestTerms";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequestTerms";
+        }
+        ::buffa::impl_default_view_instance!(LendingRequestTermsView);
+        ::buffa::impl_view_reborrow!(LendingRequestTermsView);
+        /** Self-contained, `'static` owned view of a `LendingRequestTerms` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LendingRequestTermsView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LendingRequestTermsView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LendingRequestTermsOwnedView(
+            ::buffa::OwnedView<LendingRequestTermsView<'static>>,
+        );
+        impl LendingRequestTermsOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestTermsOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestTermsOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LendingRequestTerms,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestTermsOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LendingRequestTermsView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LendingRequestTermsView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingRequestTerms,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Kind of the pool. Required.
+            ///
+            /// Field 2: `pool_kind`
+            #[must_use]
+            pub fn pool_kind(&self) -> ::buffa::EnumValue<super::super::PoolKind> {
+                self.0.reborrow().pool_kind
+            }
+            /// The command. Required.
+            ///
+            /// Field 3: `command`
+            #[must_use]
+            pub fn command(&self) -> ::buffa::EnumValue<super::super::LendingCommand> {
+                self.0.reborrow().command
+            }
+            /// The amount, in whole units of the asset scaled by 10^18. Absent for a
+            /// withdrawal of everything.
+            ///
+            /// Field 4: `amount_e18`
+            #[must_use]
+            pub fn amount_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().amount_e18
+            }
+            /// A withdrawal of everything the position held free.
+            ///
+            /// Field 5: `all`
+            #[must_use]
+            pub fn all(&self) -> bool {
+                self.0.reborrow().all
+            }
+            /// The request's deadline, inclusive. Required.
+            ///
+            /// Field 6: `not_after`
+            #[must_use]
+            pub fn not_after(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().not_after
+            }
+            /// A withdrawal's expected_position_revision, when it had one.
+            ///
+            /// Field 7: `expected_position_revision`
+            #[must_use]
+            pub fn expected_position_revision(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().expected_position_revision
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LendingRequestTermsView<'static>>>
+        for LendingRequestTermsOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<LendingRequestTermsView<'static>>,
+            ) -> Self {
+                LendingRequestTermsOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LendingRequestTermsOwnedView>
+        for ::buffa::OwnedView<LendingRequestTermsView<'static>> {
+            fn from(wrapper: LendingRequestTermsOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LendingRequestTermsView<'static>>>
+        for LendingRequestTermsOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LendingRequestTermsView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LendingRequestTerms {
+            type View<'a> = LendingRequestTermsView<'a>;
+            type ViewHandle = LendingRequestTermsOwnedView;
+        }
+        impl ::serde::Serialize for LendingRequestTermsOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LendingRequest is one request that was taken, and where it stands.
+        #[derive(Clone, Debug, Default)]
+        pub struct LendingRequestView<'a> {
+            /// Public ID of the request, unique within its account.
+            ///
+            /// Field 1: `lending_request_id`
+            pub lending_request_id: u64,
+            /// The terms as taken.
+            ///
+            /// Field 2: `terms`
+            pub terms: ::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestTermsView<'a>,
+            >,
+            /// When the request was taken.
+            ///
+            /// Field 3: `admitted_at`
+            pub admitted_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Where the request stands.
+            ///
+            /// Field 4: `result`
+            pub result: ::buffa::EnumValue<super::super::LendingRequestResult>,
+            /// What the request has booked or paid so far, in whole units of the
+            /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
+            /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+            ///
+            /// Field 5: `settled_e18`
+            pub settled_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// Why the pool refused it, with POOL_REFUSED.
+            ///
+            /// Field 6: `pool_refusal`
+            pub pool_refusal: ::buffa::EnumValue<super::super::PoolRefusal>,
+            /// The time up to which every cancel taken for this withdrawal is in the
+            /// result. A QUEUED result settles a cancel as not applied only when this
+            /// is strictly after the cancel's not_after; at or before it, nothing is
+            /// known yet. Absent while that time cannot be stated.
+            ///
+            /// Field 7: `covered_until`
+            pub covered_until: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Current queue position. Present while this withdrawal is waiting.
+            ///
+            /// Field 8: `withdrawal_queue`
+            pub withdrawal_queue: ::buffa::MessageFieldView<
+                super::super::__buffa::view::WithdrawalQueueView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LendingRequestView<'a> {
+            type Owned = super::super::LendingRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lending_request_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.terms.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.terms = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::LendingRequestTermsView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.admitted_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.admitted_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.result = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.settled_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.settled_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_refusal = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.covered_until.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.covered_until = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.withdrawal_queue.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.withdrawal_queue = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::WithdrawalQueueView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LendingRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LendingRequest {
+                    lending_request_id: self.lending_request_id,
+                    terms: match self.terms.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::LendingRequestTerms,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    admitted_at: match self.admitted_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    result: self.result,
+                    settled_e18: match self.settled_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    pool_refusal: self.pool_refusal,
+                    covered_until: match self.covered_until.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    withdrawal_queue: match self.withdrawal_queue.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::WithdrawalQueue,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LendingRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.lending_request_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.terms.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.terms.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.admitted_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.admitted_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.settled_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.settled_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.pool_refusal.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.covered_until.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.covered_until.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.withdrawal_queue.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.withdrawal_queue.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.lending_request_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.lending_request_id,
+                        buf,
+                    );
+                }
+                if self.terms.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.terms.write_to(__cache, buf);
+                }
+                if self.admitted_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.admitted_at.write_to(__cache, buf);
+                }
+                {
+                    let val = self.result.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(4u32, val, buf);
+                    }
+                }
+                if self.settled_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.settled_e18.write_to(__cache, buf);
+                }
+                {
+                    let val = self.pool_refusal.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(6u32, val, buf);
+                    }
+                }
+                if self.covered_until.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.covered_until.write_to(__cache, buf);
+                }
+                if self.withdrawal_queue.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.withdrawal_queue.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LendingRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.lending_request_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingRequestId",
+                            &::buffa::json_helpers::ProtoJson(&self.lending_request_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.terms.as_option() {
+                        __map.serialize_entry("terms", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .admitted_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("admittedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.result) {
+                    __map.serialize_entry("result", &self.result)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .settled_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("settledE18", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_refusal,
+                ) {
+                    __map.serialize_entry("poolRefusal", &self.pool_refusal)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .covered_until
+                        .as_option()
+                    {
+                        __map.serialize_entry("coveredUntil", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .withdrawal_queue
+                        .as_option()
+                    {
+                        __map.serialize_entry("withdrawalQueue", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LendingRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "LendingRequest";
+            const FULL_NAME: &'static str = "lending.v1.LendingRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingRequest";
+        }
+        ::buffa::impl_default_view_instance!(LendingRequestView);
+        ::buffa::impl_view_reborrow!(LendingRequestView);
+        /** Self-contained, `'static` owned view of a `LendingRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LendingRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LendingRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LendingRequestOwnedView(
+            ::buffa::OwnedView<LendingRequestView<'static>>,
+        );
+        impl LendingRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LendingRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LendingRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LendingRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of the request, unique within its account.
+            ///
+            /// Field 1: `lending_request_id`
+            #[must_use]
+            pub fn lending_request_id(&self) -> u64 {
+                self.0.reborrow().lending_request_id
+            }
+            /// The terms as taken.
+            ///
+            /// Field 2: `terms`
+            #[must_use]
+            pub fn terms(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestTermsView<'_>,
+            > {
+                &self.0.reborrow().terms
+            }
+            /// When the request was taken.
+            ///
+            /// Field 3: `admitted_at`
+            #[must_use]
+            pub fn admitted_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().admitted_at
+            }
+            /// Where the request stands.
+            ///
+            /// Field 4: `result`
+            #[must_use]
+            pub fn result(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::LendingRequestResult> {
+                self.0.reborrow().result
+            }
+            /// What the request has booked or paid so far, in whole units of the
+            /// asset scaled by 10^18: the supply booked with DONE, the withdrawal paid
+            /// with QUEUED, DONE or CANCELLED. Absent otherwise.
+            ///
+            /// Field 5: `settled_e18`
+            #[must_use]
+            pub fn settled_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().settled_e18
+            }
+            /// Why the pool refused it, with POOL_REFUSED.
+            ///
+            /// Field 6: `pool_refusal`
+            #[must_use]
+            pub fn pool_refusal(&self) -> ::buffa::EnumValue<super::super::PoolRefusal> {
+                self.0.reborrow().pool_refusal
+            }
+            /// The time up to which every cancel taken for this withdrawal is in the
+            /// result. A QUEUED result settles a cancel as not applied only when this
+            /// is strictly after the cancel's not_after; at or before it, nothing is
+            /// known yet. Absent while that time cannot be stated.
+            ///
+            /// Field 7: `covered_until`
+            #[must_use]
+            pub fn covered_until(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().covered_until
+            }
+            /// Current queue position. Present while this withdrawal is waiting.
+            ///
+            /// Field 8: `withdrawal_queue`
+            #[must_use]
+            pub fn withdrawal_queue(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::WithdrawalQueueView<'_>,
+            > {
+                &self.0.reborrow().withdrawal_queue
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LendingRequestView<'static>>>
+        for LendingRequestOwnedView {
+            fn from(inner: ::buffa::OwnedView<LendingRequestView<'static>>) -> Self {
+                LendingRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LendingRequestOwnedView>
+        for ::buffa::OwnedView<LendingRequestView<'static>> {
+            fn from(wrapper: LendingRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LendingRequestView<'static>>>
+        for LendingRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LendingRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LendingRequest {
+            type View<'a> = LendingRequestView<'a>;
+            type ViewHandle = LendingRequestOwnedView;
+        }
+        impl ::serde::Serialize for LendingRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// WithdrawalQueue describes a withdrawal's place in its pool's queue.
+        #[derive(Clone, Debug, Default)]
+        pub struct WithdrawalQueueView<'a> {
+            /// Number of withdrawals ahead when this request was read. Zero means this
+            /// withdrawal is first in the queue.
+            ///
+            /// Field 1: `withdrawals_ahead`
+            pub withdrawals_ahead: ::core::option::Option<u64>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for WithdrawalQueueView<'a> {
+            type Owned = super::super::WithdrawalQueue;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.withdrawals_ahead = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawalQueue,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::WithdrawalQueue,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::WithdrawalQueue {
+                    withdrawals_ahead: self.withdrawals_ahead,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for WithdrawalQueueView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if let Some(v) = self.withdrawals_ahead {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.withdrawals_ahead {
+                    ::buffa::types::put_uint64_field(1u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for WithdrawalQueueView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.withdrawals_ahead {
+                    __map
+                        .serialize_entry(
+                            "withdrawalsAhead",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for WithdrawalQueueView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "WithdrawalQueue";
+            const FULL_NAME: &'static str = "lending.v1.WithdrawalQueue";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawalQueue";
+        }
+        ::buffa::impl_default_view_instance!(WithdrawalQueueView);
+        ::buffa::impl_view_reborrow!(WithdrawalQueueView);
+        /** Self-contained, `'static` owned view of a `WithdrawalQueue` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`WithdrawalQueueView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`WithdrawalQueueView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct WithdrawalQueueOwnedView(
+            ::buffa::OwnedView<WithdrawalQueueView<'static>>,
+        );
+        impl WithdrawalQueueOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawalQueueOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawalQueueOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::WithdrawalQueue,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawalQueueOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`WithdrawalQueueView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &WithdrawalQueueView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawalQueue,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Number of withdrawals ahead when this request was read. Zero means this
+            /// withdrawal is first in the queue.
+            ///
+            /// Field 1: `withdrawals_ahead`
+            #[must_use]
+            pub fn withdrawals_ahead(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().withdrawals_ahead
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<WithdrawalQueueView<'static>>>
+        for WithdrawalQueueOwnedView {
+            fn from(inner: ::buffa::OwnedView<WithdrawalQueueView<'static>>) -> Self {
+                WithdrawalQueueOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<WithdrawalQueueOwnedView>
+        for ::buffa::OwnedView<WithdrawalQueueView<'static>> {
+            fn from(wrapper: WithdrawalQueueOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<WithdrawalQueueView<'static>>>
+        for WithdrawalQueueOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<WithdrawalQueueView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::WithdrawalQueue {
+            type View<'a> = WithdrawalQueueView<'a>;
+            type ViewHandle = WithdrawalQueueOwnedView;
+        }
+        impl ::serde::Serialize for WithdrawalQueueOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetLendingRequestRequest names one request of the account: exactly by its
+        /// public ID, or by its request_id, best with its terms.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetLendingRequestRequestView<'a> {
+            /// Subaccount that sent the request; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// With request_id: the terms the request was sent with. Needed to tell
+            /// this request from another one sent under the same request_id.
+            /// NO_EFFECT is answered only with them. Ignored with lending_request_id.
+            ///
+            /// Field 4: `terms`
+            pub terms: ::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestTermsView<'a>,
+            >,
+            pub target: ::core::option::Option<
+                super::super::__buffa::view::oneof::get_lending_request_request::Target<
+                    'a,
+                >,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetLendingRequestRequestView<'a> {
+            type Owned = super::super::GetLendingRequestRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.terms.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.terms = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::LendingRequestTermsView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.target = Some(
+                            super::super::__buffa::view::oneof::get_lending_request_request::Target::LendingRequestId(
+                                ::buffa::types::decode_fixed64(&mut cur)?,
+                            ),
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.target = Some(
+                            super::super::__buffa::view::oneof::get_lending_request_request::Target::RequestId(
+                                ::buffa::types::borrow_str(&mut cur)?,
+                            ),
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetLendingRequestRequest {
+                    subaccount_id: self.subaccount_id,
+                    terms: match self.terms.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::LendingRequestTerms,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    target: self
+                        .target
+                        .as_ref()
+                        .map(|v| match v {
+                            super::super::__buffa::view::oneof::get_lending_request_request::Target::LendingRequestId(
+                                v,
+                            ) => {
+                                super::super::__buffa::oneof::get_lending_request_request::Target::LendingRequestId(
+                                    *v,
+                                )
+                            }
+                            super::super::__buffa::view::oneof::get_lending_request_request::Target::RequestId(
+                                v,
+                            ) => {
+                                super::super::__buffa::oneof::get_lending_request_request::Target::RequestId(
+                                    v.to_string(),
+                                )
+                            }
+                        }),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetLendingRequestRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if let ::core::option::Option::Some(ref v) = self.target {
+                    match v {
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::LendingRequestId(
+                            _x,
+                        ) => {
+                            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                        }
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::RequestId(
+                            x,
+                        ) => {
+                            size += 1u32 + ::buffa::types::string_encoded_len(x) as u32;
+                        }
+                    }
+                }
+                if self.terms.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.terms.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if let ::core::option::Option::Some(ref v) = self.target {
+                    match v {
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::LendingRequestId(
+                            x,
+                        ) => {
+                            ::buffa::types::put_fixed64_field(2u32, *x, buf);
+                        }
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::RequestId(
+                            x,
+                        ) => {
+                            ::buffa::types::put_string_field(3u32, x, buf);
+                        }
+                    }
+                }
+                if self.terms.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.terms.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetLendingRequestRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.terms.as_option() {
+                        __map.serialize_entry("terms", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.target {
+                    match __ov {
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::LendingRequestId(
+                            v,
+                        ) => {
+                            __map
+                                .serialize_entry(
+                                    "lendingRequestId",
+                                    &::buffa::json_helpers::ProtoJson(v),
+                                )?;
+                        }
+                        super::super::__buffa::view::oneof::get_lending_request_request::Target::RequestId(
+                            v,
+                        ) => {
+                            __map.serialize_entry("requestId", v)?;
+                        }
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetLendingRequestRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "GetLendingRequestRequest";
+            const FULL_NAME: &'static str = "lending.v1.GetLendingRequestRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestRequest";
+        }
+        ::buffa::impl_default_view_instance!(GetLendingRequestRequestView);
+        ::buffa::impl_view_reborrow!(GetLendingRequestRequestView);
+        /** Self-contained, `'static` owned view of a `GetLendingRequestRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetLendingRequestRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetLendingRequestRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetLendingRequestRequestOwnedView(
+            ::buffa::OwnedView<GetLendingRequestRequestView<'static>>,
+        );
+        impl GetLendingRequestRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetLendingRequestRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetLendingRequestRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetLendingRequestRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount that sent the request; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// With request_id: the terms the request was sent with. Needed to tell
+            /// this request from another one sent under the same request_id.
+            /// NO_EFFECT is answered only with them. Ignored with lending_request_id.
+            ///
+            /// Field 4: `terms`
+            #[must_use]
+            pub fn terms(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestTermsView<'_>,
+            > {
+                &self.0.reborrow().terms
+            }
+            /// Oneof `target`.
+            #[must_use]
+            pub fn target(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::get_lending_request_request::Target<
+                    '_,
+                >,
+            > {
+                self.0.reborrow().target.as_ref()
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetLendingRequestRequestView<'static>>,
+        > for GetLendingRequestRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetLendingRequestRequestView<'static>>,
+            ) -> Self {
+                GetLendingRequestRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetLendingRequestRequestOwnedView>
+        for ::buffa::OwnedView<GetLendingRequestRequestView<'static>> {
+            fn from(wrapper: GetLendingRequestRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetLendingRequestRequestView<'static>>,
+        > for GetLendingRequestRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetLendingRequestRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetLendingRequestRequest {
+            type View<'a> = GetLendingRequestRequestView<'a>;
+            type ViewHandle = GetLendingRequestRequestOwnedView;
+        }
+        impl ::serde::Serialize for GetLendingRequestRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetLendingRequestResponse is what can be proved about one request.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetLendingRequestResponseView<'a> {
+            /// The answer.
+            ///
+            /// Field 1: `answer`
+            pub answer: ::buffa::EnumValue<super::super::LendingRequestAnswer>,
+            /// With ADMITTED: the request, with its terms as taken and its result.
+            ///
+            /// Field 2: `request`
+            pub request: ::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestView<'a>,
+            >,
+            /// With UNRESOLVED: why.
+            ///
+            /// Field 3: `unresolved_reason`
+            pub unresolved_reason: ::buffa::EnumValue<super::super::UnresolvedReason>,
+            /// With REQUEST_ID_REUSED: the public ID of every request taken under the
+            /// request_id, oldest first. Read each one by its public ID.
+            ///
+            /// Field 4: `admissions`
+            pub admissions: ::buffa::RepeatedView<'a, u64>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetLendingRequestResponseView<'a> {
+            type Owned = super::super::GetLendingRequestResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.answer = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.request.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.request = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::LendingRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.unresolved_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.admissions.reserve(payload.len() / 8usize);
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.admissions
+                                    .push(::buffa::types::decode_fixed64(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Fixed64
+                        {
+                            view.admissions
+                                .push(::buffa::types::decode_fixed64(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetLendingRequestResponse {
+                    answer: self.answer,
+                    request: match self.request.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::LendingRequest,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    unresolved_reason: self.unresolved_reason,
+                    admissions: self.admissions.to_vec(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetLendingRequestResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.answer.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.request.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.request.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.unresolved_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if !self.admissions.is_empty() {
+                    let payload: u32 = self.admissions.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.answer.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                if self.request.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.request.write_to(__cache, buf);
+                }
+                {
+                    let val = self.unresolved_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if !self.admissions.is_empty() {
+                    let payload: u32 = self.admissions.len() as u32
+                        * ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                    ::buffa::types::put_len_delimited_header(4u32, payload, buf);
+                    for &v in &self.admissions {
+                        ::buffa::types::encode_fixed64(v, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetLendingRequestResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.answer) {
+                    __map.serialize_entry("answer", &self.answer)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.request.as_option() {
+                        __map.serialize_entry("request", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.unresolved_reason,
+                ) {
+                    __map.serialize_entry("unresolvedReason", &self.unresolved_reason)?;
+                }
+                if !self.admissions.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "admissions",
+                            &::buffa::json_helpers::RepeatedJson(&self.admissions),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetLendingRequestResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "GetLendingRequestResponse";
+            const FULL_NAME: &'static str = "lending.v1.GetLendingRequestResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.GetLendingRequestResponse";
+        }
+        ::buffa::impl_default_view_instance!(GetLendingRequestResponseView);
+        ::buffa::impl_view_reborrow!(GetLendingRequestResponseView);
+        /** Self-contained, `'static` owned view of a `GetLendingRequestResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetLendingRequestResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetLendingRequestResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetLendingRequestResponseOwnedView(
+            ::buffa::OwnedView<GetLendingRequestResponseView<'static>>,
+        );
+        impl GetLendingRequestResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetLendingRequestResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetLendingRequestResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetLendingRequestResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetLendingRequestResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetLendingRequestResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The answer.
+            ///
+            /// Field 1: `answer`
+            #[must_use]
+            pub fn answer(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::LendingRequestAnswer> {
+                self.0.reborrow().answer
+            }
+            /// With ADMITTED: the request, with its terms as taken and its result.
+            ///
+            /// Field 2: `request`
+            #[must_use]
+            pub fn request(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::LendingRequestView<'_>,
+            > {
+                &self.0.reborrow().request
+            }
+            /// With UNRESOLVED: why.
+            ///
+            /// Field 3: `unresolved_reason`
+            #[must_use]
+            pub fn unresolved_reason(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::UnresolvedReason> {
+                self.0.reborrow().unresolved_reason
+            }
+            /// With REQUEST_ID_REUSED: the public ID of every request taken under the
+            /// request_id, oldest first. Read each one by its public ID.
+            ///
+            /// Field 4: `admissions`
+            #[must_use]
+            pub fn admissions(&self) -> &::buffa::RepeatedView<'_, u64> {
+                &self.0.reborrow().admissions
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetLendingRequestResponseView<'static>>,
+        > for GetLendingRequestResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetLendingRequestResponseView<'static>>,
+            ) -> Self {
+                GetLendingRequestResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetLendingRequestResponseOwnedView>
+        for ::buffa::OwnedView<GetLendingRequestResponseView<'static>> {
+            fn from(wrapper: GetLendingRequestResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetLendingRequestResponseView<'static>>,
+        > for GetLendingRequestResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetLendingRequestResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetLendingRequestResponse {
+            type View<'a> = GetLendingRequestResponseView<'a>;
+            type ViewHandle = GetLendingRequestResponseOwnedView;
+        }
+        impl ::serde::Serialize for GetLendingRequestResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ListLendingRequestsRequest lists the lending requests of one account.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListLendingRequestsRequestView<'a> {
+            /// Subaccount that sent the requests; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// Maximum number of requests to return; 0 means 50, at most 200.
+            ///
+            /// Field 2: `limit`
+            pub limit: u32,
+            /// Opaque keyset cursor from a previous next_page_token, exclusive. It is
+            /// bound to the account and the newest-first order by lending_request_id,
+            /// not to limit. Empty for the first page.
+            /// A page_token that is not unpadded base64url of a possible length or is
+            /// longer than 256 characters is malformed: INVALID_ARGUMENT, before the
+            /// read. A well-formed one that is not a token of this request answers
+            /// PAGE_TOKEN_INVALID.
+            ///
+            /// Field 3: `page_token`
+            pub page_token: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListLendingRequestsRequestView<'a> {
+            type Owned = super::super::ListLendingRequestsRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.limit = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListLendingRequestsRequest {
+                    subaccount_id: self.subaccount_id,
+                    limit: self.limit,
+                    page_token: self.page_token.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListLendingRequestsRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.limit != 0u32 {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(self.limit) as u32;
+                }
+                if !self.page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.page_token)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if self.limit != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.limit, buf);
+                }
+                if !self.page_token.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.page_token, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListLendingRequestsRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.limit) {
+                    __map
+                        .serialize_entry(
+                            "limit",
+                            &::buffa::json_helpers::ProtoJson(&self.limit),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.page_token) {
+                    __map.serialize_entry("pageToken", self.page_token)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListLendingRequestsRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "ListLendingRequestsRequest";
+            const FULL_NAME: &'static str = "lending.v1.ListLendingRequestsRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsRequest";
+        }
+        ::buffa::impl_default_view_instance!(ListLendingRequestsRequestView);
+        ::buffa::impl_view_reborrow!(ListLendingRequestsRequestView);
+        /** Self-contained, `'static` owned view of a `ListLendingRequestsRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListLendingRequestsRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListLendingRequestsRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListLendingRequestsRequestOwnedView(
+            ::buffa::OwnedView<ListLendingRequestsRequestView<'static>>,
+        );
+        impl ListLendingRequestsRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListLendingRequestsRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListLendingRequestsRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListLendingRequestsRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount that sent the requests; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// Maximum number of requests to return; 0 means 50, at most 200.
+            ///
+            /// Field 2: `limit`
+            #[must_use]
+            pub fn limit(&self) -> u32 {
+                self.0.reborrow().limit
+            }
+            /// Opaque keyset cursor from a previous next_page_token, exclusive. It is
+            /// bound to the account and the newest-first order by lending_request_id,
+            /// not to limit. Empty for the first page.
+            /// A page_token that is not unpadded base64url of a possible length or is
+            /// longer than 256 characters is malformed: INVALID_ARGUMENT, before the
+            /// read. A well-formed one that is not a token of this request answers
+            /// PAGE_TOKEN_INVALID.
+            ///
+            /// Field 3: `page_token`
+            #[must_use]
+            pub fn page_token(&self) -> &'_ str {
+                self.0.reborrow().page_token
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListLendingRequestsRequestView<'static>>,
+        > for ListLendingRequestsRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListLendingRequestsRequestView<'static>>,
+            ) -> Self {
+                ListLendingRequestsRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListLendingRequestsRequestOwnedView>
+        for ::buffa::OwnedView<ListLendingRequestsRequestView<'static>> {
+            fn from(wrapper: ListLendingRequestsRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListLendingRequestsRequestView<'static>>,
+        > for ListLendingRequestsRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListLendingRequestsRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListLendingRequestsRequest {
+            type View<'a> = ListLendingRequestsRequestView<'a>;
+            type ViewHandle = ListLendingRequestsRequestOwnedView;
+        }
+        impl ::serde::Serialize for ListLendingRequestsRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ListLendingRequestsResponse is one page of the account's lending
+        /// requests.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListLendingRequestsResponseView<'a> {
+            /// The requests, newest first. A request appears once its admission has
+            /// reached the read side, usually within seconds of its answer.
+            ///
+            /// Field 1: `requests`
+            pub requests: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::LendingRequestView<'a>,
+            >,
+            /// Cursor for the next page. Empty when no more results exist.
+            ///
+            /// Field 2: `next_page_token`
+            pub next_page_token: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListLendingRequestsResponseView<'a> {
+            type Owned = super::super::ListLendingRequestsResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.next_page_token = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.requests
+                            .push(
+                                <super::super::__buffa::view::LendingRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListLendingRequestsResponse {
+                    requests: self
+                        .requests
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    next_page_token: self.next_page_token.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListLendingRequestsResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.requests {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.next_page_token.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.next_page_token)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.requests {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if !self.next_page_token.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.next_page_token, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListLendingRequestsResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.requests.is_empty() {
+                    __map.serialize_entry("requests", &*self.requests)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.next_page_token) {
+                    __map.serialize_entry("nextPageToken", self.next_page_token)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListLendingRequestsResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "ListLendingRequestsResponse";
+            const FULL_NAME: &'static str = "lending.v1.ListLendingRequestsResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingRequestsResponse";
+        }
+        ::buffa::impl_default_view_instance!(ListLendingRequestsResponseView);
+        ::buffa::impl_view_reborrow!(ListLendingRequestsResponseView);
+        /** Self-contained, `'static` owned view of a `ListLendingRequestsResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListLendingRequestsResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListLendingRequestsResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListLendingRequestsResponseOwnedView(
+            ::buffa::OwnedView<ListLendingRequestsResponseView<'static>>,
+        );
+        impl ListLendingRequestsResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListLendingRequestsResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingRequestsResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListLendingRequestsResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListLendingRequestsResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingRequestsResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The requests, newest first. A request appears once its admission has
+            /// reached the read side, usually within seconds of its answer.
+            ///
+            /// Field 1: `requests`
+            #[must_use]
+            pub fn requests(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::LendingRequestView<'_>,
+            > {
+                &self.0.reborrow().requests
+            }
+            /// Cursor for the next page. Empty when no more results exist.
+            ///
+            /// Field 2: `next_page_token`
+            #[must_use]
+            pub fn next_page_token(&self) -> &'_ str {
+                self.0.reborrow().next_page_token
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListLendingRequestsResponseView<'static>>,
+        > for ListLendingRequestsResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListLendingRequestsResponseView<'static>>,
+            ) -> Self {
+                ListLendingRequestsResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListLendingRequestsResponseOwnedView>
+        for ::buffa::OwnedView<ListLendingRequestsResponseView<'static>> {
+            fn from(wrapper: ListLendingRequestsResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListLendingRequestsResponseView<'static>>,
+        > for ListLendingRequestsResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListLendingRequestsResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListLendingRequestsResponse {
+            type View<'a> = ListLendingRequestsResponseView<'a>;
+            type ViewHandle = ListLendingRequestsResponseOwnedView;
+        }
+        impl ::serde::Serialize for ListLendingRequestsResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LendingPosition is what the account has supplied to one pool, valued at
+        /// the pool's last checkpoint (position). Amounts are in whole units of the
+        /// pool's asset scaled by 10^18. A supply in progress is not in it until the
+        /// pool books it; a withdrawal in progress, or waiting in the pool's queue,
+        /// is in it until it is paid.
+        #[derive(Clone, Debug, Default)]
+        pub struct LendingPositionView<'a> {
+            /// Asset of the pool.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Kind of the pool.
+            ///
+            /// Field 2: `pool_kind`
+            pub pool_kind: ::buffa::EnumValue<super::super::PoolKind>,
+            /// The account's supply shares in the pool.
+            ///
+            /// Field 3: `shares`
+            pub shares: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// What the shares can claim from the pool, less the account's share of
+            /// any loss: principal_e18 plus interest_e18.
+            ///
+            /// Field 4: `value_e18`
+            pub value_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// What the account supplied and has not withdrawn.
+            ///
+            /// Field 5: `principal_e18`
+            pub principal_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// The interest value_e18 holds above principal_e18.
+            ///
+            /// Field 6: `interest_e18`
+            pub interest_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// Position of the pool's record at which every figure of this row was
+            /// read.
+            ///
+            /// Field 7: `position`
+            pub position: ::buffa::MessageFieldView<
+                super::super::__buffa::view::PoolRecordPositionView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LendingPositionView<'a> {
+            type Owned = super::super::LendingPosition;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.shares.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.shares = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.value_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.value_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.principal_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.principal_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.interest_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.interest_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.position.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.position = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::PoolRecordPositionView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingPosition,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LendingPosition,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LendingPosition {
+                    asset_id: self.asset_id,
+                    pool_kind: self.pool_kind,
+                    shares: match self.shares.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    value_e18: match self.value_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    principal_e18: match self.principal_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    interest_e18: match self.interest_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    position: match self.position.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::PoolRecordPosition,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LendingPositionView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.shares.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.shares.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.value_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.value_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.principal_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.principal_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.interest_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.interest_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.position.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.position.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if self.shares.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.shares.write_to(__cache, buf);
+                }
+                if self.value_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.value_e18.write_to(__cache, buf);
+                }
+                if self.principal_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        5u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.principal_e18.write_to(__cache, buf);
+                }
+                if self.interest_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.interest_e18.write_to(__cache, buf);
+                }
+                if self.position.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.position.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LendingPositionView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_kind,
+                ) {
+                    __map.serialize_entry("poolKind", &self.pool_kind)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.shares.as_option() {
+                        __map.serialize_entry("shares", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.value_e18.as_option()
+                    {
+                        __map.serialize_entry("valueE18", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .principal_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("principalE18", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .interest_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("interestE18", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.position.as_option()
+                    {
+                        __map.serialize_entry("position", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LendingPositionView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "LendingPosition";
+            const FULL_NAME: &'static str = "lending.v1.LendingPosition";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.LendingPosition";
+        }
+        ::buffa::impl_default_view_instance!(LendingPositionView);
+        ::buffa::impl_view_reborrow!(LendingPositionView);
+        /** Self-contained, `'static` owned view of a `LendingPosition` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LendingPositionView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LendingPositionView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LendingPositionOwnedView(
+            ::buffa::OwnedView<LendingPositionView<'static>>,
+        );
+        impl LendingPositionOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPositionOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPositionOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LendingPosition,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPositionOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LendingPositionView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LendingPositionView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingPosition,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Asset of the pool.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Kind of the pool.
+            ///
+            /// Field 2: `pool_kind`
+            #[must_use]
+            pub fn pool_kind(&self) -> ::buffa::EnumValue<super::super::PoolKind> {
+                self.0.reborrow().pool_kind
+            }
+            /// The account's supply shares in the pool.
+            ///
+            /// Field 3: `shares`
+            #[must_use]
+            pub fn shares(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().shares
+            }
+            /// What the shares can claim from the pool, less the account's share of
+            /// any loss: principal_e18 plus interest_e18.
+            ///
+            /// Field 4: `value_e18`
+            #[must_use]
+            pub fn value_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().value_e18
+            }
+            /// What the account supplied and has not withdrawn.
+            ///
+            /// Field 5: `principal_e18`
+            #[must_use]
+            pub fn principal_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().principal_e18
+            }
+            /// The interest value_e18 holds above principal_e18.
+            ///
+            /// Field 6: `interest_e18`
+            #[must_use]
+            pub fn interest_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().interest_e18
+            }
+            /// Position of the pool's record at which every figure of this row was
+            /// read.
+            ///
+            /// Field 7: `position`
+            #[must_use]
+            pub fn position(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::PoolRecordPositionView<'_>,
+            > {
+                &self.0.reborrow().position
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LendingPositionView<'static>>>
+        for LendingPositionOwnedView {
+            fn from(inner: ::buffa::OwnedView<LendingPositionView<'static>>) -> Self {
+                LendingPositionOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LendingPositionOwnedView>
+        for ::buffa::OwnedView<LendingPositionView<'static>> {
+            fn from(wrapper: LendingPositionOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LendingPositionView<'static>>>
+        for LendingPositionOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LendingPositionView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LendingPosition {
+            type View<'a> = LendingPositionView<'a>;
+            type ViewHandle = LendingPositionOwnedView;
+        }
+        impl ::serde::Serialize for LendingPositionOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ListLendingPositionsRequest lists one account's lending positions.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListLendingPositionsRequestView<'a> {
+            /// Subaccount whose positions to list; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListLendingPositionsRequestView<'a> {
+            type Owned = super::super::ListLendingPositionsRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListLendingPositionsRequest {
+                    subaccount_id: self.subaccount_id,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListLendingPositionsRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListLendingPositionsRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListLendingPositionsRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "ListLendingPositionsRequest";
+            const FULL_NAME: &'static str = "lending.v1.ListLendingPositionsRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsRequest";
+        }
+        ::buffa::impl_default_view_instance!(ListLendingPositionsRequestView);
+        ::buffa::impl_view_reborrow!(ListLendingPositionsRequestView);
+        /** Self-contained, `'static` owned view of a `ListLendingPositionsRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListLendingPositionsRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListLendingPositionsRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListLendingPositionsRequestOwnedView(
+            ::buffa::OwnedView<ListLendingPositionsRequestView<'static>>,
+        );
+        impl ListLendingPositionsRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListLendingPositionsRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListLendingPositionsRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListLendingPositionsRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount whose positions to list; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListLendingPositionsRequestView<'static>>,
+        > for ListLendingPositionsRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListLendingPositionsRequestView<'static>>,
+            ) -> Self {
+                ListLendingPositionsRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListLendingPositionsRequestOwnedView>
+        for ::buffa::OwnedView<ListLendingPositionsRequestView<'static>> {
+            fn from(wrapper: ListLendingPositionsRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListLendingPositionsRequestView<'static>>,
+        > for ListLendingPositionsRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListLendingPositionsRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListLendingPositionsRequest {
+            type View<'a> = ListLendingPositionsRequestView<'a>;
+            type ViewHandle = ListLendingPositionsRequestOwnedView;
+        }
+        impl ::serde::Serialize for ListLendingPositionsRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// ListLendingPositionsResponse is every pool the account holds supply
+        /// shares of: a finite list, not paginated, ordered by asset_id ascending,
+        /// then by pool kind. Each row is read at its own pool's position.
+        #[derive(Clone, Debug, Default)]
+        pub struct ListLendingPositionsResponseView<'a> {
+            /// The positions.
+            ///
+            /// Field 1: `positions`
+            pub positions: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::LendingPositionView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ListLendingPositionsResponseView<'a> {
+            type Owned = super::super::ListLendingPositionsResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.positions
+                            .push(
+                                <super::super::__buffa::view::LendingPositionView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ListLendingPositionsResponse {
+                    positions: self
+                        .positions
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ListLendingPositionsResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                for v in &self.positions {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                for v in &self.positions {
+                    ::buffa::types::put_len_delimited_header(
+                        1u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for ListLendingPositionsResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.positions.is_empty() {
+                    __map.serialize_entry("positions", &*self.positions)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for ListLendingPositionsResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "ListLendingPositionsResponse";
+            const FULL_NAME: &'static str = "lending.v1.ListLendingPositionsResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.ListLendingPositionsResponse";
+        }
+        ::buffa::impl_default_view_instance!(ListLendingPositionsResponseView);
+        ::buffa::impl_view_reborrow!(ListLendingPositionsResponseView);
+        /** Self-contained, `'static` owned view of a `ListLendingPositionsResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ListLendingPositionsResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ListLendingPositionsResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ListLendingPositionsResponseOwnedView(
+            ::buffa::OwnedView<ListLendingPositionsResponseView<'static>>,
+        );
+        impl ListLendingPositionsResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ListLendingPositionsResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ListLendingPositionsResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`ListLendingPositionsResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ListLendingPositionsResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::ListLendingPositionsResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// The positions.
+            ///
+            /// Field 1: `positions`
+            #[must_use]
+            pub fn positions(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::LendingPositionView<'_>,
+            > {
+                &self.0.reborrow().positions
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<ListLendingPositionsResponseView<'static>>,
+        > for ListLendingPositionsResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<ListLendingPositionsResponseView<'static>>,
+            ) -> Self {
+                ListLendingPositionsResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ListLendingPositionsResponseOwnedView>
+        for ::buffa::OwnedView<ListLendingPositionsResponseView<'static>> {
+            fn from(wrapper: ListLendingPositionsResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<ListLendingPositionsResponseView<'static>>,
+        > for ListLendingPositionsResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<ListLendingPositionsResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ListLendingPositionsResponse {
+            type View<'a> = ListLendingPositionsResponseView<'a>;
+            type ViewHandle = ListLendingPositionsResponseOwnedView;
+        }
+        impl ::serde::Serialize for ListLendingPositionsResponseOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -42578,6 +52358,2546 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// SupplyRequest supplies an amount of an asset from the account's free
+        /// balance to one lending pool.
+        #[derive(Clone, Debug, Default)]
+        pub struct SupplyRequestView<'a> {
+            /// Subaccount that supplies; omit for the caller's root account. Above 0
+            /// when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 2: `asset_id`
+            pub asset_id: u32,
+            /// Kind of the pool. Required.
+            ///
+            /// Field 3: `pool_kind`
+            pub pool_kind: ::buffa::EnumValue<super::super::PoolKind>,
+            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+            ///
+            /// Field 4: `amount_e18`
+            pub amount_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// The client's identifier of this request: 1 to 64 ASCII characters using
+            /// letters, digits, period, underscore, colon, slash or hyphen, not
+            /// starting with "yr:", which is reserved. It names one request of the
+            /// account for ever, across every pool and both commands: never use one
+            /// twice. Send a copy of a request under the same request_id and the same
+            /// terms, not_after included: a copy never takes effect twice.
+            ///
+            /// Field 5: `request_id`
+            pub request_id: &'a str,
+            /// Deadline of the request, inclusive. Required: the request is taken only
+            /// at or before it, and must be at most 15 minutes after the moment the
+            /// request is taken. A default of 10 minutes after sending leaves room for
+            /// a client clock that runs ahead.
+            ///
+            /// Field 6: `not_after`
+            pub not_after: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for SupplyRequestView<'a> {
+            type Owned = super::super::SupplyRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.amount_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.amount_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.request_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.not_after.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.not_after = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SupplyRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SupplyRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SupplyRequest {
+                    subaccount_id: self.subaccount_id,
+                    asset_id: self.asset_id,
+                    pool_kind: self.pool_kind,
+                    amount_e18: match self.amount_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    request_id: self.request_id.to_string(),
+                    not_after: match self.not_after.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for SupplyRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.amount_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.amount_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.request_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.request_id)
+                                as u32;
+                }
+                if self.not_after.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.not_after.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if self.amount_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.amount_e18.write_to(__cache, buf);
+                }
+                if !self.request_id.is_empty() {
+                    ::buffa::types::put_string_field(5u32, &self.request_id, buf);
+                }
+                if self.not_after.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.not_after.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SupplyRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_kind,
+                ) {
+                    __map.serialize_entry("poolKind", &self.pool_kind)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .amount_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("amountE18", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.request_id) {
+                    __map.serialize_entry("requestId", self.request_id)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.not_after.as_option()
+                    {
+                        __map.serialize_entry("notAfter", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SupplyRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "SupplyRequest";
+            const FULL_NAME: &'static str = "lending.v1.SupplyRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyRequest";
+        }
+        ::buffa::impl_default_view_instance!(SupplyRequestView);
+        ::buffa::impl_view_reborrow!(SupplyRequestView);
+        /** Self-contained, `'static` owned view of a `SupplyRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SupplyRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SupplyRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SupplyRequestOwnedView(
+            ::buffa::OwnedView<SupplyRequestView<'static>>,
+        );
+        impl SupplyRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SupplyRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`SupplyRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SupplyRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SupplyRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount that supplies; omit for the caller's root account. Above 0
+            /// when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 2: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Kind of the pool. Required.
+            ///
+            /// Field 3: `pool_kind`
+            #[must_use]
+            pub fn pool_kind(&self) -> ::buffa::EnumValue<super::super::PoolKind> {
+                self.0.reborrow().pool_kind
+            }
+            /// Amount to supply, in whole units of the asset scaled by 10^18. Above 0.
+            ///
+            /// Field 4: `amount_e18`
+            #[must_use]
+            pub fn amount_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().amount_e18
+            }
+            /// The client's identifier of this request: 1 to 64 ASCII characters using
+            /// letters, digits, period, underscore, colon, slash or hyphen, not
+            /// starting with "yr:", which is reserved. It names one request of the
+            /// account for ever, across every pool and both commands: never use one
+            /// twice. Send a copy of a request under the same request_id and the same
+            /// terms, not_after included: a copy never takes effect twice.
+            ///
+            /// Field 5: `request_id`
+            #[must_use]
+            pub fn request_id(&self) -> &'_ str {
+                self.0.reborrow().request_id
+            }
+            /// Deadline of the request, inclusive. Required: the request is taken only
+            /// at or before it, and must be at most 15 minutes after the moment the
+            /// request is taken. A default of 10 minutes after sending leaves room for
+            /// a client clock that runs ahead.
+            ///
+            /// Field 6: `not_after`
+            #[must_use]
+            pub fn not_after(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().not_after
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<SupplyRequestView<'static>>>
+        for SupplyRequestOwnedView {
+            fn from(inner: ::buffa::OwnedView<SupplyRequestView<'static>>) -> Self {
+                SupplyRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SupplyRequestOwnedView>
+        for ::buffa::OwnedView<SupplyRequestView<'static>> {
+            fn from(wrapper: SupplyRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<SupplyRequestView<'static>>>
+        for SupplyRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<SupplyRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::SupplyRequest {
+            type View<'a> = SupplyRequestView<'a>;
+            type ViewHandle = SupplyRequestOwnedView;
+        }
+        impl ::serde::Serialize for SupplyRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// SupplyResponse says the supply was taken. The amount leaves the free
+        /// balance at once; the pool's outcome follows, and the request lookup reads
+        /// it.
+        #[derive(Clone, Debug, Default)]
+        pub struct SupplyResponseView<'a> {
+            /// Public ID of this request, one per request taken. Unique within the
+            /// account only: read the request with it, naming the same account.
+            ///
+            /// Field 1: `lending_request_id`
+            pub lending_request_id: u64,
+            /// When the request was taken.
+            ///
+            /// Field 2: `admitted_at`
+            pub admitted_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for SupplyResponseView<'a> {
+            type Owned = super::super::SupplyResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lending_request_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.admitted_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.admitted_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SupplyResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::SupplyResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SupplyResponse {
+                    lending_request_id: self.lending_request_id,
+                    admitted_at: match self.admitted_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for SupplyResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.lending_request_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.admitted_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.admitted_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.lending_request_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.lending_request_id,
+                        buf,
+                    );
+                }
+                if self.admitted_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.admitted_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SupplyResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.lending_request_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingRequestId",
+                            &::buffa::json_helpers::ProtoJson(&self.lending_request_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .admitted_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("admittedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SupplyResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "SupplyResponse";
+            const FULL_NAME: &'static str = "lending.v1.SupplyResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.SupplyResponse";
+        }
+        ::buffa::impl_default_view_instance!(SupplyResponseView);
+        ::buffa::impl_view_reborrow!(SupplyResponseView);
+        /** Self-contained, `'static` owned view of a `SupplyResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SupplyResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SupplyResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SupplyResponseOwnedView(
+            ::buffa::OwnedView<SupplyResponseView<'static>>,
+        );
+        impl SupplyResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SupplyResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SupplyResponseOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`SupplyResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SupplyResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::SupplyResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of this request, one per request taken. Unique within the
+            /// account only: read the request with it, naming the same account.
+            ///
+            /// Field 1: `lending_request_id`
+            #[must_use]
+            pub fn lending_request_id(&self) -> u64 {
+                self.0.reborrow().lending_request_id
+            }
+            /// When the request was taken.
+            ///
+            /// Field 2: `admitted_at`
+            #[must_use]
+            pub fn admitted_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().admitted_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<SupplyResponseView<'static>>>
+        for SupplyResponseOwnedView {
+            fn from(inner: ::buffa::OwnedView<SupplyResponseView<'static>>) -> Self {
+                SupplyResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SupplyResponseOwnedView>
+        for ::buffa::OwnedView<SupplyResponseView<'static>> {
+            fn from(wrapper: SupplyResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<SupplyResponseView<'static>>>
+        for SupplyResponseOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<SupplyResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::SupplyResponse {
+            type View<'a> = SupplyResponseView<'a>;
+            type ViewHandle = SupplyResponseOwnedView;
+        }
+        impl ::serde::Serialize for SupplyResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// WithdrawRequest withdraws from one lending pool to the account's free
+        /// balance: an amount, or everything the position holds free.
+        #[derive(Clone, Debug, Default)]
+        pub struct WithdrawRequestView<'a> {
+            /// Subaccount that withdraws; omit for the caller's root account. Above 0
+            /// when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 2: `asset_id`
+            pub asset_id: u32,
+            /// Kind of the pool. Required.
+            ///
+            /// Field 3: `pool_kind`
+            pub pool_kind: ::buffa::EnumValue<super::super::PoolKind>,
+            /// The client's identifier of this request, as SupplyRequest.request_id
+            /// says: 1 to 64 ASCII characters, not starting with "yr:", never used
+            /// twice.
+            ///
+            /// Field 6: `request_id`
+            pub request_id: &'a str,
+            /// Deadline of the request, inclusive, as SupplyRequest.not_after says.
+            /// Required, and at most 15 minutes after the moment the request is taken.
+            ///
+            /// Field 7: `not_after`
+            pub not_after: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Withdraw only if the position's revision is this one. The revision
+            /// rises with every request the position takes and never goes back. No
+            /// read returns it yet: omit this field to withdraw whatever the revision.
+            /// The only source of a revision today is the current_position_revision of
+            /// a POSITION_CHANGED refusal.
+            ///
+            /// Field 8: `expected_position_revision`
+            pub expected_position_revision: ::core::option::Option<u64>,
+            pub amount: ::core::option::Option<
+                super::super::__buffa::view::oneof::withdraw_request::Amount<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for WithdrawRequestView<'a> {
+            type Owned = super::super::WithdrawRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.request_id = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.not_after.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.not_after = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.expected_position_revision = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                                ref mut existing,
+                            ),
+                        ) = view.amount
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.amount = Some(
+                                super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.amount = Some(
+                            super::super::__buffa::view::oneof::withdraw_request::Amount::All(
+                                ::buffa::types::decode_bool(&mut cur)?,
+                            ),
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::WithdrawRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::WithdrawRequest {
+                    subaccount_id: self.subaccount_id,
+                    asset_id: self.asset_id,
+                    pool_kind: self.pool_kind,
+                    request_id: self.request_id.to_string(),
+                    not_after: match self.not_after.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    expected_position_revision: self.expected_position_revision,
+                    amount: match self.amount.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::withdraw_request::Amount::AmountE18(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::withdraw_request::Amount::All(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::withdraw_request::Amount::All(
+                                            *v,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for WithdrawRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if let ::core::option::Option::Some(ref v) = self.amount {
+                    match v {
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::All(
+                            _x,
+                        ) => {
+                            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                        }
+                    }
+                }
+                if !self.request_id.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.request_id)
+                                as u32;
+                }
+                if self.not_after.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.not_after.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.expected_position_revision.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(2u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(3u32, val, buf);
+                    }
+                }
+                if let ::core::option::Option::Some(ref v) = self.amount {
+                    match v {
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                4u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::All(
+                            x,
+                        ) => {
+                            ::buffa::types::put_bool_field(5u32, *x, buf);
+                        }
+                    }
+                }
+                if !self.request_id.is_empty() {
+                    ::buffa::types::put_string_field(6u32, &self.request_id, buf);
+                }
+                if self.not_after.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.not_after.write_to(__cache, buf);
+                }
+                if let Some(v) = self.expected_position_revision {
+                    ::buffa::types::put_fixed64_field(8u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for WithdrawRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_kind,
+                ) {
+                    __map.serialize_entry("poolKind", &self.pool_kind)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.request_id) {
+                    __map.serialize_entry("requestId", self.request_id)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.not_after.as_option()
+                    {
+                        __map.serialize_entry("notAfter", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self
+                    .expected_position_revision
+                {
+                    __map
+                        .serialize_entry(
+                            "expectedPositionRevision",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.amount {
+                    match __ov {
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::AmountE18(
+                            v,
+                        ) => {
+                            __map.serialize_entry("amountE18", v)?;
+                        }
+                        super::super::__buffa::view::oneof::withdraw_request::Amount::All(
+                            v,
+                        ) => {
+                            __map.serialize_entry("all", v)?;
+                        }
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for WithdrawRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "WithdrawRequest";
+            const FULL_NAME: &'static str = "lending.v1.WithdrawRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawRequest";
+        }
+        ::buffa::impl_default_view_instance!(WithdrawRequestView);
+        ::buffa::impl_view_reborrow!(WithdrawRequestView);
+        /** Self-contained, `'static` owned view of a `WithdrawRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`WithdrawRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`WithdrawRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct WithdrawRequestOwnedView(
+            ::buffa::OwnedView<WithdrawRequestView<'static>>,
+        );
+        impl WithdrawRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::WithdrawRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawRequestOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`WithdrawRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &WithdrawRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount that withdraws; omit for the caller's root account. Above 0
+            /// when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// Asset of the pool: an asset ID above 0 and below 2^29.
+            ///
+            /// Field 2: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Kind of the pool. Required.
+            ///
+            /// Field 3: `pool_kind`
+            #[must_use]
+            pub fn pool_kind(&self) -> ::buffa::EnumValue<super::super::PoolKind> {
+                self.0.reborrow().pool_kind
+            }
+            /// The client's identifier of this request, as SupplyRequest.request_id
+            /// says: 1 to 64 ASCII characters, not starting with "yr:", never used
+            /// twice.
+            ///
+            /// Field 6: `request_id`
+            #[must_use]
+            pub fn request_id(&self) -> &'_ str {
+                self.0.reborrow().request_id
+            }
+            /// Deadline of the request, inclusive, as SupplyRequest.not_after says.
+            /// Required, and at most 15 minutes after the moment the request is taken.
+            ///
+            /// Field 7: `not_after`
+            #[must_use]
+            pub fn not_after(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().not_after
+            }
+            /// Withdraw only if the position's revision is this one. The revision
+            /// rises with every request the position takes and never goes back. No
+            /// read returns it yet: omit this field to withdraw whatever the revision.
+            /// The only source of a revision today is the current_position_revision of
+            /// a POSITION_CHANGED refusal.
+            ///
+            /// Field 8: `expected_position_revision`
+            #[must_use]
+            pub fn expected_position_revision(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().expected_position_revision
+            }
+            /// Oneof `amount`.
+            #[must_use]
+            pub fn amount(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::withdraw_request::Amount<'_>,
+            > {
+                self.0.reborrow().amount.as_ref()
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<WithdrawRequestView<'static>>>
+        for WithdrawRequestOwnedView {
+            fn from(inner: ::buffa::OwnedView<WithdrawRequestView<'static>>) -> Self {
+                WithdrawRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<WithdrawRequestOwnedView>
+        for ::buffa::OwnedView<WithdrawRequestView<'static>> {
+            fn from(wrapper: WithdrawRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<WithdrawRequestView<'static>>>
+        for WithdrawRequestOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<WithdrawRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::WithdrawRequest {
+            type View<'a> = WithdrawRequestView<'a>;
+            type ViewHandle = WithdrawRequestOwnedView;
+        }
+        impl ::serde::Serialize for WithdrawRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// WithdrawResponse says the withdrawal was taken. The pool pays what it can
+        /// at once and queues the rest; the request lookup reads the outcome and a
+        /// queued withdrawal's place.
+        #[derive(Clone, Debug, Default)]
+        pub struct WithdrawResponseView<'a> {
+            /// Public ID of this request, one per request taken. Unique within the
+            /// account only: read the request and cancel a queued withdrawal with it,
+            /// naming the same account.
+            ///
+            /// Field 1: `lending_request_id`
+            pub lending_request_id: u64,
+            /// When the request was taken.
+            ///
+            /// Field 2: `admitted_at`
+            pub admitted_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for WithdrawResponseView<'a> {
+            type Owned = super::super::WithdrawResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lending_request_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.admitted_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.admitted_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::WithdrawResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::WithdrawResponse {
+                    lending_request_id: self.lending_request_id,
+                    admitted_at: match self.admitted_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for WithdrawResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.lending_request_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.admitted_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.admitted_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.lending_request_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.lending_request_id,
+                        buf,
+                    );
+                }
+                if self.admitted_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.admitted_at.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for WithdrawResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.lending_request_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingRequestId",
+                            &::buffa::json_helpers::ProtoJson(&self.lending_request_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .admitted_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("admittedAt", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for WithdrawResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "WithdrawResponse";
+            const FULL_NAME: &'static str = "lending.v1.WithdrawResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.WithdrawResponse";
+        }
+        ::buffa::impl_default_view_instance!(WithdrawResponseView);
+        ::buffa::impl_view_reborrow!(WithdrawResponseView);
+        /** Self-contained, `'static` owned view of a `WithdrawResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`WithdrawResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`WithdrawResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct WithdrawResponseOwnedView(
+            ::buffa::OwnedView<WithdrawResponseView<'static>>,
+        );
+        impl WithdrawResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::WithdrawResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    WithdrawResponseOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`WithdrawResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &WithdrawResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::WithdrawResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of this request, one per request taken. Unique within the
+            /// account only: read the request and cancel a queued withdrawal with it,
+            /// naming the same account.
+            ///
+            /// Field 1: `lending_request_id`
+            #[must_use]
+            pub fn lending_request_id(&self) -> u64 {
+                self.0.reborrow().lending_request_id
+            }
+            /// When the request was taken.
+            ///
+            /// Field 2: `admitted_at`
+            #[must_use]
+            pub fn admitted_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().admitted_at
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<WithdrawResponseView<'static>>>
+        for WithdrawResponseOwnedView {
+            fn from(inner: ::buffa::OwnedView<WithdrawResponseView<'static>>) -> Self {
+                WithdrawResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<WithdrawResponseOwnedView>
+        for ::buffa::OwnedView<WithdrawResponseView<'static>> {
+            fn from(wrapper: WithdrawResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<WithdrawResponseView<'static>>>
+        for WithdrawResponseOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<WithdrawResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::WithdrawResponse {
+            type View<'a> = WithdrawResponseView<'a>;
+            type ViewHandle = WithdrawResponseOwnedView;
+        }
+        impl ::serde::Serialize for WithdrawResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// CancelWithdrawalRequest cancels the queued part of one withdrawal, named
+        /// by its public ID.
+        #[derive(Clone, Debug, Default)]
+        pub struct CancelWithdrawalRequestView<'a> {
+            /// Subaccount that owns the withdrawal; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            pub subaccount_id: ::core::option::Option<u64>,
+            /// Public ID of the withdrawal, from WithdrawResponse or the request
+            /// lookup, of the account named above: an ID is unique within its account
+            /// only. A request_id is never enough to cancel.
+            ///
+            /// Field 2: `lending_request_id`
+            pub lending_request_id: u64,
+            /// Deadline of this cancel, inclusive, unrelated to the withdrawal's own:
+            /// the cancel is taken only at or before it, and must be at most 15
+            /// minutes after the moment it is taken. Required.
+            ///
+            /// Field 3: `not_after`
+            pub not_after: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for CancelWithdrawalRequestView<'a> {
+            type Owned = super::super::CancelWithdrawalRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.subaccount_id = Some(
+                            ::buffa::types::decode_fixed64(&mut cur)?,
+                        );
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.lending_request_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.not_after.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.not_after = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::CancelWithdrawalRequest {
+                    subaccount_id: self.subaccount_id,
+                    lending_request_id: self.lending_request_id,
+                    not_after: match self.not_after.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for CancelWithdrawalRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.subaccount_id.is_some() {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.lending_request_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.not_after.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.not_after.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if let Some(v) = self.subaccount_id {
+                    ::buffa::types::put_fixed64_field(1u32, v, buf);
+                }
+                if self.lending_request_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        2u32,
+                        self.lending_request_id,
+                        buf,
+                    );
+                }
+                if self.not_after.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.not_after.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for CancelWithdrawalRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if let ::core::option::Option::Some(__v) = self.subaccount_id {
+                    __map
+                        .serialize_entry(
+                            "subaccountId",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.lending_request_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingRequestId",
+                            &::buffa::json_helpers::ProtoJson(&self.lending_request_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.not_after.as_option()
+                    {
+                        __map.serialize_entry("notAfter", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for CancelWithdrawalRequestView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "CancelWithdrawalRequest";
+            const FULL_NAME: &'static str = "lending.v1.CancelWithdrawalRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalRequest";
+        }
+        ::buffa::impl_default_view_instance!(CancelWithdrawalRequestView);
+        ::buffa::impl_view_reborrow!(CancelWithdrawalRequestView);
+        /** Self-contained, `'static` owned view of a `CancelWithdrawalRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`CancelWithdrawalRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`CancelWithdrawalRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct CancelWithdrawalRequestOwnedView(
+            ::buffa::OwnedView<CancelWithdrawalRequestView<'static>>,
+        );
+        impl CancelWithdrawalRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalRequestOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::CancelWithdrawalRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`CancelWithdrawalRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &CancelWithdrawalRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Subaccount that owns the withdrawal; omit for the caller's root account.
+            /// Above 0 when set.
+            ///
+            /// Field 1: `subaccount_id`
+            #[must_use]
+            pub fn subaccount_id(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().subaccount_id
+            }
+            /// Public ID of the withdrawal, from WithdrawResponse or the request
+            /// lookup, of the account named above: an ID is unique within its account
+            /// only. A request_id is never enough to cancel.
+            ///
+            /// Field 2: `lending_request_id`
+            #[must_use]
+            pub fn lending_request_id(&self) -> u64 {
+                self.0.reborrow().lending_request_id
+            }
+            /// Deadline of this cancel, inclusive, unrelated to the withdrawal's own:
+            /// the cancel is taken only at or before it, and must be at most 15
+            /// minutes after the moment it is taken. Required.
+            ///
+            /// Field 3: `not_after`
+            #[must_use]
+            pub fn not_after(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().not_after
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<CancelWithdrawalRequestView<'static>>,
+        > for CancelWithdrawalRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<CancelWithdrawalRequestView<'static>>,
+            ) -> Self {
+                CancelWithdrawalRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<CancelWithdrawalRequestOwnedView>
+        for ::buffa::OwnedView<CancelWithdrawalRequestView<'static>> {
+            fn from(wrapper: CancelWithdrawalRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<CancelWithdrawalRequestView<'static>>,
+        > for CancelWithdrawalRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<CancelWithdrawalRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::CancelWithdrawalRequest {
+            type View<'a> = CancelWithdrawalRequestView<'a>;
+            type ViewHandle = CancelWithdrawalRequestOwnedView;
+        }
+        impl ::serde::Serialize for CancelWithdrawalRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// CancelWithdrawalResponse says the cancel was taken. Its outcome is the
+        /// withdrawal's: cancelled with what had been paid by then, or already paid
+        /// in full. The request lookup reads it.
+        #[derive(Clone, Debug, Default)]
+        pub struct CancelWithdrawalResponseView<'a> {
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for CancelWithdrawalResponseView<'a> {
+            type Owned = super::super::CancelWithdrawalResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::CancelWithdrawalResponse {
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for CancelWithdrawalResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for CancelWithdrawalResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for CancelWithdrawalResponseView<'a> {
+            const PACKAGE: &'static str = "lending.v1";
+            const NAME: &'static str = "CancelWithdrawalResponse";
+            const FULL_NAME: &'static str = "lending.v1.CancelWithdrawalResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/lending.v1.CancelWithdrawalResponse";
+        }
+        ::buffa::impl_default_view_instance!(CancelWithdrawalResponseView);
+        ::buffa::impl_view_reborrow!(CancelWithdrawalResponseView);
+        /** Self-contained, `'static` owned view of a `CancelWithdrawalResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`CancelWithdrawalResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`CancelWithdrawalResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct CancelWithdrawalResponseOwnedView(
+            ::buffa::OwnedView<CancelWithdrawalResponseView<'static>>,
+        );
+        impl CancelWithdrawalResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalResponseOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::CancelWithdrawalResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    CancelWithdrawalResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`CancelWithdrawalResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &CancelWithdrawalResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::CancelWithdrawalResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<CancelWithdrawalResponseView<'static>>,
+        > for CancelWithdrawalResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<CancelWithdrawalResponseView<'static>>,
+            ) -> Self {
+                CancelWithdrawalResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<CancelWithdrawalResponseOwnedView>
+        for ::buffa::OwnedView<CancelWithdrawalResponseView<'static>> {
+            fn from(wrapper: CancelWithdrawalResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<CancelWithdrawalResponseView<'static>>,
+        > for CancelWithdrawalResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<CancelWithdrawalResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::CancelWithdrawalResponse {
+            type View<'a> = CancelWithdrawalResponseView<'a>;
+            type ViewHandle = CancelWithdrawalResponseOwnedView;
+        }
+        impl ::serde::Serialize for CancelWithdrawalResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// LendingSettings is an account's margin and lending settings. In an
         /// update, the field rules below other than the size limits apply to the
         /// fields the update mask names only; UpdateLendingSettingsRequest says how.
@@ -42585,8 +54905,14 @@ pub mod __buffa {
         pub struct LendingSettingsView<'a> {
             /// Whether the account may borrow to fund orders that allow it. Switching
             /// it on needs a session login and a fresh step-up. Switching it off is
-            /// never refused: the account stops borrowing, its resting orders funded by
-            /// borrowing are cancelled, and its debt stays to be repaid.
+            /// never refused because the account has debt. A request that only
+            /// switches margin off, naming no other field, can be saved while an
+            /// earlier change is still being applied; it takes effect when applied. A
+            /// request that also changes another field, such as asset_ranking, still
+            /// gets SETTINGS_CHANGE_PENDING. Either way it needs its authority and the
+            /// current expected_revision. Once off, the account stops borrowing
+            /// and its debt stays to be repaid. Switching it off does not cancel the
+            /// account's open orders.
             ///
             /// Field 1: `margin_enabled`
             pub margin_enabled: bool,
@@ -42951,8 +55277,14 @@ pub mod __buffa {
             }
             /// Whether the account may borrow to fund orders that allow it. Switching
             /// it on needs a session login and a fresh step-up. Switching it off is
-            /// never refused: the account stops borrowing, its resting orders funded by
-            /// borrowing are cancelled, and its debt stays to be repaid.
+            /// never refused because the account has debt. A request that only
+            /// switches margin off, naming no other field, can be saved while an
+            /// earlier change is still being applied; it takes effect when applied. A
+            /// request that also changes another field, such as asset_ranking, still
+            /// gets SETTINGS_CHANGE_PENDING. Either way it needs its authority and the
+            /// current expected_revision. Once off, the account stops borrowing
+            /// and its debt stays to be repaid. Switching it off does not cancel the
+            /// account's open orders.
             ///
             /// Field 1: `margin_enabled`
             #[must_use]
@@ -47043,6 +59375,119 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        pub mod oneof {
+            #[allow(unused_imports)]
+            use super::*;
+            pub mod get_lending_request_request {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Target<'a> {
+                    LendingRequestId(u64),
+                    RequestId(&'a str),
+                }
+            }
+            pub mod withdraw_request {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Amount<'a> {
+                    AmountE18(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    All(bool),
+                }
+            }
+        }
+    }
+    pub mod oneof {
+        #[allow(unused_imports)]
+        use super::*;
+        pub mod get_lending_request_request {
+            #[allow(unused_imports)]
+            use super::*;
+            /// The request to read. Exactly one is required.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Target {
+                LendingRequestId(u64),
+                RequestId(::buffa::alloc::string::String),
+            }
+            impl ::buffa::Oneof for Target {}
+            impl serde::Serialize for Target {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::LendingRequestId(v) => {
+                            map.serialize_entry(
+                                "lendingRequestId",
+                                &::buffa::json_helpers::ProtoJson(v),
+                            )?;
+                        }
+                        Self::RequestId(v) => {
+                            map.serialize_entry("requestId", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
+        pub mod withdraw_request {
+            #[allow(unused_imports)]
+            use super::*;
+            /// What to withdraw. Exactly one is required.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Amount {
+                AmountE18(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::polyester::r#type::v1::U128,
+                    >,
+                ),
+                All(bool),
+            }
+            impl ::buffa::Oneof for Amount {}
+            impl From<super::super::super::super::super::polyester::r#type::v1::U128>
+            for Amount {
+                fn from(
+                    v: super::super::super::super::super::polyester::r#type::v1::U128,
+                ) -> Self {
+                    Self::AmountE18(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::super::super::polyester::r#type::v1::U128>
+            for ::core::option::Option<Amount> {
+                fn from(
+                    v: super::super::super::super::super::polyester::r#type::v1::U128,
+                ) -> Self {
+                    Self::Some(Amount::from(v))
+                }
+            }
+            impl serde::Serialize for Amount {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::AmountE18(v) => {
+                            map.serialize_entry("amountE18", v)?;
+                        }
+                        Self::All(v) => {
+                            map.serialize_entry("all", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
     }
     /// Register this package's `Any` type entries and extension entries.
     pub fn register_types(reg: &mut ::buffa::type_registry::TypeRegistry) {
@@ -47059,6 +59504,16 @@ pub mod __buffa {
         reg.register_json_any(super::__RATE_GAP_JSON_ANY);
         reg.register_json_any(super::__GET_POOL_RATE_HISTORY_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_POOL_RATE_HISTORY_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LENDING_REQUEST_TERMS_JSON_ANY);
+        reg.register_json_any(super::__LENDING_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__WITHDRAWAL_QUEUE_JSON_ANY);
+        reg.register_json_any(super::__GET_LENDING_REQUEST_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_LENDING_REQUEST_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LIST_LENDING_REQUESTS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__LIST_LENDING_REQUESTS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__LENDING_POSITION_JSON_ANY);
+        reg.register_json_any(super::__LIST_LENDING_POSITIONS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__LIST_LENDING_POSITIONS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__EMERGENCY_FUND_JSON_ANY);
         reg.register_json_any(super::__GET_EMERGENCY_FUND_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_EMERGENCY_FUND_RESPONSE_JSON_ANY);
@@ -47099,6 +59554,12 @@ pub mod __buffa {
         reg.register_json_any(super::__LIST_LIQUIDATION_RECEIPTS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__GET_LIQUIDATION_RECEIPT_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_LIQUIDATION_RECEIPT_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__SUPPLY_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__SUPPLY_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__WITHDRAW_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__WITHDRAW_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__CANCEL_WITHDRAWAL_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__CANCEL_WITHDRAWAL_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__LENDING_SETTINGS_JSON_ANY);
         reg.register_json_any(super::__STORED_LENDING_SETTINGS_JSON_ANY);
         reg.register_json_any(super::__AUTO_LEND_JSON_ANY);
@@ -47164,6 +59625,46 @@ pub use self::__buffa::view::GetPoolRateHistoryRequestOwnedView;
 pub use self::__buffa::view::GetPoolRateHistoryResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetPoolRateHistoryResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingRequestTermsView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingRequestTermsOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawalQueueView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawalQueueOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetLendingRequestRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::GetLendingRequestRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetLendingRequestResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::GetLendingRequestResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingRequestsRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingRequestsRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingRequestsResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingRequestsResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingPositionView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingPositionOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingPositionsRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingPositionsRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingPositionsResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::ListLendingPositionsResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::EmergencyFundView;
 #[doc(inline)]
@@ -47324,6 +59825,30 @@ pub use self::__buffa::view::GetLiquidationReceiptRequestOwnedView;
 pub use self::__buffa::view::GetLiquidationReceiptResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetLiquidationReceiptResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SupplyRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::SupplyRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SupplyResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::SupplyResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::WithdrawResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::CancelWithdrawalRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::CancelWithdrawalRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::CancelWithdrawalResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::CancelWithdrawalResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::LendingSettingsView;
 #[doc(inline)]

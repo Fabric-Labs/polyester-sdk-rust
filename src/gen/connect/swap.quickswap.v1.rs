@@ -1024,6 +1024,18 @@ pub type OwnedGetBrokerStatsRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetBrokerStatsResponseView = ::buffa::view::OwnedView<
     crate::proto::swap::quickswap::v1::__buffa::view::GetBrokerStatsResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListPayoutChecksRequestView<'static>>`.
+pub type OwnedListPayoutChecksRequestView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListPayoutChecksResponseView<'static>>`.
+pub type OwnedListPayoutChecksResponseView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<ListPayoutsRequestView<'static>>`.
 pub type OwnedListPayoutsRequestView = ::buffa::view::OwnedView<
     crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutsRequestView<'static>,
@@ -1588,6 +1600,28 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::swap::quickswap::v1::ListPayoutChecksResponse>
+for crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::swap::quickswap::v1::ListPayoutChecksResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::swap::quickswap::v1::ListPayoutsResponse>
 for crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutsResponseView<'_> {
     fn encode(
@@ -1990,6 +2024,15 @@ pub const QUICK_SWAP_BROKER_SERVICE_GET_BROKER_STATS_SPEC: ::connectrpc::Spec = 
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListPayoutChecks` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const QUICK_SWAP_BROKER_SERVICE_LIST_PAYOUT_CHECKS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/swap.quickswap.v1.QuickSwapBrokerService/ListPayoutChecks",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `ListPayouts` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -2069,7 +2112,7 @@ pub const QUICK_SWAP_BROKER_SERVICE_REQUEST_VAULT_ALLOWLIST_CHANGE_SPEC: ::conne
 /// BROKER_NOT_FOUND. Each RPC maps to one broker action:
 /// | Action | Owner | Admin | Finance | Affiliate manager | Viewer | API key |
 /// | --- | --- | --- | --- | --- | --- | --- |
-/// | Read (GetBroker, ListKeys, ListVaults, GetVault, ListMembers, ListQuickSwaps, GetQuickSwap, GetFeeTotals, GetBrokerStats, ListVaultBalances, ListPayouts, GetPayout, ListUpcomingPayouts, ListVaultPayoutRules, ListVaultLedger, ListVaultAllowlist, ListVaultAllowlistChanges) | yes | yes | yes | yes | yes | yes, except ListMembers |
+/// | Read (GetBroker, ListKeys, ListVaults, GetVault, ListMembers, ListQuickSwaps, GetQuickSwap, GetFeeTotals, GetBrokerStats, ListVaultBalances, ListPayoutChecks, ListPayouts, GetPayout, ListUpcomingPayouts, ListVaultPayoutRules, ListVaultLedger, ListVaultAllowlist, ListVaultAllowlistChanges) | yes | yes | yes | yes | yes | yes, except ListMembers |
 /// | Create vaults (CreateAffiliateVault, SetVaultStatus) | yes | yes | no | yes | no | yes |
 /// | Manage keys (CreateKey, RotateKey, RevokeKey) | yes | yes | no | no | no | RotateKey of itself only |
 /// | Manage members (InviteMember, SetMemberRole, RemoveMember) | yes | yes, never the Owner | no | no | no | no |
@@ -2080,8 +2123,10 @@ pub const QUICK_SWAP_BROKER_SERVICE_REQUEST_VAULT_ALLOWLIST_CHANGE_SPEC: ::conne
 /// the X-Auth-Step-Up header, obtained by completing an MFA challenge for
 /// fresh step-up; each proof authorizes one change. Reads, vaults and a key
 /// rotating itself need none. A denied action fails with PERMISSION_DENIED /
-/// ACTION_DENIED, a missing or used proof with PERMISSION_DENIED /
-/// STEP_UP_REQUIRED.
+/// ACTION_DENIED. Step-up refusals use PERMISSION_DENIED with an auth error
+/// detail: AUTH_STEP_UP_REQUIRED for a missing or invalid proof,
+/// AUTH_STEP_UP_PROOF_CONSUMED for a used proof, or
+/// AUTH_STEP_UP_ALREADY_CLAIMED for a proof held by another request.
 /// An API key's calls count against the broker's read_rps for the key. A
 /// member's session calls count against the member's account, across every
 /// broker the member belongs to: changes (vaults, keys, members, invites,
@@ -2319,7 +2364,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND, or MEMBER_NOT_FOUND when the account does
     /// not exist.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - ALREADY_EXISTS: ALREADY_MEMBER.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2349,7 +2394,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// change. Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or MEMBER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: OWNER_IMMUTABLE.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2379,7 +2424,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or MEMBER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: OWNER_IMMUTABLE.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2409,7 +2454,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// cancelled. Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or MEMBER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2462,7 +2507,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: KEY_LIMIT.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2492,7 +2537,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// step-up proof.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: KEY_LIMIT, when the broker would have more than
     /// two working keys during the overlap.
     ///
@@ -2522,7 +2567,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: LAST_KEY.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
@@ -2741,8 +2786,9 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     > + Send;
     /// GetBrokerStats reads the broker's QuickSwap activity in a window, in
     /// columns per UTC hour, day or month.
-    /// QuickSwaps created by status, deposits credited, payouts delivered and
-    /// fees charged, as exact amounts per asset and USD values, for the broker
+    /// QuickSwaps created by status, funded counts, deposits credited, payouts
+    /// delivered and fees charged, with exact amounts per asset, USD values and
+    /// USD valuation coverage, for the broker
     /// as a whole and, with a breakdown, for every route, vault, source asset
     /// or destination asset with activity in the window. Per-bucket columns go
     /// to the totals, the 10 groups with the most deposited USD, an optional
@@ -2772,6 +2818,30 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::swap::quickswap::v1::GetBrokerStatsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// ListPayoutChecks lists scheduled payout decisions for one vault, newest first.
+    /// Read every rule or filter by rule, asset, outcome and UTC slot window.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_payout_checks<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::swap::quickswap::v1::ListPayoutChecksResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -3009,7 +3079,7 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or VAULT_NOT_FOUND;
     /// ALLOWLIST_DESTINATION_NOT_LISTED for a removal.
-    /// - PERMISSION_DENIED: ACTION_DENIED or STEP_UP_REQUIRED.
+    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - INVALID_ARGUMENT: ALLOWLIST_DESTINATION_INVALID, or a label on a
     /// removal or with leading or trailing whitespace.
     /// - ALREADY_EXISTS: ALLOWLIST_DESTINATION_EXISTS.
@@ -3711,6 +3781,35 @@ impl<S: QuickSwapBrokerService> QuickSwapBrokerServiceExt for S {
             .with_spec(QUICK_SWAP_BROKER_SERVICE_GET_BROKER_STATS_SPEC)
             .route_view(
                 QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
+                "ListPayoutChecks",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_payout_checks(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::swap::quickswap::v1::ListPayoutChecksResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(QUICK_SWAP_BROKER_SERVICE_LIST_PAYOUT_CHECKS_SPEC)
+            .route_view(
+                QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
                 "ListPayouts",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -4128,6 +4227,12 @@ for QuickSwapBrokerServiceServer<T> {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(QUICK_SWAP_BROKER_SERVICE_GET_BROKER_STATS_SPEC),
+                )
+            }
+            "ListPayoutChecks" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(QUICK_SWAP_BROKER_SERVICE_LIST_PAYOUT_CHECKS_SPEC),
                 )
             }
             "ListPayouts" => {
@@ -4659,6 +4764,27 @@ for QuickSwapBrokerServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::swap::quickswap::v1::GetBrokerStatsResponse,
+                        >(format)
+                })
+            }
+            "ListPayoutChecks" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_payout_checks(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::swap::quickswap::v1::ListPayoutChecksResponse,
                         >(format)
                 })
             }
@@ -5925,6 +6051,51 @@ where
             )
             .await
     }
+    /// Call the ListPayoutChecks RPC. Sends a request to /swap.quickswap.v1.QuickSwapBrokerService/ListPayoutChecks.
+    pub async fn list_payout_checks(
+        &self,
+        request: crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_payout_checks_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListPayoutChecks RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_payout_checks_with_options(
+        &self,
+        request: crate::proto::swap::quickswap::v1::ListPayoutChecksRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::ListPayoutChecksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                QUICK_SWAP_BROKER_SERVICE_SERVICE_NAME,
+                "ListPayoutChecks",
+                request,
+                options,
+            )
+            .await
+    }
     /// Call the ListPayouts RPC. Sends a request to /swap.quickswap.v1.QuickSwapBrokerService/ListPayouts.
     pub async fn list_payouts(
         &self,
@@ -6565,6 +6736,7 @@ pub trait QuickSwapExplorerService: Send + Sync + 'static {
     /// GetQuickSwapStats returns the activity of completed QuickSwaps of every
     /// broker over a window: its totals and the previous window's, a time
     /// series and every route's totals.
+    /// Both windows count only QuickSwaps created after the most recent environment reset.
     /// Each window's outcome is shared for about a minute: an error too is
     /// returned for up to a minute before the statistics are read again.
     /// Errors:

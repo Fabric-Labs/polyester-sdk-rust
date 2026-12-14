@@ -1211,7 +1211,8 @@ pub const __GET_VIP_STATUS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntr
     is_wkt: false,
 };
 /// GetVIPStatusResponse contains the authenticated caller-root VIP assignment
-/// and the qualification facts available for that assignment.
+/// and the root's rolling 30-day qualification facts as of the most recent
+/// hourly VIP evaluation.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -1305,8 +1306,10 @@ pub struct GetVIPStatusResponse {
     pub effective_from: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
-    /// UTC time at which the explicit assignment was evaluated. Omitted while a
-    /// new account is using the default VIP0 tier.
+    /// UTC time of the most recent hourly VIP evaluation or change of the
+    /// explicit assignment, whichever is later. It advances at each hourly
+    /// evaluation, also when the assignment does not change. Omitted while the
+    /// account has no explicit assignment.
     ///
     /// Field 9: `evaluated_at`
     #[serde(
@@ -1315,8 +1318,10 @@ pub struct GetVIPStatusResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub evaluated_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// UTC cutoff of the rolling metrics used for this assignment. Omitted when
-    /// neither settled_volume_30d_usd nor average_aop_30d_usd is present.
+    /// UTC cutoff of the most recent hourly VIP evaluation, which is the end of
+    /// the rolling 30-day window that settled_volume_30d_usd and
+    /// average_aop_30d_usd cover. Omitted when neither settled_volume_30d_usd
+    /// nor average_aop_30d_usd is present.
     ///
     /// Field 10: `metrics_as_of`
     #[serde(
@@ -1337,9 +1342,10 @@ pub struct GetVIPStatusResponse {
     pub next_tier_thresholds: ::buffa::MessageField<NextVIPTierThresholds>,
     /// Completeness of the rolling 30-day settled spot volume. An incomplete
     /// volume metric can raise the volume tier when its proven lower bound meets
-    /// a higher threshold, but it never lowers the tier. Omitted when the
-    /// assignment carries no automatic qualification evidence, such as the
-    /// default VIP0 tier of a new account.
+    /// a higher threshold, but it never lowers the tier. Present from the first
+    /// hourly VIP evaluation on, also for an account using the default VIP0
+    /// tier and also when settled_volume_30d_usd is omitted. Omitted before the
+    /// first hourly VIP evaluation.
     ///
     /// Field 12: `settled_volume_quality`
     #[serde(
@@ -1349,9 +1355,10 @@ pub struct GetVIPStatusResponse {
     )]
     pub settled_volume_quality: ::buffa::MessageField<VIPMetricQuality>,
     /// Completeness of the rolling 30-day average portfolio value. An incomplete
-    /// average portfolio value keeps its previous tier. Omitted when the
-    /// assignment carries no automatic qualification evidence, such as the
-    /// default VIP0 tier of a new account.
+    /// average portfolio value keeps its previous tier. Present from the first
+    /// hourly VIP evaluation on, also for an account using the default VIP0
+    /// tier and also when average_aop_30d_usd is omitted. Omitted before the
+    /// first hourly VIP evaluation.
     ///
     /// Field 13: `average_aop_quality`
     #[serde(
@@ -3821,7 +3828,8 @@ pub mod __buffa {
             }
         }
         /// GetVIPStatusResponse contains the authenticated caller-root VIP assignment
-        /// and the qualification facts available for that assignment.
+        /// and the root's rolling 30-day qualification facts as of the most recent
+        /// hourly VIP evaluation.
         #[derive(Clone, Debug, Default)]
         pub struct GetVIPStatusResponseView<'a> {
             /// Effective VIP tier in the inclusive range 0 through 10.
@@ -3870,15 +3878,19 @@ pub mod __buffa {
             pub effective_from: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// UTC time at which the explicit assignment was evaluated. Omitted while a
-            /// new account is using the default VIP0 tier.
+            /// UTC time of the most recent hourly VIP evaluation or change of the
+            /// explicit assignment, whichever is later. It advances at each hourly
+            /// evaluation, also when the assignment does not change. Omitted while the
+            /// account has no explicit assignment.
             ///
             /// Field 9: `evaluated_at`
             pub evaluated_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// UTC cutoff of the rolling metrics used for this assignment. Omitted when
-            /// neither settled_volume_30d_usd nor average_aop_30d_usd is present.
+            /// UTC cutoff of the most recent hourly VIP evaluation, which is the end of
+            /// the rolling 30-day window that settled_volume_30d_usd and
+            /// average_aop_30d_usd cover. Omitted when neither settled_volume_30d_usd
+            /// nor average_aop_30d_usd is present.
             ///
             /// Field 10: `metrics_as_of`
             pub metrics_as_of: ::buffa::MessageFieldView<
@@ -3893,18 +3905,20 @@ pub mod __buffa {
             >,
             /// Completeness of the rolling 30-day settled spot volume. An incomplete
             /// volume metric can raise the volume tier when its proven lower bound meets
-            /// a higher threshold, but it never lowers the tier. Omitted when the
-            /// assignment carries no automatic qualification evidence, such as the
-            /// default VIP0 tier of a new account.
+            /// a higher threshold, but it never lowers the tier. Present from the first
+            /// hourly VIP evaluation on, also for an account using the default VIP0
+            /// tier and also when settled_volume_30d_usd is omitted. Omitted before the
+            /// first hourly VIP evaluation.
             ///
             /// Field 12: `settled_volume_quality`
             pub settled_volume_quality: ::buffa::MessageFieldView<
                 super::super::__buffa::view::VIPMetricQualityView<'a>,
             >,
             /// Completeness of the rolling 30-day average portfolio value. An incomplete
-            /// average portfolio value keeps its previous tier. Omitted when the
-            /// assignment carries no automatic qualification evidence, such as the
-            /// default VIP0 tier of a new account.
+            /// average portfolio value keeps its previous tier. Present from the first
+            /// hourly VIP evaluation on, also for an account using the default VIP0
+            /// tier and also when average_aop_30d_usd is omitted. Omitted before the
+            /// first hourly VIP evaluation.
             ///
             /// Field 13: `average_aop_quality`
             pub average_aop_quality: ::buffa::MessageFieldView<
@@ -4720,8 +4734,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().effective_from
             }
-            /// UTC time at which the explicit assignment was evaluated. Omitted while a
-            /// new account is using the default VIP0 tier.
+            /// UTC time of the most recent hourly VIP evaluation or change of the
+            /// explicit assignment, whichever is later. It advances at each hourly
+            /// evaluation, also when the assignment does not change. Omitted while the
+            /// account has no explicit assignment.
             ///
             /// Field 9: `evaluated_at`
             #[must_use]
@@ -4732,8 +4748,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().evaluated_at
             }
-            /// UTC cutoff of the rolling metrics used for this assignment. Omitted when
-            /// neither settled_volume_30d_usd nor average_aop_30d_usd is present.
+            /// UTC cutoff of the most recent hourly VIP evaluation, which is the end of
+            /// the rolling 30-day window that settled_volume_30d_usd and
+            /// average_aop_30d_usd cover. Omitted when neither settled_volume_30d_usd
+            /// nor average_aop_30d_usd is present.
             ///
             /// Field 10: `metrics_as_of`
             #[must_use]
@@ -4758,9 +4776,10 @@ pub mod __buffa {
             }
             /// Completeness of the rolling 30-day settled spot volume. An incomplete
             /// volume metric can raise the volume tier when its proven lower bound meets
-            /// a higher threshold, but it never lowers the tier. Omitted when the
-            /// assignment carries no automatic qualification evidence, such as the
-            /// default VIP0 tier of a new account.
+            /// a higher threshold, but it never lowers the tier. Present from the first
+            /// hourly VIP evaluation on, also for an account using the default VIP0
+            /// tier and also when settled_volume_30d_usd is omitted. Omitted before the
+            /// first hourly VIP evaluation.
             ///
             /// Field 12: `settled_volume_quality`
             #[must_use]
@@ -4772,9 +4791,10 @@ pub mod __buffa {
                 &self.0.reborrow().settled_volume_quality
             }
             /// Completeness of the rolling 30-day average portfolio value. An incomplete
-            /// average portfolio value keeps its previous tier. Omitted when the
-            /// assignment carries no automatic qualification evidence, such as the
-            /// default VIP0 tier of a new account.
+            /// average portfolio value keeps its previous tier. Present from the first
+            /// hourly VIP evaluation on, also for an account using the default VIP0
+            /// tier and also when average_aop_30d_usd is omitted. Omitted before the
+            /// first hourly VIP evaluation.
             ///
             /// Field 13: `average_aop_quality`
             #[must_use]

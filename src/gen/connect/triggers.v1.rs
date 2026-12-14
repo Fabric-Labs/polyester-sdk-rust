@@ -660,12 +660,13 @@ pub trait TriggersService: Send + Sync + 'static {
     /// TWAP, ladder or POV, or an order's attached leg. Canceling a TWAP or a
     /// ladder also cancels its open child orders; a POV's slices are
     /// immediate-or-cancel and never rest, so it leaves none.
-    /// To cancel many triggers in one request, use CancelAllTriggers, which
-    /// cancels every trigger matching symbols, side and trigger types and no
-    /// order. OrdersService.CancelAllOrders and the dead-man switch
-    /// (OrdersService.CancelAllAfter) cancel triggers only with
-    /// `include_triggers`; without it, armed stops and running TWAPs and POVs
-    /// can still place orders after either.
+    /// To cancel matching triggers and the orders they still manage in one
+    /// request, use CancelAllTriggers. OrdersService.CancelAllOrders and the
+    /// dead-man switch (OrdersService.CancelAllAfter) can end ladders,
+    /// standalone OCOs and attached legs by canceling orders. Set
+    /// `include_triggers` on those operations to also stop matching triggers
+    /// directly. Without it, armed standalone stops and running TWAPs and POVs
+    /// can still place orders.
     /// A trigger that has ended (completed, canceled or failed) answers a
     /// cancel with ERROR_CODE_TRIGGER_STATUS_INVALID for at least 90 s after it
     /// ends, including a repeat of a cancel that succeeded and a cancel retried
@@ -734,7 +735,7 @@ pub trait TriggersService: Send + Sync + 'static {
         >,
     > + Send;
     /// Cancel all of the account's triggers that match the filters (symbols,
-    /// side and trigger types) in one request, without canceling any order.
+    /// side and trigger types) and the orders those triggers still manage.
     /// Unless dry_run is set, what it cancels is fixed when its request_id is
     /// first accepted: every matching trigger created before that, and none
     /// created after it. Each ends canceled with reason
@@ -743,8 +744,8 @@ pub trait TriggersService: Send + Sync + 'static {
     /// with it, as CancelTrigger cancels them: a TWAP's working slice, a
     /// ladder's open levels, and the working exit of an attached take-profit,
     /// stop-loss or trailing leg. An order that a stop already placed when it
-    /// fired is a plain order and stays open; so does the parent order of
-    /// canceled attached legs, which then has no protection left. Use
+    /// fired remains open, as does the parent order of canceled attached legs.
+    /// Attached legs outside the filter continue to protect the position. Use
     /// OrdersService.CancelAllOrders for orders; its `include_triggers` cancels
     /// orders and triggers in one request.
     /// Every request counts 10 against the account's cancel rate limit, as a

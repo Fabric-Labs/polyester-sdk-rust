@@ -99,6 +99,10 @@ pub enum ErrorCode {
     /// issued for another account or list. Request the first page again
     /// without a page_token.
     ERROR_CODE_PAGE_TOKEN_INVALID = 41i32,
+    /// The source account is being liquidated, so no collateral can leave it.
+    /// Nothing moved. Retrying does not help while the liquidation runs: send
+    /// the request again once it has ended.
+    ERROR_CODE_ACCOUNT_LIQUIDATING = 42i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -227,6 +231,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PageTokenInvalid: Self = Self::ERROR_CODE_PAGE_TOKEN_INVALID;
+    ///Idiomatic alias for [`Self::ERROR_CODE_ACCOUNT_LIQUIDATING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const AccountLiquidating: Self = Self::ERROR_CODE_ACCOUNT_LIQUIDATING;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -392,6 +399,7 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE)
             }
             41i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID),
+            42i32 => ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING),
             _ => ::core::option::Option::None,
         }
     }
@@ -466,6 +474,7 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE"
             }
             Self::ERROR_CODE_PAGE_TOKEN_INVALID => "ERROR_CODE_PAGE_TOKEN_INVALID",
+            Self::ERROR_CODE_ACCOUNT_LIQUIDATING => "ERROR_CODE_ACCOUNT_LIQUIDATING",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -600,6 +609,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_PAGE_TOKEN_INVALID" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_PAGE_TOKEN_INVALID)
             }
+            "ERROR_CODE_ACCOUNT_LIQUIDATING" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_ACCOUNT_LIQUIDATING)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -647,6 +659,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_BATCH_REQUEST_HASH_MISMATCH,
             Self::ERROR_CODE_BATCH_OUTCOME_UNAVAILABLE,
             Self::ERROR_CODE_PAGE_TOKEN_INVALID,
+            Self::ERROR_CODE_ACCOUNT_LIQUIDATING,
         ]
     }
 }
@@ -7172,17 +7185,16 @@ pub const __QUOTE_DUST_CONVERSION_REQUEST_JSON_ANY: ::buffa::type_registry::Json
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct QuoteDustConversionResponse {
-    /// Quote identifier CreateDustConversion takes. Empty when no balance is
+    /// Quote identifier CreateDustConversion takes. Omitted when no balance is
     /// eligible or their payout rounds to zero; balances still says why.
     ///
     /// Field 1: `quote_id`
     #[serde(
         rename = "quoteId",
         alias = "quote_id",
-        with = "::buffa::json_helpers::proto_string",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        skip_serializing_if = "::core::option::Option::is_none"
     )]
-    pub quote_id: ::buffa::alloc::string::String,
+    pub quote_id: ::core::option::Option<::buffa::alloc::string::String>,
     /// After this time CreateDustConversion refuses the quote with
     /// ERROR_CODE_DUST_QUOTE_EXPIRED.
     ///
@@ -7277,6 +7289,18 @@ impl QuoteDustConversionResponse {
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/transfer.v1.QuoteDustConversionResponse";
 }
+impl QuoteDustConversionResponse {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::quote_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_quote_id(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.quote_id = Some(value.into());
+        self
+    }
+}
 ::buffa::impl_default_instance!(QuoteDustConversionResponse);
 impl ::buffa::MessageName for QuoteDustConversionResponse {
     const PACKAGE: &'static str = "transfer.v1";
@@ -7295,8 +7319,8 @@ impl ::buffa::Message for QuoteDustConversionResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
-        if !self.quote_id.is_empty() {
-            size += 1u32 + ::buffa::types::string_encoded_len(&self.quote_id) as u32;
+        if let Some(ref v) = self.quote_id {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
         }
         if self.expires_at.is_set() {
             let __slot = __cache.reserve();
@@ -7356,8 +7380,8 @@ impl ::buffa::Message for QuoteDustConversionResponse {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if !self.quote_id.is_empty() {
-            ::buffa::types::put_string_field(1u32, &self.quote_id, buf);
+        if let Some(ref v) = self.quote_id {
+            ::buffa::types::put_string_field(1u32, v, buf);
         }
         if self.expires_at.is_set() {
             ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
@@ -7403,7 +7427,12 @@ impl ::buffa::Message for QuoteDustConversionResponse {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                ::buffa::types::merge_string(&mut self.quote_id, buf)?;
+                ::buffa::types::merge_string(
+                    self
+                        .quote_id
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
             }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -7478,7 +7507,7 @@ impl ::buffa::Message for QuoteDustConversionResponse {
         ::core::result::Result::Ok(())
     }
     fn clear(&mut self) {
-        self.quote_id.clear();
+        self.quote_id = ::core::option::Option::None;
         self.expires_at = ::buffa::MessageField::none();
         self.target_asset_id = 0u32;
         self.fee_bps = 0u32;
@@ -18414,11 +18443,11 @@ pub mod __buffa {
         /// QuoteDustConversionResponse is a quote valid for 30 seconds.
         #[derive(Clone, Debug, Default)]
         pub struct QuoteDustConversionResponseView<'a> {
-            /// Quote identifier CreateDustConversion takes. Empty when no balance is
+            /// Quote identifier CreateDustConversion takes. Omitted when no balance is
             /// eligible or their payout rounds to zero; balances still says why.
             ///
             /// Field 1: `quote_id`
-            pub quote_id: &'a str,
+            pub quote_id: ::core::option::Option<&'a str>,
             /// After this time CreateDustConversion refuses the quote with
             /// ERROR_CODE_DUST_QUOTE_EXPIRED.
             ///
@@ -18505,7 +18534,7 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
-                        view.quote_id = ::buffa::types::borrow_str(&mut cur)?;
+                        view.quote_id = Some(::buffa::types::borrow_str(&mut cur)?);
                     }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -18655,7 +18684,7 @@ pub mod __buffa {
                 use ::buffa::alloc::string::ToString as _;
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::QuoteDustConversionResponse {
-                    quote_id: self.quote_id.to_string(),
+                    quote_id: self.quote_id.map(|s| s.to_string()),
                     expires_at: match self.expires_at.as_option() {
                         Some(v) => {
                             ::buffa::MessageField::<
@@ -18706,10 +18735,8 @@ pub mod __buffa {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
-                if !self.quote_id.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(&self.quote_id) as u32;
+                if let Some(ref v) = self.quote_id {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
                 if self.expires_at.is_set() {
                     let __slot = __cache.reserve();
@@ -18773,8 +18800,8 @@ pub mod __buffa {
             ) {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
-                if !self.quote_id.is_empty() {
-                    ::buffa::types::put_string_field(1u32, &self.quote_id, buf);
+                if let Some(ref v) = self.quote_id {
+                    ::buffa::types::put_string_field(1u32, v, buf);
                 }
                 if self.expires_at.is_set() {
                     ::buffa::types::put_len_delimited_header(
@@ -18843,8 +18870,8 @@ pub mod __buffa {
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap as _;
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
-                if !::buffa::json_helpers::skip_if::is_empty_str(self.quote_id) {
-                    __map.serialize_entry("quoteId", self.quote_id)?;
+                if let ::core::option::Option::Some(__v) = self.quote_id {
+                    __map.serialize_entry("quoteId", __v)?;
                 }
                 {
                     if let ::core::option::Option::Some(__v) = self
@@ -18990,12 +19017,12 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Quote identifier CreateDustConversion takes. Empty when no balance is
+            /// Quote identifier CreateDustConversion takes. Omitted when no balance is
             /// eligible or their payout rounds to zero; balances still says why.
             ///
             /// Field 1: `quote_id`
             #[must_use]
-            pub fn quote_id(&self) -> &'_ str {
+            pub fn quote_id(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().quote_id
             }
             /// After this time CreateDustConversion refuses the quote with

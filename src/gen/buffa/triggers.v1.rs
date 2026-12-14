@@ -228,10 +228,10 @@ pub enum TriggerStatus {
     /// request or another attached leg's exit closing its parent's position. A
     /// ladder is canceled when the ladder itself is canceled. A ladder whose
     /// child orders the user canceled with none filled, one by one, with a
-    /// cancel-all or by the dead man's switch, is canceled too, with a user
-    /// request reason, once none of them remains open. A ladder whose child
-    /// orders were canceled only by self-trade prevention, or by the exchange
-    /// while it recovered the account, with none filled, completes instead.
+    /// cancel-all, by the dead man's switch or by cancel-on-disconnect, is
+    /// canceled too, with a user request reason, once none of them remains open.
+    /// With no fills, a ladder whose child orders were canceled only by
+    /// self-trade prevention or during account recovery completes instead.
     STATUS_CANCELED = 5i32,
     /// Trigger failed (for example, reservation failure, child order rejection).
     /// A ladder fails when every child order was rejected before it was placed
@@ -681,10 +681,11 @@ impl ::buffa::Enumeration for TriggerEventType {
 pub enum TriggerCancelReason {
     /// No cancellation reason was provided.
     TRIGGER_CANCEL_REASON_UNSPECIFIED = 0i32,
-    /// The user explicitly canceled the trigger, or canceled an order that
-    /// ended it, alone, with a cancel-all or by the dead-man switch: an
-    /// attached leg's working exit (with oco set, the parent's other legs end
-    /// with it), or a level of a ladder that ended with nothing filled.
+    /// The user explicitly canceled the trigger, or an order cancellation ended
+    /// it. This includes a single cancel, cancel-all, the dead-man switch and
+    /// cancel-on-disconnect. Canceling a working exit ends its attached leg
+    /// and the other legs when oco is set. Canceling a ladder level can end a
+    /// ladder with nothing filled.
     TRIGGER_CANCEL_REASON_USER_REQUEST = 1i32,
     /// Another leg of the same OCO made the last exit, leaving no position to
     /// protect: a take-profit or stop-loss of an OCO created with CreateOco,
@@ -718,10 +719,13 @@ pub enum TriggerCancelReason {
     /// The market was disabled: the exchange ended the POV order and released
     /// its reserved funds.
     TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV = 15i32,
-    /// The market was halted: the exchange ended every open trigger of the
-    /// market, attached take-profit and stop-loss included, and released its
-    /// reserved funds. The market's open orders were canceled at the same time.
-    /// The market refuses new triggers until it trades again.
+    /// The exchange stopped the market to protect its integrity. It ended every
+    /// open trigger, including attached legs and POV orders, and released their
+    /// remaining reserved funds. It also canceled the market's open orders and
+    /// refuses new triggers until the market trades again. A pair status of
+    /// halted, cancel-only or reduce-only does not itself cancel triggers. A
+    /// TWAP whose slice comes due in one of those states ends failed with
+    /// TRIGGER_FAILURE_REASON_MARKET_HALTED, and a POV stops sending slices.
     TRIGGER_CANCEL_REASON_MARKET_HALTED = 13i32,
     /// The account's cancel-all, or its dead-man switch, with triggers included
     /// stopped the trigger: its reserved funds were released and its open
@@ -1092,7 +1096,9 @@ pub enum TriggerFailureReason {
     TRIGGER_FAILURE_REASON_RISK_LIMIT = 6i32,
     /// The child order reused a client order ID that was already accepted.
     TRIGGER_FAILURE_REASON_DUPLICATE_CLIENT_ID = 7i32,
-    /// Trading was halted for the requested market.
+    /// The market refused a child order in halted, cancel-only or reduce-only
+    /// trading. This refusal ends a TWAP as failed. A POV that receives it
+    /// stays running and can resume sending slices before its deadline.
     TRIGGER_FAILURE_REASON_MARKET_HALTED = 8i32,
     /// The market could not accept the child order at that time.
     TRIGGER_FAILURE_REASON_ENGINE_BUSY = 9i32,
@@ -1304,6 +1310,9 @@ pub enum TriggerFailureReason {
     /// that leg ended instead of placing another. The other leg keeps protecting
     /// the rest.
     TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT = 318i32,
+    /// The market's order book held its maximum number of resting orders, so
+    /// the child order could not rest.
+    TRIGGER_FAILURE_REASON_CELL_BOOK_FULL = 322i32,
     /// The terminal state did not contain a failure reason.
     TRIGGER_FAILURE_REASON_MISSING_REASON_CODE = 998i32,
     /// An internal invariant or processing failure caused the trigger to fail.
@@ -1607,6 +1616,9 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LegChildLimit: Self = Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CellBookFull: Self = Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const MissingReasonCode: Self = Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE;
@@ -2160,6 +2172,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
                 )
             }
+            322i32 => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL)
+            }
             998i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -2468,6 +2483,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT => {
                 "TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT"
+            }
+            Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL => {
+                "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL"
             }
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE => {
                 "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE"
@@ -2934,6 +2952,9 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
                 )
             }
+            "TRIGGER_FAILURE_REASON_CELL_BOOK_FULL" => {
+                ::core::option::Option::Some(Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL)
+            }
             "TRIGGER_FAILURE_REASON_MISSING_REASON_CODE" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
@@ -3046,6 +3067,7 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
             Self::TRIGGER_FAILURE_REASON_POV_DURATION_INVALID,
             Self::TRIGGER_FAILURE_REASON_LEG_CHILD_LIMIT,
+            Self::TRIGGER_FAILURE_REASON_CELL_BOOK_FULL,
             Self::TRIGGER_FAILURE_REASON_MISSING_REASON_CODE,
             Self::TRIGGER_FAILURE_REASON_INTERNAL_ERROR,
         ]
@@ -5713,7 +5735,11 @@ pub const __TWAP_LIMIT_GTC_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<TwapLimitGtc>,
     is_wkt: false,
 };
-/// TwapTrigger configures a proven TWAP execution mode.
+/// TwapTrigger configures TWAP slice timing and execution.
+/// If a slice comes due while the pair is halted, cancel-only or reduce-only,
+/// the TWAP ends failed with TRIGGER_FAILURE_REASON_MARKET_HALTED. In post-only
+/// trading, a slice that is not post-only ends the TWAP failed with
+/// TRIGGER_FAILURE_REASON_PAIR_POST_ONLY.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize)]
 #[serde(default)]
@@ -6427,12 +6453,19 @@ pub const __LADDER_TRIGGER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
 /// it, the POV fails with insufficient funds. Each slice's unfilled part
 /// returns to the reservation, and what is left is released when the POV ends.
 /// A POV is RUNNING from its creation. It supports only cancel; modify,
-/// pause and resume answer TRIGGER_NOT_MODIFIABLE. A cancel-all or the
-/// dead-man switch ends it only with include_triggers, with reason
-/// TRIGGER_CANCEL_REASON_CANCEL_ALL. While the market is halted, in an
-/// auction call, post-only or cancel-only, it sends no slice, and its
-/// duration keeps running. When its duration ends before its quantity fills,
-/// it ends canceled with TRIGGER_CANCEL_REASON_EXPIRED.
+/// pause and resume answer TRIGGER_NOT_MODIFIABLE. CancelAllTriggers ends a
+/// matching POV with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. CancelAllOrders
+/// and the dead-man switch do the same when include_triggers is set.
+///
+/// While the pair is halted, cancel-only, reduce-only or post-only, or in an
+/// auction call, the POV sends no slices and its duration keeps running. It
+/// resumes when the pair returns to continuous trading before its duration
+/// ends. If its duration ends before its quantity fills, the POV is canceled
+/// with TRIGGER_CANCEL_REASON_EXPIRED and its remaining reserve is released.
+/// Disabling the pair ends the POV with TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV.
+/// If the exchange stops the market to protect its integrity, the POV ends
+/// with TRIGGER_CANCEL_REASON_MARKET_HALTED. Both cancellations release its
+/// remaining reserve.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -11939,8 +11972,10 @@ pub struct BatchCancelTriggersRequest {
     )]
     pub subaccount_id: ::core::option::Option<u64>,
     /// Idempotency key (required). Retrying with the same request_id and the same
-    /// trigger_ids within 2 minutes returns the original results and cancels
-    /// nothing again. The same request_id with other trigger_ids rejects every
+    /// trigger_ids within 90 seconds of the first attempt returns the original
+    /// results and cancels nothing again. After 90 seconds the ID is free: a
+    /// repeat is a new request, evaluated again against the triggers as they
+    /// are then. The same request_id with other trigger_ids rejects every
     /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
     /// A batch in which no item counted against the rate limit (every item was
     /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -12776,8 +12811,8 @@ pub const __BATCH_CANCEL_TRIGGERS_RESPONSE_JSON_ANY: ::buffa::type_registry::Jso
 /// Cancel All Triggers
 /// =============================================================================
 ///
-/// CancelAllTriggersRequest cancels every matching trigger of an account in one
-/// request and cancels no order: see CancelAllTriggers.
+/// CancelAllTriggersRequest cancels matching triggers and the orders they
+/// still manage in one request. See CancelAllTriggers.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -12840,12 +12875,13 @@ pub struct CancelAllTriggersRequest {
     )]
     pub request_id: ::buffa::alloc::string::String,
     /// Trigger types to cancel, as ListTriggers' trigger_type reports them.
-    /// Empty matches every type. At most 5 distinct types. An order's attached
-    /// take-profit, stop-loss and trailing legs end together, and so do an
-    /// OCO's two legs: when any of them matches, all of them are canceled and
-    /// counted. For example, canceling STOP_LOSS also cancels the take-profit or
-    /// trailing leg attached to the same order as a matching stop-loss, and the
-    /// take-profit of an OCO whose stop-loss matches.
+    /// Empty matches every type. At most 5 distinct types. Only the attached
+    /// legs of a matching type are canceled: the order's other attached legs
+    /// keep running, as when CancelTrigger cancels one leg. For example,
+    /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
+    /// the same order active. An OCO's two legs end together: when either
+    /// matches, both are canceled and counted, so canceling STOP_LOSS also
+    /// cancels the take-profit of an OCO whose stop-loss matches.
     ///
     /// Field 6: `trigger_types`
     #[serde(
@@ -22096,7 +22132,11 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// TwapTrigger configures a proven TWAP execution mode.
+        /// TwapTrigger configures TWAP slice timing and execution.
+        /// If a slice comes due while the pair is halted, cancel-only or reduce-only,
+        /// the TWAP ends failed with TRIGGER_FAILURE_REASON_MARKET_HALTED. In post-only
+        /// trading, a slice that is not post-only ends the TWAP failed with
+        /// TRIGGER_FAILURE_REASON_PAIR_POST_ONLY.
         #[derive(Clone, Debug, Default)]
         pub struct TwapTriggerView<'a> {
             /// Child side. Required.
@@ -23070,12 +23110,19 @@ pub mod __buffa {
         /// it, the POV fails with insufficient funds. Each slice's unfilled part
         /// returns to the reservation, and what is left is released when the POV ends.
         /// A POV is RUNNING from its creation. It supports only cancel; modify,
-        /// pause and resume answer TRIGGER_NOT_MODIFIABLE. A cancel-all or the
-        /// dead-man switch ends it only with include_triggers, with reason
-        /// TRIGGER_CANCEL_REASON_CANCEL_ALL. While the market is halted, in an
-        /// auction call, post-only or cancel-only, it sends no slice, and its
-        /// duration keeps running. When its duration ends before its quantity fills,
-        /// it ends canceled with TRIGGER_CANCEL_REASON_EXPIRED.
+        /// pause and resume answer TRIGGER_NOT_MODIFIABLE. CancelAllTriggers ends a
+        /// matching POV with reason TRIGGER_CANCEL_REASON_CANCEL_ALL. CancelAllOrders
+        /// and the dead-man switch do the same when include_triggers is set.
+        ///
+        /// While the pair is halted, cancel-only, reduce-only or post-only, or in an
+        /// auction call, the POV sends no slices and its duration keeps running. It
+        /// resumes when the pair returns to continuous trading before its duration
+        /// ends. If its duration ends before its quantity fills, the POV is canceled
+        /// with TRIGGER_CANCEL_REASON_EXPIRED and its remaining reserve is released.
+        /// Disabling the pair ends the POV with TRIGGER_CANCEL_REASON_PAIR_DRAIN_POV.
+        /// If the exchange stops the market to protect its integrity, the POV ends
+        /// with TRIGGER_CANCEL_REASON_MARKET_HALTED. Both cancellations release its
+        /// remaining reserve.
         #[derive(Clone, Debug, Default)]
         pub struct PovTriggerView<'a> {
             /// Child side. Required.
@@ -31892,8 +31939,10 @@ pub mod __buffa {
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
             /// Idempotency key (required). Retrying with the same request_id and the same
-            /// trigger_ids within 2 minutes returns the original results and cancels
-            /// nothing again. The same request_id with other trigger_ids rejects every
+            /// trigger_ids within 90 seconds of the first attempt returns the original
+            /// results and cancels nothing again. After 90 seconds the ID is free: a
+            /// repeat is a new request, evaluated again against the triggers as they
+            /// are then. The same request_id with other trigger_ids rejects every
             /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -32217,8 +32266,10 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Idempotency key (required). Retrying with the same request_id and the same
-            /// trigger_ids within 2 minutes returns the original results and cancels
-            /// nothing again. The same request_id with other trigger_ids rejects every
+            /// trigger_ids within 90 seconds of the first attempt returns the original
+            /// results and cancels nothing again. After 90 seconds the ID is free: a
+            /// repeat is a new request, evaluated again against the triggers as they
+            /// are then. The same request_id with other trigger_ids rejects every
             /// item with ERROR_CODE_CONFLICT_IDEMPOTENCY_KEY_REUSE.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
@@ -33196,8 +33247,8 @@ pub mod __buffa {
         /// Cancel All Triggers
         /// =============================================================================
         ///
-        /// CancelAllTriggersRequest cancels every matching trigger of an account in one
-        /// request and cancels no order: see CancelAllTriggers.
+        /// CancelAllTriggersRequest cancels matching triggers and the orders they
+        /// still manage in one request. See CancelAllTriggers.
         #[derive(Clone, Debug, Default)]
         pub struct CancelAllTriggersRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -33229,12 +33280,13 @@ pub mod __buffa {
             /// Field 5: `request_id`
             pub request_id: &'a str,
             /// Trigger types to cancel, as ListTriggers' trigger_type reports them.
-            /// Empty matches every type. At most 5 distinct types. An order's attached
-            /// take-profit, stop-loss and trailing legs end together, and so do an
-            /// OCO's two legs: when any of them matches, all of them are canceled and
-            /// counted. For example, canceling STOP_LOSS also cancels the take-profit or
-            /// trailing leg attached to the same order as a matching stop-loss, and the
-            /// take-profit of an OCO whose stop-loss matches.
+            /// Empty matches every type. At most 5 distinct types. Only the attached
+            /// legs of a matching type are canceled: the order's other attached legs
+            /// keep running, as when CancelTrigger cancels one leg. For example,
+            /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
+            /// the same order active. An OCO's two legs end together: when either
+            /// matches, both are canceled and counted, so canceling STOP_LOSS also
+            /// cancels the take-profit of an OCO whose stop-loss matches.
             ///
             /// Field 6: `trigger_types`
             pub trigger_types: ::buffa::RepeatedView<
@@ -33694,12 +33746,13 @@ pub mod __buffa {
                 self.0.reborrow().request_id
             }
             /// Trigger types to cancel, as ListTriggers' trigger_type reports them.
-            /// Empty matches every type. At most 5 distinct types. An order's attached
-            /// take-profit, stop-loss and trailing legs end together, and so do an
-            /// OCO's two legs: when any of them matches, all of them are canceled and
-            /// counted. For example, canceling STOP_LOSS also cancels the take-profit or
-            /// trailing leg attached to the same order as a matching stop-loss, and the
-            /// take-profit of an OCO whose stop-loss matches.
+            /// Empty matches every type. At most 5 distinct types. Only the attached
+            /// legs of a matching type are canceled: the order's other attached legs
+            /// keep running, as when CancelTrigger cancels one leg. For example,
+            /// canceling STOP_LOSS leaves the take-profit or trailing leg attached to
+            /// the same order active. An OCO's two legs end together: when either
+            /// matches, both are canceled and counted, so canceling STOP_LOSS also
+            /// cancels the take-profit of an OCO whose stop-loss matches.
             ///
             /// Field 6: `trigger_types`
             #[must_use]

@@ -289,6 +289,9 @@ pub const GUARD_SIGNER_SERVICE_EXPORT_GUARD_SIGNER_WALLET_SPEC: ::connectrpc::Sp
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// GuardSignerService manages guard signer lifecycle and approval signatures.
+/// When fresh step-up is required, a used proof returns PermissionDenied with
+/// AUTH_STEP_UP_PROOF_CONSUMED. A proof already claimed by another request
+/// returns PermissionDenied with AUTH_STEP_UP_ALREADY_CLAIMED.
 ///
 /// # Implementing handlers
 ///

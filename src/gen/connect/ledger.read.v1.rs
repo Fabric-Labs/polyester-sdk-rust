@@ -420,8 +420,9 @@ pub trait LedgerReadService: Send + Sync + 'static {
     > + Send;
     /// List finalized transfer history for an account.
     /// Supports optional subaccount, asset, inclusive time-bound, ordering, and cursor filters.
-    /// Each call reads a time range of at most 31 days, the last 7 days when the
-    /// lower bound is omitted; cursors page within it.
+    /// Without a lower time bound the list covers the whole transfer history,
+    /// and its page tokens lead through all of it. With one, the range is at
+    /// most 31 days and its page tokens stay inside it.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

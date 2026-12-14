@@ -72,6 +72,30 @@ pub type OwnedListAutoWithdrawRunsResponseView = ::buffa::view::OwnedView<
         'static,
     >,
 >;
+///Shorthand for `OwnedView<ListAutoWithdrawChecksRequestView<'static>>`.
+pub type OwnedListAutoWithdrawChecksRequestView = ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<ListAutoWithdrawChecksResponseView<'static>>`.
+pub type OwnedListAutoWithdrawChecksResponseView = ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksResponseView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetAutoWithdrawRunRequestView<'static>>`.
+pub type OwnedGetAutoWithdrawRunRequestView = ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetAutoWithdrawRunResponseView<'static>>`.
+pub type OwnedGetAutoWithdrawRunResponseView = ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunResponseView<
+        'static,
+    >,
+>;
 ///Shorthand for `OwnedView<PreviewAutoWithdrawRunsRequestView<'static>>`.
 pub type OwnedPreviewAutoWithdrawRunsRequestView = ::buffa::view::OwnedView<
     crate::proto::chain::withdraw::v1::__buffa::view::PreviewAutoWithdrawRunsRequestView<
@@ -253,6 +277,62 @@ for ::buffa::view::OwnedView<
     }
 }
 impl ::connectrpc::Encodable<
+    crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksResponse,
+>
+for crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::chain::withdraw::v1::GetAutoWithdrawRunResponse,
+>
+for crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::chain::withdraw::v1::GetAutoWithdrawRunResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<
     crate::proto::chain::withdraw::v1::PreviewAutoWithdrawRunsResponse,
 >
 for crate::proto::chain::withdraw::v1::__buffa::view::PreviewAutoWithdrawRunsResponseView<
@@ -336,6 +416,24 @@ pub const AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_RUNS_SPEC: ::connectrpc::Spec
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListAutoWithdrawChecks` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_CHECKS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetAutoWithdrawRun` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const AUTO_WITHDRAW_SERVICE_GET_AUTO_WITHDRAW_RUN_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `PreviewAutoWithdrawRuns` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -349,7 +447,8 @@ pub const AUTO_WITHDRAW_SERVICE_PREVIEW_AUTO_WITHDRAW_RUNS_SPEC: ::connectrpc::S
 /// account or subaccount. A rule pays balances out on an hourly, daily,
 /// weekly, biweekly or monthly UTC slot, through the normal withdraw path,
 /// only to destinations on the account's external withdraw whitelist. An
-/// account holds at most one rule. Creating, changing or resuming a rule
+/// account holds up to eight live rules. Its runs execute one at a time.
+/// Creating, changing or resuming a rule
 /// requires a person with withdraw rights and a fresh single-use MFA
 /// step-up; pausing or deleting it requires such a person without a
 /// step-up; API keys can read rules, runs and previews but never change
@@ -410,10 +509,11 @@ pub trait AutoWithdrawService: Send + Sync + 'static {
     /// Requires a session login with withdraw rights on the account and a fresh
     /// single-use step-up; every destination must be on the account's external
     /// withdraw whitelist.
-    /// Without rule_id it creates a rule, at most once per step-up: a retry
-    /// with the same step-up and the same content returns the rule it created.
-    /// A second rule on the account answers AUTO_WITHDRAW_RULE_LIMIT_REACHED,
-    /// with ErrorDetail.max_rules. With rule_id it writes the rule's next
+    /// Without rule_id it creates a rule, at most once per step-up. A retry
+    /// with the same step-up and content returns the rule while it exists.
+    /// After the rule is deleted, the retry answers AUTH_STEP_UP_PROOF_CONSUMED.
+    /// Creating a ninth live rule answers AUTO_WITHDRAW_RULE_LIMIT_REACHED,
+    /// with ErrorDetail.max_rules = 8. With rule_id it writes the rule's next
     /// version; a deleted rule answers AUTO_WITHDRAW_RULE_DELETED, and a stale
     /// expected_version answers VERSION_CONFLICT.
     /// A refused field answers a typed code whose ErrorDetail.field_path names
@@ -607,6 +707,53 @@ pub trait AutoWithdrawService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::chain::withdraw::v1::ListAutoWithdrawRunsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// List scheduled checks newest first, including retained balances, runs, deferrals and missed slots. API keys require READ_AUTO_WITHDRAW.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_auto_withdraw_checks<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Read a run of the selected account by its public ID. API keys require READ_AUTO_WITHDRAW.
+    /// An ID without a visible run returns AUTO_WITHDRAW_RUN_NOT_FOUND.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_auto_withdraw_run<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::chain::withdraw::v1::GetAutoWithdrawRunResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -854,6 +1001,64 @@ impl<S: AutoWithdrawService> AutoWithdrawServiceExt for S {
             .with_spec(AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_RUNS_SPEC)
             .route_view(
                 AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
+                "ListAutoWithdrawChecks",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_auto_withdraw_checks(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_CHECKS_SPEC)
+            .route_view(
+                AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
+                "GetAutoWithdrawRun",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_auto_withdraw_run(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::chain::withdraw::v1::GetAutoWithdrawRunResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(AUTO_WITHDRAW_SERVICE_GET_AUTO_WITHDRAW_RUN_SPEC)
+            .route_view(
+                AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
                 "PreviewAutoWithdrawRuns",
                 {
                     let svc = ::std::sync::Arc::clone(&self);
@@ -973,6 +1178,18 @@ impl<T: AutoWithdrawService> ::connectrpc::Dispatcher for AutoWithdrawServiceSer
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
                         .with_spec(AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_RUNS_SPEC),
+                )
+            }
+            "ListAutoWithdrawChecks" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(AUTO_WITHDRAW_SERVICE_LIST_AUTO_WITHDRAW_CHECKS_SPEC),
+                )
+            }
+            "GetAutoWithdrawRun" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(AUTO_WITHDRAW_SERVICE_GET_AUTO_WITHDRAW_RUN_SPEC),
                 )
             }
             "PreviewAutoWithdrawRuns" => {
@@ -1120,6 +1337,48 @@ impl<T: AutoWithdrawService> ::connectrpc::Dispatcher for AutoWithdrawServiceSer
                         .await?
                         .encode::<
                             crate::proto::chain::withdraw::v1::ListAutoWithdrawRunsResponse,
+                        >(format)
+                })
+            }
+            "ListAutoWithdrawChecks" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_auto_withdraw_checks(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksResponse,
+                        >(format)
+                })
+            }
+            "GetAutoWithdrawRun" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_auto_withdraw_run(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::chain::withdraw::v1::GetAutoWithdrawRunResponse,
                         >(format)
                 })
             }
@@ -1514,6 +1773,96 @@ where
                 &self.config,
                 AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
                 "ListAutoWithdrawRuns",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListAutoWithdrawChecks RPC. Sends a request to /chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks.
+    pub async fn list_auto_withdraw_checks(
+        &self,
+        request: crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_auto_withdraw_checks_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListAutoWithdrawChecks RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_auto_withdraw_checks_with_options(
+        &self,
+        request: crate::proto::chain::withdraw::v1::ListAutoWithdrawChecksRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::chain::withdraw::v1::__buffa::view::ListAutoWithdrawChecksResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
+                "ListAutoWithdrawChecks",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetAutoWithdrawRun RPC. Sends a request to /chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun.
+    pub async fn get_auto_withdraw_run(
+        &self,
+        request: crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_auto_withdraw_run_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetAutoWithdrawRun RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_auto_withdraw_run_with_options(
+        &self,
+        request: crate::proto::chain::withdraw::v1::GetAutoWithdrawRunRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::chain::withdraw::v1::__buffa::view::GetAutoWithdrawRunResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                AUTO_WITHDRAW_SERVICE_SERVICE_NAME,
+                "GetAutoWithdrawRun",
                 request,
                 options,
             )
@@ -1942,6 +2291,8 @@ pub trait WithdrawService: Send + Sync + 'static {
     /// that completed an MFA challenge in the last 30 minutes (otherwise
     /// AUTH_MFA_ELEVATION_REQUIRED). Other external,
     /// cross-owner, and delegated movements require a fresh single-use step-up.
+    /// A proof already used for another request returns AUTH_STEP_UP_PROOF_CONSUMED.
+    /// A proof already claimed by another request returns AUTH_STEP_UP_ALREADY_CLAIMED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -1971,8 +2322,10 @@ pub trait WithdrawService: Send + Sync + 'static {
     /// the payment fails every leg is refunded. When every leg goes to the
     /// caller's own accounts, a recent MFA is enough; any other leg needs one
     /// fresh single-use step-up for the whole batch. A session without recent
-    /// MFA is refused with the auth error AUTH_MFA_ELEVATION_REQUIRED, and a
-    /// missing or spent step-up with AUTH_STEP_UP_REQUIRED.
+    /// MFA is refused with AUTH_MFA_ELEVATION_REQUIRED, and a missing step-up
+    /// with AUTH_STEP_UP_REQUIRED. A proof already used for another request
+    /// returns AUTH_STEP_UP_PROOF_CONSUMED. A proof already claimed by another
+    /// request returns AUTH_STEP_UP_ALREADY_CLAIMED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

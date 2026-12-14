@@ -207,6 +207,24 @@ pub enum NotificationType {
     /// A bot paused. Category BOTS; detail bot. A pause after an environment
     /// reset is not notified: the reset is announced apart.
     BOT_PAUSED = 12i32,
+    /// A trading account can no longer add risk because its worst-case health
+    /// fell below initial margin. Category LENDING; detail margin_restricted.
+    MARGIN_RESTRICTED = 13i32,
+    /// A liquidation began after a confirmed maintenance margin breach.
+    /// Category LENDING; detail liquidation_started.
+    LIQUIDATION_STARTED = 14i32,
+    /// A liquidation closed. Category LENDING; detail liquidation_ended.
+    LIQUIDATION_ENDED = 15i32,
+    /// Deposits and withdrawals paused while a lending pool covers a loss.
+    /// Category LENDING; detail lending_pool_covering.
+    LENDING_POOL_COVERING = 16i32,
+    /// Calls of a bot's code keep failing. Category BOTS; detail bot. A bot gets
+    /// at most one a day, once 3 calls of its code failed since the first of
+    /// them.
+    BOT_CALLS_FAILING = 17i32,
+    /// A bot that was told its code kept failing runs without error again.
+    /// Category BOTS; detail bot.
+    BOT_CALLS_RECOVERED = 18i32,
 }
 impl NotificationType {
     ///Idiomatic alias for [`Self::TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -248,6 +266,24 @@ impl NotificationType {
     ///Idiomatic alias for [`Self::BOT_PAUSED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BotPaused: Self = Self::BOT_PAUSED;
+    ///Idiomatic alias for [`Self::MARGIN_RESTRICTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const MarginRestricted: Self = Self::MARGIN_RESTRICTED;
+    ///Idiomatic alias for [`Self::LIQUIDATION_STARTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationStarted: Self = Self::LIQUIDATION_STARTED;
+    ///Idiomatic alias for [`Self::LIQUIDATION_ENDED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LiquidationEnded: Self = Self::LIQUIDATION_ENDED;
+    ///Idiomatic alias for [`Self::LENDING_POOL_COVERING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingPoolCovering: Self = Self::LENDING_POOL_COVERING;
+    ///Idiomatic alias for [`Self::BOT_CALLS_FAILING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotCallsFailing: Self = Self::BOT_CALLS_FAILING;
+    ///Idiomatic alias for [`Self::BOT_CALLS_RECOVERED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotCallsRecovered: Self = Self::BOT_CALLS_RECOVERED;
 }
 impl ::core::default::Default for NotificationType {
     fn default() -> Self {
@@ -362,6 +398,12 @@ impl ::buffa::Enumeration for NotificationType {
             10i32 => ::core::option::Option::Some(Self::BOT_ORDERS_REFUSED),
             11i32 => ::core::option::Option::Some(Self::BOT_ORDERS_RESUMED),
             12i32 => ::core::option::Option::Some(Self::BOT_PAUSED),
+            13i32 => ::core::option::Option::Some(Self::MARGIN_RESTRICTED),
+            14i32 => ::core::option::Option::Some(Self::LIQUIDATION_STARTED),
+            15i32 => ::core::option::Option::Some(Self::LIQUIDATION_ENDED),
+            16i32 => ::core::option::Option::Some(Self::LENDING_POOL_COVERING),
+            17i32 => ::core::option::Option::Some(Self::BOT_CALLS_FAILING),
+            18i32 => ::core::option::Option::Some(Self::BOT_CALLS_RECOVERED),
             _ => ::core::option::Option::None,
         }
     }
@@ -385,6 +427,12 @@ impl ::buffa::Enumeration for NotificationType {
             Self::BOT_ORDERS_REFUSED => "BOT_ORDERS_REFUSED",
             Self::BOT_ORDERS_RESUMED => "BOT_ORDERS_RESUMED",
             Self::BOT_PAUSED => "BOT_PAUSED",
+            Self::MARGIN_RESTRICTED => "MARGIN_RESTRICTED",
+            Self::LIQUIDATION_STARTED => "LIQUIDATION_STARTED",
+            Self::LIQUIDATION_ENDED => "LIQUIDATION_ENDED",
+            Self::LENDING_POOL_COVERING => "LENDING_POOL_COVERING",
+            Self::BOT_CALLS_FAILING => "BOT_CALLS_FAILING",
+            Self::BOT_CALLS_RECOVERED => "BOT_CALLS_RECOVERED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -418,6 +466,18 @@ impl ::buffa::Enumeration for NotificationType {
                 ::core::option::Option::Some(Self::BOT_ORDERS_RESUMED)
             }
             "BOT_PAUSED" => ::core::option::Option::Some(Self::BOT_PAUSED),
+            "MARGIN_RESTRICTED" => ::core::option::Option::Some(Self::MARGIN_RESTRICTED),
+            "LIQUIDATION_STARTED" => {
+                ::core::option::Option::Some(Self::LIQUIDATION_STARTED)
+            }
+            "LIQUIDATION_ENDED" => ::core::option::Option::Some(Self::LIQUIDATION_ENDED),
+            "LENDING_POOL_COVERING" => {
+                ::core::option::Option::Some(Self::LENDING_POOL_COVERING)
+            }
+            "BOT_CALLS_FAILING" => ::core::option::Option::Some(Self::BOT_CALLS_FAILING),
+            "BOT_CALLS_RECOVERED" => {
+                ::core::option::Option::Some(Self::BOT_CALLS_RECOVERED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -436,6 +496,12 @@ impl ::buffa::Enumeration for NotificationType {
             Self::BOT_ORDERS_REFUSED,
             Self::BOT_ORDERS_RESUMED,
             Self::BOT_PAUSED,
+            Self::MARGIN_RESTRICTED,
+            Self::LIQUIDATION_STARTED,
+            Self::LIQUIDATION_ENDED,
+            Self::LENDING_POOL_COVERING,
+            Self::BOT_CALLS_FAILING,
+            Self::BOT_CALLS_RECOVERED,
         ]
     }
 }
@@ -455,6 +521,8 @@ pub enum NotificationCategory {
     AUTO_WITHDRAW = 3i32,
     /// The caller's trading bots.
     BOTS = 4i32,
+    /// Lending pools and the account's margin and liquidations.
+    LENDING = 5i32,
 }
 impl NotificationCategory {
     ///Idiomatic alias for [`Self::CATEGORY_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -472,6 +540,9 @@ impl NotificationCategory {
     ///Idiomatic alias for [`Self::BOTS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Bots: Self = Self::BOTS;
+    ///Idiomatic alias for [`Self::LENDING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Lending: Self = Self::LENDING;
 }
 impl ::core::default::Default for NotificationCategory {
     fn default() -> Self {
@@ -575,6 +646,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             2i32 => ::core::option::Option::Some(Self::SECURITY),
             3i32 => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
             4i32 => ::core::option::Option::Some(Self::BOTS),
+            5i32 => ::core::option::Option::Some(Self::LENDING),
             _ => ::core::option::Option::None,
         }
     }
@@ -588,6 +660,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             Self::SECURITY => "SECURITY",
             Self::AUTO_WITHDRAW => "AUTO_WITHDRAW",
             Self::BOTS => "BOTS",
+            Self::LENDING => "LENDING",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -599,6 +672,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             "SECURITY" => ::core::option::Option::Some(Self::SECURITY),
             "AUTO_WITHDRAW" => ::core::option::Option::Some(Self::AUTO_WITHDRAW),
             "BOTS" => ::core::option::Option::Some(Self::BOTS),
+            "LENDING" => ::core::option::Option::Some(Self::LENDING),
             _ => ::core::option::Option::None,
         }
     }
@@ -609,6 +683,7 @@ impl ::buffa::Enumeration for NotificationCategory {
             Self::SECURITY,
             Self::AUTO_WITHDRAW,
             Self::BOTS,
+            Self::LENDING,
         ]
     }
 }
@@ -1897,204 +1972,6 @@ impl ::buffa::Enumeration for AdminKeyAction {
         ]
     }
 }
-/// AutoWithdrawFundsLocation is where the funds of a failed auto-withdraw
-/// payout are, as chain.withdraw.v1.AutoWithdrawStepState STEP_FAILED
-/// describes it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[repr(i32)]
-pub enum AutoWithdrawFundsLocation {
-    /// Not set: the notice is not of a failed payout.
-    FUNDS_LOCATION_UNSPECIFIED = 0i32,
-    /// The payout failed before it left the account: the funds stay on the
-    /// account.
-    FUNDS_ON_ACCOUNT = 1i32,
-    /// Zipper rejected the withdrawal: amount_e18 less its network fee is
-    /// refunded, as zTokens, to the account's smart account wallet, not to the
-    /// account's balance, and the network fee is not refunded.
-    FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET = 2i32,
-    /// The withdrawal's execution failed after its destination transaction was
-    /// sent: Zipper reviews it and settles it outside Polyester Chain; nothing
-    /// is returned to the account.
-    FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN = 3i32,
-    /// The withdrawal was accepted, but how it ended, and so where its funds
-    /// are, could not be confirmed. No later notice updates it: check the
-    /// account's Funding and Trading balances.
-    FUNDS_LOCATION_UNCONFIRMED = 4i32,
-}
-impl AutoWithdrawFundsLocation {
-    ///Idiomatic alias for [`Self::FUNDS_LOCATION_UNSPECIFIED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FundsLocationUnspecified: Self = Self::FUNDS_LOCATION_UNSPECIFIED;
-    ///Idiomatic alias for [`Self::FUNDS_ON_ACCOUNT`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FundsOnAccount: Self = Self::FUNDS_ON_ACCOUNT;
-    ///Idiomatic alias for [`Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FundsRefundedToSmartAccountWallet: Self = Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET;
-    ///Idiomatic alias for [`Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FundsSettledOutsidePolyesterChain: Self = Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN;
-    ///Idiomatic alias for [`Self::FUNDS_LOCATION_UNCONFIRMED`]; `Debug` prints the variant name.
-    #[allow(non_upper_case_globals)]
-    pub const FundsLocationUnconfirmed: Self = Self::FUNDS_LOCATION_UNCONFIRMED;
-}
-impl ::core::default::Default for AutoWithdrawFundsLocation {
-    fn default() -> Self {
-        Self::FUNDS_LOCATION_UNSPECIFIED
-    }
-}
-impl ::serde::Serialize for AutoWithdrawFundsLocation {
-    fn serialize<S: ::serde::Serializer>(
-        &self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        s.serialize_str(::buffa::Enumeration::proto_name(self))
-    }
-}
-impl<'de> ::serde::Deserialize<'de> for AutoWithdrawFundsLocation {
-    fn deserialize<D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        struct _V;
-        impl ::serde::de::Visitor<'_> for _V {
-            type Value = AutoWithdrawFundsLocation;
-            fn expecting(
-                &self,
-                f: &mut ::core::fmt::Formatter<'_>,
-            ) -> ::core::fmt::Result {
-                f.write_str(
-                    concat!(
-                        "a string, integer, or null for ",
-                        stringify!(AutoWithdrawFundsLocation)
-                    ),
-                )
-            }
-            fn visit_str<E: ::serde::de::Error>(
-                self,
-                v: &str,
-            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
-                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_proto_name(v)
-                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
-            }
-            fn visit_i64<E: ::serde::de::Error>(
-                self,
-                v: i64,
-            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
-                let v32 = i32::try_from(v)
-                    .map_err(|_| {
-                        ::serde::de::Error::custom(
-                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                        )
-                    })?;
-                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_i32(v32)
-                    .ok_or_else(|| {
-                        ::serde::de::Error::custom(
-                            ::buffa::alloc::format!("unknown enum value {v32}"),
-                        )
-                    })
-            }
-            fn visit_u64<E: ::serde::de::Error>(
-                self,
-                v: u64,
-            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
-                let v32 = i32::try_from(v)
-                    .map_err(|_| {
-                        ::serde::de::Error::custom(
-                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                        )
-                    })?;
-                <AutoWithdrawFundsLocation as ::buffa::Enumeration>::from_i32(v32)
-                    .ok_or_else(|| {
-                        ::serde::de::Error::custom(
-                            ::buffa::alloc::format!("unknown enum value {v32}"),
-                        )
-                    })
-            }
-            fn visit_unit<E: ::serde::de::Error>(
-                self,
-            ) -> ::core::result::Result<AutoWithdrawFundsLocation, E> {
-                ::core::result::Result::Ok(::core::default::Default::default())
-            }
-        }
-        d.deserialize_any(_V)
-    }
-}
-impl ::buffa::json_helpers::ProtoElemJson for AutoWithdrawFundsLocation {
-    fn serialize_proto_json<S: ::serde::Serializer>(
-        v: &Self,
-        s: S,
-    ) -> ::core::result::Result<S::Ok, S::Error> {
-        ::serde::Serialize::serialize(v, s)
-    }
-    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
-        d: D,
-    ) -> ::core::result::Result<Self, D::Error> {
-        <Self as ::serde::Deserialize>::deserialize(d)
-    }
-}
-impl ::buffa::Enumeration for AutoWithdrawFundsLocation {
-    fn from_i32(value: i32) -> ::core::option::Option<Self> {
-        match value {
-            0i32 => ::core::option::Option::Some(Self::FUNDS_LOCATION_UNSPECIFIED),
-            1i32 => ::core::option::Option::Some(Self::FUNDS_ON_ACCOUNT),
-            2i32 => {
-                ::core::option::Option::Some(
-                    Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
-                )
-            }
-            3i32 => {
-                ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
-            }
-            4i32 => ::core::option::Option::Some(Self::FUNDS_LOCATION_UNCONFIRMED),
-            _ => ::core::option::Option::None,
-        }
-    }
-    fn to_i32(&self) -> i32 {
-        *self as i32
-    }
-    fn proto_name(&self) -> &'static str {
-        match self {
-            Self::FUNDS_LOCATION_UNSPECIFIED => "FUNDS_LOCATION_UNSPECIFIED",
-            Self::FUNDS_ON_ACCOUNT => "FUNDS_ON_ACCOUNT",
-            Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET => {
-                "FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET"
-            }
-            Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN => {
-                "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN"
-            }
-            Self::FUNDS_LOCATION_UNCONFIRMED => "FUNDS_LOCATION_UNCONFIRMED",
-        }
-    }
-    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
-        match name {
-            "FUNDS_LOCATION_UNSPECIFIED" => {
-                ::core::option::Option::Some(Self::FUNDS_LOCATION_UNSPECIFIED)
-            }
-            "FUNDS_ON_ACCOUNT" => ::core::option::Option::Some(Self::FUNDS_ON_ACCOUNT),
-            "FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET" => {
-                ::core::option::Option::Some(
-                    Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
-                )
-            }
-            "FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN" => {
-                ::core::option::Option::Some(Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN)
-            }
-            "FUNDS_LOCATION_UNCONFIRMED" => {
-                ::core::option::Option::Some(Self::FUNDS_LOCATION_UNCONFIRMED)
-            }
-            _ => ::core::option::Option::None,
-        }
-    }
-    fn values() -> &'static [Self] {
-        &[
-            Self::FUNDS_LOCATION_UNSPECIFIED,
-            Self::FUNDS_ON_ACCOUNT,
-            Self::FUNDS_REFUNDED_TO_SMART_ACCOUNT_WALLET,
-            Self::FUNDS_SETTLED_OUTSIDE_POLYESTER_CHAIN,
-            Self::FUNDS_LOCATION_UNCONFIRMED,
-        ]
-    }
-}
 /// ErrorDetail is attached to Notification API errors as an error detail of
 /// type notifications.v1.ErrorDetail.
 #[derive(Clone, PartialEq, Default)]
@@ -2438,6 +2315,38 @@ impl ::buffa::Message for Notification {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::notification::Detail::MarginRestricted(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::notification::Detail::LiquidationStarted(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::notification::Detail::LiquidationEnded(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::notification::Detail::LendingPoolCovering(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -2532,6 +2441,38 @@ impl ::buffa::Message for Notification {
                 __buffa::oneof::notification::Detail::Bot(x) => {
                     ::buffa::types::put_len_delimited_header(
                         16u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::MarginRestricted(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        17u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::LiquidationStarted(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        18u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::LiquidationEnded(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        19u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::notification::Detail::LendingPoolCovering(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        20u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -2754,6 +2695,94 @@ impl ::buffa::Message for Notification {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.detail = ::core::option::Option::Some(
                         __buffa::oneof::notification::Detail::Bot(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::MarginRestricted(
+                        ref mut existing,
+                    ),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::MarginRestricted(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            18u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::LiquidationStarted(
+                        ref mut existing,
+                    ),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::LiquidationStarted(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::LiquidationEnded(
+                        ref mut existing,
+                    ),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::LiquidationEnded(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            20u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::notification::Detail::LendingPoolCovering(
+                        ref mut existing,
+                    ),
+                ) = self.detail
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.detail = ::core::option::Option::Some(
+                        __buffa::oneof::notification::Detail::LendingPoolCovering(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -3101,6 +3130,102 @@ impl<'de> serde::Deserialize<'de> for Notification {
                                 );
                             }
                         }
+                        "marginRestricted" | "margin_restricted" => {
+                            let v: ::core::option::Option<MarginRestrictedNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            MarginRestrictedNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::MarginRestricted(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "liquidationStarted" | "liquidation_started" => {
+                            let v: ::core::option::Option<LiquidationStartedNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            LiquidationStartedNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::LiquidationStarted(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "liquidationEnded" | "liquidation_ended" => {
+                            let v: ::core::option::Option<LiquidationEndedNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            LiquidationEndedNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::LiquidationEnded(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "lendingPoolCovering" | "lending_pool_covering" => {
+                            let v: ::core::option::Option<LendingPoolCoveringNotice> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            LendingPoolCoveringNotice,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_detail.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'detail'",
+                                        ),
+                                    );
+                                }
+                                __oneof_detail = Some(
+                                    __buffa::oneof::notification::Detail::LendingPoolCovering(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
                         _ => {
                             map.next_value::<serde::de::IgnoredAny>()?;
                         }
@@ -3163,6 +3288,877 @@ pub mod notification {
     #[doc(inline)]
     pub use super::__buffa::view::oneof::notification::Detail as DetailView;
 }
+/// MarginRestrictedNotice reports when a trading account stopped being able
+/// to add risk. Read the lending account for its current state.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct MarginRestrictedNotice {
+    /// Public ID of the affected trading account.
+    ///
+    /// Field 1: `trading_account_id`
+    #[serde(
+        rename = "tradingAccountId",
+        alias = "trading_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub trading_account_id: u64,
+    /// When the account became restricted.
+    ///
+    /// Field 2: `restricted_at`
+    #[serde(
+        rename = "restrictedAt",
+        alias = "restricted_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub restricted_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Health factor with open orders valued at their worst outcomes, as a
+    /// decimal ratio. Omitted when unavailable for the restriction time.
+    ///
+    /// Field 3: `worst_case_health_factor`
+    #[serde(
+        rename = "worstCaseHealthFactor",
+        alias = "worst_case_health_factor",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub worst_case_health_factor: ::core::option::Option<::buffa::alloc::string::String>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for MarginRestrictedNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("MarginRestrictedNotice")
+            .field("trading_account_id", &self.trading_account_id)
+            .field("restricted_at", &self.restricted_at)
+            .field("worst_case_health_factor", &self.worst_case_health_factor)
+            .finish()
+    }
+}
+impl MarginRestrictedNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.MarginRestrictedNotice";
+}
+impl MarginRestrictedNotice {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::worst_case_health_factor`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_worst_case_health_factor(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.worst_case_health_factor = Some(value.into());
+        self
+    }
+}
+::buffa::impl_default_instance!(MarginRestrictedNotice);
+impl ::buffa::MessageName for MarginRestrictedNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "MarginRestrictedNotice";
+    const FULL_NAME: &'static str = "notifications.v1.MarginRestrictedNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.MarginRestrictedNotice";
+}
+impl ::buffa::Message for MarginRestrictedNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.trading_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.restricted_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.restricted_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if let Some(ref v) = self.worst_case_health_factor {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.trading_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.trading_account_id, buf);
+        }
+        if self.restricted_at.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.restricted_at.write_to(__cache, buf);
+        }
+        if let Some(ref v) = self.worst_case_health_factor {
+            ::buffa::types::put_string_field(3u32, v, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.trading_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.restricted_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    self
+                        .worst_case_health_factor
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.trading_account_id = 0u64;
+        self.restricted_at = ::buffa::MessageField::none();
+        self.worst_case_health_factor = ::core::option::Option::None;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for MarginRestrictedNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.MarginRestrictedNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for MarginRestrictedNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __MARGIN_RESTRICTED_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.MarginRestrictedNotice",
+    to_json: ::buffa::type_registry::any_to_json::<MarginRestrictedNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<MarginRestrictedNotice>,
+    is_wkt: false,
+};
+/// LiquidationStartedNotice reports the start of a liquidation.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LiquidationStartedNotice {
+    /// Public ID of the affected trading account.
+    ///
+    /// Field 1: `trading_account_id`
+    #[serde(
+        rename = "tradingAccountId",
+        alias = "trading_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub trading_account_id: u64,
+    /// Public ID of the liquidation receipt.
+    ///
+    /// Field 2: `receipt_id`
+    #[serde(
+        rename = "receiptId",
+        alias = "receipt_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub receipt_id: u64,
+    /// When the liquidation began.
+    ///
+    /// Field 3: `started_at`
+    #[serde(
+        rename = "startedAt",
+        alias = "started_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub started_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Health factor at the start of liquidation, as a decimal ratio.
+    ///
+    /// Field 4: `health_factor`
+    #[serde(
+        rename = "healthFactor",
+        alias = "health_factor",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub health_factor: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LiquidationStartedNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LiquidationStartedNotice")
+            .field("trading_account_id", &self.trading_account_id)
+            .field("receipt_id", &self.receipt_id)
+            .field("started_at", &self.started_at)
+            .field("health_factor", &self.health_factor)
+            .finish()
+    }
+}
+impl LiquidationStartedNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationStartedNotice";
+}
+::buffa::impl_default_instance!(LiquidationStartedNotice);
+impl ::buffa::MessageName for LiquidationStartedNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "LiquidationStartedNotice";
+    const FULL_NAME: &'static str = "notifications.v1.LiquidationStartedNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationStartedNotice";
+}
+impl ::buffa::Message for LiquidationStartedNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.trading_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.receipt_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.started_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.started_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.health_factor.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.health_factor) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.trading_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.trading_account_id, buf);
+        }
+        if self.receipt_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.receipt_id, buf);
+        }
+        if self.started_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.started_at.write_to(__cache, buf);
+        }
+        if !self.health_factor.is_empty() {
+            ::buffa::types::put_string_field(4u32, &self.health_factor, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.trading_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.receipt_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.started_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.health_factor, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.trading_account_id = 0u64;
+        self.receipt_id = 0u64;
+        self.started_at = ::buffa::MessageField::none();
+        self.health_factor.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LiquidationStartedNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.LiquidationStartedNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LiquidationStartedNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIQUIDATION_STARTED_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.LiquidationStartedNotice",
+    to_json: ::buffa::type_registry::any_to_json::<LiquidationStartedNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<LiquidationStartedNotice>,
+    is_wkt: false,
+};
+/// LiquidationEndedNotice reports the outcome of a liquidation.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LiquidationEndedNotice {
+    /// Public ID of the affected trading account.
+    ///
+    /// Field 1: `trading_account_id`
+    #[serde(
+        rename = "tradingAccountId",
+        alias = "trading_account_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub trading_account_id: u64,
+    /// Public ID of the liquidation receipt.
+    ///
+    /// Field 2: `receipt_id`
+    #[serde(
+        rename = "receiptId",
+        alias = "receipt_id",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub receipt_id: u64,
+    /// When the liquidation ended.
+    ///
+    /// Field 3: `ended_at`
+    #[serde(
+        rename = "endedAt",
+        alias = "ended_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub ended_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Why the liquidation ended, as stated on its receipt.
+    ///
+    /// Field 4: `end_reason`
+    #[serde(
+        rename = "endReason",
+        alias = "end_reason",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub end_reason: ::buffa::EnumValue<super::super::lending::v1::LiquidationEndReason>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LiquidationEndedNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LiquidationEndedNotice")
+            .field("trading_account_id", &self.trading_account_id)
+            .field("receipt_id", &self.receipt_id)
+            .field("ended_at", &self.ended_at)
+            .field("end_reason", &self.end_reason)
+            .finish()
+    }
+}
+impl LiquidationEndedNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationEndedNotice";
+}
+::buffa::impl_default_instance!(LiquidationEndedNotice);
+impl ::buffa::MessageName for LiquidationEndedNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "LiquidationEndedNotice";
+    const FULL_NAME: &'static str = "notifications.v1.LiquidationEndedNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationEndedNotice";
+}
+impl ::buffa::Message for LiquidationEndedNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.trading_account_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.receipt_id != 0u64 {
+            size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+        }
+        if self.ended_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.ended_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.end_reason.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.trading_account_id != 0u64 {
+            ::buffa::types::put_fixed64_field(1u32, self.trading_account_id, buf);
+        }
+        if self.receipt_id != 0u64 {
+            ::buffa::types::put_fixed64_field(2u32, self.receipt_id, buf);
+        }
+        if self.ended_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.ended_at.write_to(__cache, buf);
+        }
+        {
+            let val = self.end_reason.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(4u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.trading_account_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Fixed64,
+                )?;
+                self.receipt_id = ::buffa::types::decode_fixed64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.ended_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.end_reason = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.trading_account_id = 0u64;
+        self.receipt_id = 0u64;
+        self.ended_at = ::buffa::MessageField::none();
+        self.end_reason = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LiquidationEndedNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.LiquidationEndedNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LiquidationEndedNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LIQUIDATION_ENDED_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.LiquidationEndedNotice",
+    to_json: ::buffa::type_registry::any_to_json::<LiquidationEndedNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<LiquidationEndedNotice>,
+    is_wkt: false,
+};
+/// LendingPoolCoveringNotice reports that a lending pool started covering a
+/// loss. Read the pool for its current status.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LendingPoolCoveringNotice {
+    /// Numeric ID of the pool's asset.
+    ///
+    /// Field 1: `asset_id`
+    #[serde(
+        rename = "assetId",
+        alias = "asset_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub asset_id: u32,
+    /// Which lending pool of the asset is covering the loss.
+    ///
+    /// Field 2: `pool_kind`
+    #[serde(
+        rename = "poolKind",
+        alias = "pool_kind",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub pool_kind: ::buffa::EnumValue<super::super::lending::v1::PoolKind>,
+    /// When the pool began covering the loss.
+    ///
+    /// Field 3: `started_at`
+    #[serde(
+        rename = "startedAt",
+        alias = "started_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub started_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Amount the pool still had to cover at that time, in pool asset units
+    /// scaled by 10^18. This is the pending loss shown on the pool.
+    ///
+    /// Field 4: `pending_loss_e18`
+    #[serde(
+        rename = "pendingLossE18",
+        alias = "pending_loss_e18",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub pending_loss_e18: ::buffa::MessageField<
+        super::super::polyester::r#type::v1::U128,
+    >,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LendingPoolCoveringNotice {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LendingPoolCoveringNotice")
+            .field("asset_id", &self.asset_id)
+            .field("pool_kind", &self.pool_kind)
+            .field("started_at", &self.started_at)
+            .field("pending_loss_e18", &self.pending_loss_e18)
+            .finish()
+    }
+}
+impl LendingPoolCoveringNotice {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LendingPoolCoveringNotice";
+}
+::buffa::impl_default_instance!(LendingPoolCoveringNotice);
+impl ::buffa::MessageName for LendingPoolCoveringNotice {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "LendingPoolCoveringNotice";
+    const FULL_NAME: &'static str = "notifications.v1.LendingPoolCoveringNotice";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LendingPoolCoveringNotice";
+}
+impl ::buffa::Message for LendingPoolCoveringNotice {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.asset_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if self.started_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.started_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.pending_loss_e18.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.pending_loss_e18.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.asset_id != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+        }
+        {
+            let val = self.pool_kind.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(2u32, val, buf);
+            }
+        }
+        if self.started_at.is_set() {
+            ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
+            self.started_at.write_to(__cache, buf);
+        }
+        if self.pending_loss_e18.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.pending_loss_e18.write_to(__cache, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.asset_id = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.pool_kind = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.started_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.pending_loss_e18.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.asset_id = 0u32;
+        self.pool_kind = ::buffa::EnumValue::from(0);
+        self.started_at = ::buffa::MessageField::none();
+        self.pending_loss_e18 = ::buffa::MessageField::none();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LendingPoolCoveringNotice {
+    const PROTO_FQN: &'static str = "notifications.v1.LendingPoolCoveringNotice";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LendingPoolCoveringNotice {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LENDING_POOL_COVERING_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.LendingPoolCoveringNotice",
+    to_json: ::buffa::type_registry::any_to_json::<LendingPoolCoveringNotice>,
+    from_json: ::buffa::type_registry::any_from_json::<LendingPoolCoveringNotice>,
+    is_wkt: false,
+};
 /// PriceAlertNotice is a price alert that fired, as it was when it fired.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -6415,6 +7411,16 @@ pub struct BotNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub paused_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// BOT_CALLS_FAILING and BOT_CALLS_RECOVERED: the bot's failed calls. Not
+    /// set for the other types.
+    ///
+    /// Field 9: `call_failures`
+    #[serde(
+        rename = "callFailures",
+        alias = "call_failures",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub call_failures: ::buffa::MessageField<BotNoticeCallFailures>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6430,6 +7436,7 @@ impl ::core::fmt::Debug for BotNotice {
             .field("resumed_at", &self.resumed_at)
             .field("pause_reason", &self.pause_reason)
             .field("paused_at", &self.paused_at)
+            .field("call_failures", &self.call_failures)
             .finish()
     }
 }
@@ -6500,6 +7507,14 @@ impl ::buffa::Message for BotNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.call_failures.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.call_failures.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -6539,6 +7554,10 @@ impl ::buffa::Message for BotNotice {
         if self.paused_at.is_set() {
             ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
             self.paused_at.write_to(__cache, buf);
+        }
+        if self.call_failures.is_set() {
+            ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
+            self.call_failures.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6623,6 +7642,17 @@ impl ::buffa::Message for BotNotice {
                     ctx,
                 )?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.call_failures.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -6639,6 +7669,7 @@ impl ::buffa::Message for BotNotice {
         self.resumed_at = ::buffa::MessageField::none();
         self.pause_reason = ::buffa::EnumValue::from(0);
         self.paused_at = ::buffa::MessageField::none();
+        self.call_failures = ::buffa::MessageField::none();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6669,6 +7700,263 @@ pub const __BOT_NOTICE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa:
     type_url: "type.googleapis.com/notifications.v1.BotNotice",
     to_json: ::buffa::type_registry::any_to_json::<BotNotice>,
     from_json: ::buffa::type_registry::any_from_json::<BotNotice>,
+    is_wkt: false,
+};
+/// BotNoticeCallFailures is a run of a bot's failed calls, as
+/// Bot.call_failures reported it.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct BotNoticeCallFailures {
+    /// BOT_CALLS_FAILING: how many calls of the bot's code had failed since the
+    /// first of them when the notification was created. BOT_CALLS_RECOVERED:
+    /// how many failed before it recovered. At least 1.
+    ///
+    /// Field 1: `failed_calls`
+    #[serde(
+        rename = "failedCalls",
+        alias = "failed_calls",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub failed_calls: u32,
+    /// When the first of them failed.
+    ///
+    /// Field 2: `since`
+    #[serde(
+        rename = "since",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub since: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// The handler the first of them ran, for example on_candle.
+    ///
+    /// Field 3: `first_handler`
+    #[serde(
+        rename = "firstHandler",
+        alias = "first_handler",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub first_handler: ::buffa::alloc::string::String,
+    /// BOT_CALLS_RECOVERED only: when the last handler that failed ran without
+    /// error.
+    ///
+    /// Field 4: `recovered_at`
+    #[serde(
+        rename = "recoveredAt",
+        alias = "recovered_at",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub recovered_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// BOT_CALLS_FAILING only: the latest failed call's error when the
+    /// notification was created, which the bot's own code produced, as the
+    /// notification's text shows it: one line of plain text, at most 200
+    /// characters and 512 bytes of UTF-8, ending with "…" when shortened. Line
+    /// breaks and control or format characters read as spaces, and brackets,
+    /// angle brackets, backticks, asterisks, underscores, tildes and links'
+    /// "://" and "www." read as look-alikes, so that nothing shows it as
+    /// markup or a link. A request may set at most 512 bytes of UTF-8.
+    ///
+    /// Field 5: `latest_error`
+    #[serde(
+        rename = "latestError",
+        alias = "latest_error",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub latest_error: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for BotNoticeCallFailures {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("BotNoticeCallFailures")
+            .field("failed_calls", &self.failed_calls)
+            .field("since", &self.since)
+            .field("first_handler", &self.first_handler)
+            .field("recovered_at", &self.recovered_at)
+            .field("latest_error", &self.latest_error)
+            .finish()
+    }
+}
+impl BotNoticeCallFailures {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeCallFailures";
+}
+::buffa::impl_default_instance!(BotNoticeCallFailures);
+impl ::buffa::MessageName for BotNoticeCallFailures {
+    const PACKAGE: &'static str = "notifications.v1";
+    const NAME: &'static str = "BotNoticeCallFailures";
+    const FULL_NAME: &'static str = "notifications.v1.BotNoticeCallFailures";
+    const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeCallFailures";
+}
+impl ::buffa::Message for BotNoticeCallFailures {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.failed_calls != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.failed_calls) as u32;
+        }
+        if self.since.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.since.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.first_handler.is_empty() {
+            size
+                += 1u32 + ::buffa::types::string_encoded_len(&self.first_handler) as u32;
+        }
+        if self.recovered_at.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.recovered_at.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if !self.latest_error.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.latest_error) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        __cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.failed_calls != 0u32 {
+            ::buffa::types::put_uint32_field(1u32, self.failed_calls, buf);
+        }
+        if self.since.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.since.write_to(__cache, buf);
+        }
+        if !self.first_handler.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.first_handler, buf);
+        }
+        if self.recovered_at.is_set() {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            self.recovered_at.write_to(__cache, buf);
+        }
+        if !self.latest_error.is_empty() {
+            ::buffa::types::put_string_field(5u32, &self.latest_error, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.failed_calls = ::buffa::types::decode_uint32(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.since.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.first_handler, buf)?;
+            }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.recovered_at.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            5u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.latest_error, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.failed_calls = 0u32;
+        self.since = ::buffa::MessageField::none();
+        self.first_handler.clear();
+        self.recovered_at = ::buffa::MessageField::none();
+        self.latest_error.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for BotNoticeCallFailures {
+    const PROTO_FQN: &'static str = "notifications.v1.BotNoticeCallFailures";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for BotNoticeCallFailures {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __BOT_NOTICE_CALL_FAILURES_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/notifications.v1.BotNoticeCallFailures",
+    to_json: ::buffa::type_registry::any_to_json::<BotNoticeCallFailures>,
+    from_json: ::buffa::type_registry::any_from_json::<BotNoticeCallFailures>,
     is_wkt: false,
 };
 /// BotNoticeRefusals is a run of a bot's orders refused or not sent, as
@@ -9304,7 +10592,9 @@ pub struct AutoWithdrawNotice {
         with = "::buffa::json_helpers::proto_enum",
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
-    pub funds_location: ::buffa::EnumValue<AutoWithdrawFundsLocation>,
+    pub funds_location: ::buffa::EnumValue<
+        super::super::polyester::r#type::v1::AutoWithdrawFundsLocation,
+    >,
     /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
     /// step's reason (chain.withdraw.v1.AutoWithdrawStep.reason), such as
     /// withdrawal_refused, withdrawal_released or withdrawal_failed; for
@@ -9329,6 +10619,17 @@ pub struct AutoWithdrawNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub occurred_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// The rule's label on rule_version; empty when that version had none.
+    /// Renaming or deleting the rule later never changes it.
+    ///
+    /// Field 15: `rule_name`
+    #[serde(
+        rename = "ruleName",
+        alias = "rule_name",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub rule_name: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -9350,6 +10651,7 @@ impl ::core::fmt::Debug for AutoWithdrawNotice {
             .field("funds_location", &self.funds_location)
             .field("reason", &self.reason)
             .field("occurred_at", &self.occurred_at)
+            .field("rule_name", &self.rule_name)
             .finish()
     }
 }
@@ -9439,6 +10741,9 @@ impl ::buffa::Message for AutoWithdrawNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.rule_name.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.rule_name) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -9495,6 +10800,9 @@ impl ::buffa::Message for AutoWithdrawNotice {
         if self.occurred_at.is_set() {
             ::buffa::types::put_len_delimited_header(14u32, __cache.consume_next(), buf);
             self.occurred_at.write_to(__cache, buf);
+        }
+        if !self.rule_name.is_empty() {
+            ::buffa::types::put_string_field(15u32, &self.rule_name, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -9617,6 +10925,13 @@ impl ::buffa::Message for AutoWithdrawNotice {
                     ctx,
                 )?;
             }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.rule_name, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -9639,6 +10954,7 @@ impl ::buffa::Message for AutoWithdrawNotice {
         self.funds_location = ::buffa::EnumValue::from(0);
         self.reason.clear();
         self.occurred_at = ::buffa::MessageField::none();
+        self.rule_name.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -10612,6 +11928,130 @@ pub mod __buffa {
                             );
                         }
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::MarginRestrictedNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    18u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::LiquidationStartedNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::LiquidationEndedNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    20u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                                ref mut existing,
+                            ),
+                        ) = view.detail
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.detail = Some(
+                                super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::LendingPoolCoveringNoticeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -10724,6 +12164,42 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::notification::Detail::Bot(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::MarginRestricted(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::LiquidationStarted(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::LiquidationEnded(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::notification::Detail::LendingPoolCovering(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -10858,6 +12334,46 @@ pub mod __buffa {
                                 += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -10980,6 +12496,46 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                17u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                18u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                19u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                20u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -11073,6 +12629,26 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("bot", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::MarginRestricted(
+                            v,
+                        ) => {
+                            __map.serialize_entry("marginRestricted", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationStarted(
+                            v,
+                        ) => {
+                            __map.serialize_entry("liquidationStarted", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LiquidationEnded(
+                            v,
+                        ) => {
+                            __map.serialize_entry("liquidationEnded", v)?;
+                        }
+                        super::super::__buffa::view::oneof::notification::Detail::LendingPoolCovering(
+                            v,
+                        ) => {
+                            __map.serialize_entry("lendingPoolCovering", v)?;
                         }
                     }
                 }
@@ -11264,6 +12840,1734 @@ pub mod __buffa {
             type ViewHandle = NotificationOwnedView;
         }
         impl ::serde::Serialize for NotificationOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// MarginRestrictedNotice reports when a trading account stopped being able
+        /// to add risk. Read the lending account for its current state.
+        #[derive(Clone, Debug, Default)]
+        pub struct MarginRestrictedNoticeView<'a> {
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            pub trading_account_id: u64,
+            /// When the account became restricted.
+            ///
+            /// Field 2: `restricted_at`
+            pub restricted_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Health factor with open orders valued at their worst outcomes, as a
+            /// decimal ratio. Omitted when unavailable for the restriction time.
+            ///
+            /// Field 3: `worst_case_health_factor`
+            pub worst_case_health_factor: ::core::option::Option<&'a str>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for MarginRestrictedNoticeView<'a> {
+            type Owned = super::super::MarginRestrictedNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.trading_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.restricted_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.restricted_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.worst_case_health_factor = Some(
+                            ::buffa::types::borrow_str(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::MarginRestrictedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::MarginRestrictedNotice,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::MarginRestrictedNotice {
+                    trading_account_id: self.trading_account_id,
+                    restricted_at: match self.restricted_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    worst_case_health_factor: self
+                        .worst_case_health_factor
+                        .map(|s| s.to_string()),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for MarginRestrictedNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.trading_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.restricted_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.restricted_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if let Some(ref v) = self.worst_case_health_factor {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.trading_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.trading_account_id,
+                        buf,
+                    );
+                }
+                if self.restricted_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.restricted_at.write_to(__cache, buf);
+                }
+                if let Some(ref v) = self.worst_case_health_factor {
+                    ::buffa::types::put_string_field(3u32, v, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for MarginRestrictedNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.trading_account_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "tradingAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.trading_account_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .restricted_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("restrictedAt", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self.worst_case_health_factor
+                {
+                    __map.serialize_entry("worstCaseHealthFactor", __v)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for MarginRestrictedNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "MarginRestrictedNotice";
+            const FULL_NAME: &'static str = "notifications.v1.MarginRestrictedNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.MarginRestrictedNotice";
+        }
+        ::buffa::impl_default_view_instance!(MarginRestrictedNoticeView);
+        ::buffa::impl_view_reborrow!(MarginRestrictedNoticeView);
+        /** Self-contained, `'static` owned view of a `MarginRestrictedNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`MarginRestrictedNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`MarginRestrictedNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct MarginRestrictedNoticeOwnedView(
+            ::buffa::OwnedView<MarginRestrictedNoticeView<'static>>,
+        );
+        impl MarginRestrictedNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarginRestrictedNoticeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarginRestrictedNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::MarginRestrictedNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    MarginRestrictedNoticeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`MarginRestrictedNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &MarginRestrictedNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::MarginRestrictedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            #[must_use]
+            pub fn trading_account_id(&self) -> u64 {
+                self.0.reborrow().trading_account_id
+            }
+            /// When the account became restricted.
+            ///
+            /// Field 2: `restricted_at`
+            #[must_use]
+            pub fn restricted_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().restricted_at
+            }
+            /// Health factor with open orders valued at their worst outcomes, as a
+            /// decimal ratio. Omitted when unavailable for the restriction time.
+            ///
+            /// Field 3: `worst_case_health_factor`
+            #[must_use]
+            pub fn worst_case_health_factor(&self) -> ::core::option::Option<&'_ str> {
+                self.0.reborrow().worst_case_health_factor
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<MarginRestrictedNoticeView<'static>>,
+        > for MarginRestrictedNoticeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<MarginRestrictedNoticeView<'static>>,
+            ) -> Self {
+                MarginRestrictedNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<MarginRestrictedNoticeOwnedView>
+        for ::buffa::OwnedView<MarginRestrictedNoticeView<'static>> {
+            fn from(wrapper: MarginRestrictedNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<MarginRestrictedNoticeView<'static>>,
+        > for MarginRestrictedNoticeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<MarginRestrictedNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::MarginRestrictedNotice {
+            type View<'a> = MarginRestrictedNoticeView<'a>;
+            type ViewHandle = MarginRestrictedNoticeOwnedView;
+        }
+        impl ::serde::Serialize for MarginRestrictedNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LiquidationStartedNotice reports the start of a liquidation.
+        #[derive(Clone, Debug, Default)]
+        pub struct LiquidationStartedNoticeView<'a> {
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            pub trading_account_id: u64,
+            /// Public ID of the liquidation receipt.
+            ///
+            /// Field 2: `receipt_id`
+            pub receipt_id: u64,
+            /// When the liquidation began.
+            ///
+            /// Field 3: `started_at`
+            pub started_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Health factor at the start of liquidation, as a decimal ratio.
+            ///
+            /// Field 4: `health_factor`
+            pub health_factor: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LiquidationStartedNoticeView<'a> {
+            type Owned = super::super::LiquidationStartedNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.trading_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.receipt_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.started_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.started_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.health_factor = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiquidationStartedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LiquidationStartedNotice,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LiquidationStartedNotice {
+                    trading_account_id: self.trading_account_id,
+                    receipt_id: self.receipt_id,
+                    started_at: match self.started_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    health_factor: self.health_factor.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LiquidationStartedNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.trading_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.receipt_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.started_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.started_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.health_factor.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.health_factor)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.trading_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.trading_account_id,
+                        buf,
+                    );
+                }
+                if self.receipt_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.receipt_id, buf);
+                }
+                if self.started_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.started_at.write_to(__cache, buf);
+                }
+                if !self.health_factor.is_empty() {
+                    ::buffa::types::put_string_field(4u32, &self.health_factor, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LiquidationStartedNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.trading_account_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "tradingAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.trading_account_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.receipt_id) {
+                    __map
+                        .serialize_entry(
+                            "receiptId",
+                            &::buffa::json_helpers::ProtoJson(&self.receipt_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .started_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("startedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.health_factor) {
+                    __map.serialize_entry("healthFactor", self.health_factor)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LiquidationStartedNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "LiquidationStartedNotice";
+            const FULL_NAME: &'static str = "notifications.v1.LiquidationStartedNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationStartedNotice";
+        }
+        ::buffa::impl_default_view_instance!(LiquidationStartedNoticeView);
+        ::buffa::impl_view_reborrow!(LiquidationStartedNoticeView);
+        /** Self-contained, `'static` owned view of a `LiquidationStartedNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LiquidationStartedNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LiquidationStartedNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LiquidationStartedNoticeOwnedView(
+            ::buffa::OwnedView<LiquidationStartedNoticeView<'static>>,
+        );
+        impl LiquidationStartedNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationStartedNoticeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationStartedNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LiquidationStartedNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationStartedNoticeOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`LiquidationStartedNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LiquidationStartedNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiquidationStartedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            #[must_use]
+            pub fn trading_account_id(&self) -> u64 {
+                self.0.reborrow().trading_account_id
+            }
+            /// Public ID of the liquidation receipt.
+            ///
+            /// Field 2: `receipt_id`
+            #[must_use]
+            pub fn receipt_id(&self) -> u64 {
+                self.0.reborrow().receipt_id
+            }
+            /// When the liquidation began.
+            ///
+            /// Field 3: `started_at`
+            #[must_use]
+            pub fn started_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().started_at
+            }
+            /// Health factor at the start of liquidation, as a decimal ratio.
+            ///
+            /// Field 4: `health_factor`
+            #[must_use]
+            pub fn health_factor(&self) -> &'_ str {
+                self.0.reborrow().health_factor
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<LiquidationStartedNoticeView<'static>>,
+        > for LiquidationStartedNoticeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<LiquidationStartedNoticeView<'static>>,
+            ) -> Self {
+                LiquidationStartedNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LiquidationStartedNoticeOwnedView>
+        for ::buffa::OwnedView<LiquidationStartedNoticeView<'static>> {
+            fn from(wrapper: LiquidationStartedNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<LiquidationStartedNoticeView<'static>>,
+        > for LiquidationStartedNoticeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<LiquidationStartedNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LiquidationStartedNotice {
+            type View<'a> = LiquidationStartedNoticeView<'a>;
+            type ViewHandle = LiquidationStartedNoticeOwnedView;
+        }
+        impl ::serde::Serialize for LiquidationStartedNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LiquidationEndedNotice reports the outcome of a liquidation.
+        #[derive(Clone, Debug, Default)]
+        pub struct LiquidationEndedNoticeView<'a> {
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            pub trading_account_id: u64,
+            /// Public ID of the liquidation receipt.
+            ///
+            /// Field 2: `receipt_id`
+            pub receipt_id: u64,
+            /// When the liquidation ended.
+            ///
+            /// Field 3: `ended_at`
+            pub ended_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Why the liquidation ended, as stated on its receipt.
+            ///
+            /// Field 4: `end_reason`
+            pub end_reason: ::buffa::EnumValue<
+                super::super::super::super::lending::v1::LiquidationEndReason,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LiquidationEndedNoticeView<'a> {
+            type Owned = super::super::LiquidationEndedNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.trading_account_id = ::buffa::types::decode_fixed64(
+                            &mut cur,
+                        )?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Fixed64,
+                        )?;
+                        view.receipt_id = ::buffa::types::decode_fixed64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.ended_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.ended_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.end_reason = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiquidationEndedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LiquidationEndedNotice,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LiquidationEndedNotice {
+                    trading_account_id: self.trading_account_id,
+                    receipt_id: self.receipt_id,
+                    ended_at: match self.ended_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    end_reason: self.end_reason,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LiquidationEndedNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.trading_account_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.receipt_id != 0u64 {
+                    size += 1u32 + ::buffa::types::FIXED64_ENCODED_LEN as u32;
+                }
+                if self.ended_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.ended_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.end_reason.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.trading_account_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(
+                        1u32,
+                        self.trading_account_id,
+                        buf,
+                    );
+                }
+                if self.receipt_id != 0u64 {
+                    ::buffa::types::put_fixed64_field(2u32, self.receipt_id, buf);
+                }
+                if self.ended_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.ended_at.write_to(__cache, buf);
+                }
+                {
+                    let val = self.end_reason.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(4u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LiquidationEndedNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.trading_account_id,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "tradingAccountId",
+                            &::buffa::json_helpers::ProtoJson(&self.trading_account_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.receipt_id) {
+                    __map
+                        .serialize_entry(
+                            "receiptId",
+                            &::buffa::json_helpers::ProtoJson(&self.receipt_id),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.ended_at.as_option()
+                    {
+                        __map.serialize_entry("endedAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.end_reason,
+                ) {
+                    __map.serialize_entry("endReason", &self.end_reason)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LiquidationEndedNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "LiquidationEndedNotice";
+            const FULL_NAME: &'static str = "notifications.v1.LiquidationEndedNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LiquidationEndedNotice";
+        }
+        ::buffa::impl_default_view_instance!(LiquidationEndedNoticeView);
+        ::buffa::impl_view_reborrow!(LiquidationEndedNoticeView);
+        /** Self-contained, `'static` owned view of a `LiquidationEndedNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LiquidationEndedNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LiquidationEndedNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LiquidationEndedNoticeOwnedView(
+            ::buffa::OwnedView<LiquidationEndedNoticeView<'static>>,
+        );
+        impl LiquidationEndedNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationEndedNoticeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationEndedNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LiquidationEndedNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LiquidationEndedNoticeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LiquidationEndedNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LiquidationEndedNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LiquidationEndedNotice,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Public ID of the affected trading account.
+            ///
+            /// Field 1: `trading_account_id`
+            #[must_use]
+            pub fn trading_account_id(&self) -> u64 {
+                self.0.reborrow().trading_account_id
+            }
+            /// Public ID of the liquidation receipt.
+            ///
+            /// Field 2: `receipt_id`
+            #[must_use]
+            pub fn receipt_id(&self) -> u64 {
+                self.0.reborrow().receipt_id
+            }
+            /// When the liquidation ended.
+            ///
+            /// Field 3: `ended_at`
+            #[must_use]
+            pub fn ended_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().ended_at
+            }
+            /// Why the liquidation ended, as stated on its receipt.
+            ///
+            /// Field 4: `end_reason`
+            #[must_use]
+            pub fn end_reason(
+                &self,
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::lending::v1::LiquidationEndReason,
+            > {
+                self.0.reborrow().end_reason
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<LiquidationEndedNoticeView<'static>>,
+        > for LiquidationEndedNoticeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<LiquidationEndedNoticeView<'static>>,
+            ) -> Self {
+                LiquidationEndedNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LiquidationEndedNoticeOwnedView>
+        for ::buffa::OwnedView<LiquidationEndedNoticeView<'static>> {
+            fn from(wrapper: LiquidationEndedNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<LiquidationEndedNoticeView<'static>>,
+        > for LiquidationEndedNoticeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<LiquidationEndedNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LiquidationEndedNotice {
+            type View<'a> = LiquidationEndedNoticeView<'a>;
+            type ViewHandle = LiquidationEndedNoticeOwnedView;
+        }
+        impl ::serde::Serialize for LiquidationEndedNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LendingPoolCoveringNotice reports that a lending pool started covering a
+        /// loss. Read the pool for its current status.
+        #[derive(Clone, Debug, Default)]
+        pub struct LendingPoolCoveringNoticeView<'a> {
+            /// Numeric ID of the pool's asset.
+            ///
+            /// Field 1: `asset_id`
+            pub asset_id: u32,
+            /// Which lending pool of the asset is covering the loss.
+            ///
+            /// Field 2: `pool_kind`
+            pub pool_kind: ::buffa::EnumValue<
+                super::super::super::super::lending::v1::PoolKind,
+            >,
+            /// When the pool began covering the loss.
+            ///
+            /// Field 3: `started_at`
+            pub started_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Amount the pool still had to cover at that time, in pool asset units
+            /// scaled by 10^18. This is the pending loss shown on the pool.
+            ///
+            /// Field 4: `pending_loss_e18`
+            pub pending_loss_e18: ::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LendingPoolCoveringNoticeView<'a> {
+            type Owned = super::super::LendingPoolCoveringNotice;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.asset_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.pool_kind = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.started_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.started_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.pending_loss_e18.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.pending_loss_e18 = ::buffa::MessageFieldView::set(
+                                    <super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingPoolCoveringNotice,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LendingPoolCoveringNotice,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LendingPoolCoveringNotice {
+                    asset_id: self.asset_id,
+                    pool_kind: self.pool_kind,
+                    started_at: match self.started_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    pending_loss_e18: match self.pending_loss_e18.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::super::super::polyester::r#type::v1::U128,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LendingPoolCoveringNoticeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.asset_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.asset_id) as u32;
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if self.started_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.started_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.pending_loss_e18.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.pending_loss_e18.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.asset_id != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.asset_id, buf);
+                }
+                {
+                    let val = self.pool_kind.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(2u32, val, buf);
+                    }
+                }
+                if self.started_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        3u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.started_at.write_to(__cache, buf);
+                }
+                if self.pending_loss_e18.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.pending_loss_e18.write_to(__cache, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LendingPoolCoveringNoticeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.asset_id) {
+                    __map
+                        .serialize_entry(
+                            "assetId",
+                            &::buffa::json_helpers::ProtoJson(&self.asset_id),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.pool_kind,
+                ) {
+                    __map.serialize_entry("poolKind", &self.pool_kind)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .started_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("startedAt", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .pending_loss_e18
+                        .as_option()
+                    {
+                        __map.serialize_entry("pendingLossE18", __v)?;
+                    }
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LendingPoolCoveringNoticeView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "LendingPoolCoveringNotice";
+            const FULL_NAME: &'static str = "notifications.v1.LendingPoolCoveringNotice";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.LendingPoolCoveringNotice";
+        }
+        ::buffa::impl_default_view_instance!(LendingPoolCoveringNoticeView);
+        ::buffa::impl_view_reborrow!(LendingPoolCoveringNoticeView);
+        /** Self-contained, `'static` owned view of a `LendingPoolCoveringNotice` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LendingPoolCoveringNoticeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LendingPoolCoveringNoticeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LendingPoolCoveringNoticeOwnedView(
+            ::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>>,
+        );
+        impl LendingPoolCoveringNoticeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPoolCoveringNoticeOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPoolCoveringNoticeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LendingPoolCoveringNotice,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LendingPoolCoveringNoticeOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`LendingPoolCoveringNoticeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LendingPoolCoveringNoticeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LendingPoolCoveringNotice,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Numeric ID of the pool's asset.
+            ///
+            /// Field 1: `asset_id`
+            #[must_use]
+            pub fn asset_id(&self) -> u32 {
+                self.0.reborrow().asset_id
+            }
+            /// Which lending pool of the asset is covering the loss.
+            ///
+            /// Field 2: `pool_kind`
+            #[must_use]
+            pub fn pool_kind(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::super::super::lending::v1::PoolKind> {
+                self.0.reborrow().pool_kind
+            }
+            /// When the pool began covering the loss.
+            ///
+            /// Field 3: `started_at`
+            #[must_use]
+            pub fn started_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().started_at
+            }
+            /// Amount the pool still had to cover at that time, in pool asset units
+            /// scaled by 10^18. This is the pending loss shown on the pool.
+            ///
+            /// Field 4: `pending_loss_e18`
+            #[must_use]
+            pub fn pending_loss_e18(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().pending_loss_e18
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>>,
+        > for LendingPoolCoveringNoticeOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>>,
+            ) -> Self {
+                LendingPoolCoveringNoticeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LendingPoolCoveringNoticeOwnedView>
+        for ::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>> {
+            fn from(wrapper: LendingPoolCoveringNoticeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>>,
+        > for LendingPoolCoveringNoticeOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<LendingPoolCoveringNoticeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LendingPoolCoveringNotice {
+            type View<'a> = LendingPoolCoveringNoticeView<'a>;
+            type ViewHandle = LendingPoolCoveringNoticeOwnedView;
+        }
+        impl ::serde::Serialize for LendingPoolCoveringNoticeOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -16246,6 +19550,13 @@ pub mod __buffa {
             pub paused_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// BOT_CALLS_FAILING and BOT_CALLS_RECOVERED: the bot's failed calls. Not
+            /// set for the other types.
+            ///
+            /// Field 9: `call_failures`
+            pub call_failures: ::buffa::MessageFieldView<
+                super::super::__buffa::view::BotNoticeCallFailuresView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BotNoticeView<'a> {
@@ -16391,6 +19702,31 @@ pub mod __buffa {
                             }
                         }
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.call_failures.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.call_failures = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::BotNoticeCallFailuresView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -16439,6 +19775,14 @@ pub mod __buffa {
                         Some(v) => {
                             ::buffa::MessageField::<
                                 ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    call_failures: match self.call_failures.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::BotNoticeCallFailures,
                             >::some(v.to_owned_from_source(__buffa_src)?)
                         }
                         None => ::buffa::MessageField::none(),
@@ -16501,6 +19845,14 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.call_failures.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.call_failures.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -16553,6 +19905,14 @@ pub mod __buffa {
                         buf,
                     );
                     self.paused_at.write_to(__cache, buf);
+                }
+                if self.call_failures.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        9u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.call_failures.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -16618,6 +19978,14 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.paused_at.as_option()
                     {
                         __map.serialize_entry("pausedAt", __v)?;
+                    }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .call_failures
+                        .as_option()
+                    {
+                        __map.serialize_entry("callFailures", __v)?;
                     }
                 }
                 __map.end()
@@ -16789,6 +20157,18 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().paused_at
             }
+            /// BOT_CALLS_FAILING and BOT_CALLS_RECOVERED: the bot's failed calls. Not
+            /// set for the other types.
+            ///
+            /// Field 9: `call_failures`
+            #[must_use]
+            pub fn call_failures(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                super::super::__buffa::view::BotNoticeCallFailuresView<'_>,
+            > {
+                &self.0.reborrow().call_failures
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<BotNoticeView<'static>>>
         for BotNoticeOwnedView {
@@ -16813,6 +20193,511 @@ pub mod __buffa {
             type ViewHandle = BotNoticeOwnedView;
         }
         impl ::serde::Serialize for BotNoticeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// BotNoticeCallFailures is a run of a bot's failed calls, as
+        /// Bot.call_failures reported it.
+        #[derive(Clone, Debug, Default)]
+        pub struct BotNoticeCallFailuresView<'a> {
+            /// BOT_CALLS_FAILING: how many calls of the bot's code had failed since the
+            /// first of them when the notification was created. BOT_CALLS_RECOVERED:
+            /// how many failed before it recovered. At least 1.
+            ///
+            /// Field 1: `failed_calls`
+            pub failed_calls: u32,
+            /// When the first of them failed.
+            ///
+            /// Field 2: `since`
+            pub since: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// The handler the first of them ran, for example on_candle.
+            ///
+            /// Field 3: `first_handler`
+            pub first_handler: &'a str,
+            /// BOT_CALLS_RECOVERED only: when the last handler that failed ran without
+            /// error.
+            ///
+            /// Field 4: `recovered_at`
+            pub recovered_at: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// BOT_CALLS_FAILING only: the latest failed call's error when the
+            /// notification was created, which the bot's own code produced, as the
+            /// notification's text shows it: one line of plain text, at most 200
+            /// characters and 512 bytes of UTF-8, ending with "…" when shortened. Line
+            /// breaks and control or format characters read as spaces, and brackets,
+            /// angle brackets, backticks, asterisks, underscores, tildes and links'
+            /// "://" and "www." read as look-alikes, so that nothing shows it as
+            /// markup or a link. A request may set at most 512 bytes of UTF-8.
+            ///
+            /// Field 5: `latest_error`
+            pub latest_error: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for BotNoticeCallFailuresView<'a> {
+            type Owned = super::super::BotNoticeCallFailures;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.failed_calls = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.since.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.since = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.first_handler = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.recovered_at.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.recovered_at = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    5u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.latest_error = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeCallFailures,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeCallFailures,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::BotNoticeCallFailures {
+                    failed_calls: self.failed_calls,
+                    since: match self.since.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    first_handler: self.first_handler.to_string(),
+                    recovered_at: match self.recovered_at.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    latest_error: self.latest_error.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for BotNoticeCallFailuresView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.failed_calls != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.failed_calls)
+                                as u32;
+                }
+                if self.since.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.since.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.first_handler.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.first_handler)
+                                as u32;
+                }
+                if self.recovered_at.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.recovered_at.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if !self.latest_error.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.latest_error)
+                                as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                __cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.failed_calls != 0u32 {
+                    ::buffa::types::put_uint32_field(1u32, self.failed_calls, buf);
+                }
+                if self.since.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.since.write_to(__cache, buf);
+                }
+                if !self.first_handler.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.first_handler, buf);
+                }
+                if self.recovered_at.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.recovered_at.write_to(__cache, buf);
+                }
+                if !self.latest_error.is_empty() {
+                    ::buffa::types::put_string_field(5u32, &self.latest_error, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for BotNoticeCallFailuresView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.failed_calls) {
+                    __map
+                        .serialize_entry(
+                            "failedCalls",
+                            &::buffa::json_helpers::ProtoJson(&self.failed_calls),
+                        )?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self.since.as_option() {
+                        __map.serialize_entry("since", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.first_handler) {
+                    __map.serialize_entry("firstHandler", self.first_handler)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .recovered_at
+                        .as_option()
+                    {
+                        __map.serialize_entry("recoveredAt", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.latest_error) {
+                    __map.serialize_entry("latestError", self.latest_error)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for BotNoticeCallFailuresView<'a> {
+            const PACKAGE: &'static str = "notifications.v1";
+            const NAME: &'static str = "BotNoticeCallFailures";
+            const FULL_NAME: &'static str = "notifications.v1.BotNoticeCallFailures";
+            const TYPE_URL: &'static str = "type.googleapis.com/notifications.v1.BotNoticeCallFailures";
+        }
+        ::buffa::impl_default_view_instance!(BotNoticeCallFailuresView);
+        ::buffa::impl_view_reborrow!(BotNoticeCallFailuresView);
+        /** Self-contained, `'static` owned view of a `BotNoticeCallFailures` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`BotNoticeCallFailuresView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`BotNoticeCallFailuresView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct BotNoticeCallFailuresOwnedView(
+            ::buffa::OwnedView<BotNoticeCallFailuresView<'static>>,
+        );
+        impl BotNoticeCallFailuresOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeCallFailuresOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeCallFailuresOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::BotNoticeCallFailures,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    BotNoticeCallFailuresOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`BotNoticeCallFailuresView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &BotNoticeCallFailuresView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::BotNoticeCallFailures,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// BOT_CALLS_FAILING: how many calls of the bot's code had failed since the
+            /// first of them when the notification was created. BOT_CALLS_RECOVERED:
+            /// how many failed before it recovered. At least 1.
+            ///
+            /// Field 1: `failed_calls`
+            #[must_use]
+            pub fn failed_calls(&self) -> u32 {
+                self.0.reborrow().failed_calls
+            }
+            /// When the first of them failed.
+            ///
+            /// Field 2: `since`
+            #[must_use]
+            pub fn since(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().since
+            }
+            /// The handler the first of them ran, for example on_candle.
+            ///
+            /// Field 3: `first_handler`
+            #[must_use]
+            pub fn first_handler(&self) -> &'_ str {
+                self.0.reborrow().first_handler
+            }
+            /// BOT_CALLS_RECOVERED only: when the last handler that failed ran without
+            /// error.
+            ///
+            /// Field 4: `recovered_at`
+            #[must_use]
+            pub fn recovered_at(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().recovered_at
+            }
+            /// BOT_CALLS_FAILING only: the latest failed call's error when the
+            /// notification was created, which the bot's own code produced, as the
+            /// notification's text shows it: one line of plain text, at most 200
+            /// characters and 512 bytes of UTF-8, ending with "…" when shortened. Line
+            /// breaks and control or format characters read as spaces, and brackets,
+            /// angle brackets, backticks, asterisks, underscores, tildes and links'
+            /// "://" and "www." read as look-alikes, so that nothing shows it as
+            /// markup or a link. A request may set at most 512 bytes of UTF-8.
+            ///
+            /// Field 5: `latest_error`
+            #[must_use]
+            pub fn latest_error(&self) -> &'_ str {
+                self.0.reborrow().latest_error
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<BotNoticeCallFailuresView<'static>>,
+        > for BotNoticeCallFailuresOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<BotNoticeCallFailuresView<'static>>,
+            ) -> Self {
+                BotNoticeCallFailuresOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<BotNoticeCallFailuresOwnedView>
+        for ::buffa::OwnedView<BotNoticeCallFailuresView<'static>> {
+            fn from(wrapper: BotNoticeCallFailuresOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<BotNoticeCallFailuresView<'static>>,
+        > for BotNoticeCallFailuresOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<BotNoticeCallFailuresView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::BotNoticeCallFailures {
+            type View<'a> = BotNoticeCallFailuresView<'a>;
+            type ViewHandle = BotNoticeCallFailuresOwnedView;
+        }
+        impl ::serde::Serialize for BotNoticeCallFailuresOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -21838,7 +25723,7 @@ pub mod __buffa {
             ///
             /// Field 12: `funds_location`
             pub funds_location: ::buffa::EnumValue<
-                super::super::AutoWithdrawFundsLocation,
+                super::super::super::super::polyester::r#type::v1::AutoWithdrawFundsLocation,
             >,
             /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
             /// step's reason (chain.withdraw.v1.AutoWithdrawStep.reason), such as
@@ -21856,6 +25741,11 @@ pub mod __buffa {
             pub occurred_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
+            /// The rule's label on rule_version; empty when that version had none.
+            /// Renaming or deleting the rule later never changes it.
+            ///
+            /// Field 15: `rule_name`
+            pub rule_name: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for AutoWithdrawNoticeView<'a> {
@@ -22027,6 +25917,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.rule_name = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -22084,6 +25981,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    rule_name: self.rule_name.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -22172,6 +26070,11 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.rule_name.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.rule_name) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -22245,6 +26148,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.occurred_at.write_to(__cache, buf);
+                }
+                if !self.rule_name.is_empty() {
+                    ::buffa::types::put_string_field(15u32, &self.rule_name, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -22356,6 +26262,9 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("occurredAt", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.rule_name) {
+                    __map.serialize_entry("ruleName", self.rule_name)?;
                 }
                 __map.end()
             }
@@ -22563,7 +26472,9 @@ pub mod __buffa {
             #[must_use]
             pub fn funds_location(
                 &self,
-            ) -> ::buffa::EnumValue<super::super::AutoWithdrawFundsLocation> {
+            ) -> ::buffa::EnumValue<
+                super::super::super::super::polyester::r#type::v1::AutoWithdrawFundsLocation,
+            > {
                 self.0.reborrow().funds_location
             }
             /// Machine-readable reason: for AUTO_WITHDRAW_PAYOUT_FAILED, the failed
@@ -22589,6 +26500,14 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
             > {
                 &self.0.reborrow().occurred_at
+            }
+            /// The rule's label on rule_version; empty when that version had none.
+            /// Renaming or deleting the rule later never changes it.
+            ///
+            /// Field 15: `rule_name`
+            #[must_use]
+            pub fn rule_name(&self) -> &'_ str {
+                self.0.reborrow().rule_name
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<AutoWithdrawNoticeView<'static>>>
@@ -23160,6 +27079,34 @@ pub mod __buffa {
                             super::super::super::super::__buffa::view::BotNoticeView<'a>,
                         >,
                     ),
+                    MarginRestricted(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::MarginRestrictedNoticeView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    LiquidationStarted(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::LiquidationStartedNoticeView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    LiquidationEnded(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::LiquidationEndedNoticeView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    LendingPoolCovering(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::LendingPoolCoveringNoticeView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
             pub mod admin_key_action_notice {
@@ -23219,6 +27166,26 @@ pub mod __buffa {
                     ::buffa::alloc::boxed::Box<super::super::super::AutoWithdrawNotice>,
                 ),
                 Bot(::buffa::alloc::boxed::Box<super::super::super::BotNotice>),
+                MarginRestricted(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::MarginRestrictedNotice,
+                    >,
+                ),
+                LiquidationStarted(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::LiquidationStartedNotice,
+                    >,
+                ),
+                LiquidationEnded(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::LiquidationEndedNotice,
+                    >,
+                ),
+                LendingPoolCovering(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::LendingPoolCoveringNotice,
+                    >,
+                ),
             }
             impl ::buffa::Oneof for Detail {}
             impl From<super::super::super::PriceAlertNotice> for Detail {
@@ -23298,6 +27265,50 @@ pub mod __buffa {
                     Self::Some(Detail::from(v))
                 }
             }
+            impl From<super::super::super::MarginRestrictedNotice> for Detail {
+                fn from(v: super::super::super::MarginRestrictedNotice) -> Self {
+                    Self::MarginRestricted(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::MarginRestrictedNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::MarginRestrictedNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
+            impl From<super::super::super::LiquidationStartedNotice> for Detail {
+                fn from(v: super::super::super::LiquidationStartedNotice) -> Self {
+                    Self::LiquidationStarted(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::LiquidationStartedNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::LiquidationStartedNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
+            impl From<super::super::super::LiquidationEndedNotice> for Detail {
+                fn from(v: super::super::super::LiquidationEndedNotice) -> Self {
+                    Self::LiquidationEnded(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::LiquidationEndedNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::LiquidationEndedNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
+            impl From<super::super::super::LendingPoolCoveringNotice> for Detail {
+                fn from(v: super::super::super::LendingPoolCoveringNotice) -> Self {
+                    Self::LendingPoolCovering(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::LendingPoolCoveringNotice>
+            for ::core::option::Option<Detail> {
+                fn from(v: super::super::super::LendingPoolCoveringNotice) -> Self {
+                    Self::Some(Detail::from(v))
+                }
+            }
             impl serde::Serialize for Detail {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -23326,6 +27337,18 @@ pub mod __buffa {
                         }
                         Self::Bot(v) => {
                             map.serialize_entry("bot", v)?;
+                        }
+                        Self::MarginRestricted(v) => {
+                            map.serialize_entry("marginRestricted", v)?;
+                        }
+                        Self::LiquidationStarted(v) => {
+                            map.serialize_entry("liquidationStarted", v)?;
+                        }
+                        Self::LiquidationEnded(v) => {
+                            map.serialize_entry("liquidationEnded", v)?;
+                        }
+                        Self::LendingPoolCovering(v) => {
+                            map.serialize_entry("lendingPoolCovering", v)?;
                         }
                     }
                     map.end()
@@ -23412,6 +27435,10 @@ pub mod __buffa {
     pub fn register_types(reg: &mut ::buffa::type_registry::TypeRegistry) {
         reg.register_json_any(super::__ERROR_DETAIL_JSON_ANY);
         reg.register_json_any(super::__NOTIFICATION_JSON_ANY);
+        reg.register_json_any(super::__MARGIN_RESTRICTED_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__LIQUIDATION_STARTED_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__LIQUIDATION_ENDED_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__LENDING_POOL_COVERING_NOTICE_JSON_ANY);
         reg.register_json_any(super::__PRICE_ALERT_NOTICE_JSON_ANY);
         reg.register_json_any(super::__NOTICE_FIELD_JSON_ANY);
         reg.register_json_any(super::__ASSET_AMOUNT_JSON_ANY);
@@ -23422,6 +27449,7 @@ pub mod __buffa {
         reg.register_json_any(super::__BROKER_ALLOWLIST_CHANGE_STATE_JSON_ANY);
         reg.register_json_any(super::__ADMIN_KEY_ACTION_NOTICE_JSON_ANY);
         reg.register_json_any(super::__BOT_NOTICE_JSON_ANY);
+        reg.register_json_any(super::__BOT_NOTICE_CALL_FAILURES_JSON_ANY);
         reg.register_json_any(super::__BOT_NOTICE_REFUSALS_JSON_ANY);
         reg.register_json_any(super::__LIST_NOTIFICATIONS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__LIST_NOTIFICATIONS_RESPONSE_JSON_ANY);
@@ -23448,6 +27476,22 @@ pub use self::__buffa::view::ErrorDetailOwnedView;
 pub use self::__buffa::view::NotificationView;
 #[doc(inline)]
 pub use self::__buffa::view::NotificationOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::MarginRestrictedNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::MarginRestrictedNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LiquidationStartedNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::LiquidationStartedNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LiquidationEndedNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::LiquidationEndedNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingPoolCoveringNoticeView;
+#[doc(inline)]
+pub use self::__buffa::view::LendingPoolCoveringNoticeOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::PriceAlertNoticeView;
 #[doc(inline)]
@@ -23488,6 +27532,10 @@ pub use self::__buffa::view::AdminKeyActionNoticeOwnedView;
 pub use self::__buffa::view::BotNoticeView;
 #[doc(inline)]
 pub use self::__buffa::view::BotNoticeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeCallFailuresView;
+#[doc(inline)]
+pub use self::__buffa::view::BotNoticeCallFailuresOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::BotNoticeRefusalsView;
 #[doc(inline)]
