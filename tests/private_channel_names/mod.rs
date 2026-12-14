@@ -1,7 +1,8 @@
 //! Private realtime channel names carry the account as the REST spells it,
 //! `acc_` and its base58 public ID, in the subscription token request
-//! (`GET /v1/rt/subscribe?channel=...`). Callers keep passing the bare base58
-//! ID, explicitly or as the configured default; the API refuses a channel
+//! (`GET /v1/rt/subscribe?channel=...`). Callers pass the bare base58 ID or
+//! the API's `acc_` spelling of it, explicitly or as the configured default;
+//! the channel always names it with one `acc_`. The API refuses a channel
 //! with a bare ID.
 
 use super::hardening_support::{HttpScript, MockHttpServer, MockWsServer};
@@ -170,18 +171,70 @@ async fn private_lifecycle_flows_name_the_account_with_its_acc_prefix() {
     );
 }
 
-/// An account ID is the bare base58 ID the SDK returns: one that already
-/// carries `acc_` is refused before anything is requested, never sent as
-/// `acc_acc_...`.
+/// An account ID as the API writes it, `acc_` and the base58 ID, given
+/// explicitly or as the configured default, names the same channel as the
+/// bare ID: one `acc_`, never `acc_acc_...`.
 #[tokio::test]
-async fn a_prefixed_account_id_is_refused_before_requesting_a_token() {
-    let account = format!("acc_{}", format_id(ACCOUNT));
+async fn a_prefixed_account_id_names_the_channel_with_one_acc_prefix() {
+    let account = format_id(ACCOUNT);
+    let prefixed = format!("acc_{account}");
     for (template, subscribe) in private_channels() {
-        let (client, channels, _http, _ws) = recording_client(None).await;
-        let err = subscribe(&client, Some(&account))
-            .await
-            .expect_err("refused");
-        assert!(matches!(err, Error::Validation(_)), "{template}: {err}");
-        assert!(channels.lock().unwrap().is_empty(), "{template}");
+        let want = template.replace("{}", &prefixed);
+        for (default, explicit) in [
+            (None, Some(prefixed.as_str())),
+            (Some(prefixed.clone()), None),
+            (Some(prefixed.clone()), Some(prefixed.as_str())),
+            (Some(account.clone()), Some(prefixed.as_str())),
+            (Some(prefixed.clone()), Some(account.as_str())),
+        ] {
+            let (client, channels, _http, _ws) = recording_client(default.clone()).await;
+            subscribe(&client, explicit)
+                .await
+                .unwrap_or_else(|err| panic!("{want} ({default:?}, {explicit:?}): {err}"));
+            assert_eq!(
+                channels.lock().unwrap().clone(),
+                vec![want.clone()],
+                "{default:?}, {explicit:?}"
+            );
+        }
+    }
+    let (client, channels, _http, _ws) = recording_client(None).await;
+    client
+        .lifecycle
+        .subscribe_open_flows(Some(&prefixed))
+        .await
+        .expect("open flows")
+        .close();
+    assert_eq!(
+        channels.lock().unwrap().clone(),
+        vec![format!("private:chain:lifecycle:flows:acc_{account}:proto")]
+    );
+}
+
+/// Only the exact lower-case `acc_`, once, is taken: any other spelling is
+/// refused before anything is requested, given or configured.
+#[tokio::test]
+async fn a_misspelled_account_id_is_refused_before_requesting_a_token() {
+    let id = format_id(ACCOUNT);
+    for raw in [
+        "acc_".to_owned(),
+        format!("acc_acc_{id}"),
+        format!("ACC_{id}"),
+        format!("Acc_{id}"),
+        format!(" acc_{id}"),
+        format!("acc_{id} "),
+        format!("acc_ {id}"),
+    ] {
+        for (template, subscribe) in private_channels() {
+            for (default, explicit) in [(None, Some(raw.as_str())), (Some(raw.clone()), None)] {
+                let (client, channels, _http, _ws) = recording_client(default).await;
+                let err = subscribe(&client, explicit).await.expect_err("refused");
+                assert!(
+                    matches!(err, Error::Validation(_)),
+                    "{template} {raw:?}: {err}"
+                );
+                assert!(channels.lock().unwrap().is_empty(), "{template} {raw:?}");
+            }
+        }
     }
 }

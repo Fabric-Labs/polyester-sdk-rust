@@ -290,3 +290,48 @@ async fn sub_accounts_get_without_attached_policy_reads_none() {
         assert!(got.members.is_empty() && got.invites.is_empty(), "{wire:?}");
     }
 }
+
+/// A sub-account ID as the API writes it, `acc_` and the base58 ID, reads
+/// the same sub-account as the bare ID: the request names it by number, and
+/// the result names it bare. Any other spelling is refused before sending.
+#[tokio::test]
+async fn sub_accounts_get_takes_an_id_with_its_acc_prefix() {
+    for wire in WIRES {
+        let (client, _http, requests) = server(wire, false).await;
+        let got = client
+            .sub_accounts
+            .get(
+                &format!("acc_{}", format_id(SUBACCOUNT)),
+                GetSubaccountOpts::default(),
+            )
+            .await
+            .expect("get");
+        assert_eq!(
+            got.subaccount.as_ref().map(|s| s.subaccount_id.as_str()),
+            Some(format_id(SUBACCOUNT).as_str()),
+            "{wire:?}: sub-account"
+        );
+        let seen = requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1, "{wire:?}");
+        assert_eq!(seen[0].subaccount_id, SUBACCOUNT, "{wire:?}");
+
+        let id = format_id(SUBACCOUNT);
+        for raw in [
+            "acc_".to_owned(),
+            format!("acc_acc_{id}"),
+            format!("ACC_{id}"),
+            format!(" acc_{id}"),
+        ] {
+            let err = client
+                .sub_accounts
+                .get(&raw, GetSubaccountOpts::default())
+                .await
+                .expect_err("refused");
+            assert!(
+                matches!(err, polyester::Error::Validation(_)),
+                "{wire:?} {raw:?}: {err:?}"
+            );
+        }
+        assert_eq!(requests.lock().unwrap().len(), 1, "{wire:?}: sent");
+    }
+}

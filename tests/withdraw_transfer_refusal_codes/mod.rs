@@ -2026,3 +2026,83 @@ async fn a_well_formed_signer_wallet_is_not_refused_for_its_wallet() {
     );
     assert_eq!(*requests.lock().unwrap(), 0, "nothing was sent");
 }
+
+/// The source sub-account (the configured default) and the destination
+/// account or sub-account of a transfer and of a batch leg are taken as the
+/// API writes them, `acc_` and the base58 ID, and sent as their numbers.
+#[tokio::test]
+async fn transfer_account_ids_take_their_acc_prefix() {
+    use buffa::Message as _;
+    use polyester::proto::transfer::v1::{
+        BatchCreateInternalTransfersRequest, CreateInternalTransferRequest,
+        create_internal_transfer_request, internal_transfer_batch_leg,
+    };
+    let bodies = Arc::new(Mutex::new(Vec::<(String, Vec<u8>)>::new()));
+    let seen = bodies.clone();
+    let http = MockHttpServer::spawn(move |req| {
+        seen.lock()
+            .unwrap()
+            .push((req.path.clone(), req.body.clone()));
+        HttpScript::NotFound
+    })
+    .await;
+    let client = Client::new(Config {
+        api_url: Some(http.base_url()),
+        api_key_id: Some("ak_test".into()),
+        api_private_key: Some(TEST_KEY.into()),
+        default_sub_account_id: Some(format!("acc_{}", format_id(5))),
+        hydrate_catalogs: false,
+        ..Default::default()
+    })
+    .expect("client");
+    let transfers = &client.internal_transfers;
+    let _ = transfers
+        .create(CreateInternalTransferParams {
+            destination_account_id: Some(format!("acc_{}", format_id(9))),
+            ..transfer()
+        })
+        .await;
+    let _ = transfers
+        .batch_create(BatchCreateInternalTransfersParams {
+            legs: vec![
+                leg(),
+                InternalTransferBatchLeg {
+                    destination_account_id: None,
+                    destination_subaccount_id: Some(format!("acc_{}", format_id(11))),
+                    ..leg()
+                },
+            ],
+            idempotency_key: "batch-key".into(),
+        })
+        .await;
+    let bodies = bodies.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    assert!(
+        bodies[0].0.ends_with("/CreateInternalTransfer"),
+        "{}",
+        bodies[0].0
+    );
+    let single = CreateInternalTransferRequest::decode_from_slice(&bodies[0].1).expect("create");
+    assert_eq!(single.subaccount_id, 5);
+    assert_eq!(
+        single.destination,
+        Some(create_internal_transfer_request::Destination::DestinationAccountId(9))
+    );
+    assert!(
+        bodies[1].0.ends_with("/BatchCreateInternalTransfers"),
+        "{}",
+        bodies[1].0
+    );
+    let batch =
+        BatchCreateInternalTransfersRequest::decode_from_slice(&bodies[1].1).expect("batch");
+    assert_eq!(batch.legs.len(), 2);
+    assert!(batch.legs.iter().all(|leg| leg.subaccount_id == 5));
+    assert_eq!(
+        batch.legs[0].destination,
+        Some(internal_transfer_batch_leg::Destination::DestinationAccountId(9))
+    );
+    assert_eq!(
+        batch.legs[1].destination,
+        Some(internal_transfer_batch_leg::Destination::DestinationSubaccountId(11))
+    );
+}
