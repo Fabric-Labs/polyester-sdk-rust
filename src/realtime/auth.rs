@@ -40,6 +40,7 @@ pub async fn fetch_connection_token(
     api_url: &str,
     timeout: Duration,
     allow_insecure: bool,
+    update_warning: bool,
 ) -> Result<String> {
     crate::transport::validate_http_url(api_url, allow_insecure)?;
     let url = connection_token_url(api_url);
@@ -49,6 +50,7 @@ pub async fn fetch_connection_token(
         "realtime connection token",
         timeout,
         allow_insecure,
+        update_warning,
     )
     .await
 }
@@ -59,6 +61,7 @@ pub async fn fetch_subscription_token(
     channel: &str,
     timeout: Duration,
     allow_insecure: bool,
+    update_warning: bool,
 ) -> Result<String> {
     crate::transport::validate_http_url(api_url, allow_insecure)?;
     let url = subscription_token_url(api_url, channel);
@@ -68,6 +71,7 @@ pub async fn fetch_subscription_token(
         &format!("realtime subscription token for {channel}"),
         timeout,
         allow_insecure,
+        update_warning,
     )
     .await
 }
@@ -78,6 +82,7 @@ async fn fetch_rt_token(
     label: &str,
     timeout: Duration,
     allow_insecure: bool,
+    update_warning: bool,
 ) -> Result<String> {
     let body = signed_get(
         creds,
@@ -86,6 +91,7 @@ async fn fetch_rt_token(
         MAX_TOKEN_RESPONSE_BYTES,
         timeout,
         allow_insecure,
+        update_warning,
     )
     .await?;
     let payload: TokenResponse = serde_json::from_slice(&body)
@@ -105,6 +111,7 @@ pub(super) async fn signed_get(
     max_bytes: usize,
     timeout: Duration,
     allow_insecure: bool,
+    update_warning: bool,
 ) -> Result<bytes::Bytes> {
     let timeout = if timeout.is_zero() {
         DEFAULT_TOKEN_REQUEST_TIMEOUT
@@ -134,6 +141,7 @@ pub(super) async fn signed_get(
     let ua = HeaderValue::from_str(&user_agent())
         .map_err(|e| Error::realtime(format!("{label}: User-Agent: {e}")))?;
     req.headers_mut().insert(USER_AGENT, ua);
+    crate::user_agent::insert_sdk_header(req.headers_mut());
     for (name, value) in headers {
         let name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|e| Error::realtime(format!("{label}: header name: {e}")))?;
@@ -159,6 +167,7 @@ pub(super) async fn signed_get(
             .await
             .map_err(|e| Error::realtime(format!("{label}: HTTP request failed: {e}")))?;
         let status = resp.status();
+        crate::update_warning::note(resp.headers(), update_warning);
         let answer = crate::errors::answer_from_headers(status.as_u16(), resp.headers());
         if !status.is_success() {
             failed_answer = Some(answer.clone());
@@ -482,9 +491,10 @@ mod userinfo_tests {
                 ] {
                     let timeout = Duration::from_secs(5);
                     let err = if path == "connection" {
-                        fetch_connection_token(&creds, &api_url, timeout, false).await
+                        fetch_connection_token(&creds, &api_url, timeout, false, true).await
                     } else {
-                        fetch_subscription_token(&creds, &api_url, "orders:1", timeout, false).await
+                        fetch_subscription_token(&creds, &api_url, "orders:1", timeout, false, true)
+                            .await
                     }
                     .expect_err("the server refuses the token");
                     let label = format!("{path} HTTP {status} userinfo={userinfo}");
@@ -590,7 +600,7 @@ mod redirect_tests {
         let token = |origin: String| {
             let creds = creds.clone();
             async move {
-                fetch_connection_token(&creds, &format!("http://{origin}"), timeout, false)
+                fetch_connection_token(&creds, &format!("http://{origin}"), timeout, false, true)
                     .await
                     .map(drop)
             }
@@ -603,6 +613,7 @@ mod redirect_tests {
                     format!("http://{origin}"),
                     timeout,
                     false,
+                    true,
                 )
                 .await
                 .map(drop)
@@ -698,6 +709,7 @@ mod redirect_tests {
                 &format!("http://{origin}"),
                 Duration::from_secs(5),
                 false,
+                true,
             )
             .await;
             assert!(result.is_err(), "{status}: {result:?}");
@@ -738,6 +750,7 @@ mod redirect_tests {
                     &format!("http://{origin}"),
                     Duration::from_secs(5),
                     false,
+                    true,
                 )
                 .await
                 .expect_err("malformed redirect");
@@ -769,7 +782,7 @@ mod signing_deadline_tests {
         let url = format!("http://{addr}/v1/rt/token");
         let err = tokio::time::timeout(
             GUARD,
-            signed_get(&creds, &url, "realtime token", 1024, TIMEOUT, false),
+            signed_get(&creds, &url, "realtime token", 1024, TIMEOUT, false, true),
         )
         .await
         .expect("the request's own timeout ends it, not the ten-second cap")

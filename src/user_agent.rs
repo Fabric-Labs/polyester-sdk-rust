@@ -13,6 +13,23 @@ pub fn user_agent() -> String {
     format!("polyester-sdk-rust/{VERSION}")
 }
 
+/// Request header that names this SDK and its version on every request to
+/// Polyester, ConnectRPC, HTTP and WebSocket upgrades alike, next to the
+/// User-Agent: `rust/<version>`, the version [`user_agent`] carries.
+pub const SDK_HEADER: &str = "Polyester-SDK";
+
+/// The value of [`SDK_HEADER`]: `rust/<version>`.
+pub fn sdk_header_value() -> String {
+    format!("rust/{VERSION}")
+}
+
+/// Sets [`SDK_HEADER`] on an outgoing request's headers.
+pub(crate) fn insert_sdk_header(headers: &mut http::HeaderMap) {
+    if let Ok(value) = http::HeaderValue::from_str(&sdk_header_value()) {
+        headers.insert(http::HeaderName::from_static("polyester-sdk"), value);
+    }
+}
+
 /// True when a response body looks like Cloudflare error 1010.
 pub fn is_cloudflare_browser_ban(body: &str) -> bool {
     let lowered = body.to_ascii_lowercase();
@@ -41,6 +58,18 @@ mod tests {
         let ua = user_agent();
         assert!(ua.starts_with("polyester-sdk-rust/"));
         assert!(!ua.contains("hyper"));
+    }
+
+    #[test]
+    fn sdk_header_names_the_language_and_the_user_agent_version() {
+        assert_eq!(sdk_header_value(), format!("rust/{VERSION}"));
+        assert!(user_agent().ends_with(&format!("/{VERSION}")));
+        let mut headers = http::HeaderMap::new();
+        insert_sdk_header(&mut headers);
+        assert_eq!(
+            headers.get(SDK_HEADER).and_then(|v| v.to_str().ok()),
+            Some(sdk_header_value().as_str())
+        );
     }
 
     #[test]

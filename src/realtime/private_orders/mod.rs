@@ -66,6 +66,8 @@ pub(crate) struct LiveTransport {
     pub(crate) credentials: Credentials,
     pub(crate) timeout: Duration,
     pub(crate) allow_insecure_http: bool,
+    /// Whether answers may log the update warning.
+    pub(crate) update_warning: bool,
 }
 
 /// `wss://<host>/v1/ws/private` for an `https://` API URL, `ws://` for `http://`.
@@ -92,8 +94,10 @@ impl Transport for LiveTransport {
         let credentials = self.credentials.clone();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        let warn = self.update_warning;
         Box::pin(async move {
-            super::auth::fetch_connection_token(&credentials, &api_url, timeout, insecure).await
+            super::auth::fetch_connection_token(&credentials, &api_url, timeout, insecure, warn)
+                .await
         })
     }
 
@@ -101,6 +105,7 @@ impl Transport for LiveTransport {
         let credentials = self.credentials.clone();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        let warn = self.update_warning;
         Box::pin(async move {
             super::auth::fetch_subscription_token(
                 &credentials,
@@ -108,6 +113,7 @@ impl Transport for LiveTransport {
                 &channel,
                 timeout,
                 insecure,
+                warn,
             )
             .await
         })
@@ -122,11 +128,13 @@ impl Transport for LiveTransport {
             api_url,
             timeout,
             insecure,
+            self.update_warning,
         ))
     }
 
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let url = self.url.clone();
+        let warn = self.update_warning;
         Box::pin(async move {
             let mut request = url
                 .as_str()
@@ -136,6 +144,7 @@ impl Transport for LiveTransport {
                 SEC_WEBSOCKET_PROTOCOL,
                 HeaderValue::from_static(PRIVATE_WS_SUBPROTOCOL),
             );
+            crate::user_agent::insert_sdk_header(request.headers_mut());
             let config = WebSocketConfig::default()
                 .max_message_size(Some(super::MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(super::MAX_REALTIME_MESSAGE_BYTES));
@@ -152,6 +161,7 @@ impl Transport for LiveTransport {
             .await
             .map_err(|_| Error::realtime("private WebSocket connect timed out"))?
             .map_err(|e| super::upgrade_error(format!("private WebSocket connect: {e}"), &e))?;
+            crate::update_warning::note(response.headers(), warn);
             if response
                 .headers()
                 .get(SEC_WEBSOCKET_PROTOCOL)

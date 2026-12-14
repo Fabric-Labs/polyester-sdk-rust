@@ -1116,6 +1116,7 @@ async fn dial(cfg: &Config, cancel_on_disconnect: Option<Duration>) -> Result<Ws
     if let Ok(agent) = HeaderValue::from_str(&crate::user_agent::user_agent()) {
         headers.insert(USER_AGENT, agent);
     }
+    crate::user_agent::insert_sdk_header(headers);
     let Some(signed) = cfg
         .credentials
         .sign_websocket_upgrade_before(&cfg.url, deadline)
@@ -1144,9 +1145,12 @@ async fn dial(cfg: &Config, cancel_on_disconnect: Option<Duration>) -> Result<Ws
         match client_async_with_config(request, stream, Some(config)).await {
             Ok((mut ws, response)) => {
                 ws.get_mut().keep();
+                // A standalone session follows the environment variable only.
+                crate::update_warning::note(response.headers(), true);
                 Ok((ws, response))
             }
             Err(tungstenite::Error::Http(response)) => {
+                crate::update_warning::note(response.headers(), true);
                 Err(upgrade_error(tungstenite::Error::Http(
                     super::upgrade::complete_refusal(response, returned).await,
                 )))

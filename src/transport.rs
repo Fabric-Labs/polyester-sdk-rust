@@ -450,11 +450,18 @@ const BARE_HTTP_ERROR_EXCERPT_CHARS: usize = 256;
 ///   gateway or an edge can send it too and it proves nothing about a mutation:
 ///   [`Error::Server`], or [`Error::RouteNotFound`] for a bare 404, rather than
 ///   Connect's guess from the status.
+///
+/// Every request it sends carries the
+/// [`Polyester-SDK`](crate::user_agent::SDK_HEADER) header, and every answer,
+/// a failed one included, is read for the update warning
+/// ([`crate::update_warning`]) as its headers arrive, without changing it.
 #[derive(Clone)]
 pub struct GatewayTransport {
     inner: HttpClient,
     /// The decoders connectrpc itself applies to a `Content-Encoding` body.
     compression: CompressionRegistry,
+    /// Whether this client's answers may log the update warning.
+    update_warning: bool,
 }
 
 impl GatewayTransport {
@@ -462,6 +469,7 @@ impl GatewayTransport {
         Self {
             inner,
             compression: CompressionRegistry::default(),
+            update_warning: true,
         }
     }
 }
@@ -474,8 +482,10 @@ impl ClientTransport for GatewayTransport {
 
     fn send(
         &self,
-        request: Request<ClientBody>,
+        mut request: Request<ClientBody>,
     ) -> BoxFuture<'static, std::result::Result<Response<Self::ResponseBody>, ConnectError>> {
+        crate::user_agent::insert_sdk_header(request.headers_mut());
+        let update_warning = self.update_warning;
         let path = request.uri().path().to_owned();
         // The call's deadline, which connectrpc set from this budget just
         // before sending: a failed answer's body is read within it.
@@ -484,6 +494,7 @@ impl ClientTransport for GatewayTransport {
         let compression = self.compression.clone();
         Box::pin(async move {
             let response = response.await?;
+            crate::update_warning::note(response.headers(), update_warning);
             let Some(body_type) = inspected_failure(&response) else {
                 if !is_unary_json(response.headers()) {
                     return Ok(response.map(Either::Left));
@@ -1584,6 +1595,8 @@ pub struct Factory {
     pub credentials: Option<Credentials>,
     transport: SharedTransport,
     connect_config: ClientConfig,
+    /// Whether this client's answers may log the update warning.
+    update_warning: bool,
     /// The userinfo of the API and WebSocket URLs, redacted while the factory
     /// or a clone of it lives.
     _url_secrets: Arc<SecretRegistration>,
@@ -1635,8 +1648,17 @@ impl Factory {
             credentials,
             transport,
             connect_config,
+            update_warning: true,
             _url_secrets: url_secrets,
         })
+    }
+
+    /// Whether this client's answers may log the update warning
+    /// ([`crate::update_warning`]); on by default.
+    pub(crate) fn with_update_warning(mut self, enabled: bool) -> Self {
+        self.update_warning = enabled;
+        self.transport.update_warning = enabled;
+        self
     }
 
     pub(crate) fn transport(&self) -> SharedTransport {
@@ -1651,7 +1673,9 @@ impl Factory {
     /// own, so a read retried through it opens a new connection instead of
     /// queueing behind one that dropped or stalled.
     pub(crate) fn fresh_transport(&self) -> Result<SharedTransport> {
-        build_http_client(&self.config.api_url)
+        let mut transport = build_http_client(&self.config.api_url)?;
+        transport.update_warning = self.update_warning;
+        Ok(transport)
     }
 
     pub fn require_credentials(&self) -> Result<&Credentials> {

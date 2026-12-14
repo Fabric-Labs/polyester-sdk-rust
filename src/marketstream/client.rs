@@ -689,11 +689,12 @@ impl Shared {
         if let Ok(agent) = HeaderValue::from_str(&crate::user_agent::user_agent()) {
             request.headers_mut().insert(USER_AGENT, agent);
         }
+        crate::user_agent::insert_sdk_header(request.headers_mut());
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_MESSAGE_BYTES));
         let connector = crate::tls::websocket_connector(request.uri())?;
-        let (ws, _) = tokio::time::timeout(
+        let (ws, response) = tokio::time::timeout(
             self.cfg.connect_timeout(),
             connect_async_tls_with_config(request, Some(config), false, Some(connector)),
         )
@@ -702,18 +703,23 @@ impl Shared {
         .map_err(|e| match e {
             // A refused upgrade's answer: its status and the delay it asks
             // for, which the next connection waits at least, up to a day.
-            tokio_tungstenite::tungstenite::Error::Http(response) => Error::Realtime {
-                message: format!(
-                    "market stream connect: the upgrade was refused (HTTP {})",
-                    response.status().as_u16()
-                ),
-                answer: Some(Box::new(crate::errors::answer_from_headers(
-                    response.status().as_u16(),
-                    response.headers(),
-                ))),
-            },
+            tokio_tungstenite::tungstenite::Error::Http(response) => {
+                crate::update_warning::note(response.headers(), true);
+                Error::Realtime {
+                    message: format!(
+                        "market stream connect: the upgrade was refused (HTTP {})",
+                        response.status().as_u16()
+                    ),
+                    answer: Some(Box::new(crate::errors::answer_from_headers(
+                        response.status().as_u16(),
+                        response.headers(),
+                    ))),
+                }
+            }
             other => Error::realtime(format!("market stream connect: {other}")),
         })?;
+        // A standalone stream follows the environment variable only.
+        crate::update_warning::note(response.headers(), true);
         Ok(ws)
     }
 

@@ -4582,6 +4582,33 @@ loop {
 `client.lifecycle.get_flow_by_tx` also returns the complete requested page. Use
 `client.lifecycle.list_flows_by_tx` when following pagination.
 
+## Update warnings
+
+Every request this SDK sends names it in the `Polyester-SDK` header, next to
+its User-Agent: `rust/<version>` (`polyester::user_agent::sdk_header_value()`).
+ConnectRPC calls, the realtime token requests, chain RPC calls and every
+WebSocket upgrade (realtime, private orders, the trading WebSocket and the
+market stream) carry it.
+
+When this version is behind the latest release an environment knows, its
+answers carry `Polyester-SDK-Latest: <version>`. The first such answer in the
+process logs one warning through `tracing`, and nothing is logged again:
+
+```text
+polyester-sdk 0.33.0 is outdated: 0.34.0 is available. Update with: cargo update -p polyester-sdk (or set polyester-sdk = "0.34.0" in Cargo.toml)
+```
+
+The header never changes an answer or turns it into an error. To turn the
+warning off, set `POLYESTER_SDK_NO_UPDATE_WARNING=1` (or `true`) for the whole
+process, or `Config::update_warning` to `false` for one client. The
+standalone trading WebSocket and market stream sessions follow the
+environment variable only.
+
+An environment can also refuse a version below its minimum. The refusal is an
+ordinary API error, `Error::Api` with code `SDK_VERSION_UNSUPPORTED` (a REST
+problem at HTTP 400, or ConnectRPC `failed_precondition`), whose message is
+the server's upgrade instructions.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
