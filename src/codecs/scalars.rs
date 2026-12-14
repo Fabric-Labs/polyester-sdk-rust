@@ -385,13 +385,38 @@ fn parse_id(value: &str, label: &str) -> Result<u64> {
 /// names no account. So `"1"` (`format_id(0)`), `"0"` or `"00"` would address
 /// another account than the one named. Omit a sub-account ID to address the
 /// main account.
+///
+/// The ID is taken bare or as the API writes it (`auth.me()` over REST
+/// returns `accountId` so): `acc_` and the base58 ID. Only that exact
+/// lower-case prefix is taken, once; any other spelling is refused.
 pub fn parse_account_id(value: &str, label: &str) -> Result<u64> {
-    id_to_u64(value, label)
+    parse_account_id_or(value, label, Error::validation)
+}
+
+/// [`parse_account_id`], with an ID that decodes to 0 refused by `zero`, as
+/// [`id_to_u64_or`] refuses it.
+pub(crate) fn parse_account_id_or(
+    value: &str,
+    label: &str,
+    zero: impl FnOnce(String) -> Error,
+) -> Result<u64> {
+    if value == ACCOUNT_REF_PREFIX {
+        return Err(Error::validation(format!(
+            "{label} must be a base58 ID: {ACCOUNT_REF_PREFIX} names no account without one"
+        )));
+    }
+    id_to_u64_or(bare_account_id(value), label, zero)
+}
+
+/// An account or sub-account ID without the `acc_` prefix the API writes
+/// before it, taken off once; a bare ID is returned as given.
+pub(crate) fn bare_account_id(value: &str) -> &str {
+    value.strip_prefix(ACCOUNT_REF_PREFIX).unwrap_or(value)
 }
 
 /// The prefix REST puts before an account or sub-account public ID: an
 /// account is `acc_` and its base58 ID in REST bodies and in private realtime
-/// channel names.
+/// channel names. [`parse_account_id`] takes an ID with or without it.
 pub(crate) const ACCOUNT_REF_PREFIX: &str = "acc_";
 
 /// The prefix REST puts before a transfer ID: `xfr_` and the base58 of its
@@ -719,6 +744,44 @@ mod tests {
     fn format_uint64_id_preserves_wire_zero_as_decimal_zero() {
         assert_eq!(format_uint64_id(0), "0");
         assert_eq!(format_uint64_id(1), "2");
+    }
+
+    /// An account or sub-account ID is taken bare or as the API writes it,
+    /// `acc_` and the base58 ID, which reads as the same account. Only that
+    /// exact prefix is taken, once; other public IDs take no prefix.
+    #[test]
+    fn parse_account_id_takes_the_acc_prefix_the_api_writes() {
+        for id in [1, 60, 2_305_843_009_213_693_953, u64::MAX] {
+            let bare = format_id(id);
+            assert_eq!(parse_account_id(&bare, "account_id").unwrap(), id);
+            assert_eq!(
+                parse_account_id(&format!("acc_{bare}"), "account_id").unwrap(),
+                id,
+                "acc_{bare}"
+            );
+            // Other IDs take no prefix.
+            assert!(id_to_u64(&format!("acc_{bare}"), "order_id").is_err());
+        }
+        let bare = format_id(60);
+        for raw in [
+            "acc_".to_owned(),
+            format!("acc_acc_{bare}"),
+            format!("ACC_{bare}"),
+            format!("Acc_{bare}"),
+            format!("acc-{bare}"),
+            format!("_{bare}"),
+            format!(" acc_{bare}"),
+            format!("acc_{bare} "),
+            format!("acc_ {bare}"),
+            format!("acc_1{bare}"),
+        ] {
+            let err = parse_account_id(&raw, "account_id").unwrap_err();
+            assert!(matches!(err, Error::Validation(_)), "{raw:?}: {err:?}");
+            assert!(err.to_string().contains("account_id"), "{raw:?}: {err}");
+        }
+        // `acc_` and the base58 zero still names account 0.
+        let err = parse_account_id("acc_1", "account_id").unwrap_err();
+        assert!(err.to_string().contains("non-zero"), "{err}");
     }
 
     #[test]

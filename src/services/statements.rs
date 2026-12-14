@@ -14,7 +14,7 @@ use crate::codecs::decode::{
     statement_export_from_create_response, statement_export_from_get_response,
     statement_exports_list_from_proto, statement_history_from_proto,
 };
-use crate::codecs::scalars::parse_account_id;
+use crate::codecs::scalars::id_to_u64;
 use crate::connect::ledger::read::v1::StatementExportServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
@@ -224,7 +224,7 @@ impl StatementsService {
     /// expiry.
     pub async fn get_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = GetStatementExportRequest {
-            export_id: parse_account_id(export_id, "export_id")?,
+            export_id: id_to_u64(export_id, "export_id")?,
             ..Default::default()
         };
         let client = self.export_client();
@@ -262,7 +262,7 @@ impl StatementsService {
         export_id: &str,
     ) -> Result<StatementExportDownloadUrl> {
         let req = GetStatementExportDownloadUrlRequest {
-            export_id: parse_account_id(export_id, "export_id")?,
+            export_id: id_to_u64(export_id, "export_id")?,
             ..Default::default()
         };
         let client = self.export_client();
@@ -286,7 +286,7 @@ impl StatementsService {
     /// [`crate::errors::ledger_codes::STATEMENT_EXPORT_NOT_CANCELABLE`].
     pub async fn cancel_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = CancelStatementExportRequest {
-            export_id: parse_account_id(export_id, "export_id")?,
+            export_id: id_to_u64(export_id, "export_id")?,
             ..Default::default()
         };
         let client = self.export_client();

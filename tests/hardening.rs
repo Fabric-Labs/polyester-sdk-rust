@@ -3774,6 +3774,19 @@ fn _reply_helper() -> Vec<u8> {
 /// binary protobuf subprotocol, auth first, and orders decoded like the reads.
 #[tokio::test]
 async fn l2_orders_subscribe_streams_over_the_private_websocket() {
+    orders_subscribe_streams_over_the_private_websocket("").await;
+}
+
+/// `orders.subscribe` with the default account as the API writes it, `acc_`
+/// and the base58 ID (`POLYESTER_ACCOUNT_ID` from `auth.me()`), streams the
+/// same account's channel, named with one `acc_`.
+#[tokio::test]
+async fn l2_orders_subscribe_takes_an_account_id_with_its_acc_prefix() {
+    orders_subscribe_streams_over_the_private_websocket("acc_").await;
+}
+
+/// The default account is `prefix` and the account's base58 ID.
+async fn orders_subscribe_streams_over_the_private_websocket(prefix: &str) {
     use futures_util::{SinkExt, StreamExt};
     use polyester::codecs::scalars::format_id;
     use polyester::models::PrivateOrdersEvent;
@@ -3928,7 +3941,7 @@ async fn l2_orders_subscribe_streams_over_the_private_websocket() {
         api_url: Some(format!("http://{addr}")),
         api_key_id: Some("orders-stream".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_account_id: Some(format_id(ACCOUNT)),
+        default_account_id: Some(format!("{prefix}{}", format_id(ACCOUNT))),
         hydrate_catalogs: false,
         ..Default::default()
     })

@@ -527,7 +527,7 @@ fn read_transfer_leg(
     at: Option<usize>,
     held: &mut super::held_rule::HeldRule,
 ) -> TransferLegWire {
-    use crate::codecs::scalars::id_to_u64_or;
+    use crate::codecs::scalars::parse_account_id_or;
     use crate::errors::{Error, transfer_codes};
     let path = |field: &str| match at {
         None => field.to_owned(),
@@ -567,7 +567,7 @@ fn read_transfer_leg(
     };
     let mut destination_id = |raw: &str, field: &str, number: usize| {
         let mut zero = false;
-        id_to_u64_or(raw, field, |message| {
+        parse_account_id_or(raw, field, |message| {
             zero = true;
             Error::validation(message)
         })
@@ -1429,8 +1429,9 @@ impl SubAccountsService {
     /// `balances` is `None`.
     ///
     /// `subaccount_id` is the sub-account's public ID as `sub_accounts.list`
-    /// returns it (base58). One that is not bare base58, or names 0,
-    /// is refused with `Error::Validation` before sending.
+    /// returns it (base58), or the same ID with the `acc_` prefix the API
+    /// writes before it. Any other spelling, or one that names 0, is refused
+    /// with `Error::Validation` before sending.
     pub async fn get(
         &self,
         subaccount_id: &str,

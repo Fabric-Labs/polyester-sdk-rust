@@ -1115,6 +1115,58 @@ mod tests {
         );
     }
 
+    /// `POLYESTER_ACCOUNT_ID` as the API writes it, `acc_` and the base58 ID
+    /// (`auth.me()`'s `accountId` over REST), is the default account: the
+    /// order stream subscribes with it as with the bare ID. The variable is
+    /// kept as given. Runs [`Client::from_env`] in a child process.
+    #[cfg(feature = "privatews")]
+    #[test]
+    fn from_env_takes_an_account_id_with_its_acc_prefix() {
+        const CHILD: &str = "POLYESTER_SDK_TEST_FROM_ENV_CHILD";
+        const NAME: &str = "client::tests::from_env_takes_an_account_id_with_its_acc_prefix";
+        let account = format!("acc_{}", crate::codecs::scalars::format_id(60));
+        if std::env::var_os(CHILD).is_some() {
+            let client = Client::from_env().expect("from_env");
+            assert_eq!(client.default_account_id.as_deref(), Some(account.as_str()));
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async {
+                let subscription = client
+                    .orders
+                    .subscribe(client.default_account_id.as_deref())
+                    .await
+                    .expect("orders.subscribe with the default account");
+                drop(subscription);
+                drop(client.orders.subscribe(None).await.expect("default"));
+            });
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env(CHILD, "1")
+            .env(auth::ACCOUNT_ID_ENV, &account)
+            .env(auth::API_KEY_ID_ENV, "ak_test")
+            .env(
+                auth::API_PRIVATE_KEY_ENV,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )
+            // Nothing listens there: the stream only starts connecting.
+            .env("POLYESTER_API_URL", "http://127.0.0.1:9")
+            .env("POLYESTER_WS_URL", "ws://127.0.0.1:9")
+            .env_remove(ENV_NAME_ENV)
+            .env_remove(crate::transport::ALLOW_INSECURE_HTTP_ENV)
+            .output()
+            .expect("run the child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child test failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     #[test]
     fn config_debug_redacts_private_key() {
         let config = Config {
