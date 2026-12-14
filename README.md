@@ -2395,9 +2395,14 @@ for leg in &batch.legs {
   selected, and the quote then lists, prices and pays only the selected
   balances. When any selected balance does not convert, the whole quote is
   refused with `ERROR_CODE_DUST_NOT_ELIGIBLE`, and the error message names
-  the refused asset IDs. The per-balance reasons
-  (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API error;
-  read the refused IDs from the message.
+  the refused asset IDs. The error's `dust_not_eligible()` lists each refused
+  balance as a `models::DustIneligibleSource`: its `asset_id` and its
+  `eligibility`, labelled as `DustBalance::eligibility` is (`UNKNOWN(<n>)` for
+  a value this SDK does not know). When every balance still converts but the
+  payout, less the fee, rounds down to zero, the list is empty and
+  `dust_payout_rounds_to_zero()` is `Some(true)` (`Some(false)` when
+  balances are refused). Both are `None` for every other error and over REST,
+  whose refusal names the refused IDs only in its message.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

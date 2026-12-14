@@ -4,7 +4,7 @@
 
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use base64::Engine as _;
-use buffa::Message as _;
+use buffa::{Enumeration as _, Message as _};
 use polyester::models::SubAccountScope;
 use polyester::proto::chain::lifecycle::v1::{
     FlowKind, FlowState, ListAccountFlowsRequest, ListAccountFlowsResponse, ListFlowsRequest,
@@ -352,4 +352,208 @@ async fn dust_refusal_with_its_sources_reads_dust_not_eligible() {
         matches!(&err, Error::Api { message: got, .. } if got.ends_with(message)),
         "{err:?}"
     );
+}
+
+const SELECTION_REFUSAL: &str = "selected balances do not convert as dust: asset ids 1, 12";
+
+/// A raw HTTP answer with `status`, `content_type` and `body`.
+fn raw_answer(status: u16, content_type: &str, body: String) -> HttpScript {
+    HttpScript::Raw {
+        status,
+        headers: vec![
+            ("Content-Type".into(), content_type.into()),
+            ("Content-Length".into(), body.len().to_string()),
+        ],
+        body: body.into_bytes(),
+    }
+}
+
+/// A ConnectRPC `failed_precondition` refusal: a `transfer.v1.ErrorDetail`
+/// with `code`, then `sources` in a `DustNotEligibleDetail` when given.
+fn dust_refusal(code: ErrorCode, sources: Option<Vec<(u32, i32)>>) -> String {
+    dust_refusal_with(
+        code,
+        sources.map(|sources| DustNotEligibleDetail {
+            sources: sources
+                .into_iter()
+                .map(|(asset_id, eligibility)| DustIneligibleSource {
+                    asset_id,
+                    eligibility: buffa::EnumValue::from(eligibility),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }),
+    )
+}
+
+/// A ConnectRPC `failed_precondition` refusal: a `transfer.v1.ErrorDetail`
+/// with `code`, then `detail` when given.
+fn dust_refusal_with(code: ErrorCode, detail: Option<DustNotEligibleDetail>) -> String {
+    let b64 = |bytes: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let mut details = vec![json!({
+        "type": "transfer.v1.ErrorDetail",
+        "value": b64(ErrorDetail { code: code.into(), ..Default::default() }.encode_to_vec()),
+    })];
+    if let Some(detail) = detail {
+        details.push(json!({
+            "type": "transfer.v1.DustNotEligibleDetail",
+            "value": b64(detail.encode_to_vec()),
+        }));
+    }
+    json!({ "code": "failed_precondition", "message": SELECTION_REFUSAL, "details": details })
+        .to_string()
+}
+
+/// The error a selection's quote is refused with when the server answers
+/// `body` with `status` and `content_type`.
+async fn quote_refusal(status: u16, content_type: &'static str, body: String) -> Error {
+    let (client, _) = server(move |_| raw_answer(status, content_type, body.clone())).await;
+    client
+        .dust
+        .quote_selected(1, &[1, 12], SubAccountScope::Default)
+        .await
+        .unwrap_err()
+}
+
+/// A DUST_NOT_ELIGIBLE refusal names each refused balance and why, from its
+/// `DustNotEligibleDetail`, in the detail's order.
+#[tokio::test]
+async fn dust_not_eligible_names_each_refused_balance() {
+    let err = quote_refusal(
+        400,
+        "application/json",
+        dust_refusal(
+            ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+            Some(vec![
+                (
+                    1,
+                    DustAssetEligibility::DUST_ASSET_ELIGIBILITY_TARGET_ASSET as i32,
+                ),
+                (
+                    12,
+                    DustAssetEligibility::DUST_ASSET_ELIGIBILITY_TRADABLE as i32,
+                ),
+            ]),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_DUST_NOT_ELIGIBLE"),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.dust_not_eligible(),
+        Some(vec![
+            polyester::models::DustIneligibleSource {
+                asset_id: 1,
+                eligibility: "target_asset".into(),
+            },
+            polyester::models::DustIneligibleSource {
+                asset_id: 12,
+                eligibility: "tradable".into(),
+            },
+        ])
+    );
+}
+
+/// An eligibility newer than this SDK reads `UNKNOWN(<n>)`, as a balance's
+/// does, and never fails the refusal.
+#[tokio::test]
+async fn dust_not_eligible_reads_an_unknown_eligibility() {
+    let err = quote_refusal(
+        400,
+        "application/json",
+        dust_refusal(
+            ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+            Some(vec![
+                (
+                    1,
+                    DustAssetEligibility::DUST_ASSET_ELIGIBILITY_TRADABLE as i32,
+                ),
+                (12, 99),
+            ]),
+        ),
+    )
+    .await;
+    let sources = err.dust_not_eligible().expect("the refused balances");
+    let read: Vec<(u32, &str)> = sources
+        .iter()
+        .map(|s| (s.asset_id, s.eligibility.as_str()))
+        .collect();
+    assert_eq!(read, [(1, "tradable"), (12, "UNKNOWN(99)")], "{err:?}");
+}
+
+/// Without the detail, and for every other refusal, there is no list.
+#[tokio::test]
+async fn dust_not_eligible_is_none_without_its_detail() {
+    for code in [
+        ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+        ErrorCode::ERROR_CODE_DUST_QUOTE_EXPIRED,
+    ] {
+        let err = quote_refusal(400, "application/json", dust_refusal(code, None)).await;
+        assert!(
+            matches!(&err, Error::Api { code: got, .. } if got == code.proto_name()),
+            "{err:?}"
+        );
+        assert_eq!(err.dust_not_eligible(), None, "{code:?}");
+    }
+}
+
+/// A REST problem carries no `DustNotEligibleDetail`: the refusal keeps its
+/// code and the message that names the refused IDs, without a list.
+#[tokio::test]
+async fn dust_not_eligible_rest_problem_names_no_balance() {
+    let body = json!({ "status": 400, "code": "DUST_NOT_ELIGIBLE", "detail": SELECTION_REFUSAL });
+    let err = quote_refusal(400, "application/problem+json", body.to_string()).await;
+    assert!(
+        matches!(&err, Error::Api { code, message, .. }
+            if code == "ERROR_CODE_DUST_NOT_ELIGIBLE" && message.contains(SELECTION_REFUSAL)),
+        "{err:?}"
+    );
+    assert_eq!(err.dust_not_eligible(), None);
+}
+
+/// A payout that rounds down to zero names no balance: the flag is true and
+/// the list empty.
+#[tokio::test]
+async fn dust_payout_rounds_to_zero_names_no_balance() {
+    let detail = DustNotEligibleDetail {
+        payout_rounds_to_zero: true,
+        ..Default::default()
+    };
+    let err = quote_refusal(
+        400,
+        "application/json",
+        dust_refusal_with(ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE, Some(detail)),
+    )
+    .await;
+    assert!(
+        matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_DUST_NOT_ELIGIBLE"),
+        "{err:?}"
+    );
+    assert_eq!(err.dust_payout_rounds_to_zero(), Some(true), "{err:?}");
+    assert_eq!(err.dust_not_eligible(), Some(vec![]), "{err:?}");
+}
+
+/// Refused balances read `Some(false)`; without the detail, and for every
+/// other refusal, there is no flag.
+#[tokio::test]
+async fn dust_payout_rounds_to_zero_otherwise() {
+    let refused = dust_refusal(
+        ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+        Some(vec![(
+            12,
+            DustAssetEligibility::DUST_ASSET_ELIGIBILITY_TRADABLE as i32,
+        )]),
+    );
+    let err = quote_refusal(400, "application/json", refused).await;
+    assert_eq!(err.dust_payout_rounds_to_zero(), Some(false), "{err:?}");
+    for code in [
+        ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+        ErrorCode::ERROR_CODE_DUST_QUOTE_EXPIRED,
+    ] {
+        let err = quote_refusal(400, "application/json", dust_refusal(code, None)).await;
+        assert_eq!(err.dust_payout_rounds_to_zero(), None, "{code:?}");
+    }
 }

@@ -41,7 +41,7 @@ use crate::proto::strategies::v1::{
 use crate::proto::swap::v1::{ErrorCode as SwapErrorCode, ErrorDetail as SwapErrorDetail};
 #[cfg(feature = "transfers")]
 use crate::proto::transfer::v1::{
-    ErrorCode as TransferErrorCode, ErrorDetail as TransferErrorDetail,
+    DustNotEligibleDetail, ErrorCode as TransferErrorCode, ErrorDetail as TransferErrorDetail,
 };
 use crate::user_agent::{cloudflare_1010_message, is_cloudflare_browser_ban};
 
@@ -1114,6 +1114,13 @@ const WITHDRAW_PAYABLE_FROM_METADATA: &str = "withdraw_payable_from";
 /// [`Error::statement_history_available_from`], as
 /// `<unix seconds>.<nanoseconds>`.
 const STATEMENT_HISTORY_AVAILABLE_FROM_METADATA: &str = "statement_history_available_from";
+/// [`Error::Api`] metadata key holding [`Error::dust_not_eligible`], as
+/// `<asset ID>:<eligibility>` items joined by `,`, empty when the detail names
+/// no balance.
+const DUST_NOT_ELIGIBLE_METADATA: &str = "dust_not_eligible";
+/// [`Error::Api`] metadata key holding [`Error::dust_payout_rounds_to_zero`],
+/// as `true` or `false`.
+const DUST_PAYOUT_ROUNDS_TO_ZERO_METADATA: &str = "dust_payout_rounds_to_zero";
 
 /// The optional fields of a `ledger.read.v1.ErrorDetail`, as [`Error::Api`]
 /// metadata.
@@ -2614,6 +2621,41 @@ impl Error {
         self.api_metadata(MARKET_DATA_REASON_METADATA)
     }
 
+    /// With `ERROR_CODE_DUST_NOT_ELIGIBLE`: each balance the refusal names
+    /// and why it does not convert, from the ConnectRPC refusal's
+    /// `transfer.v1.DustNotEligibleDetail`, in ascending asset ID order. Empty
+    /// when that detail names no balance:
+    /// [`Self::dust_payout_rounds_to_zero`] is then `Some(true)`. `None` for
+    /// every other error, and over REST, whose refusal names the refused
+    /// asset IDs only in its message.
+    pub fn dust_not_eligible(&self) -> Option<Vec<crate::models::DustIneligibleSource>> {
+        let sources = self.api_metadata(DUST_NOT_ELIGIBLE_METADATA)?;
+        Some(
+            sources
+                .split(',')
+                .filter_map(|item| {
+                    let (asset_id, eligibility) = item.split_once(':')?;
+                    Some(crate::models::DustIneligibleSource {
+                        asset_id: asset_id.parse().ok()?,
+                        eligibility: eligibility.to_owned(),
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// With `ERROR_CODE_DUST_NOT_ELIGIBLE`, from the same detail as
+    /// [`Self::dust_not_eligible`]: `Some(true)` when every quoted balance
+    /// still converts but their payout, less the fee, rounds down to zero in
+    /// the target asset, `Some(false)` when the refusal names refused balances
+    /// instead. Never true for a quote. `None` whenever
+    /// [`Self::dust_not_eligible`] is.
+    pub fn dust_payout_rounds_to_zero(&self) -> Option<bool> {
+        self.api_metadata(DUST_PAYOUT_ROUNDS_TO_ZERO_METADATA)?
+            .parse()
+            .ok()
+    }
+
     /// The request field a withdraw-service refusal is about, from
     /// `chain.withdraw.v1.ErrorDetail.field_path`, such as
     /// `destinations[0].min_amount_e18`; `None` when it names none.
@@ -3159,6 +3201,38 @@ fn decode_transfer_error_detail(detail: &ErrorDetail) -> Option<TransferErrorDet
     TransferErrorDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()
 }
 
+/// A `transfer.v1.DustNotEligibleDetail` as [`Error::Api`] metadata: its
+/// refused balances ([`DUST_NOT_ELIGIBLE_METADATA`]) and whether the payout
+/// rounds down to zero ([`DUST_PAYOUT_ROUNDS_TO_ZERO_METADATA`]).
+#[cfg(feature = "transfers")]
+fn decode_dust_not_eligible(detail: &ErrorDetail) -> Option<[(String, String); 2]> {
+    const NAME: &str = "transfer.v1.DustNotEligibleDetail";
+    let url = detail.type_url.as_str();
+    if url != NAME && url.strip_prefix("type.googleapis.com/") != Some(NAME) {
+        return None;
+    }
+    let detail = DustNotEligibleDetail::decode_from_slice(&decode_detail_bytes(detail)?).ok()?;
+    let sources = detail
+        .sources
+        .iter()
+        .map(|source| {
+            let eligibility = crate::codecs::decode::prefixed_label(
+                &source.eligibility,
+                "DUST_ASSET_ELIGIBILITY_",
+            );
+            format!("{}:{eligibility}", source.asset_id)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    Some([
+        (DUST_NOT_ELIGIBLE_METADATA.to_owned(), sources),
+        (
+            DUST_PAYOUT_ROUNDS_TO_ZERO_METADATA.to_owned(),
+            detail.payout_rounds_to_zero.to_string(),
+        ),
+    ])
+}
+
 fn decode_ledger_error_detail(detail: &ErrorDetail) -> Option<LedgerErrorDetail> {
     if !detail.type_url.ends_with("ledger.read.v1.ErrorDetail") {
         return None;
@@ -3491,6 +3565,10 @@ pub fn map_connect_error(err: ConnectError) -> Error {
                 .map(str::to_owned)
         });
     let market_data_reason = err.details.iter().find_map(decode_market_data_reason);
+    #[cfg(feature = "transfers")]
+    let dust_not_eligible = err.details.iter().find_map(decode_dust_not_eligible);
+    #[cfg(not(feature = "transfers"))]
+    let dust_not_eligible: Option<[(String, String); 2]> = None;
     // What decided a REQUEST_TIMESTAMP_AHEAD: the orders detail's horizon, or
     // a REST problem's `deadlineHorizon`, kept by the transport in an
     // SDK-local detail.
@@ -3528,6 +3606,11 @@ pub fn map_connect_error(err: ConnectError) -> Error {
         && let Some(reason) = market_data_reason
     {
         metadata.push((MARKET_DATA_REASON_METADATA.to_owned(), reason));
+    }
+    if let Error::Api { metadata, .. } = &mut mapped
+        && let Some(entries) = dust_not_eligible
+    {
+        metadata.extend(entries);
     }
     if let Error::TimestampSkew { window, .. } = &mut mapped
         && window.is_none()

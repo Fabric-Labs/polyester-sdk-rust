@@ -47,7 +47,9 @@ use crate::transport::SharedTransport;
 /// `ERROR_CODE_DUST_TARGET_UNAVAILABLE` mean quote again; they are final and
 /// not retryable as sent. A refused selection of
 /// [`Self::quote_selected`] is `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message
-/// names the refused asset IDs. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
+/// names the refused asset IDs; [`Error::dust_not_eligible`] names each
+/// refused balance and why, and [`Error::dust_payout_rounds_to_zero`]
+/// whether the payout rounds down to zero instead. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
 /// 6 hours, or a conversion still processing) and
 /// `ERROR_CODE_DUST_DAILY_LIMIT` mean try much later and are not retryable;
 /// `ERROR_CODE_DUST_BUSY` is retryable shortly
@@ -126,9 +128,10 @@ impl DustConversionService {
     /// it has no `quote_id`, as without a selection. When any selected
     /// balance does not convert, the whole quote is refused with
     /// `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message names the refused asset
-    /// IDs. The per-balance reasons
-    /// (`transfer.v1.DustNotEligibleDetail`) are not exposed on the SDK's API
-    /// error; read the refused IDs from the message.
+    /// IDs. [`Error::dust_not_eligible`] lists each refused balance with its
+    /// `asset_id` and `eligibility` (such as `target_asset` or `tradable`);
+    /// it is `None` over REST, whose refusal names the IDs only in its
+    /// message.
     pub async fn quote_selected(
         &self,
         target_asset_id: u32,
