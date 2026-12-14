@@ -2007,11 +2007,21 @@ impl TriggersService {
             }
             req.max_slippage = Some(modify_trigger_request::MaxSlippage::MaxSlippageTicks(ticks));
         } else if let Some(bps) = params.max_slippage_bps {
-            // 0 clears; up to 10000 for a buy stop-loss or take-profit market
-            // child, as at creation. The server refuses 10000 for a trailing
-            // stop and a sell one with MAX_SLIPPAGE_INVALID.
-            let valid = validate_bps("max_slippage_bps", bps, true, codes::SLIPPAGE_BPS_INVALID);
-            held.note((0, 0, 15), valid)?;
+            // Any value from 0, as the contract takes it; 0 clears. The patch
+            // names no side or type, so the server decides from 10000: a buy
+            // stop-loss or take-profit market child takes 10000, a trailing
+            // stop or a sell one answers MAX_SLIPPAGE_INVALID for it, and
+            // above 10000 a trailing stop answers MAX_SLIPPAGE_INVALID and a
+            // stop-loss or take-profit SLIPPAGE_BPS_INVALID.
+            if bps < 0 {
+                held.hold(
+                    (0, 0, 15),
+                    field_refusal(
+                        codes::SLIPPAGE_BPS_INVALID,
+                        "max_slippage_bps must be non-negative",
+                    ),
+                );
+            }
             req.max_slippage = Some(modify_trigger_request::MaxSlippage::MaxSlippageBps(bps));
         }
         Ok(req)
@@ -3313,17 +3323,31 @@ mod tests {
             .triggers
             .encode_modify_params(&modify_full)
             .expect("modify takes 10000 bps");
-        let modify_too_high = ModifyTriggerParams {
+        // Above 10000 is sent: the server answers by the trigger's type,
+        // MAX_SLIPPAGE_INVALID for a trailing stop.
+        let modify_above = ModifyTriggerParams {
             max_slippage_bps: Some(10_001),
+            ..modify_full.clone()
+        };
+        let req = client
+            .triggers
+            .encode_modify_params(&modify_above)
+            .expect("modify sends 10001 bps");
+        assert_eq!(
+            req.max_slippage,
+            Some(modify_trigger_request::MaxSlippage::MaxSlippageBps(10_001))
+        );
+        let modify_negative = ModifyTriggerParams {
+            max_slippage_bps: Some(-1),
             ..modify_full
         };
         let err = client
             .triggers
-            .encode_modify_params(&modify_too_high)
+            .encode_modify_params(&modify_negative)
             .unwrap_err();
         assert!(
             err.to_string()
-                .contains("max_slippage_bps must be between 1 and 10000"),
+                .contains("max_slippage_bps must be non-negative"),
             "{err}"
         );
     }
@@ -3416,10 +3440,10 @@ mod tests {
             symbol: Some("BTC-USDT".into()),
             ..modify_params(None, None)
         };
-        // A modify does not say which trigger it changes: it takes 1 to
-        // 10000 as the contract does, and the server refuses 10000 for a
-        // trailing stop.
-        for bps in [1, 9_999, 10_000] {
+        // A modify does not say which trigger it changes: it takes any bps
+        // from 0 as the contract does, and the server refuses 10000 for a
+        // trailing stop and decides above it by the trigger's type.
+        for bps in [1, 9_999, 10_000, 10_001, i32::MAX] {
             client
                 .triggers
                 .encode_modify_params(&ModifyTriggerParams {
@@ -3435,15 +3459,14 @@ mod tests {
                 ..base.clone()
             })
             .expect("modify zero is the explicit clear sentinel");
-        assert!(
-            client
-                .triggers
-                .encode_modify_params(&ModifyTriggerParams {
-                    max_slippage_bps: Some(10_001),
-                    ..base
-                })
-                .is_err()
-        );
+        let err = client
+            .triggers
+            .encode_modify_params(&ModifyTriggerParams {
+                max_slippage_bps: Some(-1),
+                ..base
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("must be non-negative"), "{err}");
     }
 
     #[test]
@@ -4474,14 +4497,6 @@ mod tests {
                     ..base.clone()
                 },
                 "ERROR_CODE_SLIPPAGE_TICKS_INVALID",
-            ),
-            (
-                "bps cap above 10000",
-                ModifyTriggerParams {
-                    max_slippage_bps: Some(10_001),
-                    ..base.clone()
-                },
-                "ERROR_CODE_SLIPPAGE_BPS_INVALID",
             ),
             (
                 "negative bps cap",

@@ -4506,16 +4506,16 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         ),
     );
     add(
-        "triggers.modify trigger_id 0 and a slippage cap of 10001 bps",
+        "triggers.modify trigger_id 0 and a negative slippage cap",
         Box::pin(async move {
             let mut p = modify_trigger();
             p.trigger_id = "1".into();
-            p.max_slippage_bps = Some(10_001);
+            p.max_slippage_bps = Some(-1);
             done(t.modify(p).await)
         }),
         want(
             "SLIPPAGE_BPS_INVALID",
-            "max_slippage_bps must be between 1 and 10000",
+            "max_slippage_bps must be non-negative",
         ),
     );
     add(

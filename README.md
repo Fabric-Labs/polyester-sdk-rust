@@ -1980,10 +1980,13 @@ client
 A trailing stop's `max_slippage_bps` (standalone or
 attached, buy or sell) takes 1–9999 at create. A buy market child and a buy
 TWAP slice take up to 10000; a sell market child and a sell TWAP slice take up
-to 9999. A modify takes `max_slippage_bps` from 0 (clear) to 10000, as the
-API does: a buy stop-loss or take-profit market child can be changed to 10000,
-and the server refuses 10000 for a sell one or a trailing stop
-(`ERROR_CODE_MAX_SLIPPAGE_INVALID`). Above 10000 fails locally.
+to 9999. A modify takes any `max_slippage_bps` from 0 (clear), as the API
+does: a buy stop-loss or take-profit market child can be changed to 10000, and
+the server refuses 10000 for a sell one or a trailing stop
+(`ERROR_CODE_MAX_SLIPPAGE_INVALID`). Above 10000 a trailing stop answers
+`ERROR_CODE_MAX_SLIPPAGE_INVALID` and a stop-loss or take-profit
+`ERROR_CODE_SLIPPAGE_BPS_INVALID`. Only a negative value fails locally, with
+`ERROR_CODE_SLIPPAGE_BPS_INVALID`.
 
 A ladder places limit GTC orders only: create it with
 `CreateOrderType::Limit`. `CreateOrderType::Market` on a ladder fails locally

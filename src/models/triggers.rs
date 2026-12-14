@@ -162,11 +162,15 @@ pub struct ModifyTriggerParams {
     /// refuses 10000 for one with `ERROR_CODE_TRAILING_DISTANCE_INVALID`.
     pub trailing_distance_bps: Option<i32>,
     /// Slippage cap of a trailing stop, or of a stop-loss or take-profit with
-    /// a market child. `max_slippage_bps` is 1 to 10000 here: a buy
+    /// a market child. `max_slippage_bps` is any value from 0 here, as the
+    /// contract takes it; only a negative value is refused before sending.
+    /// The patch names no side or type, so the server decides: a buy
     /// stop-loss or take-profit market child takes up to 10000, as at
-    /// creation, and the server refuses 10000 for a trailing stop and a sell
-    /// one (`MAX_SLIPPAGE_INVALID`). Zero clears the cap; a cleared cap on a
-    /// market child falls back to the pair's default market slippage.
+    /// creation; a trailing stop and a sell one answer `MAX_SLIPPAGE_INVALID`
+    /// for 10000; above 10000 a trailing stop answers `MAX_SLIPPAGE_INVALID`
+    /// and a stop-loss or take-profit `SLIPPAGE_BPS_INVALID`. Zero clears the
+    /// cap; a cleared cap on a market child falls back to the pair's default
+    /// market slippage.
     pub max_slippage_ticks: Option<i64>,
     pub max_slippage_bps: Option<i32>,
 }
