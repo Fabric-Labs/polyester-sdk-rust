@@ -93,7 +93,7 @@ pub fn daily_claim_status_from_proto(
         state: claim_state(&msg.state),
         reset_at: msg.reset_at.as_option().cloned(),
         rewards: rewards(GET_STATUS, &msg.rewards)?,
-        claim_id: (!msg.claim_id.is_empty()).then(|| msg.claim_id.clone()),
+        claim_id: msg.claim_id.clone().filter(|id| !id.is_empty()),
         campaign: campaign(GET_STATUS, msg.campaign.as_option())?,
         subaccount_id: destination(msg.subaccount_id),
         payout_delay_reason: error_code_label(&msg.payout_delay_reason),
@@ -176,6 +176,25 @@ mod tests {
         let decoded =
             daily_claim_status_from_proto(&GetDailyClaimStatusResponse::default()).unwrap();
         assert_eq!(decoded.claim_id, None);
+        let empty_id = GetDailyClaimStatusResponse {
+            claim_id: Some(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(
+            daily_claim_status_from_proto(&empty_id).unwrap().claim_id,
+            None
+        );
+        let paid = GetDailyClaimStatusResponse {
+            claim_id: Some("c1".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            daily_claim_status_from_proto(&paid)
+                .unwrap()
+                .claim_id
+                .as_deref(),
+            Some("c1")
+        );
         assert_eq!(decoded.subaccount_id, None);
         assert_eq!(decoded.campaign, None);
         assert_eq!(decoded.payout_delay_reason, None);

@@ -151,7 +151,7 @@ async fn server(wire: WireFormat, default_sub_account_id: Option<String>) -> Ser
                 state: ProtoState::CLAIM_PAYOUT_DELAYED.into(),
                 reset_at: ts(RESET),
                 rewards: vec![reward()],
-                claim_id: "claim-1".into(),
+                claim_id: Some("claim-1".into()),
                 campaign: campaign(),
                 subaccount_id: 42,
                 payout_delay_reason: ErrorCode::ERROR_CODE_CLAIM_PAYOUT_UNAVAILABLE.into(),

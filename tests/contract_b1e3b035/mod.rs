@@ -228,7 +228,7 @@ async fn flow_filters_follow_the_contract_rule() {
 async fn dust_quote_sends_the_selected_sources() {
     let (client, seen) = server(|_| {
         connect_proto_ok(&QuoteDustConversionResponse {
-            quote_id: "dq_1".into(),
+            quote_id: Some("dq_1".into()),
             target_asset_id: 3,
             ..Default::default()
         })

@@ -162,7 +162,7 @@ pub fn dust_balances_from_proto(msg: &ListDustBalancesResponse) -> Result<DustBa
 pub fn dust_quote_from_proto(msg: &QuoteDustConversionResponse) -> Result<DustQuote> {
     const OP: &str = "QuoteDustConversion";
     Ok(DustQuote {
-        quote_id: (!msg.quote_id.is_empty()).then(|| msg.quote_id.clone()),
+        quote_id: msg.quote_id.clone().filter(|id| !id.is_empty()),
         expires_at: msg.expires_at.as_option().cloned(),
         target_asset_id: msg.target_asset_id,
         fee_bps: msg.fee_bps,
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn quote_decodes_exact_amounts_prices_and_labels() {
         let msg = QuoteDustConversionResponse {
-            quote_id: "dq_6f1d".into(),
+            quote_id: Some("dq_6f1d".into()),
             target_asset_id: 3,
             fee_bps: 200,
             gross_usd_e18: u128(5_500_000_000_000_000_000).into(),
@@ -360,6 +360,11 @@ mod tests {
         assert_eq!(quote.prices[0].price.to_string(), "0.500000000");
         let nothing = dust_quote_from_proto(&QuoteDustConversionResponse::default()).unwrap();
         assert!(nothing.quote_id.is_none());
+        let empty_id = QuoteDustConversionResponse {
+            quote_id: Some(String::new()),
+            ..Default::default()
+        };
+        assert!(dust_quote_from_proto(&empty_id).unwrap().quote_id.is_none());
         assert_eq!(nothing.payout.as_scaled(), 0);
     }
 
