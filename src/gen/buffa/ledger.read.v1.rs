@@ -565,8 +565,8 @@ pub enum ErrorCode {
     /// is that instant.
     ERROR_CODE_STATEMENT_HISTORY_UNAVAILABLE = 19i32,
     /// The time range of a list request is longer than 31 days. Nothing was
-    /// read. Ask for at most 31 days per call, and step the range back to read
-    /// older history.
+    /// read. Ask for at most 31 days per call, or omit the lower bound to page
+    /// through the whole history.
     ERROR_CODE_TIME_RANGE_TOO_LONG = 20i32,
     /// The page_token cannot continue this request: it is malformed, or was
     /// issued for another account scope. Request the first page again without
@@ -1133,6 +1133,7 @@ pub struct AssetBalance {
     >,
     /// Amount currently available for new trading activity at fixed 18-decimal
     /// ledger scale. This value already accounts for active reservations.
+    /// Example: Equal to `trading` minus `reserved`.
     ///
     /// Field 5: `available`
     #[serde(
@@ -4479,6 +4480,7 @@ pub struct GetPortfolioEquityHistorySeriesResponse {
     pub points: u32,
     /// Master account first, followed by up to nine owned subaccounts ordered by
     /// current equity descending, then Remaining when other subaccounts exist.
+    /// Uses the `portfolio_account` grouping.
     ///
     /// Field 7: `series`
     #[serde(
@@ -5567,9 +5569,10 @@ pub struct ListTransfersRequest {
     )]
     pub reversed: bool,
     /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-    /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
-    /// lower to upper bound is at most 31 days; a longer one is refused with
-    /// ERROR_CODE_TIME_RANGE_TOO_LONG.
+    /// inclusive. Omit or 0 for no lower bound: the list then covers the whole
+    /// transfer history up to the upper bound, and page_token leads through all
+    /// of it. When set, the range from lower to upper bound is at most 31 days; a
+    /// longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
     ///
     /// Field 4: `ts_min_us`
     #[serde(
@@ -5613,12 +5616,13 @@ pub struct ListTransfersRequest {
     pub ledger: u32,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, timestamp
-    /// bounds, and sort direction. It keeps the time range of the first page, so
-    /// its pages stay in that range even when the bounds were omitted. Cursors
-    /// page within the range; to read further back, call again with an older
-    /// range. Omit it, or send it empty, for the first page. A token that
-    /// cannot continue this request, a blank one or one longer than 512
-    /// characters included, fails with invalid_argument
+    /// bounds, and sort direction. Send each next_page_token back until it comes
+    /// back empty: with ts_min_us omitted the pages lead through the whole
+    /// transfer history, and with ts_min_us set they stay inside the range. The
+    /// upper bound is the first page's, so an omitted ts_max_us stays the time
+    /// of the first page. Omit page_token, or send it empty, for the first page.
+    /// A token that cannot continue this request, a blank one or one longer
+    /// than 512 characters included, fails with invalid_argument
     /// (ERROR_CODE_PAGE_TOKEN_INVALID).
     ///
     /// Field 9: `page_token`
@@ -6756,7 +6760,9 @@ pub struct ListTransfersResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub transfers: ::buffa::alloc::vec::Vec<TransferRow>,
-    /// Opaque cursor for the next page. Empty when no more results exist.
+    /// Opaque cursor for the next page. Empty when no more results exist: only
+    /// an empty token ends the list. A page can hold fewer rows than limit and
+    /// still be followed by another, and the last page can be empty.
     ///
     /// Field 3: `next_page_token`
     #[serde(
@@ -8113,7 +8119,8 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub created_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When the file became READY; unset before.
+    /// When the file became ready. This timestamp remains set if the file expires.
+    /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
     ///
     /// Field 12: `ready_at`
     #[serde(
@@ -8122,7 +8129,8 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub ready_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// When a READY file expires, 7 days after ready_at; unset before READY.
+    /// When the file expires, 7 days after ready_at.
+    /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
     ///
     /// Field 13: `expires_at`
     #[serde(
@@ -8131,7 +8139,8 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
-    /// Why the export FAILED; unspecified otherwise.
+    /// Why the export failed.
+    /// Set only when `status` is `STATEMENT_EXPORT_STATUS_FAILED`.
     ///
     /// Field 14: `failure_reason`
     #[serde(
@@ -9901,7 +9910,8 @@ pub const __CANCEL_STATEMENT_EXPORT_REQUEST_JSON_ANY: ::buffa::type_registry::Js
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelStatementExportResponse {
-    /// The export, CANCELED.
+    /// The canceled export.
+    /// Example: `status` is `STATEMENT_EXPORT_STATUS_CANCELED`.
     ///
     /// Field 1: `export`
     #[serde(
@@ -11032,6 +11042,7 @@ pub mod __buffa {
             >,
             /// Amount currently available for new trading activity at fixed 18-decimal
             /// ledger scale. This value already accounts for active reservations.
+            /// Example: Equal to `trading` minus `reserved`.
             ///
             /// Field 5: `available`
             pub available: ::buffa::MessageFieldView<
@@ -11561,6 +11572,7 @@ pub mod __buffa {
             }
             /// Amount currently available for new trading activity at fixed 18-decimal
             /// ledger scale. This value already accounts for active reservations.
+            /// Example: Equal to `trading` minus `reserved`.
             ///
             /// Field 5: `available`
             #[must_use]
@@ -16767,6 +16779,7 @@ pub mod __buffa {
             pub points: u32,
             /// Master account first, followed by up to nine owned subaccounts ordered by
             /// current equity descending, then Remaining when other subaccounts exist.
+            /// Uses the `portfolio_account` grouping.
             ///
             /// Field 7: `series`
             pub series: ::buffa::RepeatedView<
@@ -17257,6 +17270,7 @@ pub mod __buffa {
             }
             /// Master account first, followed by up to nine owned subaccounts ordered by
             /// current equity descending, then Remaining when other subaccounts exist.
+            /// Uses the `portfolio_account` grouping.
             ///
             /// Field 7: `series`
             #[must_use]
@@ -18823,9 +18837,10 @@ pub mod __buffa {
             /// Field 3: `reversed`
             pub reversed: bool,
             /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
-            /// lower to upper bound is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG.
+            /// inclusive. Omit or 0 for no lower bound: the list then covers the whole
+            /// transfer history up to the upper bound, and page_token leads through all
+            /// of it. When set, the range from lower to upper bound is at most 31 days; a
+            /// longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
             ///
             /// Field 4: `ts_min_us`
             pub ts_min_us: u64,
@@ -18848,12 +18863,13 @@ pub mod __buffa {
             pub ledger: u32,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, timestamp
-            /// bounds, and sort direction. It keeps the time range of the first page, so
-            /// its pages stay in that range even when the bounds were omitted. Cursors
-            /// page within the range; to read further back, call again with an older
-            /// range. Omit it, or send it empty, for the first page. A token that
-            /// cannot continue this request, a blank one or one longer than 512
-            /// characters included, fails with invalid_argument
+            /// bounds, and sort direction. Send each next_page_token back until it comes
+            /// back empty: with ts_min_us omitted the pages lead through the whole
+            /// transfer history, and with ts_min_us set they stay inside the range. The
+            /// upper bound is the first page's, so an omitted ts_max_us stays the time
+            /// of the first page. Omit page_token, or send it empty, for the first page.
+            /// A token that cannot continue this request, a blank one or one longer
+            /// than 512 characters included, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 9: `page_token`
@@ -19262,9 +19278,10 @@ pub mod __buffa {
                 self.0.reborrow().reversed
             }
             /// Optional lower transfer timestamp bound in microseconds since epoch (UTC),
-            /// inclusive. Omit or 0 for 7 days before the upper bound. The range from
-            /// lower to upper bound is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG.
+            /// inclusive. Omit or 0 for no lower bound: the list then covers the whole
+            /// transfer history up to the upper bound, and page_token leads through all
+            /// of it. When set, the range from lower to upper bound is at most 31 days; a
+            /// longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
             ///
             /// Field 4: `ts_min_us`
             #[must_use]
@@ -19299,12 +19316,13 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, timestamp
-            /// bounds, and sort direction. It keeps the time range of the first page, so
-            /// its pages stay in that range even when the bounds were omitted. Cursors
-            /// page within the range; to read further back, call again with an older
-            /// range. Omit it, or send it empty, for the first page. A token that
-            /// cannot continue this request, a blank one or one longer than 512
-            /// characters included, fails with invalid_argument
+            /// bounds, and sort direction. Send each next_page_token back until it comes
+            /// back empty: with ts_min_us omitted the pages lead through the whole
+            /// transfer history, and with ts_min_us set they stay inside the range. The
+            /// upper bound is the first page's, so an omitted ts_max_us stays the time
+            /// of the first page. Omit page_token, or send it empty, for the first page.
+            /// A token that cannot continue this request, a blank one or one longer
+            /// than 512 characters included, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
             ///
             /// Field 9: `page_token`
@@ -20902,7 +20920,9 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::TransferRowView<'a>,
             >,
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list. A page can hold fewer rows than limit and
+            /// still be followed by another, and the last page can be empty.
             ///
             /// Field 3: `next_page_token`
             pub next_page_token: &'a str,
@@ -21181,7 +21201,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().transfers
             }
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list. A page can hold fewer rows than limit and
+            /// still be followed by another, and the last page can be empty.
             ///
             /// Field 3: `next_page_token`
             #[must_use]
@@ -21812,19 +21834,22 @@ pub mod __buffa {
             pub created_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When the file became READY; unset before.
+            /// When the file became ready. This timestamp remains set if the file expires.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
             ///
             /// Field 12: `ready_at`
             pub ready_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// When a READY file expires, 7 days after ready_at; unset before READY.
+            /// When the file expires, 7 days after ready_at.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
             ///
             /// Field 13: `expires_at`
             pub expires_at: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Why the export FAILED; unspecified otherwise.
+            /// Why the export failed.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_FAILED`.
             ///
             /// Field 14: `failure_reason`
             pub failure_reason: ::buffa::EnumValue<
@@ -22804,7 +22829,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().created_at
             }
-            /// When the file became READY; unset before.
+            /// When the file became ready. This timestamp remains set if the file expires.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
             ///
             /// Field 12: `ready_at`
             #[must_use]
@@ -22815,7 +22841,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().ready_at
             }
-            /// When a READY file expires, 7 days after ready_at; unset before READY.
+            /// When the file expires, 7 days after ready_at.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_READY` or `STATEMENT_EXPORT_STATUS_EXPIRED`.
             ///
             /// Field 13: `expires_at`
             #[must_use]
@@ -22826,7 +22853,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().expires_at
             }
-            /// Why the export FAILED; unspecified otherwise.
+            /// Why the export failed.
+            /// Set only when `status` is `STATEMENT_EXPORT_STATUS_FAILED`.
             ///
             /// Field 14: `failure_reason`
             #[must_use]
@@ -25440,7 +25468,8 @@ pub mod __buffa {
         /// CancelStatementExportResponse is the canceled export.
         #[derive(Clone, Debug, Default)]
         pub struct CancelStatementExportResponseView<'a> {
-            /// The export, CANCELED.
+            /// The canceled export.
+            /// Example: `status` is `STATEMENT_EXPORT_STATUS_CANCELED`.
             ///
             /// Field 1: `export`
             pub export: ::buffa::MessageFieldView<
@@ -25708,7 +25737,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The export, CANCELED.
+            /// The canceled export.
+            /// Example: `status` is `STATEMENT_EXPORT_STATUS_CANCELED`.
             ///
             /// Field 1: `export`
             #[must_use]

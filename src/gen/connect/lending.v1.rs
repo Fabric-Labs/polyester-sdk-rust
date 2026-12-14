@@ -24,6 +24,30 @@ pub type OwnedGetPoolRateHistoryRequestView = ::buffa::view::OwnedView<
 pub type OwnedGetPoolRateHistoryResponseView = ::buffa::view::OwnedView<
     crate::proto::lending::v1::__buffa::view::GetPoolRateHistoryResponseView<'static>,
 >;
+///Shorthand for `OwnedView<GetLendingRequestRequestView<'static>>`.
+pub type OwnedGetLendingRequestRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::GetLendingRequestRequestView<'static>,
+>;
+///Shorthand for `OwnedView<GetLendingRequestResponseView<'static>>`.
+pub type OwnedGetLendingRequestResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::GetLendingRequestResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ListLendingRequestsRequestView<'static>>`.
+pub type OwnedListLendingRequestsRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingRequestsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListLendingRequestsResponseView<'static>>`.
+pub type OwnedListLendingRequestsResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingRequestsResponseView<'static>,
+>;
+///Shorthand for `OwnedView<ListLendingPositionsRequestView<'static>>`.
+pub type OwnedListLendingPositionsRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingPositionsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListLendingPositionsResponseView<'static>>`.
+pub type OwnedListLendingPositionsResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingPositionsResponseView<'static>,
+>;
 impl ::connectrpc::Encodable<crate::proto::lending::v1::ListPoolsResponse>
 for crate::proto::lending::v1::__buffa::view::ListPoolsResponseView<'_> {
     fn encode(
@@ -84,6 +108,66 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::lending::v1::GetLendingRequestResponse>
+for crate::proto::lending::v1::__buffa::view::GetLendingRequestResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::GetLendingRequestResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::GetLendingRequestResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::ListLendingRequestsResponse>
+for crate::proto::lending::v1::__buffa::view::ListLendingRequestsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::ListLendingRequestsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingRequestsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::ListLendingPositionsResponse>
+for crate::proto::lending::v1::__buffa::view::ListLendingPositionsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::ListLendingPositionsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::ListLendingPositionsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const LENDING_READ_SERVICE_SERVICE_NAME: &str = "lending.v1.LendingReadService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `ListPools` RPC.
@@ -113,9 +197,37 @@ pub const LENDING_READ_SERVICE_GET_POOL_RATE_HISTORY_SPEC: ::connectrpc::Spec = 
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
-/// LendingReadService serves the public, read-only view of the lending pools.
-/// Its methods need no authentication and are rate-limited per client
-/// address.
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetLendingRequest` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_READ_SERVICE_GET_LENDING_REQUEST_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingReadService/GetLendingRequest",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListLendingRequests` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_READ_SERVICE_LIST_LENDING_REQUESTS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingReadService/ListLendingRequests",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListLendingPositions` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_READ_SERVICE_LIST_LENDING_POSITIONS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingReadService/ListLendingPositions",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// LendingReadService serves the lending pools, public and read-only, and
+/// the account's lending requests and positions.
+/// The pool methods need no authentication and are rate-limited per client
+/// address; the account methods read the caller's account.
 ///
 /// # Implementing handlers
 ///
@@ -246,6 +358,103 @@ pub trait LendingReadService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
+    /// Look up one lending request of the account, and say what can be proved
+    /// about it: ADMITTED with its terms and result, NO_EFFECT, or UNRESOLVED
+    /// with the reason. Exact by public ID. When looking up by request_id with
+    /// terms, ADMITTED identifies a request that matches those terms. Without
+    /// terms, the lookup can return ADMITTED for an earlier request under the
+    /// same request_id. With terms, NO_EFFECT is possible once not_after has
+    /// passed and the records prove the request was never taken.
+    /// Settle a request that got no answer by
+    /// sending the same request again, under the same request_id and terms, at
+    /// or before its not_after; after it, ask this again. While this answers
+    /// UNRESOLVED, do not replace the request with a new request_id. NO_EFFECT,
+    /// and ADMITTED with POOL_REFUSED, allow the replacement. A public ID that
+    /// names no request of the account read yet answers UNRESOLVED with
+    /// EVIDENCE_PENDING: a request appears once its admission has reached the
+    /// read side, usually within seconds of its answer.
+    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Errors: PERMISSION_DENIED when the caller may not read the account;
+    /// INVALID_ARGUMENT for a missing target or a malformed field.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_lending_request<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::GetLendingRequestRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::GetLendingRequestResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// List the account's lending requests, newest first, each with its terms
+    /// and where it stands.
+    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Errors: PAGE_TOKEN_INVALID for a well-formed page_token that is not a
+    /// token of this request; PERMISSION_DENIED when the caller may not read
+    /// the account; INVALID_ARGUMENT for a malformed field.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_lending_requests<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::ListLendingRequestsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::ListLendingRequestsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// List what the account has supplied to each pool: its shares, their
+    /// value, the principal and the interest, as of each pool's last
+    /// checkpoint. A request in progress is not netted out: see
+    /// ListLendingRequests.
+    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Errors: PERMISSION_DENIED when the caller may not read the account;
+    /// INVALID_ARGUMENT for a malformed field.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_lending_positions<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::ListLendingPositionsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::ListLendingPositionsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
 }
 /// Extension trait for registering a service implementation with a Router.
 ///
@@ -365,6 +574,93 @@ impl<S: LendingReadService> LendingReadServiceExt for S {
                 },
             )
             .with_spec(LENDING_READ_SERVICE_GET_POOL_RATE_HISTORY_SPEC)
+            .route_view(
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "GetLendingRequest",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::GetLendingRequestRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::GetLendingRequestRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_lending_request(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::lending::v1::GetLendingRequestResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_READ_SERVICE_GET_LENDING_REQUEST_SPEC)
+            .route_view(
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "ListLendingRequests",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::ListLendingRequestsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::ListLendingRequestsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_lending_requests(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::lending::v1::ListLendingRequestsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_READ_SERVICE_LIST_LENDING_REQUESTS_SPEC)
+            .route_view(
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "ListLendingPositions",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::ListLendingPositionsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::ListLendingPositionsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_lending_positions(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::lending::v1::ListLendingPositionsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_READ_SERVICE_LIST_LENDING_POSITIONS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -439,6 +735,24 @@ impl<T: LendingReadService> ::connectrpc::Dispatcher for LendingReadServiceServe
                         .with_spec(LENDING_READ_SERVICE_GET_POOL_RATE_HISTORY_SPEC),
                 )
             }
+            "GetLendingRequest" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_READ_SERVICE_GET_LENDING_REQUEST_SPEC),
+                )
+            }
+            "ListLendingRequests" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_READ_SERVICE_LIST_LENDING_REQUESTS_SPEC),
+                )
+            }
+            "ListLendingPositions" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_READ_SERVICE_LIST_LENDING_POSITIONS_SPEC),
+                )
+            }
             _ => None,
         }
     }
@@ -510,6 +824,69 @@ impl<T: LendingReadService> ::connectrpc::Dispatcher for LendingReadServiceServe
                         .await?
                         .encode::<
                             crate::proto::lending::v1::GetPoolRateHistoryResponse,
+                        >(format)
+                })
+            }
+            "GetLendingRequest" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::GetLendingRequestRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::GetLendingRequestRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::GetLendingRequestRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_lending_request(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::lending::v1::GetLendingRequestResponse,
+                        >(format)
+                })
+            }
+            "ListLendingRequests" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::ListLendingRequestsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::ListLendingRequestsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::ListLendingRequestsRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_lending_requests(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::lending::v1::ListLendingRequestsResponse,
+                        >(format)
+                })
+            }
+            "ListLendingPositions" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::ListLendingPositionsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::ListLendingPositionsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::ListLendingPositionsRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_lending_positions(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::lending::v1::ListLendingPositionsResponse,
                         >(format)
                 })
             }
@@ -734,6 +1111,141 @@ where
                 &self.config,
                 LENDING_READ_SERVICE_SERVICE_NAME,
                 "GetPoolRateHistory",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetLendingRequest RPC. Sends a request to /lending.v1.LendingReadService/GetLendingRequest.
+    pub async fn get_lending_request(
+        &self,
+        request: crate::proto::lending::v1::GetLendingRequestRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::GetLendingRequestResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_lending_request_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetLendingRequest RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_lending_request_with_options(
+        &self,
+        request: crate::proto::lending::v1::GetLendingRequestRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::GetLendingRequestResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "GetLendingRequest",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListLendingRequests RPC. Sends a request to /lending.v1.LendingReadService/ListLendingRequests.
+    pub async fn list_lending_requests(
+        &self,
+        request: crate::proto::lending::v1::ListLendingRequestsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::ListLendingRequestsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_lending_requests_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListLendingRequests RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_lending_requests_with_options(
+        &self,
+        request: crate::proto::lending::v1::ListLendingRequestsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::ListLendingRequestsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "ListLendingRequests",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListLendingPositions RPC. Sends a request to /lending.v1.LendingReadService/ListLendingPositions.
+    pub async fn list_lending_positions(
+        &self,
+        request: crate::proto::lending::v1::ListLendingPositionsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::ListLendingPositionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_lending_positions_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListLendingPositions RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_lending_positions_with_options(
+        &self,
+        request: crate::proto::lending::v1::ListLendingPositionsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::ListLendingPositionsResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_READ_SERVICE_SERVICE_NAME,
+                "ListLendingPositions",
                 request,
                 options,
             )
@@ -1050,9 +1562,9 @@ pub const LENDING_EXPLORER_SERVICE_GET_LIQUIDATION_RECEIPT_SPEC: ::connectrpc::S
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// LendingExplorerService serves the public, read-only view of the lending
-/// pools' emergency funds, their losses and holdings, and every liquidation's
-/// receipt. Nothing it returns names an account or an order. Its methods need
-/// no authentication and are rate-limited per client address.
+/// pools' emergency funds and their losses. Nothing it returns names an
+/// account or an order. Its methods need no authentication and are
+/// rate-limited per client address.
 ///
 /// # Implementing handlers
 ///
@@ -2330,6 +2842,782 @@ where
     }
 }
 
+///Shorthand for `OwnedView<SupplyRequestView<'static>>`.
+pub type OwnedSupplyRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::SupplyRequestView<'static>,
+>;
+///Shorthand for `OwnedView<SupplyResponseView<'static>>`.
+pub type OwnedSupplyResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::SupplyResponseView<'static>,
+>;
+///Shorthand for `OwnedView<WithdrawRequestView<'static>>`.
+pub type OwnedWithdrawRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::WithdrawRequestView<'static>,
+>;
+///Shorthand for `OwnedView<WithdrawResponseView<'static>>`.
+pub type OwnedWithdrawResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::WithdrawResponseView<'static>,
+>;
+///Shorthand for `OwnedView<CancelWithdrawalRequestView<'static>>`.
+pub type OwnedCancelWithdrawalRequestView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::CancelWithdrawalRequestView<'static>,
+>;
+///Shorthand for `OwnedView<CancelWithdrawalResponseView<'static>>`.
+pub type OwnedCancelWithdrawalResponseView = ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<'static>,
+>;
+impl ::connectrpc::Encodable<crate::proto::lending::v1::SupplyResponse>
+for crate::proto::lending::v1::__buffa::view::SupplyResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::SupplyResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::SupplyResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::WithdrawResponse>
+for crate::proto::lending::v1::__buffa::view::WithdrawResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::WithdrawResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::WithdrawResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::CancelWithdrawalResponse>
+for crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::lending::v1::CancelWithdrawalResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+/// Full service name for this service.
+pub const LENDING_SERVICE_SERVICE_NAME: &str = "lending.v1.LendingService";
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `Supply` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_SERVICE_SUPPLY_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingService/Supply",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `Withdraw` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_SERVICE_WITHDRAW_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingService/Withdraw",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `CancelWithdrawal` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/lending.v1.LendingService/CancelWithdrawal",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// LendingService supplies to and withdraws from the lending pools with the
+/// account's Trading balance. Each command answers whether the request was
+/// taken, not its outcome: the outcome is read with the request lookup.
+/// A request is taken at most once, and only at or before its not_after.
+/// To retry an unanswered request, use the same request_id and terms.
+/// A matching copy can replay the first answer while it is kept, for
+/// 15 minutes from when the original request was taken, even after
+/// not_after. A copy processed after that window returns REQUEST_EXPIRED.
+/// An attempt processed after not_after also returns REQUEST_EXPIRED if
+/// the original was never taken. On REQUEST_EXPIRED, look up the original
+/// request with its terms.
+/// Send the intent under a new request_id only after a refusal proves the
+/// original had no effect (NOT_AFTER_REQUIRED, NOT_AFTER_TOO_FAR,
+/// INVALID_ARGUMENT for the request's own fields, POSITION_CHANGED when
+/// the expected revision is below the current revision, or
+/// POSITION_REVISION_EXHAUSTED), or the lookup answers NO_EFFECT or
+/// ADMITTED with POOL_REFUSED.
+/// Supply and withdraw move funds between the account's own free balance and
+/// a pool, never off the platform: like placing an order they need no
+/// step-up.
+///
+/// # Implementing handlers
+///
+/// Implement methods with plain `async fn`; the returned future satisfies
+/// the `Send` bound automatically.
+///
+/// **Unary and server-streaming requests** arrive as
+/// [`ServiceRequest<'_, Req>`](::connectrpc::ServiceRequest): a zero-copy
+/// view of the request plus its body, valid for the duration of the call.
+/// Fields are read directly (`request.name` is a `&str` into the decoded
+/// buffer) and the borrow may be held across `.await` points. Anything
+/// that must outlive the call — `tokio::spawn`, channels, server state,
+/// or data captured by a returned response stream — takes owned data:
+/// call `request.to_owned_message()` (or copy the specific fields)
+/// first.
+///
+/// **Client-streaming and bidi requests** arrive as
+/// [`InboundStream<Req>`](::connectrpc::InboundStream) — a
+/// `ServiceStream` of [`StreamMessage`](::connectrpc::StreamMessage)s.
+/// Each item owns its decoded buffer and is `Send + 'static`, so items
+/// can be buffered or moved into spawned tasks; read fields zero-copy
+/// through the generated accessor methods (`item.name()`) or `.view()`,
+/// convert with `.to_owned_message()`, or yield an item back unchanged —
+/// `StreamMessage<M>` implements `Encodable<M>`.
+///
+/// Request types resolved through `extern_path` (e.g. well-known types
+/// from another crate) use the same wrappers; the crate that owns the
+/// type must be generated with buffa ≥ 0.8.0 and views enabled so the
+/// backing `HasMessageView` impl exists.
+///
+/// The `impl Encodable<Out>` return bound accepts the owned `Out`, the
+/// generated `OutView<'_>` / `OwnedOutView`,
+/// [`MaybeBorrowed`](::connectrpc::MaybeBorrowed), or
+/// [`PreEncoded`](::connectrpc::PreEncoded) for handlers that encode a
+/// non-`'static` view internally and pass the bytes across the handler
+/// boundary. View bodies are not emitted for output types mapped via
+/// `extern_path` (the impl would be an orphan); return owned for
+/// WKT/extern outputs.
+///
+/// Server-streaming and bidi-streaming methods return
+/// `ServiceStream<impl Encodable<Out> + Send + use<Self>>`. The
+/// `use<Self>` precise-capturing clause excludes `&self`'s lifetime and
+/// the request's lifetime (unary methods use `use<'a, Self>` and may
+/// borrow from `&self`), so stream items must be `'static` and cannot
+/// borrow from the request. To stream view-encoded data, encode each
+/// item inside the stream body and yield
+/// [`PreEncoded`](::connectrpc::PreEncoded) — see its `# Streaming
+/// example` doc.
+#[allow(clippy::type_complexity)]
+pub trait LendingService: Send + Sync + 'static {
+    /// Supply an amount of an asset from the account's free balance to one
+    /// lending pool.
+    /// Needs the LENDING_SUPPLY action (owner, admin, treasury, leveraged
+    /// trader and trader roles), from a session or an API key.
+    /// Errors: NOT_AFTER_REQUIRED, NOT_AFTER_TOO_FAR and INVALID_ARGUMENT
+    /// (a field that breaks its rule, a reserved request_id) are final: send
+    /// the intent again at once.
+    /// POSITION_REVISION_EXHAUSTED is final. The position or account has
+    /// reached its limit, and the request had no effect. Use a new request_id
+    /// if you replace the request.
+    /// REQUEST_EXPIRED when this delivery was processed after not_after and
+    /// no earlier answer was kept for replay;
+    /// REQUEST_ID_CONFLICT when the request_id was taken for other terms;
+    /// REQUEST_ID_IN_USE when a queued withdrawal holds the request_id;
+    /// INSUFFICIENT_FUNDS when the free balance does not cover the amount;
+    /// REQUEST_IN_PROGRESS when an earlier copy is still being taken;
+    /// POOL_UNAVAILABLE, REQUEST_RECEIPTS_EXHAUSTED, POSITIONS_FULL,
+    /// OVERLOADED and UNAVAILABLE when the request cannot be taken now: send
+    /// the same request again. OUTCOME_UNKNOWN when no answer came in time:
+    /// send the same request again, or read it with the request lookup.
+    /// PERMISSION_DENIED when the caller lacks the action.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn supply<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::SupplyRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::SupplyResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Withdraw from one lending pool to the account's free balance: an amount,
+    /// or everything the position holds free. The pool pays what it can at
+    /// once and queues the rest.
+    /// Needs the LENDING_WITHDRAW action (owner, admin, treasury, leveraged
+    /// trader and trader roles), from a session or an API key.
+    /// Errors: as Supply, and POSITION_CHANGED when expected_position_revision
+    /// is not the position's revision (ErrorDetail carries the current one);
+    /// INSUFFICIENT_FUNDS when the position's free part does not cover the
+    /// amount, or a withdrawal of everything finds nothing free.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn withdraw<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::WithdrawRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::WithdrawResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Cancel the queued part of one withdrawal, named by its public ID. A
+    /// cancel that finds nothing queued changes nothing, so sending it again is
+    /// harmless.
+    /// Needs the LENDING_WITHDRAW action, from a session or an API key.
+    /// Errors: NOT_AFTER_REQUIRED and NOT_AFTER_TOO_FAR as for Supply;
+    /// REQUEST_EXPIRED when this cancel came after its not_after (the
+    /// withdrawal is untouched); OVERLOADED and UNAVAILABLE when the cancel
+    /// cannot be taken now, and OUTCOME_UNKNOWN when no answer came in time:
+    /// send it again; PERMISSION_DENIED when the caller lacks the action.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn cancel_withdrawal<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::lending::v1::CancelWithdrawalRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::lending::v1::CancelWithdrawalResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+}
+/// Extension trait for registering a service implementation with a Router.
+///
+/// This trait is automatically implemented for all types that implement the service trait.
+/// Prefer [`Router::add_service`](::connectrpc::Router::add_service) for
+/// top-down registration; `register` remains available for compatibility
+/// and cases where the service-first call shape is more convenient.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use std::sync::Arc;
+///
+/// let service = Arc::new(MyServiceImpl);
+/// let router = service.register(Router::new());
+/// ```
+pub trait LendingServiceExt: LendingService {
+    /// Register this service implementation with a Router.
+    ///
+    /// Takes ownership of the `Arc<Self>` and returns a new Router with
+    /// this service's methods registered.
+    fn register(
+        self: ::std::sync::Arc<Self>,
+        router: ::connectrpc::Router,
+    ) -> ::connectrpc::Router;
+}
+impl<S: LendingService> LendingServiceExt for S {
+    fn register(
+        self: ::std::sync::Arc<Self>,
+        router: ::connectrpc::Router,
+    ) -> ::connectrpc::Router {
+        router
+            .route_view(
+                LENDING_SERVICE_SERVICE_NAME,
+                "Supply",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::SupplyRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::SupplyRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.supply(ctx, sreq)
+                                .await?
+                                .encode::<crate::proto::lending::v1::SupplyResponse>(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_SERVICE_SUPPLY_SPEC)
+            .route_view(
+                LENDING_SERVICE_SERVICE_NAME,
+                "Withdraw",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::WithdrawRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::WithdrawRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.withdraw(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::lending::v1::WithdrawResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_SERVICE_WITHDRAW_SPEC)
+            .route_view(
+                LENDING_SERVICE_SERVICE_NAME,
+                "CancelWithdrawal",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::lending::v1::__buffa::view::CancelWithdrawalRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::lending::v1::CancelWithdrawalRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.cancel_withdrawal(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::lending::v1::CancelWithdrawalResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC)
+    }
+}
+/// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
+#[doc(hidden)]
+pub struct LendingServiceRegisterMarker;
+impl<S: LendingService> ::connectrpc::ServiceRegister<LendingServiceRegisterMarker>
+for ::std::sync::Arc<S> {
+    fn register_service(self, router: ::connectrpc::Router) -> ::connectrpc::Router {
+        <S as LendingServiceExt>::register(self, router)
+    }
+}
+/// Monomorphic dispatcher for `LendingService`.
+///
+/// Unlike `.register(Router)` which type-erases each method into an `Arc<dyn ErasedHandler>` stored in a `HashMap`, this struct dispatches via a compile-time `match` on method name: no vtable, no hash lookup.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use connectrpc::ConnectRpcService;
+///
+/// let server = LendingServiceServer::new(MyImpl);
+/// let service = ConnectRpcService::new(server);
+/// // hand `service` to axum/hyper as a fallback_service
+/// ```
+pub struct LendingServiceServer<T> {
+    inner: ::std::sync::Arc<T>,
+}
+impl<T: LendingService> LendingServiceServer<T> {
+    /// Wrap a service implementation in a monomorphic dispatcher.
+    pub fn new(service: T) -> Self {
+        Self {
+            inner: ::std::sync::Arc::new(service),
+        }
+    }
+    /// Wrap an already-`Arc`'d service implementation.
+    pub fn from_arc(inner: ::std::sync::Arc<T>) -> Self {
+        Self { inner }
+    }
+}
+impl<T> Clone for LendingServiceServer<T> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: ::std::sync::Arc::clone(&self.inner),
+        }
+    }
+}
+impl<T: LendingService> ::connectrpc::Dispatcher for LendingServiceServer<T> {
+    #[inline]
+    fn lookup(
+        &self,
+        path: &str,
+    ) -> Option<::connectrpc::dispatcher::codegen::MethodDescriptor> {
+        let method = path.strip_prefix("lending.v1.LendingService/")?;
+        match method {
+            "Supply" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_SERVICE_SUPPLY_SPEC),
+                )
+            }
+            "Withdraw" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_SERVICE_WITHDRAW_SPEC),
+                )
+            }
+            "CancelWithdrawal" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(LENDING_SERVICE_CANCEL_WITHDRAWAL_SPEC),
+                )
+            }
+            _ => None,
+        }
+    }
+    fn call_unary(
+        &self,
+        path: &str,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::Payload,
+        format: ::connectrpc::CodecFormat,
+    ) -> ::connectrpc::dispatcher::codegen::UnaryResult {
+        let Some(method) = path.strip_prefix("lending.v1.LendingService/") else {
+            return ::connectrpc::dispatcher::codegen::unimplemented_unary(path);
+        };
+        let _ = (&ctx, &request, &format);
+        match method {
+            "Supply" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::SupplyRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::SupplyRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::SupplyRequest,
+                    >::from_parts(&req, &body);
+                    svc.supply(ctx, req)
+                        .await?
+                        .encode::<crate::proto::lending::v1::SupplyResponse>(format)
+                })
+            }
+            "Withdraw" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::WithdrawRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::WithdrawRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::WithdrawRequest,
+                    >::from_parts(&req, &body);
+                    svc.withdraw(ctx, req)
+                        .await?
+                        .encode::<crate::proto::lending::v1::WithdrawResponse>(format)
+                })
+            }
+            "CancelWithdrawal" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::lending::v1::CancelWithdrawalRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::lending::v1::__buffa::view::CancelWithdrawalRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::lending::v1::CancelWithdrawalRequest,
+                    >::from_parts(&req, &body);
+                    svc.cancel_withdrawal(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::lending::v1::CancelWithdrawalResponse,
+                        >(format)
+                })
+            }
+            _ => ::connectrpc::dispatcher::codegen::unimplemented_unary(path),
+        }
+    }
+    fn call_server_streaming(
+        &self,
+        path: &str,
+        ctx: ::connectrpc::RequestContext,
+        request: ::buffa::bytes::Bytes,
+        format: ::connectrpc::CodecFormat,
+    ) -> ::connectrpc::dispatcher::codegen::StreamingResult {
+        let Some(method) = path.strip_prefix("lending.v1.LendingService/") else {
+            return ::connectrpc::dispatcher::codegen::unimplemented_streaming(path);
+        };
+        let _ = (&ctx, &request, &format);
+        match method {
+            _ => ::connectrpc::dispatcher::codegen::unimplemented_streaming(path),
+        }
+    }
+    fn call_client_streaming(
+        &self,
+        path: &str,
+        ctx: ::connectrpc::RequestContext,
+        requests: ::connectrpc::dispatcher::codegen::RequestStream,
+        format: ::connectrpc::CodecFormat,
+    ) -> ::connectrpc::dispatcher::codegen::UnaryResult {
+        let Some(method) = path.strip_prefix("lending.v1.LendingService/") else {
+            return ::connectrpc::dispatcher::codegen::unimplemented_unary(path);
+        };
+        let _ = (&ctx, &requests, &format);
+        match method {
+            _ => ::connectrpc::dispatcher::codegen::unimplemented_unary(path),
+        }
+    }
+    fn call_bidi_streaming(
+        &self,
+        path: &str,
+        ctx: ::connectrpc::RequestContext,
+        requests: ::connectrpc::dispatcher::codegen::RequestStream,
+        format: ::connectrpc::CodecFormat,
+    ) -> ::connectrpc::dispatcher::codegen::StreamingResult {
+        let Some(method) = path.strip_prefix("lending.v1.LendingService/") else {
+            return ::connectrpc::dispatcher::codegen::unimplemented_streaming(path);
+        };
+        let _ = (&ctx, &requests, &format);
+        match method {
+            _ => ::connectrpc::dispatcher::codegen::unimplemented_streaming(path),
+        }
+    }
+}
+/// Client for this service.
+///
+/// Generic over `T: ClientTransport`. For **gRPC** (HTTP/2), use
+/// `Http2Connection` — it has honest `poll_ready` and composes with
+/// `tower::balance` for multi-connection load balancing. For **Connect
+/// over HTTP/1.1** (or unknown protocol), use `HttpClient`.
+///
+/// # Working with the response
+///
+/// Unary calls return [`UnaryResponse<OwnedView<FooView>>`](::connectrpc::client::UnaryResponse).
+/// [`view()`](::connectrpc::client::UnaryResponse::view) borrows the response
+/// message, so field access is zero-copy:
+///
+/// ```rust,ignore
+/// let resp = client.supply(request).await?;
+/// let name: &str = resp.view().name;  // borrow into the response buffer
+/// ```
+///
+/// If you need the owned struct (e.g. to store or pass by value), use
+/// [`into_owned()`](::connectrpc::client::UnaryResponse::into_owned):
+///
+/// ```rust,ignore
+/// let owned = client.supply(request).await?.into_owned();
+/// ```
+///
+/// [`into_view()`](::connectrpc::client::UnaryResponse::into_view) keeps the
+/// zero-copy decoded body (an `OwnedView`) without copying; field access on it
+/// goes through `.reborrow()`. Streaming responses yield one
+/// [`StreamMessage`](::connectrpc::StreamMessage) per received message from
+/// `.message().await` — read fields zero-copy through the generated accessor
+/// methods (`msg.name()`) or `.view()`, or convert with `.to_owned_message()`.
+#[derive(Clone)]
+pub struct LendingServiceClient<T> {
+    transport: T,
+    config: ::connectrpc::client::ClientConfig,
+}
+impl<T> LendingServiceClient<T>
+where
+    T: ::connectrpc::client::ClientTransport,
+    <T::ResponseBody as ::connectrpc::http_body::Body>::Error: ::std::fmt::Display,
+{
+    /// Create a new client with the given transport and configuration.
+    pub fn new(transport: T, config: ::connectrpc::client::ClientConfig) -> Self {
+        Self { transport, config }
+    }
+    /// Get the client configuration.
+    pub fn config(&self) -> &::connectrpc::client::ClientConfig {
+        &self.config
+    }
+    /// Get a mutable reference to the client configuration.
+    pub fn config_mut(&mut self) -> &mut ::connectrpc::client::ClientConfig {
+        &mut self.config
+    }
+    /// Call the Supply RPC. Sends a request to /lending.v1.LendingService/Supply.
+    pub async fn supply(
+        &self,
+        request: crate::proto::lending::v1::SupplyRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::SupplyResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.supply_with_options(request, ::connectrpc::client::CallOptions::default())
+            .await
+    }
+    /// Call the Supply RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn supply_with_options(
+        &self,
+        request: crate::proto::lending::v1::SupplyRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::SupplyResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_SERVICE_SERVICE_NAME,
+                "Supply",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the Withdraw RPC. Sends a request to /lending.v1.LendingService/Withdraw.
+    pub async fn withdraw(
+        &self,
+        request: crate::proto::lending::v1::WithdrawRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::WithdrawResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.withdraw_with_options(request, ::connectrpc::client::CallOptions::default())
+            .await
+    }
+    /// Call the Withdraw RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn withdraw_with_options(
+        &self,
+        request: crate::proto::lending::v1::WithdrawRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::WithdrawResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_SERVICE_SERVICE_NAME,
+                "Withdraw",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the CancelWithdrawal RPC. Sends a request to /lending.v1.LendingService/CancelWithdrawal.
+    pub async fn cancel_withdrawal(
+        &self,
+        request: crate::proto::lending::v1::CancelWithdrawalRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.cancel_withdrawal_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the CancelWithdrawal RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn cancel_withdrawal_with_options(
+        &self,
+        request: crate::proto::lending::v1::CancelWithdrawalRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::lending::v1::__buffa::view::CancelWithdrawalResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                LENDING_SERVICE_SERVICE_NAME,
+                "CancelWithdrawal",
+                request,
+                options,
+            )
+            .await
+    }
+}
+
 ///Shorthand for `OwnedView<GetLendingSettingsRequestView<'static>>`.
 pub type OwnedGetLendingSettingsRequestView = ::buffa::view::OwnedView<
     crate::proto::lending::v1::__buffa::view::GetLendingSettingsRequestView<'static>,
@@ -2551,16 +3839,25 @@ pub trait LendingSettingsService: Send + Sync + 'static {
     /// taken: a change that also names other fields can be refused for them.
     /// Errors: SETTINGS_REVISION_CONFLICT when expected_revision is not the
     /// stored revision, or is 0 and settings exist; SETTINGS_CHANGE_PENDING
-    /// when the previous change to a named field is still being applied (retry
-    /// once it is in force), except for margin_enabled set to false: switching
+    /// when an earlier change to the account's lending settings, to any field,
+    /// is still being applied, whichever fields this change names (retry once
+    /// it is in force), except for margin_enabled set to false: switching
     /// margin off is never refused for a pending change, even one that is
     /// switching it on, so a mask that names margin_enabled = false alone is
-    /// never answered SETTINGS_CHANGE_PENDING; ACCOUNT_NOT_READY when the account is not ready
+    /// never answered SETTINGS_CHANGE_PENDING; SETTINGS_FROZEN when an earlier
+    /// change to a named field could not be completed and the setting takes no
+    /// change until the venue has resolved it (do not retry; margin_enabled set
+    /// to false alone is still taken); ACCOUNT_NOT_READY when the account is not ready
     /// for lending settings yet; RANKING_ASSET_UNKNOWN when asset_ranking
-    /// names an asset that cannot be collateral; STEP_UP_REQUIRED when margin
-    /// is switched on without a valid step-up proof; PERMISSION_DENIED when
-    /// the caller lacks the authority a named field needs, or margin is
-    /// switched on with an API key; INVALID_ARGUMENT, naming the rule, for a
+    /// names an asset that cannot be collateral; STEP_UP_REQUIRED when enabling
+    /// margin with a missing, invalid or expired proof;
+    /// AUTH_STEP_UP_PROOF_CONSUMED when a completed request used the proof;
+    /// AUTH_STEP_UP_ALREADY_CLAIMED when another request already claimed it.
+    /// For each step-up refusal, complete a fresh step-up and retry with the
+    /// new proof. AUTH_SESSION_KIND_NOT_ALLOWED (PermissionDenied) when margin
+    /// is switched on with an API key: switch it on from a session login.
+    /// PERMISSION_DENIED when the caller lacks the authority a named field
+    /// needs; INVALID_ARGUMENT, naming the rule, for a
     /// missing expected_revision, an empty update_mask, one with an unknown or
     /// wildcard path or more than 4 paths, a max_borrow_apr_percent longer
     /// than 12 characters or an asset_ranking longer than 16 entries whatever
@@ -2601,7 +3898,10 @@ pub trait LendingSettingsService: Send + Sync + 'static {
     /// SETTINGS_REVISION_CONFLICT when expected_revision is not the stored
     /// revision, or is 0 and the pool's setting already exists;
     /// SETTINGS_CHANGE_PENDING when the previous change to this setting is
-    /// still being applied (retry once it is in force); ACCOUNT_NOT_READY when
+    /// still being applied (retry once it is in force); SETTINGS_FROZEN when
+    /// an earlier change to this setting could not be completed and it takes
+    /// no change until the venue has resolved it (do not retry);
+    /// ACCOUNT_NOT_READY when
     /// the account is not ready for lending settings yet; PERMISSION_DENIED
     /// when the caller lacks the authority; INVALID_ARGUMENT for a missing pool
     /// kind, floor or expected_revision.

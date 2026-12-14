@@ -1341,16 +1341,16 @@ pub struct GetDailyClaimStatusResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub rewards: ::buffa::alloc::vec::Vec<DailyClaimReward>,
-    /// Claim identifier. Empty until a claim has been created.
+    /// Claim identifier. Omitted until today's claim has been created.
+    /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
     ///
     /// Field 4: `claim_id`
     #[serde(
         rename = "claimId",
         alias = "claim_id",
-        with = "::buffa::json_helpers::proto_string",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        skip_serializing_if = "::core::option::Option::is_none"
     )]
-    pub claim_id: ::buffa::alloc::string::String,
+    pub claim_id: ::core::option::Option<::buffa::alloc::string::String>,
     /// Campaign associated with the current reward or existing claim. Omitted when no campaign applies.
     ///
     /// Field 5: `campaign`
@@ -1361,6 +1361,7 @@ pub struct GetDailyClaimStatusResponse {
     pub campaign: ::buffa::MessageField<ClaimCampaign>,
     /// Subaccount public id that receives today's claimed reward. Zero or omitted when no claim
     /// has been created yet or when the reward is paid to the root account.
+    /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
     ///
     /// Field 6: `subaccount_id`
     #[serde(
@@ -1371,8 +1372,8 @@ pub struct GetDailyClaimStatusResponse {
     )]
     pub subaccount_id: u64,
     /// Why the payout of today's claim is delayed: the claim reward is temporarily unavailable, or
-    /// reward payouts for this campaign are paused. Set only while the state is payout delayed;
-    /// unspecified or omitted otherwise.
+    /// reward payouts for this campaign are paused.
+    /// Set only when `state` is `CLAIM_PAYOUT_DELAYED`.
     ///
     /// Field 7: `payout_delay_reason`
     #[serde(
@@ -1405,6 +1406,18 @@ impl GetDailyClaimStatusResponse {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/claims.v1.GetDailyClaimStatusResponse";
+}
+impl GetDailyClaimStatusResponse {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::claim_id`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_claim_id(
+        mut self,
+        value: impl Into<::buffa::alloc::string::String>,
+    ) -> Self {
+        self.claim_id = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(GetDailyClaimStatusResponse);
 impl ::buffa::MessageName for GetDailyClaimStatusResponse {
@@ -1446,8 +1459,8 @@ impl ::buffa::Message for GetDailyClaimStatusResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
-        if !self.claim_id.is_empty() {
-            size += 1u32 + ::buffa::types::string_encoded_len(&self.claim_id) as u32;
+        if let Some(ref v) = self.claim_id {
+            size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
         }
         if self.campaign.is_set() {
             let __slot = __cache.reserve();
@@ -1490,8 +1503,8 @@ impl ::buffa::Message for GetDailyClaimStatusResponse {
             ::buffa::types::put_len_delimited_header(3u32, __cache.consume_next(), buf);
             v.write_to(__cache, buf);
         }
-        if !self.claim_id.is_empty() {
-            ::buffa::types::put_string_field(4u32, &self.claim_id, buf);
+        if let Some(ref v) = self.claim_id {
+            ::buffa::types::put_string_field(4u32, v, buf);
         }
         if self.campaign.is_set() {
             ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
@@ -1553,7 +1566,12 @@ impl ::buffa::Message for GetDailyClaimStatusResponse {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                ::buffa::types::merge_string(&mut self.claim_id, buf)?;
+                ::buffa::types::merge_string(
+                    self
+                        .claim_id
+                        .get_or_insert_with(::buffa::alloc::string::String::new),
+                    buf,
+                )?;
             }
             5u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -1593,7 +1611,7 @@ impl ::buffa::Message for GetDailyClaimStatusResponse {
         self.state = ::buffa::EnumValue::from(0);
         self.reset_at = ::buffa::MessageField::none();
         self.rewards.clear();
-        self.claim_id.clear();
+        self.claim_id = ::core::option::Option::None;
         self.campaign = ::buffa::MessageField::none();
         self.subaccount_id = 0u64;
         self.payout_delay_reason = ::buffa::EnumValue::from(0);
@@ -1929,6 +1947,7 @@ pub struct ClaimDailyRewardResponse {
     )]
     pub claim_id: ::buffa::alloc::string::String,
     /// Current claim state.
+    /// Example value: `CLAIM_CLAIMED`.
     ///
     /// Field 2: `state`
     #[serde(
@@ -3602,10 +3621,11 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::DailyClaimRewardView<'a>,
             >,
-            /// Claim identifier. Empty until a claim has been created.
+            /// Claim identifier. Omitted until today's claim has been created.
+            /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
             ///
             /// Field 4: `claim_id`
-            pub claim_id: &'a str,
+            pub claim_id: ::core::option::Option<&'a str>,
             /// Campaign associated with the current reward or existing claim. Omitted when no campaign applies.
             ///
             /// Field 5: `campaign`
@@ -3614,12 +3634,13 @@ pub mod __buffa {
             >,
             /// Subaccount public id that receives today's claimed reward. Zero or omitted when no claim
             /// has been created yet or when the reward is paid to the root account.
+            /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
             ///
             /// Field 6: `subaccount_id`
             pub subaccount_id: u64,
             /// Why the payout of today's claim is delayed: the claim reward is temporarily unavailable, or
-            /// reward payouts for this campaign are paused. Set only while the state is payout delayed;
-            /// unspecified or omitted otherwise.
+            /// reward payouts for this campaign are paused.
+            /// Set only when `state` is `CLAIM_PAYOUT_DELAYED`.
             ///
             /// Field 7: `payout_delay_reason`
             pub payout_delay_reason: ::buffa::EnumValue<super::super::ErrorCode>,
@@ -3695,7 +3716,7 @@ pub mod __buffa {
                             tag,
                             ::buffa::encoding::WireType::LengthDelimited,
                         )?;
-                        view.claim_id = ::buffa::types::borrow_str(&mut cur)?;
+                        view.claim_id = Some(::buffa::types::borrow_str(&mut cur)?);
                     }
                     5u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -3796,7 +3817,7 @@ pub mod __buffa {
                         .iter()
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
-                    claim_id: self.claim_id.to_string(),
+                    claim_id: self.claim_id.map(|s| s.to_string()),
                     campaign: match self.campaign.as_option() {
                         Some(v) => {
                             ::buffa::MessageField::<
@@ -3843,10 +3864,8 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
-                if !self.claim_id.is_empty() {
-                    size
-                        += 1u32
-                            + ::buffa::types::string_encoded_len(&self.claim_id) as u32;
+                if let Some(ref v) = self.claim_id {
+                    size += 1u32 + ::buffa::types::string_encoded_len(v) as u32;
                 }
                 if self.campaign.is_set() {
                     let __slot = __cache.reserve();
@@ -3898,8 +3917,8 @@ pub mod __buffa {
                     );
                     v.write_to(__cache, buf);
                 }
-                if !self.claim_id.is_empty() {
-                    ::buffa::types::put_string_field(4u32, &self.claim_id, buf);
+                if let Some(ref v) = self.claim_id {
+                    ::buffa::types::put_string_field(4u32, v, buf);
                 }
                 if self.campaign.is_set() {
                     ::buffa::types::put_len_delimited_header(
@@ -3951,8 +3970,8 @@ pub mod __buffa {
                 if !self.rewards.is_empty() {
                     __map.serialize_entry("rewards", &*self.rewards)?;
                 }
-                if !::buffa::json_helpers::skip_if::is_empty_str(self.claim_id) {
-                    __map.serialize_entry("claimId", self.claim_id)?;
+                if let ::core::option::Option::Some(__v) = self.claim_id {
+                    __map.serialize_entry("claimId", __v)?;
                 }
                 {
                     if let ::core::option::Option::Some(__v) = self.campaign.as_option()
@@ -4106,11 +4125,12 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().rewards
             }
-            /// Claim identifier. Empty until a claim has been created.
+            /// Claim identifier. Omitted until today's claim has been created.
+            /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
             ///
             /// Field 4: `claim_id`
             #[must_use]
-            pub fn claim_id(&self) -> &'_ str {
+            pub fn claim_id(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().claim_id
             }
             /// Campaign associated with the current reward or existing claim. Omitted when no campaign applies.
@@ -4126,6 +4146,7 @@ pub mod __buffa {
             }
             /// Subaccount public id that receives today's claimed reward. Zero or omitted when no claim
             /// has been created yet or when the reward is paid to the root account.
+            /// Omitted when `state` is `CLAIM_AVAILABLE` or `CLAIM_UNAVAILABLE`.
             ///
             /// Field 6: `subaccount_id`
             #[must_use]
@@ -4133,8 +4154,8 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Why the payout of today's claim is delayed: the claim reward is temporarily unavailable, or
-            /// reward payouts for this campaign are paused. Set only while the state is payout delayed;
-            /// unspecified or omitted otherwise.
+            /// reward payouts for this campaign are paused.
+            /// Set only when `state` is `CLAIM_PAYOUT_DELAYED`.
             ///
             /// Field 7: `payout_delay_reason`
             #[must_use]
@@ -4775,6 +4796,7 @@ pub mod __buffa {
             /// Field 1: `claim_id`
             pub claim_id: &'a str,
             /// Current claim state.
+            /// Example value: `CLAIM_CLAIMED`.
             ///
             /// Field 2: `state`
             pub state: ::buffa::EnumValue<super::super::DailyClaimState>,
@@ -5339,6 +5361,7 @@ pub mod __buffa {
                 self.0.reborrow().claim_id
             }
             /// Current claim state.
+            /// Example value: `CLAIM_CLAIMED`.
             ///
             /// Field 2: `state`
             #[must_use]

@@ -1136,7 +1136,7 @@ async fn dust_conversion_round_trip() {
     let (client, seen) = server(|path| match path {
         "/transfer.v1.DustConversionService/QuoteDustConversion" => {
             connect_proto_ok(&QuoteDustConversionResponse {
-                quote_id: "dq_1".into(),
+                quote_id: Some("dq_1".into()),
                 target_asset_id: 3,
                 payout_e18: u128(5_390_000_000_000_000_000).into(),
                 ..Default::default()

@@ -437,6 +437,9 @@ pub enum IdKind {
     ID_KIND_LENDING_LOSS = 47i32,
     /// Lending fund holding lot identifier.
     ID_KIND_FUND_LOT = 48i32,
+    /// Lending request identifier: one admission of a supply or a withdrawal.
+    /// Unique within its account only: always read with that account.
+    ID_KIND_LENDING_REQUEST = 49i32,
 }
 impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -586,6 +589,9 @@ impl IdKind {
     ///Idiomatic alias for [`Self::ID_KIND_FUND_LOT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const FundLot: Self = Self::ID_KIND_FUND_LOT;
+    ///Idiomatic alias for [`Self::ID_KIND_LENDING_REQUEST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const LendingRequest: Self = Self::ID_KIND_LENDING_REQUEST;
 }
 impl ::core::default::Default for IdKind {
     fn default() -> Self {
@@ -730,6 +736,7 @@ impl ::buffa::Enumeration for IdKind {
             46i32 => ::core::option::Option::Some(Self::ID_KIND_LIQUIDATION_RECEIPT),
             47i32 => ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS),
             48i32 => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
+            49i32 => ::core::option::Option::Some(Self::ID_KIND_LENDING_REQUEST),
             _ => ::core::option::Option::None,
         }
     }
@@ -787,6 +794,7 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_LIQUIDATION_RECEIPT => "ID_KIND_LIQUIDATION_RECEIPT",
             Self::ID_KIND_LENDING_LOSS => "ID_KIND_LENDING_LOSS",
             Self::ID_KIND_FUND_LOT => "ID_KIND_FUND_LOT",
+            Self::ID_KIND_LENDING_REQUEST => "ID_KIND_LENDING_REQUEST",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -898,6 +906,9 @@ impl ::buffa::Enumeration for IdKind {
                 ::core::option::Option::Some(Self::ID_KIND_LENDING_LOSS)
             }
             "ID_KIND_FUND_LOT" => ::core::option::Option::Some(Self::ID_KIND_FUND_LOT),
+            "ID_KIND_LENDING_REQUEST" => {
+                ::core::option::Option::Some(Self::ID_KIND_LENDING_REQUEST)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -952,6 +963,7 @@ impl ::buffa::Enumeration for IdKind {
             Self::ID_KIND_LIQUIDATION_RECEIPT,
             Self::ID_KIND_LENDING_LOSS,
             Self::ID_KIND_FUND_LOT,
+            Self::ID_KIND_LENDING_REQUEST,
         ]
     }
 }

@@ -286,3 +286,35 @@ reason = "Lending wrappers arrive in a later release."
 [[allowlist]]
 procedure = "/lending.v1.LendingSettingsService/UpdateLendingSettings"
 reason = "Lending wrappers arrive in a later release."
+
+[[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/GetLendingRequest"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/ListLendingPositions"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingReadService/ListLendingRequests"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/CancelWithdrawal"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/Supply"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/lending.v1.LendingService/Withdraw"
+reason = "new in this contract release; wrapper to follow"

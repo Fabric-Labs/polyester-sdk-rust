@@ -881,6 +881,12 @@ pub enum ErrorCode {
     /// nothing: no Swap was created, reserved or canceled. Unlike
     /// SERVICE_UNAVAILABLE, it is not an outage that retrying resolves.
     INTERNAL_ERROR = 20i32,
+    /// CreateSwap's idempotency_key starts with "aw:", a prefix reserved for
+    /// auto-withdraw's conversions, in a request that is otherwise valid: a
+    /// request that also breaks a field rule is refused with its field
+    /// violations instead. Nothing is read or created: use a key with another
+    /// prefix.
+    IDEMPOTENCY_KEY_RESERVED = 21i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -946,6 +952,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::INTERNAL_ERROR`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const InternalError: Self = Self::INTERNAL_ERROR;
+    ///Idiomatic alias for [`Self::IDEMPOTENCY_KEY_RESERVED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const IdempotencyKeyReserved: Self = Self::IDEMPOTENCY_KEY_RESERVED;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -1068,6 +1077,7 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
             }
             20i32 => ::core::option::Option::Some(Self::INTERNAL_ERROR),
+            21i32 => ::core::option::Option::Some(Self::IDEMPOTENCY_KEY_RESERVED),
             _ => ::core::option::Option::None,
         }
     }
@@ -1103,6 +1113,7 @@ impl ::buffa::Enumeration for ErrorCode {
                 "MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM"
             }
             Self::INTERNAL_ERROR => "INTERNAL_ERROR",
+            Self::IDEMPOTENCY_KEY_RESERVED => "IDEMPOTENCY_KEY_RESERVED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1156,6 +1167,9 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM)
             }
             "INTERNAL_ERROR" => ::core::option::Option::Some(Self::INTERNAL_ERROR),
+            "IDEMPOTENCY_KEY_RESERVED" => {
+                ::core::option::Option::Some(Self::IDEMPOTENCY_KEY_RESERVED)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1182,6 +1196,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::API_KEY_SPOT_TRADING_NOT_PERMITTED,
             Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM,
             Self::INTERNAL_ERROR,
+            Self::IDEMPOTENCY_KEY_RESERVED,
         ]
     }
 }
@@ -6008,7 +6023,8 @@ pub struct CreateSwapRequest {
     /// Client-chosen key, unique per caller, that makes creation idempotent: the
     /// same key and request return the same Swap; another request with the same
     /// key is IDEMPOTENCY_CONFLICT. Keys starting "aw:" are reserved for
-    /// auto-withdraw's conversions and refused (INVALID_ARGUMENT).
+    /// auto-withdraw's conversions: an otherwise valid request with one is
+    /// refused with IDEMPOTENCY_KEY_RESERVED (INVALID_ARGUMENT).
     ///
     /// Field 1: `idempotency_key`
     #[serde(
@@ -16065,7 +16081,8 @@ pub mod __buffa {
             /// Client-chosen key, unique per caller, that makes creation idempotent: the
             /// same key and request return the same Swap; another request with the same
             /// key is IDEMPOTENCY_CONFLICT. Keys starting "aw:" are reserved for
-            /// auto-withdraw's conversions and refused (INVALID_ARGUMENT).
+            /// auto-withdraw's conversions: an otherwise valid request with one is
+            /// refused with IDEMPOTENCY_KEY_RESERVED (INVALID_ARGUMENT).
             ///
             /// Field 1: `idempotency_key`
             pub idempotency_key: &'a str,
@@ -16496,7 +16513,8 @@ pub mod __buffa {
             /// Client-chosen key, unique per caller, that makes creation idempotent: the
             /// same key and request return the same Swap; another request with the same
             /// key is IDEMPOTENCY_CONFLICT. Keys starting "aw:" are reserved for
-            /// auto-withdraw's conversions and refused (INVALID_ARGUMENT).
+            /// auto-withdraw's conversions: an otherwise valid request with one is
+            /// refused with IDEMPOTENCY_KEY_RESERVED (INVALID_ARGUMENT).
             ///
             /// Field 1: `idempotency_key`
             #[must_use]

@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: f5e2fe658cd5698d3c2158f200e8d7066f347c69e814b0af0ab9eac7755242b6
+# descriptor-sha256: 2ac129b1925f5612745cec82f87f598d3252cef1e9c4e29a281328494e69f30b
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -155,6 +155,8 @@ procedure	access
 /chain.lifecycle.v1.LifecycleReadService/ListFlowsByTx	public
 /chain.withdraw.v1.AutoWithdrawService/DeleteAutoWithdrawRule	session
 /chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRule	signed
+/chain.withdraw.v1.AutoWithdrawService/GetAutoWithdrawRun	signed
+/chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawChecks	signed
 /chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRules	signed
 /chain.withdraw.v1.AutoWithdrawService/ListAutoWithdrawRuns	signed
 /chain.withdraw.v1.AutoWithdrawService/PreviewAutoWithdrawRuns	signed
@@ -203,9 +205,15 @@ procedure	access
 /lending.v1.LendingExplorerService/ListFundHoldings	public
 /lending.v1.LendingExplorerService/ListLiquidationReceipts	public
 /lending.v1.LendingExplorerService/ListPoolLosses	public
+/lending.v1.LendingReadService/GetLendingRequest	signed
 /lending.v1.LendingReadService/GetPool	public
 /lending.v1.LendingReadService/GetPoolRateHistory	public
+/lending.v1.LendingReadService/ListLendingPositions	signed
+/lending.v1.LendingReadService/ListLendingRequests	signed
 /lending.v1.LendingReadService/ListPools	public
+/lending.v1.LendingService/CancelWithdrawal	signed
+/lending.v1.LendingService/Supply	signed
+/lending.v1.LendingService/Withdraw	signed
 /lending.v1.LendingSettingsService/GetLendingSettings	signed
 /lending.v1.LendingSettingsService/SetAutoLend	signed
 /lending.v1.LendingSettingsService/UpdateLendingSettings	signed
@@ -307,6 +315,7 @@ procedure	access
 /swap.quickswap.v1.QuickSwapBrokerService/ListKeys	broker
 /swap.quickswap.v1.QuickSwapBrokerService/ListMembers	session
 /swap.quickswap.v1.QuickSwapBrokerService/ListMyBrokers	session
+/swap.quickswap.v1.QuickSwapBrokerService/ListPayoutChecks	broker
 /swap.quickswap.v1.QuickSwapBrokerService/ListPayouts	broker
 /swap.quickswap.v1.QuickSwapBrokerService/ListQuickSwaps	broker
 /swap.quickswap.v1.QuickSwapBrokerService/ListUpcomingPayouts	broker

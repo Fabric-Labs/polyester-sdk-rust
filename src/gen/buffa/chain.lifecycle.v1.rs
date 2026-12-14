@@ -188,12 +188,10 @@ pub enum LifecycleReason {
     /// the user may have received the funds on the destination chain. The flow
     /// ends FAILED, and its FAILED step's transaction is that destination
     /// transaction. Nothing is refunded to the account, and the request fee is
-    /// kept. Whatever Zipper reason code the failure carries, `zipper_reason`
-    /// keeps that code, with the reason_id
-    /// `withdrawal.execution_failed.under_review` and a message that the
-    /// withdrawal failed, is under review by the bridge operator, and its funds
-    /// were not returned to the account. Neither promises a timeline or an
-    /// outcome.
+    /// kept. A manual-review failure uses
+    /// WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION in `zipper_reason`.
+    /// An unrecognized reason code is shown as unmapped with an under-review
+    /// message.
     ZIPPER_WITHDRAW_EXECUTION_FAILED = 103i32,
     /// Zipper deposit refund failed.
     ZIPPER_DEPOSIT_REFUND_FAILED = 104i32,
@@ -7401,6 +7399,7 @@ pub struct FlowSummaryView {
     )]
     pub latest_lifecycle_source: ::buffa::EnumValue<LifecycleSource>,
     /// Product-facing reason for failed, dropped, or otherwise notable flows.
+    /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
     ///
     /// Field 17: `lifecycle_reason`
     #[serde(
@@ -7411,6 +7410,7 @@ pub struct FlowSummaryView {
     )]
     pub lifecycle_reason: ::buffa::EnumValue<LifecycleReason>,
     /// Specific reason details when a notable outcome has a catalog entry.
+    /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
     ///
     /// Field 35: `zipper_reason`
     #[serde(
@@ -7441,7 +7441,8 @@ pub struct FlowSummaryView {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub updated_at_unix_ms: u64,
-    /// Terminal timestamp in milliseconds since epoch (UTC), or zero while open.
+    /// Terminal timestamp in milliseconds since epoch (UTC).
+    /// Zero when `is_terminal` is false.
     ///
     /// Field 20: `terminal_at_unix_ms`
     #[serde(
@@ -7461,7 +7462,7 @@ pub struct FlowSummaryView {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub last_activity_at_unix_ms: u64,
-    /// True when the flow is still progressing.
+    /// True when `is_terminal` is false.
     ///
     /// Field 22: `is_open`
     #[serde(
@@ -17324,10 +17325,12 @@ pub mod __buffa {
                 super::super::LifecycleSource,
             >,
             /// Product-facing reason for failed, dropped, or otherwise notable flows.
+            /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
             ///
             /// Field 17: `lifecycle_reason`
             pub lifecycle_reason: ::buffa::EnumValue<super::super::LifecycleReason>,
             /// Specific reason details when a notable outcome has a catalog entry.
+            /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
             ///
             /// Field 35: `zipper_reason`
             pub zipper_reason: ::buffa::MessageFieldView<
@@ -17343,7 +17346,8 @@ pub mod __buffa {
             ///
             /// Field 19: `updated_at_unix_ms`
             pub updated_at_unix_ms: u64,
-            /// Terminal timestamp in milliseconds since epoch (UTC), or zero while open.
+            /// Terminal timestamp in milliseconds since epoch (UTC).
+            /// Zero when `is_terminal` is false.
             ///
             /// Field 20: `terminal_at_unix_ms`
             pub terminal_at_unix_ms: u64,
@@ -17351,7 +17355,7 @@ pub mod __buffa {
             ///
             /// Field 21: `last_activity_at_unix_ms`
             pub last_activity_at_unix_ms: u64,
-            /// True when the flow is still progressing.
+            /// True when `is_terminal` is false.
             ///
             /// Field 22: `is_open`
             pub is_open: bool,
@@ -18751,6 +18755,7 @@ pub mod __buffa {
                 self.0.reborrow().latest_lifecycle_source
             }
             /// Product-facing reason for failed, dropped, or otherwise notable flows.
+            /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
             ///
             /// Field 17: `lifecycle_reason`
             #[must_use]
@@ -18760,6 +18765,7 @@ pub mod __buffa {
                 self.0.reborrow().lifecycle_reason
             }
             /// Specific reason details when a notable outcome has a catalog entry.
+            /// Example: Omitted when `current_step` is `FLOW_STEP_SOURCE`.
             ///
             /// Field 35: `zipper_reason`
             #[must_use]
@@ -18786,7 +18792,8 @@ pub mod __buffa {
             pub fn updated_at_unix_ms(&self) -> u64 {
                 self.0.reborrow().updated_at_unix_ms
             }
-            /// Terminal timestamp in milliseconds since epoch (UTC), or zero while open.
+            /// Terminal timestamp in milliseconds since epoch (UTC).
+            /// Zero when `is_terminal` is false.
             ///
             /// Field 20: `terminal_at_unix_ms`
             #[must_use]
@@ -18800,7 +18807,7 @@ pub mod __buffa {
             pub fn last_activity_at_unix_ms(&self) -> u64 {
                 self.0.reborrow().last_activity_at_unix_ms
             }
-            /// True when the flow is still progressing.
+            /// True when `is_terminal` is false.
             ///
             /// Field 22: `is_open`
             #[must_use]

@@ -19214,7 +19214,8 @@ pub struct CancelTriggerPreview {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub filled_quantity: ::core::option::Option<::buffa::alloc::string::String>,
-    /// A TWAP's slices done so far. Omitted for other types.
+    /// A TWAP's slices done so far: the slices it placed, less the one still
+    /// working. Omitted for other types, and when it is not known.
     ///
     /// Field 9: `slices_done`
     #[serde(
@@ -59465,7 +59466,8 @@ pub mod __buffa {
             ///
             /// Field 8: `filled_quantity`
             pub filled_quantity: ::core::option::Option<&'a str>,
-            /// A TWAP's slices done so far. Omitted for other types.
+            /// A TWAP's slices done so far: the slices it placed, less the one still
+            /// working. Omitted for other types, and when it is not known.
             ///
             /// Field 9: `slices_done`
             pub slices_done: ::core::option::Option<u32>,
@@ -60039,7 +60041,8 @@ pub mod __buffa {
             pub fn filled_quantity(&self) -> ::core::option::Option<&'_ str> {
                 self.0.reborrow().filled_quantity
             }
-            /// A TWAP's slices done so far. Omitted for other types.
+            /// A TWAP's slices done so far: the slices it placed, less the one still
+            /// working. Omitted for other types, and when it is not known.
             ///
             /// Field 9: `slices_done`
             #[must_use]

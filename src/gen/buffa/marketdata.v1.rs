@@ -3134,9 +3134,10 @@ pub struct GetTradesRequest {
     /// after_trade_id, ascending by match_id, up to limit, and only trades at or
     /// below the response's complete_through_trade_id: every page is gap-free.
     /// Trade identifiers order trades across epochs too, so a walk crosses
-    /// epoch ends without a gap. Pass 0 to start from the symbol's first trade,
-    /// then the response's next_after_trade_id. Cannot be combined with
-    /// start_time, end_time, side or page_token.
+    /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
+    /// Pass 0 to start from the symbol's first trade, then pass the response's
+    /// next_after_trade_id. Cannot be combined with start_time, end_time, side
+    /// or page_token.
     ///
     /// Field 7: `after_trade_id`
     #[serde(
@@ -17074,9 +17075,10 @@ pub mod __buffa {
             /// after_trade_id, ascending by match_id, up to limit, and only trades at or
             /// below the response's complete_through_trade_id: every page is gap-free.
             /// Trade identifiers order trades across epochs too, so a walk crosses
-            /// epoch ends without a gap. Pass 0 to start from the symbol's first trade,
-            /// then the response's next_after_trade_id. Cannot be combined with
-            /// start_time, end_time, side or page_token.
+            /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
+            /// Pass 0 to start from the symbol's first trade, then pass the response's
+            /// next_after_trade_id. Cannot be combined with start_time, end_time, side
+            /// or page_token.
             ///
             /// Field 7: `after_trade_id`
             pub after_trade_id: ::core::option::Option<u64>,
@@ -17567,9 +17569,10 @@ pub mod __buffa {
             /// after_trade_id, ascending by match_id, up to limit, and only trades at or
             /// below the response's complete_through_trade_id: every page is gap-free.
             /// Trade identifiers order trades across epochs too, so a walk crosses
-            /// epoch ends without a gap. Pass 0 to start from the symbol's first trade,
-            /// then the response's next_after_trade_id. Cannot be combined with
-            /// start_time, end_time, side or page_token.
+            /// epoch ends without a gap. The inclusive maximum is 9223372036854775807.
+            /// Pass 0 to start from the symbol's first trade, then pass the response's
+            /// next_after_trade_id. Cannot be combined with start_time, end_time, side
+            /// or page_token.
             ///
             /// Field 7: `after_trade_id`
             #[must_use]
