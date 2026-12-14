@@ -447,9 +447,12 @@ fn required_order(operation: &str, msg: &ProtoOrder) -> Result<Order> {
     order_from_proto(msg)
 }
 
-/// A read trade, refused with `Error::ResponseContract` with a lineage without
-/// its ID.
+/// A read trade, refused with `Error::ResponseContract` without its match ID,
+/// order ID or market, or with a lineage without its ID.
 fn required_trade(operation: &str, msg: &ProtoUserTrade) -> Result<UserTrade> {
+    require_id(operation, "match_id", msg.match_id)?;
+    require_id(operation, "order_id", msg.order_id)?;
+    require_id(operation, "symbol_id", u64::from(msg.symbol_id))?;
     require_lineage(operation, msg.lineage.as_option())?;
     user_trade_from_proto(msg)
 }

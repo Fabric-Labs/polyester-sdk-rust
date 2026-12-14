@@ -24,6 +24,8 @@ mod lifecycle;
 mod lifecycle_flow_fields_tests;
 #[cfg(test)]
 mod lifecycle_flow_steps_tests;
+#[cfg(test)]
+mod list_item_ids_tests;
 mod market_data;
 #[cfg(feature = "marketoverview")]
 mod market_overview;

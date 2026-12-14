@@ -68,6 +68,10 @@ pub enum ZipperReasonCode {
     WITHDRAWAL_DESTINATION_INVALID = 2005i32,
     /// Withdrawal asset is unavailable on the destination network.
     WITHDRAWAL_ASSET_UNAVAILABLE = 2006i32,
+    /// The withdrawal was rejected after manual review before payout.
+    WITHDRAWAL_REJECTED_BEFORE_PAYOUT = 2007i32,
+    /// The withdrawal failed after manual review of its destination transaction.
+    WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION = 2008i32,
     /// EVM withdrawal destination address is invalid.
     EVM_WITHDRAWAL_DESTINATION_INVALID = 2101i32,
     /// Bitcoin withdrawal destination address is invalid.
@@ -205,6 +209,12 @@ impl ZipperReasonCode {
     ///Idiomatic alias for [`Self::WITHDRAWAL_ASSET_UNAVAILABLE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const WithdrawalAssetUnavailable: Self = Self::WITHDRAWAL_ASSET_UNAVAILABLE;
+    ///Idiomatic alias for [`Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalRejectedBeforePayout: Self = Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT;
+    ///Idiomatic alias for [`Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const WithdrawalFailedAfterDestinationTransaction: Self = Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION;
     ///Idiomatic alias for [`Self::EVM_WITHDRAWAL_DESTINATION_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const EvmWithdrawalDestinationInvalid: Self = Self::EVM_WITHDRAWAL_DESTINATION_INVALID;
@@ -423,6 +433,14 @@ impl ::buffa::Enumeration for ZipperReasonCode {
             2004i32 => ::core::option::Option::Some(Self::WITHDRAWAL_SENDER_INVALID),
             2005i32 => ::core::option::Option::Some(Self::WITHDRAWAL_DESTINATION_INVALID),
             2006i32 => ::core::option::Option::Some(Self::WITHDRAWAL_ASSET_UNAVAILABLE),
+            2007i32 => {
+                ::core::option::Option::Some(Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT)
+            }
+            2008i32 => {
+                ::core::option::Option::Some(
+                    Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION,
+                )
+            }
             2101i32 => {
                 ::core::option::Option::Some(Self::EVM_WITHDRAWAL_DESTINATION_INVALID)
             }
@@ -520,6 +538,12 @@ impl ::buffa::Enumeration for ZipperReasonCode {
             Self::WITHDRAWAL_SENDER_INVALID => "WITHDRAWAL_SENDER_INVALID",
             Self::WITHDRAWAL_DESTINATION_INVALID => "WITHDRAWAL_DESTINATION_INVALID",
             Self::WITHDRAWAL_ASSET_UNAVAILABLE => "WITHDRAWAL_ASSET_UNAVAILABLE",
+            Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT => {
+                "WITHDRAWAL_REJECTED_BEFORE_PAYOUT"
+            }
+            Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION => {
+                "WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION"
+            }
             Self::EVM_WITHDRAWAL_DESTINATION_INVALID => {
                 "EVM_WITHDRAWAL_DESTINATION_INVALID"
             }
@@ -659,6 +683,14 @@ impl ::buffa::Enumeration for ZipperReasonCode {
             "WITHDRAWAL_ASSET_UNAVAILABLE" => {
                 ::core::option::Option::Some(Self::WITHDRAWAL_ASSET_UNAVAILABLE)
             }
+            "WITHDRAWAL_REJECTED_BEFORE_PAYOUT" => {
+                ::core::option::Option::Some(Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT)
+            }
+            "WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION" => {
+                ::core::option::Option::Some(
+                    Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION,
+                )
+            }
             "EVM_WITHDRAWAL_DESTINATION_INVALID" => {
                 ::core::option::Option::Some(Self::EVM_WITHDRAWAL_DESTINATION_INVALID)
             }
@@ -755,6 +787,8 @@ impl ::buffa::Enumeration for ZipperReasonCode {
             Self::WITHDRAWAL_SENDER_INVALID,
             Self::WITHDRAWAL_DESTINATION_INVALID,
             Self::WITHDRAWAL_ASSET_UNAVAILABLE,
+            Self::WITHDRAWAL_REJECTED_BEFORE_PAYOUT,
+            Self::WITHDRAWAL_FAILED_AFTER_DESTINATION_TRANSACTION,
             Self::EVM_WITHDRAWAL_DESTINATION_INVALID,
             Self::BTC_WITHDRAWAL_DESTINATION_INVALID,
             Self::BCH_WITHDRAWAL_DESTINATION_INVALID,
@@ -792,9 +826,7 @@ pub struct ZipperReasonDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub code: ::buffa::EnumValue<ZipperReasonCode>,
-    /// Stable reason identifier suitable for localization lookup. A withdrawal
-    /// whose execution failed (lifecycle reason ZIPPER_WITHDRAW_EXECUTION_FAILED)
-    /// has `withdrawal.execution_failed.under_review`, whatever the code.
+    /// Stable reason identifier suitable for localization lookup.
     ///
     /// Field 2: `reason_id`
     #[serde(
@@ -804,9 +836,7 @@ pub struct ZipperReasonDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub reason_id: ::buffa::alloc::string::String,
-    /// User-displayable English explanation of the outcome. For a withdrawal
-    /// whose execution failed, that it failed and is under review by the bridge
-    /// operator, and that its funds were not returned to the account.
+    /// User-displayable English explanation of the outcome.
     ///
     /// Field 3: `message`
     #[serde(
@@ -3717,15 +3747,11 @@ pub mod __buffa {
             ///
             /// Field 1: `code`
             pub code: ::buffa::EnumValue<super::super::ZipperReasonCode>,
-            /// Stable reason identifier suitable for localization lookup. A withdrawal
-            /// whose execution failed (lifecycle reason ZIPPER_WITHDRAW_EXECUTION_FAILED)
-            /// has `withdrawal.execution_failed.under_review`, whatever the code.
+            /// Stable reason identifier suitable for localization lookup.
             ///
             /// Field 2: `reason_id`
             pub reason_id: &'a str,
-            /// User-displayable English explanation of the outcome. For a withdrawal
-            /// whose execution failed, that it failed and is under review by the bridge
-            /// operator, and that its funds were not returned to the account.
+            /// User-displayable English explanation of the outcome.
             ///
             /// Field 3: `message`
             pub message: &'a str,
@@ -4003,18 +4029,14 @@ pub mod __buffa {
             pub fn code(&self) -> ::buffa::EnumValue<super::super::ZipperReasonCode> {
                 self.0.reborrow().code
             }
-            /// Stable reason identifier suitable for localization lookup. A withdrawal
-            /// whose execution failed (lifecycle reason ZIPPER_WITHDRAW_EXECUTION_FAILED)
-            /// has `withdrawal.execution_failed.under_review`, whatever the code.
+            /// Stable reason identifier suitable for localization lookup.
             ///
             /// Field 2: `reason_id`
             #[must_use]
             pub fn reason_id(&self) -> &'_ str {
                 self.0.reborrow().reason_id
             }
-            /// User-displayable English explanation of the outcome. For a withdrawal
-            /// whose execution failed, that it failed and is under review by the bridge
-            /// operator, and that its funds were not returned to the account.
+            /// User-displayable English explanation of the outcome.
             ///
             /// Field 3: `message`
             #[must_use]

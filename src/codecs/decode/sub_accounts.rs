@@ -1,7 +1,7 @@
 //! Sub-account decoders.
 
 use crate::codecs::decode::admin::required_api_key;
-use crate::codecs::decode::balances::balances_list_from_proto;
+use crate::codecs::decode::balances::balances_list;
 use crate::codecs::decode::common::require_id;
 use crate::codecs::decode::enums::enum_proto_name;
 use crate::codecs::decode::policies::subaccount_policy_from_proto;
@@ -163,7 +163,11 @@ pub fn get_subaccount_from_proto(msg: &GetSubaccountResponse) -> SdkResult<GetSu
                 subaccount_policy_from_proto(policy)
             })
             .transpose()?,
-        balances: msg.balances.as_option().map(balances_list_from_proto),
+        balances: msg
+            .balances
+            .as_option()
+            .map(|balances| balances_list(OPERATION, balances))
+            .transpose()?,
     })
 }
 

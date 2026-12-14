@@ -54,7 +54,7 @@ impl BalancesService {
         )
         .await?
         .into_owned();
-        Ok(balances_list_from_proto(&resp))
+        balances_list_from_proto(&resp)
     }
 
     pub async fn get_balance_history(

@@ -310,6 +310,8 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// interactive transfers require fresh step-up. Without them the transfer is
     /// refused PERMISSION_DENIED with auth code AUTH_MFA_ELEVATION_REQUIRED or
     /// AUTH_STEP_UP_REQUIRED; REST answers HTTP 403 with that auth code.
+    /// A used proof returns AUTH_STEP_UP_PROOF_CONSUMED. A proof already
+    /// claimed by another request returns AUTH_STEP_UP_ALREADY_CLAIMED.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -341,8 +343,10 @@ pub trait InternalTransferService: Send + Sync + 'static {
     /// explicitly whitelisted destinations; any other leg requires one fresh
     /// step-up for the whole batch. Without them the batch is refused
     /// PERMISSION_DENIED with auth code AUTH_MFA_ELEVATION_REQUIRED or
-    /// AUTH_STEP_UP_REQUIRED; REST answers HTTP 403 with that auth code. A batch
-    /// whose outcome is not known within the request answers BATCH_PROCESSING
+    /// AUTH_STEP_UP_REQUIRED; REST answers HTTP 403 with that auth code.
+    /// A used proof returns AUTH_STEP_UP_PROOF_CONSUMED. A proof already
+    /// claimed by another request returns AUTH_STEP_UP_ALREADY_CLAIMED.
+    /// A batch whose outcome is not known within the request answers BATCH_PROCESSING
     /// and completes on its own; a retry with the same idempotency key returns
     /// its current state. If that key already holds a batch whose outcome cannot
     /// be returned, the retry returns BATCH_OUTCOME_UNAVAILABLE. Retry the same
@@ -1497,7 +1501,9 @@ pub trait DustConversionService: Send + Sync + 'static {
     /// more than 1% below the quote), DUST_NOT_ELIGIBLE (a quoted balance is no
     /// longer dust, or the payout rounds to zero; over ConnectRPC a
     /// DustNotEligibleDetail says which balances and why), DUST_TARGET_UNAVAILABLE, DUST_BALANCE_CHANGED (a source
-    /// balance moved since the quote) or DUST_CONVERSION_FAILED.
+    /// balance moved since the quote), ACCOUNT_LIQUIDATING (the account is
+    /// being liquidated; quote again once the liquidation has ended) or
+    /// DUST_CONVERSION_FAILED.
     /// - RESOURCE_EXHAUSTED: DUST_WINDOW_ACTIVE (the account converted within the
     /// last 6 hours or a conversion is still processing), DUST_DAILY_LIMIT or
     /// DUST_BUSY (retry shortly).

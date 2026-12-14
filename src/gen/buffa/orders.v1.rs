@@ -975,11 +975,10 @@ pub enum ErrorCode {
     ERROR_CODE_MIN_NOTIONAL = 7i32,
     /// Quantity does not align with the pair step size.
     ERROR_CODE_QTY_STEP_SIZE = 8i32,
-    /// Client order ID is already in use on this account, by an open order or by
-    /// an order that ended recently; an ended order keeps its client order ID
-    /// reserved for at least 90 seconds. Reuse returns this code even with the
-    /// same payload. Use GetOrder to reconcile, then retry with a new client
-    /// order ID.
+    /// The client order ID is already reserved on this account by an active order
+    /// or by an order that became terminal less than 90 seconds ago. Reuse returns
+    /// this code even with the same payload. Use GetOrder to reconcile, then retry
+    /// with a new client order ID.
     ERROR_CODE_CONFLICT_DUPLICATE_CLIENT_ORDER_ID = 9i32,
     /// Service is temporarily unavailable.
     ERROR_CODE_UNAVAILABLE = 10i32,
@@ -1068,7 +1067,7 @@ pub enum ErrorCode {
     ERROR_CODE_PAIR_REDUCE_ONLY = 54i32,
     /// Account-level risk limits were exceeded.
     ERROR_CODE_RISK_LIMIT = 55i32,
-    /// Market is halted.
+    /// The market refused the request because the pair was halted.
     ERROR_CODE_MARKET_HALTED = 56i32,
     /// Referenced account could not be resolved by the trading service.
     ERROR_CODE_ACCOUNT_UNKNOWN = 57i32,
@@ -1271,10 +1270,6 @@ pub enum ErrorCode {
     /// refresh of the same order can get this code. Retry after a short backoff.
     /// For a batch item, resend only that item in a new batch under a fresh request
     /// ID, because the rejected batch's request ID returns this rejection again.
-    /// A modify that adds or changes an attached take-profit, stop-loss or
-    /// trailing leg also gets this code while a cancel of triggers is ending
-    /// the order's attached legs, which end together; retry it once they have
-    /// ended.
     ERROR_CODE_ORDER_MODIFY_IN_PROGRESS = 226i32,
     /// The placement of the order, or of the replacement an earlier replace
     /// created, has not been confirmed yet, so it cannot be modified. It may already
@@ -1703,6 +1698,11 @@ pub enum ErrorCode {
     /// that leg ended instead of placing another. The other leg keeps protecting
     /// the rest. Only a trigger's failure reason.
     ERROR_CODE_LEG_CHILD_LIMIT = 331i32,
+    /// An exit order placed by one of the OCO's legs is still working, so neither
+    /// leg, the one that placed it included, can be edited, paused or resumed
+    /// now; canceling the OCO is still accepted. Nothing changed; retry once that
+    /// order completes, or cancel the OCO.
+    ERROR_CODE_OCO_EXIT_WORKING = 337i32,
     /// A trailing stop's maximum price (limit_price_ticks) was set on a trailing
     /// stop that sells. Only a trailing stop that buys takes a maximum price; one
     /// that sells takes no absolute maximum, and its slippage protection bounds
@@ -1711,6 +1711,28 @@ pub enum ErrorCode {
     /// attached to an order that buys, whose exit sells. Nothing changed: unset
     /// the maximum price and send again.
     ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY = 329i32,
+    /// Markets on the same trading engine as this one are busy with earlier
+    /// requests from accounts served with yours, so this request was not
+    /// admitted and nothing was reserved. Retry shortly.
+    ERROR_CODE_CELL_BACKLOGGED = 332i32,
+    /// The exchange is busy with earlier requests from accounts served with
+    /// yours, so this request was not admitted and nothing was reserved. Retry
+    /// shortly.
+    ERROR_CODE_SHARD_BACKLOGGED = 333i32,
+    /// The order book of the market holds its maximum number of resting orders,
+    /// so this order cannot rest. Nothing changed. Retry once orders have left
+    /// the book.
+    ERROR_CODE_CELL_BOOK_FULL = 338i32,
+    /// The market is listed but not open for trading right now. The order or
+    /// trigger was not placed and nothing changed.
+    /// Answered for a new order, an order preview, a batch create item and a new
+    /// trigger, OCO or ladder, when the market's status would otherwise accept
+    /// it. A status that refuses the request answers its own code first
+    /// (PAIR_DISABLED, PAIR_CANCEL_ONLY, PAIR_POST_ONLY, PAIR_REDUCE_ONLY or
+    /// MARKET_HALTED), and a symbol that is not listed answers UNKNOWN_SYMBOL.
+    /// Retry once the market's public configuration shows it open; retrying
+    /// sooner returns the same answer.
+    ERROR_CODE_PAIR_NOT_IN_SERVICE = 335i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -2388,9 +2410,24 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_CODE_LEG_CHILD_LIMIT`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LegChildLimit: Self = Self::ERROR_CODE_LEG_CHILD_LIMIT;
+    ///Idiomatic alias for [`Self::ERROR_CODE_OCO_EXIT_WORKING`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OcoExitWorking: Self = Self::ERROR_CODE_OCO_EXIT_WORKING;
     ///Idiomatic alias for [`Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TrailingLimitPriceBuyOnly: Self = Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY;
+    ///Idiomatic alias for [`Self::ERROR_CODE_CELL_BACKLOGGED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CellBacklogged: Self = Self::ERROR_CODE_CELL_BACKLOGGED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_SHARD_BACKLOGGED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ShardBacklogged: Self = Self::ERROR_CODE_SHARD_BACKLOGGED;
+    ///Idiomatic alias for [`Self::ERROR_CODE_CELL_BOOK_FULL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CellBookFull: Self = Self::ERROR_CODE_CELL_BOOK_FULL;
+    ///Idiomatic alias for [`Self::ERROR_CODE_PAIR_NOT_IN_SERVICE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairNotInService: Self = Self::ERROR_CODE_PAIR_NOT_IN_SERVICE;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -3085,11 +3122,16 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD)
             }
             331i32 => ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT),
+            337i32 => ::core::option::Option::Some(Self::ERROR_CODE_OCO_EXIT_WORKING),
             329i32 => {
                 ::core::option::Option::Some(
                     Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
                 )
             }
+            332i32 => ::core::option::Option::Some(Self::ERROR_CODE_CELL_BACKLOGGED),
+            333i32 => ::core::option::Option::Some(Self::ERROR_CODE_SHARD_BACKLOGGED),
+            338i32 => ::core::option::Option::Some(Self::ERROR_CODE_CELL_BOOK_FULL),
+            335i32 => ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE),
             _ => ::core::option::Option::None,
         }
     }
@@ -3567,9 +3609,14 @@ impl ::buffa::Enumeration for ErrorCode {
                 "ERROR_CODE_REQUEST_TIMESTAMP_AHEAD"
             }
             Self::ERROR_CODE_LEG_CHILD_LIMIT => "ERROR_CODE_LEG_CHILD_LIMIT",
+            Self::ERROR_CODE_OCO_EXIT_WORKING => "ERROR_CODE_OCO_EXIT_WORKING",
             Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY => {
                 "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY"
             }
+            Self::ERROR_CODE_CELL_BACKLOGGED => "ERROR_CODE_CELL_BACKLOGGED",
+            Self::ERROR_CODE_SHARD_BACKLOGGED => "ERROR_CODE_SHARD_BACKLOGGED",
+            Self::ERROR_CODE_CELL_BOOK_FULL => "ERROR_CODE_CELL_BOOK_FULL",
+            Self::ERROR_CODE_PAIR_NOT_IN_SERVICE => "ERROR_CODE_PAIR_NOT_IN_SERVICE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -4361,10 +4408,25 @@ impl ::buffa::Enumeration for ErrorCode {
             "ERROR_CODE_LEG_CHILD_LIMIT" => {
                 ::core::option::Option::Some(Self::ERROR_CODE_LEG_CHILD_LIMIT)
             }
+            "ERROR_CODE_OCO_EXIT_WORKING" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_OCO_EXIT_WORKING)
+            }
             "ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY" => {
                 ::core::option::Option::Some(
                     Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
                 )
+            }
+            "ERROR_CODE_CELL_BACKLOGGED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_CELL_BACKLOGGED)
+            }
+            "ERROR_CODE_SHARD_BACKLOGGED" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_SHARD_BACKLOGGED)
+            }
+            "ERROR_CODE_CELL_BOOK_FULL" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_CELL_BOOK_FULL)
+            }
+            "ERROR_CODE_PAIR_NOT_IN_SERVICE" => {
+                ::core::option::Option::Some(Self::ERROR_CODE_PAIR_NOT_IN_SERVICE)
             }
             _ => ::core::option::Option::None,
         }
@@ -4596,7 +4658,12 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED,
             Self::ERROR_CODE_REQUEST_TIMESTAMP_AHEAD,
             Self::ERROR_CODE_LEG_CHILD_LIMIT,
+            Self::ERROR_CODE_OCO_EXIT_WORKING,
             Self::ERROR_CODE_TRAILING_LIMIT_PRICE_BUY_ONLY,
+            Self::ERROR_CODE_CELL_BACKLOGGED,
+            Self::ERROR_CODE_SHARD_BACKLOGGED,
+            Self::ERROR_CODE_CELL_BOOK_FULL,
+            Self::ERROR_CODE_PAIR_NOT_IN_SERVICE,
         ]
     }
 }
@@ -6838,6 +6905,9 @@ pub struct OrderIntent {
     )]
     pub side: ::buffa::EnumValue<Side>,
     /// Optional account-scoped identifier for correlation, lookup, and cancellation.
+    /// The ID is reserved while its order is active. If it is still bound to that
+    /// order when it becomes terminal, it is free to reuse 90 seconds after that
+    /// transition.
     /// While this identifier is retained, reuse returns
     /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
     /// same payload. This identifier enables GetOrder reconciliation after a
@@ -12092,10 +12162,11 @@ pub mod trailing_stop_policy {
 /// size; a remainder below one step stays in the balance. If another leg's
 /// condition is met while that exit works, the working exit is canceled; once
 /// it ends, that leg is checked again against the latest price it watches and,
-/// if its condition still holds, exits what remains. After an exit ends, the legs keep
-/// protecting whatever position remains, unless you canceled the exit: canceling
-/// a leg's exit order, alone or with a cancel-all, ends that leg, and with oco
-/// set the other leg too. Canceling a leg itself with CancelTrigger ends only
+/// if its condition still holds, exits what remains. After an exit ends, the legs
+/// keep protecting the remaining position unless the exit was canceled by a
+/// single cancel, cancel-all, the dead-man switch or cancel-on-disconnect.
+/// Such a cancellation ends the exit's leg and, with oco set, the other leg
+/// too. Canceling a leg itself with CancelTrigger ends only
 /// that leg, whether or not oco is set, and the other leg stays active.
 ///
 /// The legs end once the parent order is terminal and no position they can
@@ -12518,11 +12589,11 @@ pub mod risk_policy {
 /// CancelAllOrders: filter-based mass cancel (kill switch / safety)
 /// =============================================================================
 ///
-/// CancelAllOrdersRequest cancels all matching open orders for an account,
-/// and with `include_triggers` its matching triggers too: see CancelAllOrders
-/// for what happens to stop-loss, take-profit and trailing stops, TWAPs,
-/// ladders and attached legs without it. To cancel triggers without
-/// canceling orders, use triggers.v1.TriggersService.CancelAllTriggers.
+/// CancelAllOrdersRequest cancels matching open orders for an account.
+/// Canceling those orders can end ladders, standalone OCOs and attached legs.
+/// Set `include_triggers` to also stop matching triggers directly.
+/// To target triggers and the orders they still manage, use
+/// triggers.v1.TriggersService.CancelAllTriggers.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -12584,14 +12655,15 @@ pub struct CancelAllOrdersRequest {
     )]
     pub request_id: ::buffa::alloc::string::String,
     /// If true, also stops the account's triggers in the same scope: every
-    /// stop-loss, take-profit, trailing stop, TWAP, ladder, standalone OCO (both
+    /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
     /// its legs) and attached take-profit, stop-loss or trailing leg on the
     /// matched symbols whose orders trade on the side filter, created before the
     /// request was accepted. Each ends canceled with reason
     /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
     /// open orders are canceled with the others, and none places an order after
-    /// the response. Defaults to false: only orders are canceled and triggers
-    /// keep running. Part of the criteria a retry must keep.
+    /// the response. Defaults to false. Canceling orders can still end ladders,
+    /// standalone OCOs and attached legs as described in CancelAllOrders.
+    /// Part of the criteria a retry must keep.
     ///
     /// Field 7: `include_triggers`
     #[serde(
@@ -13083,7 +13155,9 @@ pub struct CancelAllOrdersResponse {
     /// original status, counts and timestamp, an empty list, and
     /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
     /// cancellations. Read open orders for current state and use order updates
-    /// for final outcomes.
+    /// for final outcomes. An initial response is listed the same way, empty
+    /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
+    /// orders matched and `failed_cancels` counts one of the 200 oldest.
     ///
     /// Field 7: `cancelled_orders`
     #[serde(
@@ -13602,6 +13676,9 @@ pub mod cancel_all_orders_response {
         /// A retry returns its original outcome and counts without the historical
         /// listing. Read open orders for current state and use order updates for
         /// final outcomes. No new cancellations are requested by the retry.
+        /// One initial response has this status too, with an empty listing and
+        /// exact counts: more than 200 orders matched and `failed_cancels` counts
+        /// one of the 200 oldest.
         NOT_RETAINED_READ_OPEN_ORDERS = 2i32,
     }
     impl ListingStatus {
@@ -13753,9 +13830,8 @@ pub mod cancel_all_orders_response {
 /// =============================================================================
 ///
 /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-/// When the switch fires, it cancels what a CancelAllOrders with the same
-/// scope cancels: open orders, and triggers only with `include_triggers`.
-/// See CancelAllAfter.
+/// When the switch fires, it follows the same order and trigger cancellation
+/// rules as CancelAllOrders for the same scope. See CancelAllAfter.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -13820,9 +13896,10 @@ pub struct CancelAllAfterRequest {
     /// scope, as CancelAllOrders with `include_triggers` does: those created
     /// before the expiry time, even when the expiry is processed later, and
     /// none of them places an order once it is processed. A trigger created at
-    /// or after the expiry time is not stopped. Defaults to false: only orders
-    /// are canceled on expiry. Each arm or refresh sets it again; a disable
-    /// ignores it.
+    /// or after the expiry time is outside the direct trigger cancellation scope.
+    /// Defaults to false. Canceling orders on expiry can still end ladders,
+    /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+    /// A disable ignores it.
     ///
     /// Field 6: `include_triggers`
     #[serde(
@@ -14039,10 +14116,11 @@ pub const __CANCEL_ALL_AFTER_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
 };
 /// DeadManSwitchScope describes the recorded scope of an armed dead-man switch.
 /// Expiry cancels working orders in this scope, including orders that
-/// triggers placed. Unless the switch was armed with `include_triggers`, it
-/// cancels no trigger: armed stop-loss, take-profit and trailing stops and
-/// running TWAPs remain active and may create further orders after expiry.
-/// Cancel them with triggers.v1.TriggersService.CancelAllTriggers.
+/// triggers placed. Closing those orders can end ladders, standalone OCOs and
+/// attached legs. Without `include_triggers`, armed standalone stops and
+/// running TWAPs and POVs remain active and can place orders after expiry.
+/// To stop them and cancel any orders they still manage, use
+/// triggers.v1.TriggersService.CancelAllTriggers.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -19006,8 +19084,10 @@ pub struct BatchCancelOrdersRequest {
     )]
     pub subaccount_id: ::core::option::Option<u64>,
     /// Idempotency key (required). Retrying with the same request_id and items
-    /// within 2 minutes returns each decided item's original result and retries
-    /// the items still unresolved, never canceling an order twice.
+    /// within 90 seconds of the first attempt returns each decided item's
+    /// original result and retries the items still unresolved, never canceling
+    /// an order twice. After 90 seconds the ID is free: a repeat is a new
+    /// request, evaluated again against the orders as they are then.
     /// A batch in which no item counted against the rate limit (every item was
     /// rate limited, or rejected before reaching admission) keeps no result: a
     /// repeat of it is evaluated as a new request.
@@ -19700,9 +19780,10 @@ pub enum CancelReason {
     CANCEL_REASON_STRATEGY_CANCEL = 15i32,
     /// The exchange canceled the order for a reason it does not name.
     CANCEL_REASON_SYSTEM = 16i32,
-    /// The market was halted: the exchange canceled every open order of the
-    /// market. Fills before the cancel stand. The market refuses new orders until
-    /// it trades again.
+    /// The exchange stopped the market to protect its integrity and canceled its
+    /// open orders. Fills before cancellation stand. The market refuses new
+    /// orders until it trades again. A change to the halted pair status alone
+    /// does not cancel orders with this reason.
     CANCEL_REASON_MARKET_HALTED = 17i32,
     /// The order's attached take-profit, stop-loss or trailing stop fired while
     /// the order still rested: the exchange canceled the order's unfilled
@@ -21113,7 +21194,8 @@ pub struct AttachedRiskLegState {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub armed_ts_ns: u64,
-    /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC). Zero if not terminal.
+    /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC).
+    /// Set only when `status` is `COMPLETED` or `CANCELED` or `FAILED`.
     ///
     /// Field 3: `terminal_ts_ns`
     #[serde(
@@ -22806,6 +22888,8 @@ pub struct Order {
     pub orig_qty_scaled: i64,
     /// Cumulative filled quantity across the lineage through this generation,
     /// scaled by the pair's base_quantity_scale from GetSpotConfig for symbol_id.
+    /// Example: Zero when `status` is `PENDING` or `REJECTED`.
+    /// Equal to `orig_qty_scaled` when `status` is `FILLED`.
     ///
     /// Field 13: `cum_qty_scaled`
     #[serde(
@@ -22820,6 +22904,7 @@ pub struct Order {
     /// GetSpotConfig for symbol_id. Zero for the original order and immutable
     /// within a generation. cum_qty_scaled minus this value is the quantity
     /// executed by this generation, not the quantity new to a client session.
+    /// Zero when `cum_qty_scaled` is zero.
     ///
     /// Field 33: `inherited_cum_qty_scaled`
     #[serde(
@@ -22830,7 +22915,8 @@ pub struct Order {
     )]
     pub inherited_cum_qty_scaled: i64,
     /// Remaining working quantity scaled by the pair's base_quantity_scale from
-    /// GetSpotConfig for symbol_id. Zero for terminal orders.
+    /// GetSpotConfig for symbol_id.
+    /// Zero when `status` is `FILLED` or `CANCELED` or `REJECTED`.
     ///
     /// Field 20: `leaves_qty_scaled`
     #[serde(
@@ -22886,6 +22972,7 @@ pub struct Order {
     /// Average execution price across the lineage through this generation,
     /// in quote units scaled by 1e9, rounded down. Zero if no fills.
     /// avg_price_e18 carries the exact average.
+    /// Zero when `cum_qty_scaled` is zero.
     ///
     /// Field 14: `avg_price_ticks`
     #[serde(
@@ -22897,8 +22984,8 @@ pub struct Order {
     pub avg_price_ticks: i64,
     /// Average execution price across the lineage through this generation, in
     /// quote units scaled by 1e18: the exact executed quote amount divided by
-    /// cum_qty_scaled, rounded half to even at the 18th decimal. Unset if no
-    /// fills.
+    /// cum_qty_scaled, rounded half to even at the 18th decimal.
+    /// Omitted when `cum_qty_scaled` is zero.
     ///
     /// Field 36: `avg_price_e18`
     #[serde(
@@ -22930,6 +23017,7 @@ pub struct Order {
     /// is this amount less fee_total's amount_e18, or plus it when fee_total's
     /// is_rebate is true. What it did not receive is
     /// submitted_quote_proceeds_scaled less this amount.
+    /// Omitted when `cum_qty_scaled` is zero.
     ///
     /// Field 37: `cum_notional`
     #[serde(
@@ -22954,6 +23042,7 @@ pub struct Order {
     /// with a filled quantity above zero, read the order by its ID, and read it
     /// again, a few hundred milliseconds apart, until the fee total's quantity
     /// equals the order's filled quantity.
+    /// Omitted when `cum_qty_scaled` is zero.
     ///
     /// Field 38: `fee_total`
     #[serde(
@@ -22996,7 +23085,8 @@ pub struct Order {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub created_ts_ns: u64,
-    /// Terminal timestamp in nanoseconds since epoch (UTC). Zero for open orders.
+    /// Terminal timestamp in nanoseconds since epoch (UTC).
+    /// Zero when `status` is `PENDING` or `PENDING_CANCEL` or `WORKING`.
     ///
     /// Field 17: `terminal_ts_ns`
     #[serde(
@@ -23007,8 +23097,8 @@ pub struct Order {
     )]
     pub terminal_ts_ns: u64,
     /// For a REJECTED order, why it was refused: the same error code the Orders
-    /// API returns for the same refusal. Not set for every other status; JSON and
-    /// REST responses then omit it.
+    /// API returns for the same refusal.
+    /// Set only when `status` is `REJECTED`.
     ///
     /// Field 34: `reject_reason`
     #[serde(
@@ -23018,8 +23108,8 @@ pub struct Order {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub reject_reason: ::buffa::EnumValue<ErrorCode>,
-    /// For a CANCELED order, why it ended. Not set for every other status; JSON
-    /// and REST responses then omit it.
+    /// Why the order ended.
+    /// Set only when `status` is `CANCELED`.
     ///
     /// Field 35: `cancel_reason`
     #[serde(
@@ -31435,6 +31525,9 @@ pub mod __buffa {
             /// Field 2: `side`
             pub side: ::buffa::EnumValue<super::super::Side>,
             /// Optional account-scoped identifier for correlation, lookup, and cancellation.
+            /// The ID is reserved while its order is active. If it is still bound to that
+            /// order when it becomes terminal, it is free to reuse 90 seconds after that
+            /// transition.
             /// While this identifier is retained, reuse returns
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
@@ -32476,6 +32569,9 @@ pub mod __buffa {
                 self.0.reborrow().side
             }
             /// Optional account-scoped identifier for correlation, lookup, and cancellation.
+            /// The ID is reserved while its order is active. If it is still bound to that
+            /// order when it becomes terminal, it is free to reuse 90 seconds after that
+            /// transition.
             /// While this identifier is retained, reuse returns
             /// CONFLICT_DUPLICATE_CLIENT_ORDER_ID for every new submission, even with the
             /// same payload. This identifier enables GetOrder reconciliation after a
@@ -39424,10 +39520,11 @@ pub mod __buffa {
         /// size; a remainder below one step stays in the balance. If another leg's
         /// condition is met while that exit works, the working exit is canceled; once
         /// it ends, that leg is checked again against the latest price it watches and,
-        /// if its condition still holds, exits what remains. After an exit ends, the legs keep
-        /// protecting whatever position remains, unless you canceled the exit: canceling
-        /// a leg's exit order, alone or with a cancel-all, ends that leg, and with oco
-        /// set the other leg too. Canceling a leg itself with CancelTrigger ends only
+        /// if its condition still holds, exits what remains. After an exit ends, the legs
+        /// keep protecting the remaining position unless the exit was canceled by a
+        /// single cancel, cancel-all, the dead-man switch or cancel-on-disconnect.
+        /// Such a cancellation ends the exit's leg and, with oco set, the other leg
+        /// too. Canceling a leg itself with CancelTrigger ends only
         /// that leg, whether or not oco is set, and the other leg stays active.
         ///
         /// The legs end once the parent order is terminal and no position they can
@@ -39990,11 +40087,11 @@ pub mod __buffa {
         /// CancelAllOrders: filter-based mass cancel (kill switch / safety)
         /// =============================================================================
         ///
-        /// CancelAllOrdersRequest cancels all matching open orders for an account,
-        /// and with `include_triggers` its matching triggers too: see CancelAllOrders
-        /// for what happens to stop-loss, take-profit and trailing stops, TWAPs,
-        /// ladders and attached legs without it. To cancel triggers without
-        /// canceling orders, use triggers.v1.TriggersService.CancelAllTriggers.
+        /// CancelAllOrdersRequest cancels matching open orders for an account.
+        /// Canceling those orders can end ladders, standalone OCOs and attached legs.
+        /// Set `include_triggers` to also stop matching triggers directly.
+        /// To target triggers and the orders they still manage, use
+        /// triggers.v1.TriggersService.CancelAllTriggers.
         #[derive(Clone, Debug, Default)]
         pub struct CancelAllOrdersRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -40025,14 +40122,15 @@ pub mod __buffa {
             /// Field 6: `request_id`
             pub request_id: &'a str,
             /// If true, also stops the account's triggers in the same scope: every
-            /// stop-loss, take-profit, trailing stop, TWAP, ladder, standalone OCO (both
+            /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
             /// its legs) and attached take-profit, stop-loss or trailing leg on the
             /// matched symbols whose orders trade on the side filter, created before the
             /// request was accepted. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
-            /// the response. Defaults to false: only orders are canceled and triggers
-            /// keep running. Part of the criteria a retry must keep.
+            /// the response. Defaults to false. Canceling orders can still end ladders,
+            /// standalone OCOs and attached legs as described in CancelAllOrders.
+            /// Part of the criteria a retry must keep.
             ///
             /// Field 7: `include_triggers`
             pub include_triggers: bool,
@@ -40439,14 +40537,15 @@ pub mod __buffa {
                 self.0.reborrow().request_id
             }
             /// If true, also stops the account's triggers in the same scope: every
-            /// stop-loss, take-profit, trailing stop, TWAP, ladder, standalone OCO (both
+            /// stop-loss, take-profit, trailing stop, TWAP, POV, ladder, standalone OCO (both
             /// its legs) and attached take-profit, stop-loss or trailing leg on the
             /// matched symbols whose orders trade on the side filter, created before the
             /// request was accepted. Each ends canceled with reason
             /// `TRIGGER_CANCEL_REASON_CANCEL_ALL` and releases its reserved funds, its
             /// open orders are canceled with the others, and none places an order after
-            /// the response. Defaults to false: only orders are canceled and triggers
-            /// keep running. Part of the criteria a retry must keep.
+            /// the response. Defaults to false. Canceling orders can still end ladders,
+            /// standalone OCOs and attached legs as described in CancelAllOrders.
+            /// Part of the criteria a retry must keep.
             ///
             /// Field 7: `include_triggers`
             #[must_use]
@@ -40844,7 +40943,9 @@ pub mod __buffa {
             /// original status, counts and timestamp, an empty list, and
             /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
             /// cancellations. Read open orders for current state and use order updates
-            /// for final outcomes.
+            /// for final outcomes. An initial response is listed the same way, empty
+            /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
+            /// orders matched and `failed_cancels` counts one of the 200 oldest.
             ///
             /// Field 7: `cancelled_orders`
             pub cancelled_orders: ::buffa::RepeatedView<
@@ -41453,7 +41554,9 @@ pub mod __buffa {
             /// original status, counts and timestamp, an empty list, and
             /// `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`. It requests no new
             /// cancellations. Read open orders for current state and use order updates
-            /// for final outcomes.
+            /// for final outcomes. An initial response is listed the same way, empty
+            /// with `listing_status = NOT_RETAINED_READ_OPEN_ORDERS`, when more than 200
+            /// orders matched and `failed_cancels` counts one of the 200 oldest.
             ///
             /// Field 7: `cancelled_orders`
             #[must_use]
@@ -41544,9 +41647,8 @@ pub mod __buffa {
         /// =============================================================================
         ///
         /// CancelAllAfterRequest arms/disables a dead-man switch for automatic cancel-all.
-        /// When the switch fires, it cancels what a CancelAllOrders with the same
-        /// scope cancels: open orders, and triggers only with `include_triggers`.
-        /// See CancelAllAfter.
+        /// When the switch fires, it follows the same order and trigger cancellation
+        /// rules as CancelAllOrders for the same scope. See CancelAllAfter.
         #[derive(Clone, Debug, Default)]
         pub struct CancelAllAfterRequestView<'a> {
             /// Optional public subaccount ID. When omitted, subaccount-scoped API keys
@@ -41580,9 +41682,10 @@ pub mod __buffa {
             /// scope, as CancelAllOrders with `include_triggers` does: those created
             /// before the expiry time, even when the expiry is processed later, and
             /// none of them places an order once it is processed. A trigger created at
-            /// or after the expiry time is not stopped. Defaults to false: only orders
-            /// are canceled on expiry. Each arm or refresh sets it again; a disable
-            /// ignores it.
+            /// or after the expiry time is outside the direct trigger cancellation scope.
+            /// Defaults to false. Canceling orders on expiry can still end ladders,
+            /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+            /// A disable ignores it.
             ///
             /// Field 6: `include_triggers`
             pub include_triggers: bool,
@@ -41968,9 +42071,10 @@ pub mod __buffa {
             /// scope, as CancelAllOrders with `include_triggers` does: those created
             /// before the expiry time, even when the expiry is processed later, and
             /// none of them places an order once it is processed. A trigger created at
-            /// or after the expiry time is not stopped. Defaults to false: only orders
-            /// are canceled on expiry. Each arm or refresh sets it again; a disable
-            /// ignores it.
+            /// or after the expiry time is outside the direct trigger cancellation scope.
+            /// Defaults to false. Canceling orders on expiry can still end ladders,
+            /// standalone OCOs and attached legs. Each arm or refresh sets it again.
+            /// A disable ignores it.
             ///
             /// Field 6: `include_triggers`
             #[must_use]
@@ -42014,10 +42118,11 @@ pub mod __buffa {
         }
         /// DeadManSwitchScope describes the recorded scope of an armed dead-man switch.
         /// Expiry cancels working orders in this scope, including orders that
-        /// triggers placed. Unless the switch was armed with `include_triggers`, it
-        /// cancels no trigger: armed stop-loss, take-profit and trailing stops and
-        /// running TWAPs remain active and may create further orders after expiry.
-        /// Cancel them with triggers.v1.TriggersService.CancelAllTriggers.
+        /// triggers placed. Closing those orders can end ladders, standalone OCOs and
+        /// attached legs. Without `include_triggers`, armed standalone stops and
+        /// running TWAPs and POVs remain active and can place orders after expiry.
+        /// To stop them and cancel any orders they still manage, use
+        /// triggers.v1.TriggersService.CancelAllTriggers.
         #[derive(Clone, Debug, Default)]
         pub struct DeadManSwitchScopeView<'a> {
             /// Public ID of the account or sub-account whose orders are canceled.
@@ -49329,8 +49434,10 @@ pub mod __buffa {
             /// Field 1: `subaccount_id`
             pub subaccount_id: ::core::option::Option<u64>,
             /// Idempotency key (required). Retrying with the same request_id and items
-            /// within 2 minutes returns each decided item's original result and retries
-            /// the items still unresolved, never canceling an order twice.
+            /// within 90 seconds of the first attempt returns each decided item's
+            /// original result and retries the items still unresolved, never canceling
+            /// an order twice. After 90 seconds the ID is free: a repeat is a new
+            /// request, evaluated again against the orders as they are then.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -49644,8 +49751,10 @@ pub mod __buffa {
                 self.0.reborrow().subaccount_id
             }
             /// Idempotency key (required). Retrying with the same request_id and items
-            /// within 2 minutes returns each decided item's original result and retries
-            /// the items still unresolved, never canceling an order twice.
+            /// within 90 seconds of the first attempt returns each decided item's
+            /// original result and retries the items still unresolved, never canceling
+            /// an order twice. After 90 seconds the ID is free: a repeat is a new
+            /// request, evaluated again against the orders as they are then.
             /// A batch in which no item counted against the rate limit (every item was
             /// rate limited, or rejected before reaching admission) keeps no result: a
             /// repeat of it is evaluated as a new request.
@@ -50671,7 +50780,8 @@ pub mod __buffa {
             ///
             /// Field 2: `armed_ts_ns`
             pub armed_ts_ns: u64,
-            /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC). Zero if not terminal.
+            /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC).
+            /// Set only when `status` is `COMPLETED` or `CANCELED` or `FAILED`.
             ///
             /// Field 3: `terminal_ts_ns`
             pub terminal_ts_ns: u64,
@@ -51026,7 +51136,8 @@ pub mod __buffa {
             pub fn armed_ts_ns(&self) -> u64 {
                 self.0.reborrow().armed_ts_ns
             }
-            /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC). Zero if not terminal.
+            /// Time the leg reached a terminal state, in nanoseconds since epoch (UTC).
+            /// Set only when `status` is `COMPLETED` or `CANCELED` or `FAILED`.
             ///
             /// Field 3: `terminal_ts_ns`
             #[must_use]
@@ -53524,6 +53635,8 @@ pub mod __buffa {
             pub orig_qty_scaled: i64,
             /// Cumulative filled quantity across the lineage through this generation,
             /// scaled by the pair's base_quantity_scale from GetSpotConfig for symbol_id.
+            /// Example: Zero when `status` is `PENDING` or `REJECTED`.
+            /// Equal to `orig_qty_scaled` when `status` is `FILLED`.
             ///
             /// Field 13: `cum_qty_scaled`
             pub cum_qty_scaled: i64,
@@ -53532,11 +53645,13 @@ pub mod __buffa {
             /// GetSpotConfig for symbol_id. Zero for the original order and immutable
             /// within a generation. cum_qty_scaled minus this value is the quantity
             /// executed by this generation, not the quantity new to a client session.
+            /// Zero when `cum_qty_scaled` is zero.
             ///
             /// Field 33: `inherited_cum_qty_scaled`
             pub inherited_cum_qty_scaled: i64,
             /// Remaining working quantity scaled by the pair's base_quantity_scale from
-            /// GetSpotConfig for symbol_id. Zero for terminal orders.
+            /// GetSpotConfig for symbol_id.
+            /// Zero when `status` is `FILLED` or `CANCELED` or `REJECTED`.
             ///
             /// Field 20: `leaves_qty_scaled`
             pub leaves_qty_scaled: i64,
@@ -53568,13 +53683,14 @@ pub mod __buffa {
             /// Average execution price across the lineage through this generation,
             /// in quote units scaled by 1e9, rounded down. Zero if no fills.
             /// avg_price_e18 carries the exact average.
+            /// Zero when `cum_qty_scaled` is zero.
             ///
             /// Field 14: `avg_price_ticks`
             pub avg_price_ticks: i64,
             /// Average execution price across the lineage through this generation, in
             /// quote units scaled by 1e18: the exact executed quote amount divided by
-            /// cum_qty_scaled, rounded half to even at the 18th decimal. Unset if no
-            /// fills.
+            /// cum_qty_scaled, rounded half to even at the 18th decimal.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 36: `avg_price_e18`
             pub avg_price_e18: ::buffa::MessageFieldView<
@@ -53605,6 +53721,7 @@ pub mod __buffa {
             /// is this amount less fee_total's amount_e18, or plus it when fee_total's
             /// is_rebate is true. What it did not receive is
             /// submitted_quote_proceeds_scaled less this amount.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 37: `cum_notional`
             pub cum_notional: ::buffa::MessageFieldView<
@@ -53628,6 +53745,7 @@ pub mod __buffa {
             /// with a filled quantity above zero, read the order by its ID, and read it
             /// again, a few hundred milliseconds apart, until the fee total's quantity
             /// equals the order's filled quantity.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 38: `fee_total`
             pub fee_total: ::buffa::MessageFieldView<
@@ -53655,18 +53773,19 @@ pub mod __buffa {
             ///
             /// Field 16: `created_ts_ns`
             pub created_ts_ns: u64,
-            /// Terminal timestamp in nanoseconds since epoch (UTC). Zero for open orders.
+            /// Terminal timestamp in nanoseconds since epoch (UTC).
+            /// Zero when `status` is `PENDING` or `PENDING_CANCEL` or `WORKING`.
             ///
             /// Field 17: `terminal_ts_ns`
             pub terminal_ts_ns: u64,
             /// For a REJECTED order, why it was refused: the same error code the Orders
-            /// API returns for the same refusal. Not set for every other status; JSON and
-            /// REST responses then omit it.
+            /// API returns for the same refusal.
+            /// Set only when `status` is `REJECTED`.
             ///
             /// Field 34: `reject_reason`
             pub reject_reason: ::buffa::EnumValue<super::super::ErrorCode>,
-            /// For a CANCELED order, why it ended. Not set for every other status; JSON
-            /// and REST responses then omit it.
+            /// Why the order ended.
+            /// Set only when `status` is `CANCELED`.
             ///
             /// Field 35: `cancel_reason`
             pub cancel_reason: ::buffa::EnumValue<super::super::CancelReason>,
@@ -55244,6 +55363,8 @@ pub mod __buffa {
             }
             /// Cumulative filled quantity across the lineage through this generation,
             /// scaled by the pair's base_quantity_scale from GetSpotConfig for symbol_id.
+            /// Example: Zero when `status` is `PENDING` or `REJECTED`.
+            /// Equal to `orig_qty_scaled` when `status` is `FILLED`.
             ///
             /// Field 13: `cum_qty_scaled`
             #[must_use]
@@ -55255,6 +55376,7 @@ pub mod __buffa {
             /// GetSpotConfig for symbol_id. Zero for the original order and immutable
             /// within a generation. cum_qty_scaled minus this value is the quantity
             /// executed by this generation, not the quantity new to a client session.
+            /// Zero when `cum_qty_scaled` is zero.
             ///
             /// Field 33: `inherited_cum_qty_scaled`
             #[must_use]
@@ -55262,7 +55384,8 @@ pub mod __buffa {
                 self.0.reborrow().inherited_cum_qty_scaled
             }
             /// Remaining working quantity scaled by the pair's base_quantity_scale from
-            /// GetSpotConfig for symbol_id. Zero for terminal orders.
+            /// GetSpotConfig for symbol_id.
+            /// Zero when `status` is `FILLED` or `CANCELED` or `REJECTED`.
             ///
             /// Field 20: `leaves_qty_scaled`
             #[must_use]
@@ -55306,6 +55429,7 @@ pub mod __buffa {
             /// Average execution price across the lineage through this generation,
             /// in quote units scaled by 1e9, rounded down. Zero if no fills.
             /// avg_price_e18 carries the exact average.
+            /// Zero when `cum_qty_scaled` is zero.
             ///
             /// Field 14: `avg_price_ticks`
             #[must_use]
@@ -55314,8 +55438,8 @@ pub mod __buffa {
             }
             /// Average execution price across the lineage through this generation, in
             /// quote units scaled by 1e18: the exact executed quote amount divided by
-            /// cum_qty_scaled, rounded half to even at the 18th decimal. Unset if no
-            /// fills.
+            /// cum_qty_scaled, rounded half to even at the 18th decimal.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 36: `avg_price_e18`
             #[must_use]
@@ -55351,6 +55475,7 @@ pub mod __buffa {
             /// is this amount less fee_total's amount_e18, or plus it when fee_total's
             /// is_rebate is true. What it did not receive is
             /// submitted_quote_proceeds_scaled less this amount.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 37: `cum_notional`
             #[must_use]
@@ -55379,6 +55504,7 @@ pub mod __buffa {
             /// with a filled quantity above zero, read the order by its ID, and read it
             /// again, a few hundred milliseconds apart, until the fee total's quantity
             /// equals the order's filled quantity.
+            /// Omitted when `cum_qty_scaled` is zero.
             ///
             /// Field 38: `fee_total`
             #[must_use]
@@ -55417,7 +55543,8 @@ pub mod __buffa {
             pub fn created_ts_ns(&self) -> u64 {
                 self.0.reborrow().created_ts_ns
             }
-            /// Terminal timestamp in nanoseconds since epoch (UTC). Zero for open orders.
+            /// Terminal timestamp in nanoseconds since epoch (UTC).
+            /// Zero when `status` is `PENDING` or `PENDING_CANCEL` or `WORKING`.
             ///
             /// Field 17: `terminal_ts_ns`
             #[must_use]
@@ -55425,16 +55552,16 @@ pub mod __buffa {
                 self.0.reborrow().terminal_ts_ns
             }
             /// For a REJECTED order, why it was refused: the same error code the Orders
-            /// API returns for the same refusal. Not set for every other status; JSON and
-            /// REST responses then omit it.
+            /// API returns for the same refusal.
+            /// Set only when `status` is `REJECTED`.
             ///
             /// Field 34: `reject_reason`
             #[must_use]
             pub fn reject_reason(&self) -> ::buffa::EnumValue<super::super::ErrorCode> {
                 self.0.reborrow().reject_reason
             }
-            /// For a CANCELED order, why it ended. Not set for every other status; JSON
-            /// and REST responses then omit it.
+            /// Why the order ended.
+            /// Set only when `status` is `CANCELED`.
             ///
             /// Field 35: `cancel_reason`
             #[must_use]

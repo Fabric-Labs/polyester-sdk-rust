@@ -209,7 +209,10 @@ pub const PRICE_ALERT_SERVICE_CANCEL_ALERT_SPEC: ::connectrpc::Spec = ::connectr
 pub trait PriceAlertService: Send + Sync + 'static {
     /// CreateAlert creates an active alert and records the current price of its
     /// price source as its reference price. An alert whose condition already
-    /// holds at that price waits for the price to cross back first.
+    /// holds at that price waits for the price to cross back first. A request
+    /// that matches one of the caller's active alerts on market, direction, price
+    /// source and price creates nothing (ALERT_ALREADY_EXISTS); a repeat of a
+    /// stored idempotency key still returns its own alert.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, or UNKNOWN_SYMBOL.
     /// - FAILED_PRECONDITION: PRICE_SOURCE_UNSUPPORTED (INDEX_PRICE requested on
@@ -217,9 +220,12 @@ pub trait PriceAlertService: Send + Sync + 'static {
     /// (TELEGRAM requested where Telegram delivery is not available), or
     /// TELEGRAM_NOT_LINKED (TELEGRAM requested without a linked Telegram
     /// account).
-    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original alert stands.
-    /// - UNAVAILABLE: PRICE_UNAVAILABLE or SERVICE_UNAVAILABLE; retry the same
-    /// request.
+    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT; the original alert stands. Or
+    /// ALERT_ALREADY_EXISTS, with the matching active alert in the error
+    /// detail's existing_alert_id.
+    /// - UNAVAILABLE: PRICE_UNAVAILABLE, nothing was created: retry. Or
+    /// SERVICE_UNAVAILABLE, the outcome is unknown: resend the same request with
+    /// the same idempotency_key, or read the alerts back.
     /// - PERMISSION_DENIED: SUBACCOUNT_KEY_REFUSED, or AUTH_API_KEY_ACCESS_DENIED
     /// when the API key's policy does not grant MANAGE_PRICE_ALERTS.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -285,16 +291,22 @@ pub trait PriceAlertService: Send + Sync + 'static {
     /// An update that changes an alert whose channels then include TELEGRAM needs
     /// Telegram delivery to be available and a linked Telegram account, so
     /// without them, change such an alert's channels to IN_APP to change it
-    /// further.
+    /// further. An update that would give the alert the market, direction, price
+    /// source and price of another of the caller's active alerts (a new direction
+    /// or price, or a TRIGGERED alert set again) changes nothing
+    /// (ALERT_ALREADY_EXISTS); a change of channels only is never refused so.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request or update_mask.
     /// - NOT_FOUND: ALERT_NOT_FOUND.
-    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT.
+    /// - ALREADY_EXISTS: IDEMPOTENCY_CONFLICT. Or ALERT_ALREADY_EXISTS, with the
+    /// other active alert in the error detail's existing_alert_id.
     /// - ABORTED: REVISION_CONFLICT.
     /// - FAILED_PRECONDITION: ALERT_CANCELLED, PRICE_SOURCE_UNSUPPORTED,
     /// ALERT_LIMIT_REACHED, ALERT_UPDATE_LIMIT_REACHED, TELEGRAM_UNAVAILABLE or
     /// TELEGRAM_NOT_LINKED.
-    /// - UNAVAILABLE: PRICE_UNAVAILABLE or SERVICE_UNAVAILABLE; retry.
+    /// - UNAVAILABLE: PRICE_UNAVAILABLE, nothing changed: retry. Or
+    /// SERVICE_UNAVAILABLE, the outcome is unknown: resend the same request with
+    /// the same idempotency_key, or read the alerts back.
     /// - PERMISSION_DENIED: SUBACCOUNT_KEY_REFUSED, or AUTH_API_KEY_ACCESS_DENIED
     /// when the API key's policy does not grant MANAGE_PRICE_ALERTS.
     /// - UNAUTHENTICATED: missing or invalid credentials.
@@ -326,7 +338,8 @@ pub trait PriceAlertService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request.
     /// - NOT_FOUND: ALERT_NOT_FOUND.
     /// - FAILED_PRECONDITION: ALERT_TRIGGERED; the alert already fired.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE, the outcome is unknown: resend the
+    /// request (cancelling is idempotent), or read the alerts back.
     /// - PERMISSION_DENIED: SUBACCOUNT_KEY_REFUSED, or AUTH_API_KEY_ACCESS_DENIED
     /// when the API key's policy does not grant MANAGE_PRICE_ALERTS.
     /// - UNAUTHENTICATED: missing or invalid credentials.
