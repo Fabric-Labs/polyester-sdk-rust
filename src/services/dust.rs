@@ -48,7 +48,8 @@ use crate::transport::SharedTransport;
 /// not retryable as sent. A refused selection of
 /// [`Self::quote_selected`] is `ERROR_CODE_DUST_NOT_ELIGIBLE`, whose message
 /// names the refused asset IDs; [`Error::dust_not_eligible`] names each
-/// refused balance and why. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
+/// refused balance and why, and [`Error::dust_payout_rounds_to_zero`]
+/// whether the payout rounds down to zero instead. `ERROR_CODE_DUST_WINDOW_ACTIVE` (converted within
 /// 6 hours, or a conversion still processing) and
 /// `ERROR_CODE_DUST_DAILY_LIMIT` mean try much later and are not retryable;
 /// `ERROR_CODE_DUST_BUSY` is retryable shortly

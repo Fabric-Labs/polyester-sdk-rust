@@ -2398,8 +2398,11 @@ for leg in &batch.legs {
   the refused asset IDs. The error's `dust_not_eligible()` lists each refused
   balance as a `models::DustIneligibleSource`: its `asset_id` and its
   `eligibility`, labelled as `DustBalance::eligibility` is (`UNKNOWN(<n>)` for
-  a value this SDK does not know). It is `None` for every other error and
-  over REST, whose refusal names the refused IDs only in its message.
+  a value this SDK does not know). When every balance still converts but the
+  payout, less the fee, rounds down to zero, the list is empty and
+  `dust_payout_rounds_to_zero()` is `Some(true)` (`Some(false)` when
+  balances are refused). Both are `None` for every other error and over REST,
+  whose refusal names the refused IDs only in its message.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {

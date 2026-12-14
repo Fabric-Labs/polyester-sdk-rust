@@ -371,13 +371,9 @@ fn raw_answer(status: u16, content_type: &str, body: String) -> HttpScript {
 /// A ConnectRPC `failed_precondition` refusal: a `transfer.v1.ErrorDetail`
 /// with `code`, then `sources` in a `DustNotEligibleDetail` when given.
 fn dust_refusal(code: ErrorCode, sources: Option<Vec<(u32, i32)>>) -> String {
-    let b64 = |bytes: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(bytes);
-    let mut details = vec![json!({
-        "type": "transfer.v1.ErrorDetail",
-        "value": b64(ErrorDetail { code: code.into(), ..Default::default() }.encode_to_vec()),
-    })];
-    if let Some(sources) = sources {
-        let detail = DustNotEligibleDetail {
+    dust_refusal_with(
+        code,
+        sources.map(|sources| DustNotEligibleDetail {
             sources: sources
                 .into_iter()
                 .map(|(asset_id, eligibility)| DustIneligibleSource {
@@ -387,7 +383,19 @@ fn dust_refusal(code: ErrorCode, sources: Option<Vec<(u32, i32)>>) -> String {
                 })
                 .collect(),
             ..Default::default()
-        };
+        }),
+    )
+}
+
+/// A ConnectRPC `failed_precondition` refusal: a `transfer.v1.ErrorDetail`
+/// with `code`, then `detail` when given.
+fn dust_refusal_with(code: ErrorCode, detail: Option<DustNotEligibleDetail>) -> String {
+    let b64 = |bytes: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let mut details = vec![json!({
+        "type": "transfer.v1.ErrorDetail",
+        "value": b64(ErrorDetail { code: code.into(), ..Default::default() }.encode_to_vec()),
+    })];
+    if let Some(detail) = detail {
         details.push(json!({
             "type": "transfer.v1.DustNotEligibleDetail",
             "value": b64(detail.encode_to_vec()),
@@ -504,4 +512,48 @@ async fn dust_not_eligible_rest_problem_names_no_balance() {
         "{err:?}"
     );
     assert_eq!(err.dust_not_eligible(), None);
+}
+
+/// A payout that rounds down to zero names no balance: the flag is true and
+/// the list empty.
+#[tokio::test]
+async fn dust_payout_rounds_to_zero_names_no_balance() {
+    let detail = DustNotEligibleDetail {
+        payout_rounds_to_zero: true,
+        ..Default::default()
+    };
+    let err = quote_refusal(
+        400,
+        "application/json",
+        dust_refusal_with(ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE, Some(detail)),
+    )
+    .await;
+    assert!(
+        matches!(&err, Error::Api { code, .. } if code == "ERROR_CODE_DUST_NOT_ELIGIBLE"),
+        "{err:?}"
+    );
+    assert_eq!(err.dust_payout_rounds_to_zero(), Some(true), "{err:?}");
+    assert_eq!(err.dust_not_eligible(), Some(vec![]), "{err:?}");
+}
+
+/// Refused balances read `Some(false)`; without the detail, and for every
+/// other refusal, there is no flag.
+#[tokio::test]
+async fn dust_payout_rounds_to_zero_otherwise() {
+    let refused = dust_refusal(
+        ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+        Some(vec![(
+            12,
+            DustAssetEligibility::DUST_ASSET_ELIGIBILITY_TRADABLE as i32,
+        )]),
+    );
+    let err = quote_refusal(400, "application/json", refused).await;
+    assert_eq!(err.dust_payout_rounds_to_zero(), Some(false), "{err:?}");
+    for code in [
+        ErrorCode::ERROR_CODE_DUST_NOT_ELIGIBLE,
+        ErrorCode::ERROR_CODE_DUST_QUOTE_EXPIRED,
+    ] {
+        let err = quote_refusal(400, "application/json", dust_refusal(code, None)).await;
+        assert_eq!(err.dust_payout_rounds_to_zero(), None, "{code:?}");
+    }
 }
