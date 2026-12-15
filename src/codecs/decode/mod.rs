@@ -38,6 +38,8 @@ mod pnl;
 mod policies;
 mod ratelimit;
 mod realtime;
+#[cfg(all(test, feature = "full"))]
+mod required_public_ids_tests;
 #[cfg(test)]
 mod required_read_ids_tests;
 #[cfg(test)]

@@ -112,8 +112,9 @@ fn limit_buy(client_order_id: &str) -> CreateOrderParams {
     params
 }
 
+/// An order's public ID, as REST writes it.
 fn id(raw: u64) -> String {
-    polyester::codecs::format_uint64_id(raw)
+    polyester::public_id::format_public_id(polyester::public_id::IdKind::Order, raw).unwrap()
 }
 
 #[tokio::test]

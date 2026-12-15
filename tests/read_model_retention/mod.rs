@@ -4,6 +4,7 @@
 //! expiry, an order's batch replace ID, and each address-book view entry's
 //! own revision.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
@@ -20,6 +21,7 @@ use polyester::proto::orders::v1::{
     OrderStatus,
 };
 use polyester::proto::privatews::v1::Unit as ProtoUnit;
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config};
 
@@ -140,8 +142,8 @@ fn absent_key() -> ProtoApiKey {
 /// Policy ID, its public ID (as `ApiPolicy::policy_id`), and the expiry.
 fn key_cases() -> Vec<(u64, &'static str, Timestamp)> {
     vec![
-        (7, "8", expiry(4_102_444_800, 0)),
-        (19, "L", expiry(4_133_980_799, 123_456_789)),
+        (7, "pol_8", expiry(4_102_444_800, 0)),
+        (19, "pol_L", expiry(4_133_980_799, 123_456_789)),
     ]
 }
 
@@ -152,7 +154,7 @@ fn assert_populated(label: &str, key: &ApiKeySummary, policy: &str, expires: &Ti
         "{label}: identity"
     );
     assert_eq!(key.policy_id, policy, "{label}: policy_id");
-    assert_eq!(key.subaccount_id, "j", "{label}: subaccount_id");
+    assert_eq!(key.subaccount_id, "acc_j", "{label}: subaccount_id");
     assert_eq!(
         key.ip_whitelist,
         vec!["192.0.2.1".to_owned(), "198.51.100.0/24".to_owned()],
@@ -226,8 +228,8 @@ fn api_key_stream_keeps_policy_subaccount_allowlist_and_expiry() {
 // --- Order batch_request_id ------------------------------------------------
 
 const BATCH_CASES: [(u64, &str); 3] = [
-    (7, "8"),
-    (18_446_744_073_709_551_614, "jpXCZedGfVP"),
+    (7, "bat_8"),
+    (18_446_744_073_709_551_614, "bat_jpXCZedGfVP"),
     (0, ""),
 ];
 
@@ -268,7 +270,7 @@ async fn order_reads_keep_batch_request_id() {
             let got = client
                 .orders
                 .get(
-                    OrderKey::OrderId(polyester::codecs::scalars::format_id(901)),
+                    OrderKey::OrderId(pid(IdKind::Order, 901)),
                     SubAccountScope::Default,
                 )
                 .await
@@ -317,7 +319,7 @@ async fn ended_orders_keep_batch_request_id() {
             assert_batch(
                 &format!("{label} list_history"),
                 &history.orders[0],
-                "jpXCZedGfVP",
+                "bat_jpXCZedGfVP",
             );
         }
         let unit = ProtoUnit {
@@ -325,7 +327,7 @@ async fn ended_orders_keep_batch_request_id() {
             ..Default::default()
         };
         let decoded = orders_unit_from_proto(&unit).expect("unit");
-        assert_batch("stream", &decoded.orders[0], "jpXCZedGfVP");
+        assert_batch("stream", &decoded.orders[0], "bat_jpXCZedGfVP");
     }
 }
 
@@ -386,7 +388,6 @@ fn address_book_view() -> GetAddressBookViewResponse {
 /// both wires.
 #[tokio::test]
 async fn address_book_view_entries_keep_their_own_revision() {
-    use polyester::codecs::scalars::format_id;
     for wire in WIRES {
         let (client, _http) = server(
             wire,
@@ -414,12 +415,18 @@ async fn address_book_view_entries_keep_their_own_revision() {
             .collect();
         assert_eq!(
             external,
-            vec![(format_id(11), 7), (format_id(12), 0)],
+            vec![
+                (pid(IdKind::AddressBookEntry, 11), 7),
+                (pid(IdKind::AddressBookEntry, 12), 0)
+            ],
             "{wire:?}"
         );
         assert_eq!(
             internal,
-            vec![(format_id(21), 19), (format_id(22), 2)],
+            vec![
+                (pid(IdKind::AddressBookEntry, 21), 19),
+                (pid(IdKind::AddressBookEntry, 22), 2)
+            ],
             "{wire:?}"
         );
         assert_eq!(view.view_revision, 99, "{wire:?}");

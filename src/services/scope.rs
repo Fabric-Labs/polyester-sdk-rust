@@ -1,6 +1,6 @@
 use super::ServiceContext;
 use super::held_rule::HeldRule;
-use crate::codecs::scalars::{bare_account_id, parse_account_id, parse_account_id_or};
+use crate::codecs::scalars::{parse_account_id, parse_account_id_or};
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
 
@@ -137,35 +137,31 @@ pub fn require_account_id(ctx: &ServiceContext) -> Result<String> {
 }
 
 /// Resolve the account ID from `explicit`, or else, only when it is `None`,
-/// the configured default, as its bare base58 ID. Either may be bare or
-/// carry the `acc_` prefix the API writes before it. One that decodes to 0,
-/// such as `"1"`, or that is no base58 ID (empty, blank, a decimal-looking
-/// `"0"`, another prefix, or with whitespace, which is not trimmed) is
-/// refused: it would name the channel of account 0, or of no account.
+/// the configured default, as REST writes it: `acc_` and the base58 ID. One
+/// that names 0 (`acc_1`), or that is no such ID (empty, blank, bare,
+/// another prefix, or with whitespace, which is not trimmed) is refused: it
+/// would name the channel of account 0, or of no account.
 pub fn resolve_account_id(ctx: &ServiceContext, explicit: Option<&str>) -> Result<String> {
     let account = match explicit {
         Some(value) => value.to_owned(),
         None => require_account_id(ctx)?,
     };
     parse_account_id(&account, "account_id")?;
-    Ok(bare_account_id(&account).to_owned())
+    Ok(account)
 }
 
 /// The account a private realtime channel names, resolved and checked as
 /// [`resolve_account_id`] does, in the REST spelling the channel takes:
 /// `acc_` and the base58 ID. The API refuses a channel with a bare ID.
 pub fn resolve_account_channel_id(ctx: &ServiceContext, explicit: Option<&str>) -> Result<String> {
-    let account = resolve_account_id(ctx, explicit)?;
-    Ok(format!(
-        "{}{account}",
-        crate::codecs::scalars::ACCOUNT_REF_PREFIX
-    ))
+    resolve_account_id(ctx, explicit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::codecs::scalars::format_id;
+    use crate::public_id::{IdKind, test_id as pid};
 
     const ACCOUNT: u64 = 2_305_843_009_213_693_953;
     const SUB: u64 = 8_215_573_541_720_371;
@@ -181,37 +177,29 @@ mod tests {
     }
 
     /// The configured account and sub-account, and an account given
-    /// explicitly, are taken bare or as the API writes them (`acc_` and the
-    /// base58 ID); either reads as the bare ID, and a channel names it with
-    /// one `acc_`.
+    /// explicitly, are taken as the API writes them (`acc_` and the base58
+    /// ID), and a channel names the account so.
     #[test]
     fn account_ids_take_the_acc_prefix_the_api_writes() {
-        let (account, sub) = (format_id(ACCOUNT), format_id(SUB));
-        for (given_account, given_sub) in [
-            (account.clone(), sub.clone()),
-            (format!("acc_{account}"), format!("acc_{sub}")),
-        ] {
+        let (account, sub) = (pid(IdKind::Account, ACCOUNT), pid(IdKind::Account, SUB));
+        assert_eq!(account, format!("acc_{}", format_id(ACCOUNT)));
+        {
+            let (given_account, given_sub) = (account.clone(), sub.clone());
             let client = client(Some(given_account.clone()), Some(given_sub.clone()));
             let ctx = &client.sub_accounts.ctx;
             let at = format!("{given_account:?} / {given_sub:?}");
             assert_eq!(resolve_account_id(ctx, None).unwrap(), account, "{at}");
             assert_eq!(
                 resolve_account_channel_id(ctx, None).unwrap(),
-                format!("acc_{account}"),
+                account,
                 "{at}"
             );
-            for explicit in [format_id(9), format!("acc_{}", format_id(9))] {
-                assert_eq!(
-                    resolve_account_id(ctx, Some(&explicit)).unwrap(),
-                    format_id(9),
-                    "{explicit}"
-                );
-                assert_eq!(
-                    resolve_account_channel_id(ctx, Some(&explicit)).unwrap(),
-                    format!("acc_{}", format_id(9)),
-                    "{explicit}"
-                );
-            }
+            let explicit = pid(IdKind::Account, 9);
+            assert_eq!(resolve_account_id(ctx, Some(&explicit)).unwrap(), explicit);
+            assert_eq!(
+                resolve_account_channel_id(ctx, Some(&explicit)).unwrap(),
+                explicit
+            );
             assert_eq!(
                 resolve_subaccount(ctx, SubAccountScope::Default).unwrap(),
                 Some(SUB),
@@ -233,11 +221,14 @@ mod tests {
     }
 
     /// Only the exact lower-case `acc_`, once, before a base58 ID is taken:
-    /// any other spelling is refused, given or configured, as before.
+    /// any other spelling, a bare ID or another kind's is refused, given or
+    /// configured.
     #[test]
     fn other_account_id_spellings_stay_refused() {
         let id = format_id(ACCOUNT);
         for raw in [
+            id.clone(),
+            format!("ord_{id}"),
             "acc_".to_owned(),
             format!("acc_acc_{id}"),
             format!("ACC_{id}"),

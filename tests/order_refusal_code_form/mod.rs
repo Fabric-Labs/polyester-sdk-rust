@@ -8,6 +8,8 @@
 //! does not know. Over the binary and the JSON wire format alike; nothing is
 //! live.
 
+use super::hardening_support::pid;
+use polyester::public_id::IdKind;
 use std::collections::BTreeMap;
 
 use super::hardening_support::{HttpScript, MockHttpServer};
@@ -294,7 +296,7 @@ async fn codes(client: &Client) -> BTreeMap<&'static str, String> {
         .orders
         .batch_replace(
             vec![BatchReplaceItem {
-                key: OrderKey::OrderId(polyester::codecs::format_uint64_id(44)),
+                key: OrderKey::OrderId(pid(IdKind::Order, 44)),
                 new_price: None,
                 new_qty: Some(quantity()),
                 new_attached_risk: None,
@@ -311,10 +313,7 @@ async fn codes(client: &Client) -> BTreeMap<&'static str, String> {
 
     let status = client
         .orders
-        .get_batch_replace_status(
-            &polyester::codecs::format_uint64_id(9),
-            SubAccountScope::Default,
-        )
+        .get_batch_replace_status(&pid(IdKind::BatchRequest, 9), SubAccountScope::Default)
         .await
         .expect("batch replace status");
 
@@ -323,11 +322,11 @@ async fn codes(client: &Client) -> BTreeMap<&'static str, String> {
         .batch_cancel(
             vec![
                 BatchCancelItem {
-                    key: OrderKey::OrderId(polyester::codecs::format_uint64_id(44)),
+                    key: OrderKey::OrderId(pid(IdKind::Order, 44)),
                     symbol_id: None,
                 },
                 BatchCancelItem {
-                    key: OrderKey::OrderId(polyester::codecs::format_uint64_id(45)),
+                    key: OrderKey::OrderId(pid(IdKind::Order, 45)),
                     symbol_id: None,
                 },
             ],
@@ -343,7 +342,7 @@ async fn codes(client: &Client) -> BTreeMap<&'static str, String> {
     let triggers = client
         .triggers
         .batch_cancel(
-            vec![polyester::codecs::format_uint64_id(46)],
+            vec![pid(IdKind::Trigger, 46)],
             SubAccountScope::Default,
             None,
         )

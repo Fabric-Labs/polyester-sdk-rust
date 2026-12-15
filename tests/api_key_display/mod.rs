@@ -4,16 +4,17 @@
 //! for them. Every read goes through the public services against a local
 //! server, in binary and JSON; the streams decode through the same decoder.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa::Message as _;
 use polyester::codecs::decode::{api_key_from_bytes, api_keys_list_from_proto};
-use polyester::codecs::scalars::format_id;
 use polyester::models::ApiKeySummary;
 use polyester::models::SubAccountScope;
 use polyester::proto::auth::v1::{
     ApiKey as ProtoApiKey, ApiKeyStatus, GetApiKeyRequest, GetApiKeyResponse, GetSubaccountRequest,
     GetSubaccountResponse, ListApiKeysResponse, Subaccount,
 };
+use polyester::public_id::IdKind;
 use polyester::services::GetSubaccountOpts;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config};
@@ -64,7 +65,7 @@ const WANTS: [(&str, &str, &str, &str, &str); 3] = [
     ("ak_22222222222222222222222222222222", "", "", "", ""),
     (
         "ak_33333333333333333333333333333333",
-        "j",
+        "acc_j",
         "#",
         "",
         "desk-admin",
@@ -198,7 +199,10 @@ async fn sub_accounts_get_returns_api_keys_when_asked() {
         let (client, _http) = server(wire).await;
         let plain = client
             .sub_accounts
-            .get(&format_id(SUBACCOUNT), GetSubaccountOpts::default())
+            .get(
+                &pid(IdKind::Account, SUBACCOUNT),
+                GetSubaccountOpts::default(),
+            )
             .await
             .expect("get");
         assert!(plain.api_keys.is_empty(), "{wire:?}: keys without asking");
@@ -206,7 +210,7 @@ async fn sub_accounts_get_returns_api_keys_when_asked() {
         let with_keys = client
             .sub_accounts
             .get(
-                &format_id(SUBACCOUNT),
+                &pid(IdKind::Account, SUBACCOUNT),
                 GetSubaccountOpts {
                     include_api_keys: true,
                     ..Default::default()
@@ -219,7 +223,7 @@ async fn sub_accounts_get_returns_api_keys_when_asked() {
                 .subaccount
                 .as_ref()
                 .map(|s| s.subaccount_id.as_str()),
-            Some("j"),
+            Some("acc_j"),
             "{wire:?}: sub-account"
         );
         assert_keys(&format!("{wire:?} sub_accounts.get"), &with_keys.api_keys);

@@ -1,7 +1,6 @@
 //! Price alert decoders.
 
 use super::common::require_id;
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{PriceAlert, PriceAlertsPage, UpdateAlertResult};
 use crate::proto::alerts::v1::{
@@ -79,7 +78,10 @@ pub fn price_alert_from_proto(msg: &ProtoPriceAlert, symbol: String) -> Result<P
         None
     };
     Ok(PriceAlert {
-        alert_id: format_uint64_id(msg.alert_id),
+        alert_id: crate::public_id::text(
+            crate::public_id::fields::alerts_v1::price_alert::ALERT_ID,
+            msg.alert_id,
+        ),
         symbol_id: msg.symbol_id,
         direction: direction_label(&msg.direction),
         price_source: price_source_label(&msg.price_source),

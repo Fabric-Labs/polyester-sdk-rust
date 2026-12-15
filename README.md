@@ -150,14 +150,12 @@ for a main-account key and `"SCOPE_SUBACCOUNT"` for a key bound to one
 sub-account, whose ID is `MeResult::subaccount_id`.
 `MeResult::account_channel_target()` returns the account a key's private
 channels and account reads name: the bound sub-account, else `account_id`.
-Account IDs out of this SDK are bare base58 public IDs. Account and
-sub-account IDs passed in may be bare or carry the `acc_` prefix the API writes
-before them (`auth.me()` over REST returns `accountId` so); any other prefix,
-such as `ACC_` or a doubled `acc_acc_`, is refused with `Error::Validation`. A
-private channel names the account as REST does, with one `acc_` prefix
-(`private:ledger:balances:acc_<id>:proto`), and the SDK adds it. The API
-refuses a private channel with a bare ID, so a `subscribe_raw` channel must
-carry the prefix too.
+Account IDs in and out of this SDK are public IDs as REST writes them, `acc_`
+and the base58 ID (see [Public IDs](#public-ids)); a bare ID, another prefix,
+`ACC_` or a doubled `acc_acc_` is refused with `Error::Validation`. A private
+channel names the account the same way
+(`private:ledger:balances:acc_<base58>:proto`), and a `subscribe_raw` channel
+must carry the prefix too: the API refuses a private channel with a bare ID.
 A successful Centrifugo subscribe call means the token exchange and realtime
 handshake completed. The connection and subscription tokens are renewed on the
 same connection before they expire; a renewal the API or the server refuses is
@@ -319,7 +317,7 @@ async fn main() -> Result<()> {
         environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
         api_key_id: Some("ak_...".into()),
         api_private_key: Some("...".into()), // 64-char hex from key creation
-        default_account_id: Some("YOUR_ACCOUNT_ID".into()), // Profile → Account ID
+        default_account_id: Some("acc_YOUR_ACCOUNT_ID".into()), // Profile → Account ID
         ..Default::default()
     })?;
 
@@ -406,9 +404,9 @@ environment variables unless you call `Client::from_env`. `from_env` also reads
 
 `api_private_key` accepts the 64-character hex Ed25519 secret from key creation.
 
-`default_account_id` is the **Account ID** string from your Profile page: its
-base58 ID, bare or with the `acc_` prefix REST puts before it; both name the
-same account. Do not use an internal numeric id.
+`default_account_id` is the **Account ID** string from your Profile page, as
+REST writes it: `acc_` and the base58 ID (`acc_RAi47sggXAD`). A bare base58 ID
+is refused. Do not use an internal numeric id.
 
 `default_account_id` is optional for public market-data calls. It is required for
 account-scoped operations such as private realtime channels, bucket transfers, and
@@ -455,7 +453,7 @@ let client = Client::new(Config {
     environment: Some(polyester::POLYESTER_TESTNET_ENVIRONMENT.clone()),
     api_key_id: Some("ak_...".into()),
     api_private_key: Some("...".into()),
-    default_account_id: Some("YOUR_ACCOUNT_ID".into()),
+    default_account_id: Some("acc_YOUR_ACCOUNT_ID".into()),
     ..Default::default()
 })?;
 # Ok(())
@@ -518,7 +516,7 @@ field of its params:
 
 | `SubAccountScope` | Account the call acts on |
 | --- | --- |
-| `SubAccountScope::Default` (also `SubAccountScope::default()`) | `Config::default_sub_account_id`, or the main account when it is `None`; a set default that is no base58 ID, empty or blank included, is refused with `Error::Validation` (on a wallet withdraw, an internal transfer or a batch leg, `ERROR_CODE_INVALID_SUBACCOUNT_ID`, as the API refuses it) |
+| `SubAccountScope::Default` (also `SubAccountScope::default()`) | `Config::default_sub_account_id`, or the main account when it is `None`; a set default that is no `acc_` public ID, bare, empty or blank included, is refused with `Error::Validation` (on a wallet withdraw, an internal transfer or a batch leg, `ERROR_CODE_INVALID_SUBACCOUNT_ID`, as the API refuses it) |
 | `SubAccountScope::Main` | always the main account, whatever default is set |
 | `SubAccountScope::Id(id)`, or `id.into()` | that sub-account; 0 is refused with `Error::Validation` before sending |
 
@@ -537,6 +535,47 @@ send the sub-account the request names; an unset one (`None`, or 0 for a plain
 `u64` field) takes the default. A request cannot name the main account while a
 default is set, because 0 on the wire means unset: use a typed helper with
 `SubAccountScope::Main`, or a client with no default, for that.
+
+## Public IDs
+
+Every public ID the SDK writes or takes as text carries its kind's prefix, as
+REST, the app and AI tools write it: `ord_XpsZERAyJ1Z` for an order, `trg_` a
+trigger, `ol_` an OCO, `bat_` a batch replace, `acc_` an account or
+sub-account, `pol_` a policy, `exp_` a statement export, `alr_` a price alert,
+`xfr_` a transfer, `cnv_` a dust conversion, and so on. An ID copied from REST
+works as given. Each prefix is the contract's: the `(polyester.api.id_prefix)`
+of the field's `polyester.api.IdKind`, which this crate reads when it is
+generated. After the prefix come the base58 digits of the ID (`1` is 0, and
+there is no leading `1`); transfer and dust conversion IDs are 128-bit, every
+other one 64-bit.
+
+An ID parameter takes only the canonical form of its own kind. A bare base58
+ID, another kind's prefix, a leading `1`, zero (`ord_1`), whitespace or an
+out-of-range value is refused with `Error::Validation` before sending, naming
+the field and the prefix it takes. IDs the API already writes as finished text
+are passed through as they are: `flow_` lifecycle flows, the hexadecimal `ak_`
+API keys, `dq_` dust quotes, `twb_` withdrawal batches and `dcl_` daily claims,
+like client order IDs and request IDs.
+
+The ConnectRPC wire carries the number, and the SDK's numeric ID fields and
+parameters stay `u64` (the trading WebSocket's `tradews::OrderUpdate::order_id`, raw
+`proto` requests). `polyester::public_id` turns one into the public ID and back:
+
+```rust
+use polyester::public_id::{IdKind, format_public_id, parse_public_id};
+
+let order_id: u64 = parse_public_id(IdKind::Order, "ord_XpsZERAyJ1Z")?;
+assert_eq!(order_id, 13_279_700_488_083_146_260);
+assert_eq!(format_public_id(IdKind::Order, order_id)?, "ord_XpsZERAyJ1Z");
+// Another kind's ID, or a bare one, is refused.
+assert!(parse_public_id(IdKind::Order, "trg_XpsZERAyJ1Z").is_err());
+assert!(parse_public_id(IdKind::Order, "XpsZERAyJ1Z").is_err());
+# Ok::<(), polyester::Error>(())
+```
+
+`format_wide_public_id` and `parse_wide_public_id` do the same for a 128-bit
+value, `parse_any_public_id` reads an ID of any kind with its `IdKind`, and
+`id_prefix` names a kind's prefix.
 
 ## Catalog readiness
 
@@ -1659,7 +1698,7 @@ that need your attention); `list_changes` takes at most 11 `surfaces`, one per
 product area (`assistant` included). With
 `WireFormat::Json`, an enum name this SDK does not know reads as unset (and is
 dropped from a list) instead of failing the call. `ChangelogChange::id` is
-the change's public base58 id. The service returns `Unavailable`
+the change's public ID (`chg_`). The service returns `Unavailable`
 (`Error::Server`) while it is starting.
 
 ```rust,no_run
@@ -1837,7 +1876,7 @@ for event in &page.events {
 # }
 ```
 
-Each `StatusEvent` has a base58 `id`, a `kind` (`"maintenance"` or
+Each `StatusEvent` has a public `id` (`sev_`), a `kind` (`"maintenance"` or
 `"incident"`), a `state` (`"scheduled"`, `"in_progress"`, `"completed"` or
 `"cancelled"`), the affected `services` (`"trading"`, `"market_data"`,
 `"deposits"`, `"withdrawals"`, `"transfers"`, `"accounts"`, `"api"`,
@@ -1854,8 +1893,8 @@ state change caused only by time passing does not move `updated_at`.
 `triggers.list_with(ListTriggersOpts)` with `status` filters by lifecycle
 status. `trigger_type: Some(CreateTriggerType::Ladder)` lists only one trigger
 type, and `parent_order_id: Some(order_id)` only the triggers attached to that
-order (base58, as order reads spell it; an ID that is not bare base58, with
-whitespace or a decimal-looking `0`, or that names order 0, fails locally with
+order (`ord_`, as order reads spell it; a bare ID, another kind's, one with
+whitespace, or one that names order 0 fails locally with
 `Error::Validation`). `client_trigger_id: Some(id)` lists the triggers created
 with that client trigger ID, newest first, to find the trigger of a create whose
 outcome is unknown (1 to 36 bytes of UTF-8, sent as given; add `symbol` and
@@ -1919,8 +1958,8 @@ if let Some(order) = read.order {
 Identify orders with `OrderKey::OrderId` or `OrderKey::ClientOrderId` (exclusive oneOf).
 Set `include_attached_risk_state: true` to populate each decoded leg's optional
 `state` (`status`, `armed_ts_ns`, `terminal_ts_ns`, `trigger_id`, and
-`child_order_id`). Public trigger/order IDs use the SDK's normal base58 string
-format, and nanosecond timestamps use decimal strings. State-only responses
+`child_order_id`). Trigger and order IDs are public IDs (`trg_`, `ord_`), and
+nanosecond timestamps use decimal strings. State-only responses
 remain visible even when policy fields were not requested: `RiskLeg.trigger_price`
 and `TrailingStop.distance` are then `None`, never fabricated zero values.
 Policy-only wrappers without a positive TP/SL trigger price or positive
@@ -2572,7 +2611,7 @@ attached. An API key without `READ_SUBACCOUNT_MEMBERS` or
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
-# let subaccount_id = "1";
+# let subaccount_id = "acc_RAi47sggXAD";
 use polyester::services::GetSubaccountOpts;
 
 let view = client
@@ -2613,7 +2652,7 @@ retryable `AUTH_TEMPORARILY_UNAVAILABLE`.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
-# let subaccount_id = "1";
+# let subaccount_id = "acc_RAi47sggXAD";
 use polyester::services::GetSubaccountOpts;
 
 let view = client
@@ -2730,11 +2769,10 @@ later.
 A statement's `entry_id` and a ledger's `transfer_id` are kept as the file
 writes them. From devnet 0.94.2 on, files spell them as REST does, `xfr_` and
 the base58 of the 128-bit transfer ID; older files write the decimal. The
-transfer history (`balances.list_transfers`, `transfers.list`) keeps the
-decimal. To join a row to a transfer, turn an `xfr_` value into the decimal
-with `codecs::parse_transfer_ref` and compare a decimal value as written:
-`parse_transfer_ref` refuses a decimal. `codecs::format_transfer_ref` turns a
-decimal into `xfr_…`.
+transfer history (`balances.list_transfers`, `transfers.list`) writes the
+`xfr_` form too. To join an older row to a transfer, turn its decimal into
+`xfr_…` with `codecs::format_transfer_ref`; `codecs::parse_transfer_ref` turns
+an `xfr_` value back into the decimal the ConnectRPC wire carries.
 
 With `reporting_currency: Some("USD".into())`, every row is also valued in USD,
 and the file appends `reporting_currency` and price, value and price time

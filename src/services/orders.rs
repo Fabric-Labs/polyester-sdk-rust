@@ -20,7 +20,6 @@ use crate::codecs::decode::{
     orders_list_from_history, orders_list_from_open, preview_order_from_proto, require_echoed_id,
     user_trades_list_from_proto,
 };
-use crate::codecs::scalars::{format_id, id_to_u64, id_to_u64_or};
 use crate::connect::orders::v1::{OrdersReadServiceClient, OrdersServiceClient};
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
@@ -47,6 +46,7 @@ use crate::proto::orders::v1::{
     get_user_trades_request, market_ioc, modify_order_request, order_intent, risk_execution,
     risk_policy, trailing_stop_policy,
 };
+use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
 use crate::types::{
     Price, Quantity, resolve_price_ticks, resolve_qty_scaled, resolve_quote_qty_scaled,
 };
@@ -220,10 +220,15 @@ fn batch_replace_repeated_target(items: &[BatchReplaceItem]) -> Option<Error> {
         let target = match &item.key {
             OrderKey::OrderId(raw) => {
                 let mut zero = false;
-                match id_to_u64_or(raw, "order_id", |message| {
-                    zero = true;
-                    Error::validation(message)
-                }) {
+                match pid::parse_input_or(
+                    f::batch_replace_order_item::ORDER_ID,
+                    raw,
+                    "order_id",
+                    |message| {
+                        zero = true;
+                        Error::validation(message)
+                    },
+                ) {
                     Ok(id) => format!("o:{id}"),
                     Err(_) if zero => "c:".to_owned(),
                     Err(_) => continue,
@@ -594,10 +599,13 @@ impl OrdersService {
         let trigger_id = opts
             .trigger_id
             .as_deref()
-            .map(|raw| id_to_u64(raw, "trigger_id"))
+            .map(|raw| pid::parse_input(f::get_open_orders_request::TRIGGER_ID, raw, "trigger_id"))
             .transpose()?;
         let limit = check_optional_limit("list_open_orders", opts.limit, ORDER_READ_LIMIT_MAX)?;
-        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let lineage_id = lineage_filter(
+            f::get_open_orders_request::LINEAGE_ID,
+            opts.lineage_id.as_deref(),
+        )?;
         let side = side_filter(opts.side.as_deref())?;
         let symbol_id = self
             .read_markets(&opts.symbols, &opts.symbol_ids, "orders.list_open")
@@ -647,7 +655,10 @@ impl OrdersService {
         crate::catalogs::Manager::check_optional_symbol(opts.symbol.as_deref())?;
         validate_time_range("orders.list_history", opts.start_ts_ns, opts.end_ts_ns)?;
         let limit = check_optional_limit("orders.list_history", opts.limit, ORDER_READ_LIMIT_MAX)?;
-        let lineage_id = lineage_filter(opts.lineage_id.as_deref())?;
+        let lineage_id = lineage_filter(
+            f::get_order_history_request::LINEAGE_ID,
+            opts.lineage_id.as_deref(),
+        )?;
         let side = side_filter(opts.side.as_deref())?;
         let status = match opts
             .status
@@ -710,7 +721,9 @@ impl OrdersService {
         let trigger_id = opts
             .trigger_id
             .as_deref()
-            .map(|raw| id_to_u64(raw, "trigger_id"))
+            .map(|raw| {
+                pid::parse_input(f::get_order_history_request::TRIGGER_ID, raw, "trigger_id")
+            })
             .transpose()?;
         let req = GetOrderHistoryRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
@@ -832,7 +845,8 @@ impl OrdersService {
         if let Some(order) = &result.order {
             match &key {
                 get_order_request::Key::OrderId(id) => {
-                    require_echoed_id("GetOrder", "order_id", &order.order_id, &format_id(*id))?
+                    let requested = pid::text(f::get_order_request::ORDER_ID, *id);
+                    require_echoed_id("GetOrder", "order_id", &order.order_id, &requested)?
                 }
                 get_order_request::Key::ClientOrderId(id) => {
                     require_echoed_id("GetOrder", "client_order_id", &order.client_order_id, id)?
@@ -950,9 +964,11 @@ impl OrdersService {
 
     fn encode_get_order_key(key: &OrderKey) -> Result<get_order_request::Key> {
         match key {
-            OrderKey::OrderId(oid) => {
-                Ok(get_order_request::Key::OrderId(id_to_u64(oid, "order_id")?))
-            }
+            OrderKey::OrderId(oid) => Ok(get_order_request::Key::OrderId(pid::parse_input(
+                f::get_order_request::ORDER_ID,
+                oid,
+                "order_id",
+            )?)),
             OrderKey::ClientOrderId(cid) => Ok(get_order_request::Key::ClientOrderId(
                 require_client_style_id(cid, "client_order_id")?,
             )),
@@ -963,9 +979,10 @@ impl OrdersService {
     /// [`order_key_client_order_id`] refuse it.
     fn encode_cancel_order_key(key: &OrderKey) -> Result<cancel_order_request::Key> {
         match key {
-            OrderKey::OrderId(oid) => {
-                Ok(cancel_order_request::Key::OrderId(order_key_order_id(oid)?))
-            }
+            OrderKey::OrderId(oid) => Ok(cancel_order_request::Key::OrderId(order_key_order_id(
+                f::cancel_order_request::ORDER_ID,
+                oid,
+            )?)),
             OrderKey::ClientOrderId(cid) => Ok(cancel_order_request::Key::ClientOrderId(
                 order_key_client_order_id(
                     cid,
@@ -988,7 +1005,7 @@ impl OrdersService {
         const KEY_RANK: Rank = (0, 0, 1);
         match key {
             OrderKey::OrderId(oid) => Ok(modify_order_request::Key::OrderId(
-                held_order_key_order_id(oid, held, KEY_RANK)?,
+                held_order_key_order_id(f::modify_order_request::ORDER_ID, oid, held, KEY_RANK)?,
             )),
             OrderKey::ClientOrderId(cid) => Ok(modify_order_request::Key::ClientOrderId(
                 held.note(
@@ -1016,7 +1033,13 @@ impl OrdersService {
     ) -> Result<batch_replace_order_item::Key> {
         match key {
             OrderKey::OrderId(oid) => Ok(batch_replace_order_item::Key::OrderId(
-                held_batch_order_key_order_id(oid, index, held, rank)?,
+                held_batch_order_key_order_id(
+                    f::batch_replace_order_item::ORDER_ID,
+                    oid,
+                    index,
+                    held,
+                    rank,
+                )?,
             )),
             OrderKey::ClientOrderId(cid) => Ok(batch_replace_order_item::Key::ClientOrderId(
                 held.note(
@@ -2602,7 +2625,13 @@ impl OrdersService {
             let rank = batch_item_rank(index, (0, 0, 0));
             match &item.key {
                 OrderKey::OrderId(oid) => {
-                    proto.order_id = held_batch_order_key_order_id(oid, index, held, rank)?;
+                    proto.order_id = held_batch_order_key_order_id(
+                        f::batch_cancel_item::ORDER_ID,
+                        oid,
+                        index,
+                        held,
+                        rank,
+                    )?;
                 }
                 OrderKey::ClientOrderId(cid) => {
                     // The item's ID has no length rule: a blank one breaks
@@ -2886,7 +2915,11 @@ impl OrdersService {
     ) -> Result<BatchReplaceStatusResult> {
         let req = GetBatchReplaceStatusRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
-            batch_request_id: id_to_u64(batch_request_id, "batch_request_id")?,
+            batch_request_id: pid::parse_input(
+                f::get_batch_replace_status_request::BATCH_REQUEST_ID,
+                batch_request_id,
+                "batch_request_id",
+            )?,
             ..Default::default()
         };
         let client = self.read_client();
@@ -2983,7 +3016,11 @@ impl OrdersService {
 
         let req = GetBatchReplaceStatusRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
-            batch_request_id: id_to_u64(batch_request_id, "batch_request_id")?,
+            batch_request_id: pid::parse_input(
+                f::get_batch_replace_status_request::BATCH_REQUEST_ID,
+                batch_request_id,
+                "batch_request_id",
+            )?,
             ..Default::default()
         };
         let start = tokio::time::Instant::now();
@@ -3594,10 +3631,14 @@ impl TradesService {
         };
         let execution_scope = match (opts.order_id, opts.lineage_id) {
             (Some(order_id), None) => Some(get_user_trades_request::ExecutionScope::OrderId(
-                id_to_u64(&order_id, "order_id")?,
+                pid::parse_input(f::get_user_trades_request::ORDER_ID, &order_id, "order_id")?,
             )),
             (None, Some(lineage_id)) => Some(get_user_trades_request::ExecutionScope::LineageId(
-                id_to_u64(&lineage_id, "lineage_id")?,
+                pid::parse_input(
+                    f::get_user_trades_request::LINEAGE_ID,
+                    &lineage_id,
+                    "lineage_id",
+                )?,
             )),
             _ => None,
         };
@@ -3739,9 +3780,9 @@ fn sizing_eligibility_refusal(
 /// The order ID a modify, cancel, batch cancel or batch replace names an
 /// order by. One that is 0 or does not decode names no order: it is refused
 /// with `ERROR_CODE_INVALID_ORDER_ID` ("The order identifier ... is not
-/// valid"), [`id_to_u64`]'s message and no violation.
-fn order_key_order_id(oid: &str) -> Result<u64> {
-    id_to_u64(oid, "order_id").map_err(|err| match err {
+/// valid"), the public ID refusal's message and no violation.
+fn order_key_order_id(kind: IdKind, oid: &str) -> Result<u64> {
+    pid::parse_input(kind, oid, "order_id").map_err(|err| match err {
         Error::Validation(message) => order_code_refusal(leg_codes::INVALID_ORDER_ID, message),
         other => other,
     })
@@ -3750,20 +3791,26 @@ fn order_key_order_id(oid: &str) -> Result<u64> {
 /// [`order_key_order_id`] where the key has a place in the server's order:
 /// its refusal is held in `held` at `rank`, the key's place, whether the ID
 /// is 0 or does not decode, which keeps it off the wire.
-fn held_order_key_order_id(oid: &str, held: &mut HeldRule, rank: Rank) -> Result<u64> {
-    let id = order_key_order_id(oid);
+fn held_order_key_order_id(
+    kind: IdKind,
+    oid: &str,
+    held: &mut HeldRule,
+    rank: Rank,
+) -> Result<u64> {
+    let id = order_key_order_id(kind, oid);
     Ok(held.note(rank, id)?.unwrap_or_default())
 }
 
 /// [`held_order_key_order_id`] of batch item `index`, whose refusal names
 /// the item ([`at_batch_item`]).
 fn held_batch_order_key_order_id(
+    kind: IdKind,
     oid: &str,
     index: usize,
     held: &mut HeldRule,
     rank: Rank,
 ) -> Result<u64> {
-    let id = order_key_order_id(oid).map_err(|err| at_batch_item(err, index));
+    let id = order_key_order_id(kind, oid).map_err(|err| at_batch_item(err, index));
     Ok(held.note(rank, id)?.unwrap_or_default())
 }
 
@@ -3955,14 +4002,10 @@ fn resolve_new_qty_scaled(
 
 /// The `lineage_id` of an optional lineage filter: `None` when absent; an ID
 /// that is not an order ID, or zero, is refused.
-fn lineage_filter(lineage_id: Option<&str>) -> Result<Option<u64>> {
-    let Some(raw) = lineage_id else {
-        return Ok(None);
-    };
-    match id_to_u64(raw, "lineage_id")? {
-        0 => Err(Error::validation("lineage_id must be a non-zero order ID")),
-        id => Ok(Some(id)),
-    }
+fn lineage_filter(kind: IdKind, lineage_id: Option<&str>) -> Result<Option<u64>> {
+    lineage_id
+        .map(|raw| pid::parse_input(kind, raw, "lineage_id"))
+        .transpose()
 }
 
 #[cfg(test)]
@@ -3987,7 +4030,6 @@ mod tests {
     }
 
     use super::*;
-    use crate::codecs::scalars::format_id;
     use crate::models::Order;
     use crate::models::OrderSelfTradePrevention;
     use crate::proto::orders::v1::SelfTradePreventionMode;
@@ -4165,7 +4207,7 @@ mod tests {
     fn modify_params(new_price: Option<Price>, new_qty: Option<Quantity>) -> ModifyOrderParams {
         ModifyOrderParams {
             symbol: "BTC-USDT".into(),
-            key: OrderKey::OrderId("2".into()),
+            key: OrderKey::OrderId("ord_2".into()),
             subaccount_id: SubAccountScope::Default,
             request_id: Some("modify-equivalence".into()),
             new_price,
@@ -6540,7 +6582,10 @@ mod tests {
         let err = client
             .orders
             .cancel_with(CancelOrderParams {
-                key: OrderKey::OrderId(format_id(9)),
+                key: OrderKey::OrderId(crate::public_id::test_id(
+                    crate::public_id::IdKind::Order,
+                    9,
+                )),
                 symbol: Some("UNKNOWN-USDT".into()),
                 symbol_id: None,
                 subaccount_id: SubAccountScope::Default,

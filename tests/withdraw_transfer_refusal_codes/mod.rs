@@ -9,6 +9,7 @@
 //! mistake that cannot be put on the wire keeps its uncoded refusal and
 //! ranks where its field does. Nothing is live.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::codecs::scalars::format_id;
 use polyester::models::{
@@ -20,6 +21,7 @@ use polyester::proto::chain::withdraw::v1::{
     CreateTradingWithdrawRequest, TradingWithdrawAction, TradingWithdrawIntentPayload,
 };
 use polyester::proto::polyester::r#type::v1::U128;
+use polyester::public_id::IdKind;
 use polyester::{AssetAmount, Client, Config, Error, PreparedTradingWithdraw, QuantityDomain};
 use std::future::Future;
 use std::pin::Pin;
@@ -38,8 +40,10 @@ const SIGNER: &str = "0x00000000000000000000000000000000000000a1";
 /// A configured default sub-account that is no public ID.
 const MALFORMED_SUB: &str = "0";
 const SUB_ZERO: &str = "subaccount_id must be a non-zero ID, not 0";
-const SUB_MALFORMED: &str =
-    "subaccount_id must be a base58 ID: a character is outside the base58 alphabet";
+/// A configured default sub-account of 0: `acc_1`.
+const ZERO_DEFAULT_SUB: &str = "acc_1";
+const SUB_ZERO_DEFAULT: &str = "subaccount_id must be a non-zero ID, not acc_1 (0)";
+const SUB_MALFORMED: &str = "subaccount_id must be a public ID with the acc_ prefix, as REST writes it: acc_ and the base58 ID";
 const AMOUNT_NOT_POSITIVE: &str = "amount must be positive";
 const AMOUNT_DOMAIN: &str = "amount domain mismatch: value is Asset, destination is LedgerE18";
 const KEY_EMPTY: &str = "idempotency_key is required";
@@ -855,7 +859,7 @@ async fn a_wallet_withdraw_default_sub_account_is_refused_in_the_handler() {
     let mut sent = Vec::new();
     for (default, want_alone) in [
         (MALFORMED_SUB, handler(INVALID_SUBACCOUNT_ID, SUB_MALFORMED)),
-        ("1", uncoded(SUB_ZERO)),
+        (ZERO_DEFAULT_SUB, uncoded(SUB_ZERO_DEFAULT)),
     ] {
         let (client, seen, _http) = client(Some(default)).await;
         let zero_amount = Withdraw {
@@ -1123,7 +1127,7 @@ fn transfer() -> CreateInternalTransferParams {
         quantity: amount(1),
         idempotency_key: "tr-key".into(),
         subaccount_id: SubAccountScope::Default,
-        destination_account_id: Some(format_id(9)),
+        destination_account_id: Some(pid(IdKind::Account, 9)),
         destination_subaccount_id: None,
         destination_smart_account_address: None,
         quantity_scale: Some(18),
@@ -1192,11 +1196,11 @@ fn set_mistake(
         }
         Mistake::BlankAddressBesideId => *address = Some("  ".into()),
         Mistake::EmptyAddressBesideId => *address = Some(String::new()),
-        Mistake::TwoDestinations => *subaccount = Some(format_id(8)),
-        Mistake::DestinationZero => *account = Some("1".into()),
+        Mistake::TwoDestinations => *subaccount = Some(pid(IdKind::Account, 8)),
+        Mistake::DestinationZero => *account = Some("acc_1".into()),
         Mistake::DestinationSubZero => {
             *account = None;
-            *subaccount = Some("1".into());
+            *subaccount = Some("acc_1".into());
         }
         Mistake::DestinationMalformed => *account = Some("0".into()),
         Mistake::AssetZero => {
@@ -1288,19 +1292,19 @@ fn mistake_want(mistake: Mistake, item: &str) -> Want {
         }
         Mistake::TwoDestinations => uncoded(one_destination),
         Mistake::DestinationZero => schema(
-            message("destination_account_id must be a non-zero ID, not 0"),
+            message("destination_account_id must be a non-zero ID, not acc_1 (0)"),
             path("destination_account_id"),
             "fixed64.gt",
         ),
         Mistake::DestinationSubZero => schema(
-            message("destination_subaccount_id must be a non-zero ID, not 0"),
+            message("destination_subaccount_id must be a non-zero ID, not acc_1 (0)"),
             path("destination_subaccount_id"),
             "fixed64.gt",
         ),
         Mistake::DestinationMalformed => handler(
             INVALID_DESTINATION,
             message(
-                "destination_account_id must be a base58 ID: a character is outside the base58 alphabet",
+                "destination_account_id must be a public ID with the acc_ prefix, as REST writes it: acc_ and the base58 ID",
             ),
         ),
         Mistake::AssetZero => schema(
@@ -1531,9 +1535,9 @@ async fn a_transfer_default_sub_account_is_refused_in_the_handler() {
             ),
         ),
         (
-            "1",
-            uncoded(SUB_ZERO),
-            uncoded(format!("{BATCH} legs[0]: {SUB_ZERO}")),
+            ZERO_DEFAULT_SUB,
+            uncoded(SUB_ZERO_DEFAULT),
+            uncoded(format!("{BATCH} legs[0]: {SUB_ZERO_DEFAULT}")),
         ),
     ] {
         let (client, seen, _http) = client(Some(default)).await;

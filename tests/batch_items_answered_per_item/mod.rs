@@ -6,6 +6,7 @@
 //! API's rejection of it unchanged. A mistake of the whole request, or one
 //! the wire cannot carry, is still refused before anything is sent.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use buffa::Enumeration as _;
 use polyester::models::{
@@ -21,6 +22,7 @@ use polyester::proto::orders::v1::{
     OrderIntent, RiskPolicy, Side, TriggerPriceSource, batch_create_result_item, market_ioc,
     order_intent, risk_execution, risk_policy, trailing_stop_policy,
 };
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Price, Quantity, QuantityDomain};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -746,7 +748,7 @@ async fn a_batch_create_sends_an_item_the_api_answers_on_its_own() {
         };
         assert_eq!(
             (ok.status.as_str(), ok.order_id.clone()),
-            ("accepted", polyester::codecs::format_uint64_id(7)),
+            ("accepted", pid(IdKind::Order, 7)),
             "{}",
             case.name
         );
@@ -1159,7 +1161,7 @@ async fn a_batch_replace_sends_a_leg_the_api_answers_on_the_item() {
         };
         let api = Api::start(BatchCreateOrdersResponse::default(), answer).await;
         let item = |order_id: u64, risk: Option<AttachedRisk>| BatchReplaceItem {
-            key: OrderKey::OrderId(polyester::codecs::format_uint64_id(order_id)),
+            key: OrderKey::OrderId(pid(IdKind::Order, order_id)),
             new_price: Some(px("101")),
             new_qty: None,
             new_attached_risk: risk,
@@ -1239,7 +1241,7 @@ async fn a_batch_replace_still_refuses_its_other_risk_mistakes() {
             .orders
             .batch_replace(
                 vec![BatchReplaceItem {
-                    key: OrderKey::OrderId(polyester::codecs::format_uint64_id(44)),
+                    key: OrderKey::OrderId(pid(IdKind::Order, 44)),
                     new_price: Some(px("101")),
                     new_qty: None,
                     new_attached_risk: Some(risk),

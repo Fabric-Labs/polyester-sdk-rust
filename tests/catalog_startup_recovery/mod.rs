@@ -109,7 +109,7 @@ impl Api {
             ws_url: Some(self.ws_url.clone()),
             api_key_id: Some("ak_test".into()),
             api_private_key: Some(TEST_KEY.into()),
-            default_account_id: Some("1".into()),
+            default_account_id: Some("acc_2".into()),
             timeout,
             hydrate_catalogs: true,
             allow_insecure_http: true,

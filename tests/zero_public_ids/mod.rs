@@ -1,9 +1,10 @@
-//! A public ID that decodes to 0 names nothing: `"1"` is the base58 form of
-//! 0, and leading `1`s add nothing. Every call that takes one refuses it and
-//! sends no request: a read with `Error::Validation`; an order write, which
-//! the ID names, with `ERROR_CODE_INVALID_ORDER_ID`; a trigger write with
-//! `ERROR_CODE_VALIDATION_ERROR`, the contract's `fixed64.gt` rule. (`"0"` is
-//! no base58 ID at all; see `public_id_strings`.)
+//! A public ID that decodes to 0 names nothing: `<prefix>_1`, `"1"` being the
+//! base58 form of 0. Every call that takes one refuses it and sends no
+//! request: a read with `Error::Validation`; an order write, which the ID
+//! names, with `ERROR_CODE_INVALID_ORDER_ID`; a trigger write with
+//! `ERROR_CODE_VALIDATION_ERROR`, the contract's `fixed64.gt` rule. (Other
+//! spellings of 0, such as `ord_11`, are not canonical; see
+//! `public_id_strings`.)
 
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{
@@ -14,7 +15,6 @@ use polyester::{Client, Config, Error};
 use std::sync::atomic::Ordering;
 
 const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const ZERO_IDS: [&str; 3] = ["1", "11", "111"];
 
 fn assert_refused<T: std::fmt::Debug>(call: &str, id: &str, result: polyester::Result<T>) {
     let want = match call {
@@ -61,7 +61,8 @@ async fn calls_refuse_a_public_id_that_decodes_to_zero_before_sending() {
     let triggers = &client.triggers;
     let orders = &client.orders;
     let scope = || SubAccountScope::Default;
-    for id in ZERO_IDS {
+    {
+        let (id, oco, order, batch) = ("trg_1", "ol_1", "ord_1", "bat_1");
         assert_refused(
             "triggers.get_by_id",
             id,
@@ -116,20 +117,20 @@ async fn calls_refuse_a_public_id_that_decodes_to_zero_before_sending() {
         );
         assert_refused(
             "triggers.cancel_oco_by_id",
-            id,
-            triggers.cancel_oco_by_id(id, scope()).await,
+            oco,
+            triggers.cancel_oco_by_id(oco, scope()).await,
         );
         assert_refused(
             "orders.get",
-            id,
-            orders.get(OrderKey::OrderId(id.into()), scope()).await,
+            order,
+            orders.get(OrderKey::OrderId(order.into()), scope()).await,
         );
         assert_refused(
             "orders.cancel_with",
-            id,
+            order,
             orders
                 .cancel_with(CancelOrderParams {
-                    key: OrderKey::OrderId(id.into()),
+                    key: OrderKey::OrderId(order.into()),
                     symbol: None,
                     symbol_id: Some(1),
                     subaccount_id: scope(),
@@ -138,8 +139,8 @@ async fn calls_refuse_a_public_id_that_decodes_to_zero_before_sending() {
         );
         assert_refused(
             "orders.get_batch_replace_status",
-            id,
-            orders.get_batch_replace_status(id, scope()).await,
+            batch,
+            orders.get_batch_replace_status(batch, scope()).await,
         );
     }
     assert_eq!(

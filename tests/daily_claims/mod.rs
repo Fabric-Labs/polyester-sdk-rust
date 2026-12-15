@@ -3,6 +3,7 @@
 //! return, that a repeated claim returns the same claim, that refusals keep
 //! their codes, and that nothing is sent again by the SDK.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use base64::Engine as _;
 use buffa::Message as _;
@@ -19,6 +20,7 @@ use polyester::proto::claims::v1::{
     ErrorCode, ErrorDetail, GetDailyClaimStatusResponse,
 };
 use polyester::proto::polyester::r#type::v1::U128;
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error};
 use serde_json::json;
@@ -235,7 +237,11 @@ async fn status_returns_todays_reward_and_claim() {
         assert_eq!(reward.amount.asset_id(), Some(2), "{wire:?}");
         assert_eq!(status.claim_id.as_deref(), Some("claim-1"), "{wire:?}");
         assert_eq!(status.campaign, Some(want_campaign()), "{wire:?}");
-        assert_eq!(status.subaccount_id, Some(format_uint64_id(42)), "{wire:?}");
+        assert_eq!(
+            status.subaccount_id,
+            Some(pid(IdKind::Account, 42)),
+            "{wire:?}"
+        );
         assert_eq!(
             status.payout_delay_reason.as_deref(),
             Some(claim_codes::CLAIM_PAYOUT_UNAVAILABLE),
@@ -269,7 +275,11 @@ async fn claim_pays_the_named_destination() {
             i128::from(ONE_AND_A_HALF_E18)
         );
         assert_eq!(claim.campaign, Some(want_campaign()), "{wire:?}");
-        assert_eq!(claim.subaccount_id, Some(format_uint64_id(42)), "{wire:?}");
+        assert_eq!(
+            claim.subaccount_id,
+            Some(pid(IdKind::Account, 42)),
+            "{wire:?}"
+        );
         assert_eq!(s.claims.lock().unwrap()[0].subaccount_id, 42, "{wire:?}");
     }
 }
@@ -308,7 +318,11 @@ async fn a_repeated_claim_returns_the_same_claim() {
         let first = s.client.daily_claims.claim(Some(42)).await.expect("first");
         let again = s.client.daily_claims.claim(None).await.expect("again");
         assert_eq!(again, first, "{wire:?}");
-        assert_eq!(again.subaccount_id, Some(format_uint64_id(42)), "{wire:?}");
+        assert_eq!(
+            again.subaccount_id,
+            Some(pid(IdKind::Account, 42)),
+            "{wire:?}"
+        );
         assert_eq!(s.http.requests.load(Ordering::SeqCst), 2, "{wire:?}");
     }
 }

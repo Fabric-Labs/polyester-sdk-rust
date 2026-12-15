@@ -2,10 +2,10 @@
 //! paging and refusals.
 
 use super::super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
+use crate::hardening_support::pid;
 use base64::Engine as _;
 use buffa::Message as _;
 use futures_util::TryStreamExt;
-use polyester::codecs::scalars::format_id;
 use polyester::models::{
     AlertChannel, AlertDirection, AlertPriceSource, AlertStatus, CreateAlertParams,
     ListAlertsOptions, UpdateAlertParams,
@@ -17,6 +17,7 @@ use polyester::proto::alerts::v1::{
     ListAlertsRequest, ListAlertsResponse, PriceAlert as ProtoAlert, UpdateAlertRequest,
     UpdateAlertResponse, UpdateOutcome,
 };
+use polyester::public_id::IdKind;
 use polyester::types::Price;
 use polyester::{Client, Config, Error};
 use serde_json::json;
@@ -144,10 +145,7 @@ async fn create_alert_encodes_the_request_and_decodes_the_alert() {
     );
     assert_eq!(req.idempotency_key, "run-7:tool-2");
 
-    assert_eq!(
-        alert.alert_id,
-        polyester::codecs::scalars::format_uint64_id(1234)
-    );
+    assert_eq!(alert.alert_id, pid(IdKind::PriceAlert, 1234));
     assert_eq!(alert.symbol_id, 1);
     assert_eq!(alert.symbol, "BTC-USDT");
     assert_eq!(alert.direction, "below");
@@ -239,10 +237,10 @@ async fn alert_inputs_are_validated_before_sending() {
         assert!(matches!(err, Error::Validation(_)), "{params:?}: {err:?}");
     }
     for params in [
-        UpdateAlertParams::new(format_id(1234), 0),
+        UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 0),
         UpdateAlertParams::new("", 1),
-        UpdateAlertParams::new(format_id(1234), 1).with_price(price("0")),
-        UpdateAlertParams::new(format_id(1234), 1).with_channels(vec![]),
+        UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1).with_price(price("0")),
+        UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1).with_channels(vec![]),
     ] {
         let err = client.alerts.update(params.clone()).await.unwrap_err();
         assert!(matches!(err, Error::Validation(_)), "{params:?}: {err:?}");
@@ -281,26 +279,23 @@ async fn update_alert_builds_its_mask_from_the_fields_set() {
     let result = client
         .alerts
         .update(
-            UpdateAlertParams::new(polyester::codecs::scalars::format_uint64_id(1234), 3)
+            UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 3)
                 .with_price(price("85000"))
                 .with_idempotency_key("run-7:tool-3"),
         )
         .await
         .unwrap();
     assert_eq!(result.outcome, "replayed");
-    assert_eq!(
-        result.alert.alert_id,
-        polyester::codecs::scalars::format_uint64_id(1234)
-    );
+    assert_eq!(result.alert.alert_id, pid(IdKind::PriceAlert, 1234));
     client
         .alerts
-        .update(UpdateAlertParams::new(format_id(1234), 4))
+        .update(UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 4))
         .await
         .unwrap();
     client
         .alerts
         .update(
-            UpdateAlertParams::new(format_id(1234), 5)
+            UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 5)
                 .with_direction(AlertDirection::Above)
                 .with_channels(vec![AlertChannel::Telegram]),
         )
@@ -382,7 +377,11 @@ async fn cancel_alert_and_read_a_triggered_alert() {
     })
     .await;
     let client = client(&server);
-    let cancelled = client.alerts.cancel(&format_id(1234)).await.unwrap();
+    let cancelled = client
+        .alerts
+        .cancel(&pid(IdKind::PriceAlert, 1234))
+        .await
+        .unwrap();
     assert_eq!(cancelled.status, "cancelled");
     assert_eq!(*seen.lock().unwrap(), [1234]);
 
@@ -436,7 +435,7 @@ async fn list_alerts_filters_and_pages() {
     opts.limit = Some(2);
     let all: Vec<_> = client.alerts.all(opts).try_collect().await.unwrap();
     let ids: Vec<_> = all.iter().map(|alert| alert.alert_id.clone()).collect();
-    let format = polyester::codecs::scalars::format_uint64_id;
+    let format = |id| pid(IdKind::PriceAlert, id);
     assert_eq!(ids, [format(3), format(2), format(1)]);
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
@@ -479,7 +478,7 @@ async fn alert_refusals_map_to_sdk_errors() {
         let server = MockHttpServer::spawn(move |_| connect_error(status, code, detail)).await;
         let err = client(&server)
             .alerts
-            .update(UpdateAlertParams::new(format_id(1234), 1))
+            .update(UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1))
             .await
             .unwrap_err();
         match detail {
@@ -581,12 +580,19 @@ async fn alert_mutations_refuse_an_answer_without_the_alert() {
             *outcome.lock().unwrap() = value;
             let err = client
                 .alerts
-                .update(UpdateAlertParams::new(format_id(123), 1).with_price(price("1000000")))
+                .update(
+                    UpdateAlertParams::new(pid(IdKind::PriceAlert, 123), 1)
+                        .with_price(price("1000000")),
+                )
                 .await
                 .unwrap_err();
             assert_response_contract(&err, "UpdateAlert");
         }
-        let err = client.alerts.cancel(&format_id(123)).await.unwrap_err();
+        let err = client
+            .alerts
+            .cancel(&pid(IdKind::PriceAlert, 123))
+            .await
+            .unwrap_err();
         assert_response_contract(&err, "CancelAlert");
         assert_eq!(server.requests.load(Ordering::SeqCst), 6, "{name}");
     }
@@ -617,14 +623,14 @@ async fn update_alert_reads_a_populated_alert_for_every_outcome() {
         *outcome.lock().unwrap() = value;
         let result = client
             .alerts
-            .update(UpdateAlertParams::new(format_id(1234), 1).with_price(price("1000000")))
+            .update(
+                UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1)
+                    .with_price(price("1000000")),
+            )
             .await
             .unwrap();
         assert_eq!(result.outcome, label);
-        assert_eq!(
-            result.alert.alert_id,
-            polyester::codecs::scalars::format_uint64_id(1234)
-        );
+        assert_eq!(result.alert.alert_id, pid(IdKind::PriceAlert, 1234));
         assert_eq!(result.alert.symbol_id, 1);
         assert_eq!(result.alert.revision, 2);
     }
@@ -810,7 +816,9 @@ async fn update_alert_refuses_a_market_bound_price() {
     ] {
         let err = client
             .alerts
-            .update(UpdateAlertParams::new(format_id(1234), 1).with_price(bound.clone()))
+            .update(
+                UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1).with_price(bound.clone()),
+            )
             .await
             .unwrap_err();
         assert!(
@@ -825,7 +833,7 @@ async fn update_alert_refuses_a_market_bound_price() {
     ] {
         client
             .alerts
-            .update(UpdateAlertParams::new(format_id(1234), 1).with_price(unbound))
+            .update(UpdateAlertParams::new(pid(IdKind::PriceAlert, 1234), 1).with_price(unbound))
             .await
             .unwrap();
     }

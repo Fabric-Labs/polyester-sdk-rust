@@ -203,7 +203,7 @@ fn optional_market_calls() -> Vec<(&'static str, Call)> {
             Box::pin(async move {
                 c.triggers
                     .resume_with(ResumeTriggerParams {
-                        trigger_id: "9".into(),
+                        trigger_id: "trg_9".into(),
                         subaccount_id: SubAccountScope::Default,
                         symbol: Some(s),
                         symbol_id: None,
@@ -216,7 +216,7 @@ fn optional_market_calls() -> Vec<(&'static str, Call)> {
             Box::pin(async move {
                 c.triggers
                     .modify(ModifyTriggerParams {
-                        trigger_id: "9".into(),
+                        trigger_id: "trg_9".into(),
                         subaccount_id: SubAccountScope::Default,
                         symbol: Some(s),
                         symbol_id: None,

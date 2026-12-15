@@ -3,6 +3,7 @@
 //! product, market, days, paging), what it returns, and that a refused read
 //! sends nothing.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa_types::google::protobuf::Timestamp;
 use futures_util::TryStreamExt;
@@ -16,6 +17,7 @@ use polyester::proto::pnl::v1::{
     ListDailyProfitAndLossRequest, ListDailyProfitAndLossResponse, ProfitAndLossNotice,
     ProfitAndLossProduct as ProtoProduct, ProfitAndLossWindow as ProtoWindow,
 };
+use polyester::public_id::IdKind;
 use polyester::services::{
     ListDailyProfitAndLossOptions, ProfitAndLossOptions, TradingStatisticsOptions,
 };
@@ -696,7 +698,7 @@ async fn invalid_reads_are_refused_before_sending() {
 #[tokio::test]
 async fn account_selectors_send_the_documented_subaccount() {
     for wire in WIRES {
-        let s = server_with_default(wire, Some(polyester::codecs::format_uint64_id(77))).await;
+        let s = server_with_default(wire, Some(pid(IdKind::Account, 77))).await;
         let days = |scope| ListDailyProfitAndLossOptions {
             subaccount_id: scope,
             start_time: Some(at(NOV_1)),

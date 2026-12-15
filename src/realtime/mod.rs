@@ -514,8 +514,8 @@ impl Client {
     /// Streams one account's orders over the private WebSocket
     /// ([`PRIVATE_WS_PATH`] on the API host).
     ///
-    /// `account_id` is the account's public ID (base58), bare or with the
-    /// `acc_` prefix the API writes before it. Returns at once;
+    /// `account_id` is the account's public ID as the API writes it: `acc_`
+    /// and the base58 ID. Returns at once;
     /// [`crate::models::PrivateOrdersEvent::Connected`] follows when the
     /// server confirms the subscription, then a snapshot of the live view and
     /// its changes. Consumers of the same account share one server

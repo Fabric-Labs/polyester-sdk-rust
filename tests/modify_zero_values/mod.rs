@@ -57,7 +57,7 @@ fn zero_quantities() -> Vec<Quantity> {
 fn modify(new_price: Option<Price>, new_qty: Option<Quantity>) -> ModifyOrderParams {
     ModifyOrderParams {
         symbol: "BTC-USDT".into(),
-        key: OrderKey::OrderId("9".into()),
+        key: OrderKey::OrderId("ord_9".into()),
         subaccount_id: SubAccountScope::Default,
         request_id: None,
         new_price,
@@ -71,7 +71,7 @@ fn modify(new_price: Option<Price>, new_qty: Option<Quantity>) -> ModifyOrderPar
 
 fn replace_item(new_price: Option<Price>, new_qty: Option<Quantity>) -> BatchReplaceItem {
     BatchReplaceItem {
-        key: OrderKey::OrderId("9".into()),
+        key: OrderKey::OrderId("ord_9".into()),
         new_price,
         new_qty,
         new_attached_risk: None,

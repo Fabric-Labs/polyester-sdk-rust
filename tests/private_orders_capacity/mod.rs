@@ -2,13 +2,14 @@
 //! `orders.subscribe` over real TCP: an upgrade refused with HTTP 503 and
 //! `Retry-After` is tried again only once that delay has passed.
 
+use super::hardening_support::pid;
 use buffa::Message as _;
 use futures_util::{SinkExt, StreamExt};
-use polyester::codecs::scalars::format_id;
 use polyester::models::PrivateOrdersEvent;
 use polyester::proto::privatews::v1::{
     ClientMessage, ServerMessage, Subscribed, client_message, server_message::Frame,
 };
+use polyester::public_id::IdKind;
 use polyester::realtime::PrivateOrdersSubscription;
 use polyester::{Client, Config};
 use std::sync::Arc;
@@ -76,7 +77,7 @@ impl AtCapacity {
             api_url: Some(format!("http://{}", self.addr)),
             api_key_id: Some("orders-stream".into()),
             api_private_key: Some(KEY.into()),
-            default_account_id: Some(format_id(ACCOUNT)),
+            default_account_id: Some(pid(IdKind::Account, ACCOUNT)),
             hydrate_catalogs: false,
             ..Default::default()
         })

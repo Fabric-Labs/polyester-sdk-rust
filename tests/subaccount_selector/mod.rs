@@ -12,8 +12,9 @@ use polyester::models::{
 /// Every typed helper with a sub-account parameter, called with `sub`, on a
 /// client whose default sub-account is 42.
 async fn call_typed_helpers(client: &Client, sub: SubAccountScope) {
-    let id = polyester::codecs::format_uint64_id(9);
-    let _ = client.orders.cancel_by_order_id(&id, sub).await;
+    // Each call's ID as REST writes it: `ord_A`, `trg_A`, `ol_A`.
+    let (order, id, oco) = ("ord_A", "trg_A", "ol_A");
+    let _ = client.orders.cancel_by_order_id(order, sub).await;
     let _ = client.orders.cancel_all(None, false, sub).await;
     let _ = client
         .triggers
@@ -22,18 +23,18 @@ async fn call_typed_helpers(client: &Client, sub: SubAccountScope) {
             ..Default::default()
         })
         .await;
-    let _ = client.triggers.get_by_id(&id, sub).await;
-    let _ = client.triggers.cancel_by_id(&id, sub).await;
-    let _ = client.triggers.cancel_oco_by_id(&id, sub).await;
-    let _ = client.triggers.pause_by_id(&id, sub).await;
+    let _ = client.triggers.get_by_id(id, sub).await;
+    let _ = client.triggers.cancel_by_id(id, sub).await;
+    let _ = client.triggers.cancel_oco_by_id(oco, sub).await;
+    let _ = client.triggers.pause_by_id(id, sub).await;
     let _ = client
         .triggers
-        .resume_by_id(&id, Some("BTC-USDT"), sub)
+        .resume_by_id(id, Some("BTC-USDT"), sub)
         .await;
     let _ = client
         .triggers
         .list_events_by_id(
-            &id,
+            id,
             ListTriggerEventsOpts {
                 subaccount_id: sub,
                 ..Default::default()

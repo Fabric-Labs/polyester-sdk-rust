@@ -12,13 +12,12 @@ use super::{
     account_identity_from_proto, address_book_invalidation_from_proto, api_key_from_proto,
     api_policy_from_proto, balance_update_from_proto, candle_point_from_proto,
     market_trade_from_proto, order_from_proto, subaccount_from_proto, subaccount_policy_from_proto,
-    transfer_row_from_proto, user_trade_from_proto, zipped_asset_supply_batch_from_proto,
+    user_trade_from_proto, zipped_asset_supply_batch_from_proto,
 };
 #[cfg(feature = "privatews")]
 use super::{decode_price_ticks, decode_qty_scaled, order_cancel_reason, order_reject_reason};
 #[cfg(feature = "triggers")]
 use super::{trigger_event_from_proto, trigger_from_proto};
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountIdentity, AddressBookViewInvalidation, ApiData, ApiKeySummary, ApiPolicy, BalanceUpdate,
@@ -50,6 +49,8 @@ use crate::proto::privatews::v1::{
 };
 #[cfg(feature = "triggers")]
 use crate::proto::triggers::v1::{Trigger as ProtoTrigger, TriggerEventBatch};
+#[cfg(feature = "privatews")]
+use crate::public_id::{self as pid, IdKind, fields::privatews_v1 as f};
 
 fn decode_proto<M: Message + Default>(payload: &[u8]) -> Result<M> {
     if payload.is_empty() {
@@ -70,7 +71,14 @@ fn decode_proto<M: Message + Default>(payload: &[u8]) -> Result<M> {
 /// fails to convert is an `Err` member; the others are still returned.
 pub fn user_trade_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<UserTrade>>> {
     let msg = decode_proto::<UserTradeBatch>(payload)?;
-    Ok(msg.events.iter().map(user_trade_from_proto).collect())
+    Ok(msg
+        .events
+        .iter()
+        .map(|trade| {
+            super::common::require_id("UserTradeBatch", "order_id", trade.order_id)?;
+            user_trade_from_proto(trade)
+        })
+        .collect())
 }
 
 /// Decode a balance stream publication, a `ledger.read.v1.BalanceUpdate`,
@@ -87,7 +95,7 @@ pub fn ledger_transfer_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<Led
     Ok(msg
         .events
         .iter()
-        .map(|row| Ok(transfer_row_from_proto(row)))
+        .map(|row| super::balances::required_transfer_row("TransferRowBatch", row))
         .collect())
 }
 
@@ -104,7 +112,14 @@ pub fn trigger_from_bytes(payload: &[u8]) -> Result<Trigger> {
 /// that fails to convert is an `Err` member; the others are still returned.
 pub fn trigger_event_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<TriggerEvent>>> {
     let msg = decode_proto::<TriggerEventBatch>(payload)?;
-    Ok(msg.events.iter().map(trigger_event_from_proto).collect())
+    Ok(msg
+        .events
+        .iter()
+        .map(|event| {
+            super::common::require_id("TriggerEventBatch", "trigger_id", event.trigger_id)?;
+            trigger_event_from_proto(event)
+        })
+        .collect())
 }
 
 /// Decoder for a `MarketTradeBatch` publication: every trade in execution
@@ -253,7 +268,7 @@ pub fn orders_unit_from_proto(msg: &ProtoUnit) -> Result<OrdersUnit> {
         removed_order_ids: msg
             .removed_order_ids
             .iter()
-            .map(|id| format_uint64_id(*id))
+            .map(|id| pid::text(f::unit::REMOVED_ORDER_IDS, *id))
             .collect(),
         events: msg
             .events
@@ -282,7 +297,7 @@ pub fn orders_stale_from_proto(msg: &ProtoUnavailable) -> OrdersStale {
         order_ids: if reason == Some(UnavailableReason::ORDER_UNAVAILABLE) {
             msg.order_ids
                 .iter()
-                .map(|id| format_uint64_id(*id))
+                .map(|id| pid::text(f::unavailable::ORDER_IDS, *id))
                 .collect()
         } else {
             Vec::new()
@@ -294,12 +309,15 @@ pub fn orders_stale_from_proto(msg: &ProtoUnavailable) -> OrdersStale {
 fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent> {
     Ok(match kind {
         unit_event::Kind::Order(event) => OrderUnitEvent::Order(OrderStreamEvent {
-            order_id: format_uint64_id(event.order_id),
+            order_id: pid::text(f::order_event::ORDER_ID, event.order_id),
             version: event.version,
             kind: lowercase_enum_label(event.kind),
             reject_reason: order_reject_reason(event.reject_reason),
             cancel_reason: order_cancel_reason(event.cancel_reason),
-            replacement_order_id: optional_public_id(event.replacement_order_id),
+            replacement_order_id: optional_public_id(
+                f::order_event::REPLACEMENT_ORDER_ID,
+                event.replacement_order_id,
+            ),
             fill: event
                 .fill
                 .as_option()
@@ -326,8 +344,11 @@ fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent
         }),
         unit_event::Kind::Outcome(outcome) => OrderUnitEvent::Outcome(OrderCommandOutcome {
             kind: lowercase_enum_label(outcome.kind),
-            order_id: optional_public_id(outcome.order_id),
-            new_order_id: optional_public_id(outcome.new_order_id),
+            order_id: optional_public_id(f::command_outcome::ORDER_ID, outcome.order_id),
+            new_order_id: optional_public_id(
+                f::command_outcome::NEW_ORDER_ID,
+                outcome.new_order_id,
+            ),
             client_order_id: outcome.client_order_id.clone(),
             reason: match outcome.reason.as_known() {
                 Some(OrderErrorCode::ERROR_CODE_UNSPECIFIED) => String::new(),
@@ -339,8 +360,8 @@ fn order_unit_event_from_proto(kind: &unit_event::Kind) -> Result<OrderUnitEvent
 }
 
 #[cfg(feature = "privatews")]
-fn optional_public_id(id: u64) -> Option<String> {
-    (id != 0).then(|| format_uint64_id(id))
+fn optional_public_id(kind: IdKind, id: u64) -> Option<String> {
+    pid::optional_text(kind, Some(id))
 }
 
 #[cfg(feature = "privatews")]
@@ -354,6 +375,7 @@ fn lowercase_enum_label<E: Enumeration>(value: buffa::EnumValue<E>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn orders_unit_refuses_a_negative_fill_quantity() {
@@ -438,7 +460,7 @@ mod tests {
                 UnavailableReason::ORDER_UNAVAILABLE.into(),
                 vec![5, 9],
                 "order_unavailable",
-                vec![format_uint64_id(5), format_uint64_id(9)],
+                vec![pid(IdKind::Order, 5), pid(IdKind::Order, 9)],
             ),
             (buffa::EnumValue::from(77), vec![], "UNKNOWN(77)", vec![]),
         ];
@@ -556,16 +578,16 @@ mod tests {
         assert_eq!(decoded.orders.len(), 1);
         let order = &decoded.orders[0];
         assert_eq!(order, &order_from_proto(&unit.orders[0]).unwrap());
-        assert_eq!(order.order_id, format_uint64_id(42));
+        assert_eq!(order.order_id, pid(IdKind::Order, 42));
         assert_eq!(order.side.as_deref(), Some("buy"));
         assert_eq!(order.status, "working");
         assert_eq!(order.price.as_ref().unwrap().format(), "2420");
-        assert_eq!(decoded.removed_order_ids, vec![format_uint64_id(7)]);
+        assert_eq!(decoded.removed_order_ids, vec![pid(IdKind::Order, 7)]);
         assert_eq!(
             decoded.events,
             vec![
                 OrderUnitEvent::Order(OrderStreamEvent {
-                    order_id: format_uint64_id(42),
+                    order_id: pid(IdKind::Order, 42),
                     version: 2,
                     kind: "filled".into(),
                     reject_reason: None,
@@ -581,7 +603,7 @@ mod tests {
                 }),
                 OrderUnitEvent::Outcome(OrderCommandOutcome {
                     kind: "cancel_rejected".into(),
-                    order_id: Some(format_uint64_id(8)),
+                    order_id: Some(pid(IdKind::Order, 8)),
                     new_order_id: None,
                     client_order_id: "late".into(),
                     reason: "order_unknown".into(),
@@ -603,7 +625,7 @@ mod tests {
         };
         let bytes = msg.encode_to_vec();
         let policy = api_policy_from_bytes(&bytes).expect("decode");
-        assert_eq!(policy.policy_id, format_uint64_id(9));
+        assert_eq!(policy.policy_id, pid(IdKind::Policy, 9));
         assert_eq!(policy.name, "bots");
         assert_eq!(policy.revision, 4);
     }
@@ -620,7 +642,7 @@ mod tests {
         };
         let bytes = msg.encode_to_vec();
         let policy = subaccount_policy_from_bytes(&bytes).expect("decode");
-        assert_eq!(policy.policy_id, format_uint64_id(7));
+        assert_eq!(policy.policy_id, pid(IdKind::Policy, 7));
         assert_eq!(policy.name, "trader");
         assert_eq!(policy.revision, 3);
     }
@@ -633,7 +655,7 @@ mod tests {
         use crate::proto::auth::v1::{ApiPolicyView, SubaccountPolicyView};
 
         let copy = PolicyTemplateSource {
-            template_id: format_uint64_id(60),
+            template_id: pid(IdKind::Policy, 60),
             template_revision: 3,
         };
         let api = |is_template, source_template_id, source_template_revision| {

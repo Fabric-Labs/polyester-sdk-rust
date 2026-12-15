@@ -6,6 +6,7 @@
 //! scale as a single create returns it, and the order holding a refused batch
 //! replace item's client order ID.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa_types::google::protobuf::Timestamp;
 use polyester::models::SubAccountScope;
@@ -19,6 +20,7 @@ use polyester::proto::orders::v1::{
     BatchReplaceOrdersResponse, CreateOrderResponse, ErrorCode, ErrorDetail, ModifyActionTaken,
     ModifyOrderResponse, batch_create_result_item,
 };
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Price, Quantity};
 use serde_json::json;
@@ -257,7 +259,7 @@ async fn batch_replace_keeps_the_acceptance_time_and_existing_order() {
             .orders
             .batch_replace(
                 vec![BatchReplaceItem {
-                    key: OrderKey::OrderId(polyester::codecs::format_uint64_id(42)),
+                    key: OrderKey::OrderId(pid(IdKind::Order, 42)),
                     new_price: Some(
                         Price::from_decimal_str("101", Some("BTC-USDT".into())).unwrap(),
                     ),
@@ -276,7 +278,7 @@ async fn batch_replace_keeps_the_acceptance_time_and_existing_order() {
         assert_eq!(replaced.accepted_ts_ns, TIMESTAMP_NS, "{wire:?}");
         assert_eq!(
             replaced.results[0].existing_order_id.as_deref(),
-            Some(polyester::codecs::format_uint64_id(77).as_str()),
+            Some(pid(IdKind::Order, 77).as_str()),
             "{wire:?}"
         );
     }
@@ -287,7 +289,7 @@ async fn modify(client: &Client) -> polyester::models::ModifyOrderResult {
         .orders
         .modify(ModifyOrderParams {
             symbol: "BTC-USDT".into(),
-            key: OrderKey::OrderId(polyester::codecs::format_uint64_id(42)),
+            key: OrderKey::OrderId(pid(IdKind::Order, 42)),
             subaccount_id: SubAccountScope::Default,
             request_id: None,
             new_price: Some(Price::from_decimal_str("101", Some("BTC-USDT".into())).unwrap()),

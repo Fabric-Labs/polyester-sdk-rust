@@ -6,7 +6,7 @@
 //! so many subscriptions ending together cannot flood the list or token paths.
 
 use super::{Client, auth, lock_unpoisoned};
-use crate::codecs::scalars::{ACCOUNT_REF_PREFIX, id_to_u64};
+use crate::codecs::scalars::parse_account_id;
 use crate::errors::{Error, Result, SubscriptionEndReason};
 use buffa::Message;
 use getrandom::SysRng;
@@ -106,7 +106,7 @@ pub(super) fn subaccount_channel_id(channel: &str) -> Option<u64> {
     if rest.contains(':') {
         return None;
     }
-    id_to_u64(rest.strip_prefix(ACCOUNT_REF_PREFIX)?, "account_id").ok()
+    parse_account_id(rest, "account_id").ok()
 }
 
 /// The sub-account whose access decides whether a subscription to `channel`
@@ -409,8 +409,7 @@ async fn fetch_listed(client: &Client) -> Result<HashSet<u64>> {
 /// A sub-account ID of the REST list: `acc_` and its canonical base58 ID, as
 /// the API names accounts in REST.
 fn listed_subaccount_id(id: &serde_json::Value) -> Option<u64> {
-    let public_id = id.as_str()?.strip_prefix(ACCOUNT_REF_PREFIX)?;
-    id_to_u64(public_id, "id").ok()
+    parse_account_id(id.as_str()?, "id").ok()
 }
 
 fn has_role(role: &serde_json::Value) -> bool {
@@ -435,6 +434,7 @@ mod tests {
     use crate::auth::Credentials;
     use crate::codecs::scalars::format_id;
     use crate::proto::auth::v1::{Subaccount, SubaccountRole};
+    use crate::public_id::{IdKind, test_id as pid};
     use crate::realtime::{SubscriptionEvent, TypedSubscription};
 
     const SUB_ID: u64 = 2_305_843_009_213_693_953;
@@ -593,7 +593,7 @@ mod tests {
                 (
                     200,
                     serde_json::json!({"subaccounts": [
-                        {"id": format!("acc_{}", format_id(SUB_ID)), "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
+                        {"id": pid(IdKind::Account, SUB_ID), "role": "SUBACCOUNT_ROLE_UNSPECIFIED"}
                     ]})
                     .to_string(),
                 )

@@ -6,15 +6,16 @@
 //! that still holds before its Ready, so the report clears only with an
 //! Available, or with a Ready that no Unavailable preceded.
 
+use super::hardening_support::pid;
 use buffa::Message as _;
 use futures_util::{SinkExt, StreamExt};
-use polyester::codecs::scalars::{format_id, format_uint64_id};
 use polyester::models::{OrdersStale, PrivateOrdersEvent};
 use polyester::proto::orders::v1::Order as ProtoOrder;
 use polyester::proto::privatews::v1::{
     Available, ClientMessage, Ready, ServerMessage, SnapshotBegin, SnapshotEnd, SnapshotPage,
     Subscribe, Subscribed, Unavailable, UnavailableReason, client_message, server_message::Frame,
 };
+use polyester::public_id::IdKind;
 use polyester::realtime::PrivateOrdersSubscription;
 use polyester::{Client, Config};
 use std::time::Duration;
@@ -75,7 +76,7 @@ impl PrivateWs {
             api_url: Some(format!("http://{}", self.addr)),
             api_key_id: Some("orders-stream".into()),
             api_private_key: Some(KEY.into()),
-            default_account_id: Some(format_id(ACCOUNT)),
+            default_account_id: Some(pid(IdKind::Account, ACCOUNT)),
             hydrate_catalogs: false,
             ..Default::default()
         })
@@ -234,7 +235,7 @@ fn stale(ids: &[u64]) -> OrdersStale {
     OrdersStale {
         stale: true,
         reason: "order_unavailable".into(),
-        order_ids: ids.iter().map(|&id| format_uint64_id(id)).collect(),
+        order_ids: ids.iter().map(|&id| pid(IdKind::Order, id)).collect(),
     }
 }
 
@@ -363,7 +364,10 @@ async fn a_resume_keeps_the_stale_report_until_available() {
 
     let mut late = client.orders.subscribe(None).await.unwrap();
     expect_connected(&mut late).await;
-    assert_eq!(expect_snapshot(&mut late).await, vec![format_id(9)]);
+    assert_eq!(
+        expect_snapshot(&mut late).await,
+        vec![pid(IdKind::Order, 9)]
+    );
     assert_eq!(expect_stale(&mut late).await, stale(&[9]));
     expect_quiet(&mut late).await;
 
@@ -414,7 +418,7 @@ async fn a_snapshot_then_unavailable_on_a_resume_keeps_its_orders_stale() {
     let seq = socket.snapshot("s2", "c2", &[7, 8]).await;
     assert_eq!(
         expect_snapshot(&mut orders).await,
-        vec![format_id(7), format_id(8)]
+        vec![pid(IdKind::Order, 7), pid(IdKind::Order, 8)]
     );
     expect_quiet(&mut orders).await;
     socket.send("s2", seq, order_unavailable(&[8])).await;
@@ -434,7 +438,10 @@ async fn a_snapshot_then_ready_on_a_resume_clears_the_stale_report_at_ready() {
     expect_quiet(&mut orders).await;
 
     let seq = socket.snapshot("s2", "c2", &[9]).await;
-    assert_eq!(expect_snapshot(&mut orders).await, vec![format_id(9)]);
+    assert_eq!(
+        expect_snapshot(&mut orders).await,
+        vec![pid(IdKind::Order, 9)]
+    );
     expect_quiet(&mut orders).await;
     socket.send("s2", seq, Ready::default()).await;
     expect_ready(&mut orders).await;
@@ -456,7 +463,10 @@ async fn a_resume_keeps_a_view_behind_report_until_available() {
 
     let mut late = client.orders.subscribe(None).await.unwrap();
     expect_connected(&mut late).await;
-    assert_eq!(expect_snapshot(&mut late).await, vec![format_id(9)]);
+    assert_eq!(
+        expect_snapshot(&mut late).await,
+        vec![pid(IdKind::Order, 9)]
+    );
     assert_eq!(expect_stale(&mut late).await, stale_view());
     expect_quiet(&mut late).await;
 

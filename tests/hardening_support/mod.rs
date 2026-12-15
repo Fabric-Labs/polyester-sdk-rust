@@ -889,6 +889,11 @@ pub fn test_credentials(key_id: &str, private_hex: &str) -> Credentials {
     Credentials::new(key_id, private_hex).expect("test credentials")
 }
 
+/// `id` as a public ID of `kind`, as REST writes it (`ord_XpsZERAyJ1Z`).
+pub fn pid(kind: polyester::public_id::IdKind, id: u64) -> String {
+    polyester::public_id::format_public_id(kind, id).expect("a kind with a number")
+}
+
 /// Connect unary protobuf success response (`Content-Type: application/proto`).
 pub fn connect_proto_ok<M: BuffaMessage>(msg: &M) -> HttpScript {
     HttpScript::Raw {

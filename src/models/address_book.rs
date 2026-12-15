@@ -1,8 +1,8 @@
 //! Address book models.
 //!
-//! Every ID is the public ID other reads return (base58, `"0"` for a record
-//! whose own ID is unset); an optional reference the server leaves at 0, such
-//! as a root scope's sub-account or the entry of an unsaved counterparty, is
+//! Every ID is the public ID other reads return, with its kind's prefix
+//! (`abe_`, `tag_`, `acc_`, ...); an ID the server leaves at 0, such as a
+//! root scope's sub-account or the entry of an unsaved counterparty, is
 //! empty. Enum fields read as their contract names (`"INTERNAL_ACCOUNT"`,
 //! `"SCOPE_ROOT"`), and times are the server's `Timestamp`, `None` when unset.
 

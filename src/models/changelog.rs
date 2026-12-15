@@ -82,7 +82,7 @@ impl Eq for ChangelogChangeException {}
 /// One product change in a changelog post.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChangelogChange {
-    /// Public identifier in base58.
+    /// Public ID: `chg_` and the base58 ID.
     pub id: String,
     pub title: String,
     pub summary: String,

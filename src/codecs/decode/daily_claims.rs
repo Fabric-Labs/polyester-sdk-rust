@@ -2,7 +2,6 @@
 
 use super::common::require_str_id;
 use super::dust::e18_amount;
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Result, known_or_unknown_code};
 use crate::models::{
     DailyClaim, DailyClaimCampaign, DailyClaimPolicy, DailyClaimReward, DailyClaimState,
@@ -13,6 +12,7 @@ use crate::proto::claims::v1::{
     DailyClaimState as ProtoState, DailyClaimTransfer as ProtoTransfer, ErrorCode,
     GetDailyClaimStatusResponse,
 };
+use crate::public_id::{self as pid, IdKind, fields::claims_v1 as f};
 use buffa::Enumeration;
 
 const GET_STATUS: &str = "GetDailyClaimStatus";
@@ -71,13 +71,13 @@ fn rewards(operation: &str, msgs: &[ProtoReward]) -> Result<Vec<DailyClaimReward
 fn transfer(msg: &ProtoTransfer) -> DailyClaimTransfer {
     DailyClaimTransfer {
         asset_id: msg.asset_id,
-        transfer_id: msg.transfer_id.clone(),
+        transfer_id: pid::decimal_text(f::daily_claim_transfer::TRANSFER_ID, &msg.transfer_id),
     }
 }
 
 /// 0 means the main account.
-fn destination(subaccount_id: u64) -> Option<String> {
-    (subaccount_id != 0).then(|| format_uint64_id(subaccount_id))
+fn destination(kind: IdKind, subaccount_id: u64) -> Option<String> {
+    pid::optional_text(kind, Some(subaccount_id))
 }
 
 fn error_code_label(value: &buffa::EnumValue<ErrorCode>) -> Option<String> {
@@ -95,7 +95,10 @@ pub fn daily_claim_status_from_proto(
         rewards: rewards(GET_STATUS, &msg.rewards)?,
         claim_id: msg.claim_id.clone().filter(|id| !id.is_empty()),
         campaign: campaign(GET_STATUS, msg.campaign.as_option())?,
-        subaccount_id: destination(msg.subaccount_id),
+        subaccount_id: destination(
+            f::get_daily_claim_status_response::SUBACCOUNT_ID,
+            msg.subaccount_id,
+        ),
         payout_delay_reason: error_code_label(&msg.payout_delay_reason),
     })
 }
@@ -113,7 +116,10 @@ pub fn daily_claim_from_proto(msg: &ClaimDailyRewardResponse) -> Result<DailyCla
         transfers: msg.transfers.iter().map(transfer).collect(),
         reset_at: msg.reset_at.as_option().cloned(),
         campaign: campaign(CLAIM, msg.campaign.as_option())?,
-        subaccount_id: destination(msg.subaccount_id),
+        subaccount_id: destination(
+            f::claim_daily_reward_response::SUBACCOUNT_ID,
+            msg.subaccount_id,
+        ),
     })
 }
 

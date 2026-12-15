@@ -3,13 +3,14 @@
 //! not name yet: an order's reject reason and a trigger event's failure and
 //! fire refusal reasons still read `cell_book_full`, as over binary.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
-use polyester::codecs::scalars::format_id;
 use polyester::models::{GetOrderOpts, OrderKey, SubAccountScope};
 use polyester::proto::orders::v1::{GetOrderResponse, Order, OrderStatus};
 use polyester::proto::triggers::v1::{
     ListTriggerEventsRequest, ListTriggerEventsResponse, TriggerEvent, TriggerEventType,
 };
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config};
 use serde_json::{Value, json};
@@ -61,7 +62,7 @@ async fn a_json_order_keeps_the_cell_book_full_reject_reason() {
     let read = client
         .orders
         .get_with(GetOrderOpts {
-            key: OrderKey::OrderId(format_id(42)),
+            key: OrderKey::OrderId(pid(IdKind::Order, 42)),
             subaccount_id: SubAccountScope::Default,
             include_attached_risk: false,
             include_attached_risk_state: false,
@@ -121,7 +122,7 @@ async fn json_answers_naming_cell_book_full_stay_strict() {
         let read = client
             .orders
             .get_with(GetOrderOpts {
-                key: OrderKey::OrderId(format_id(42)),
+                key: OrderKey::OrderId(pid(IdKind::Order, 42)),
                 subaccount_id: SubAccountScope::Default,
                 include_attached_risk: false,
                 include_attached_risk_state: false,

@@ -10,7 +10,7 @@ use super::money::{
     attach_qty_scale, decode_price_ticks, decode_price_ticks_allow_zero, decode_qty_scaled,
     decode_qty_scaled_allow_zero,
 };
-use crate::codecs::scalars::{TsNs, format_optional_uint64_id, format_uint64_id, u128_to_str};
+use crate::codecs::scalars::{TsNs, u128_to_str};
 use crate::errors::{Error, Result, order_codes, order_error_code, order_refusal_code};
 use crate::models::{
     AttachedRisk, AttachedRiskLegState, BatchCancelOrdersResult, BatchCancelResultItem,
@@ -36,6 +36,7 @@ use crate::proto::orders::v1::{
     cancel_order_response, risk_execution, trailing_stop_policy,
 };
 use crate::proto::polyester::r#type::v1::U128;
+use crate::public_id::{self as pid, IdKind, fields::orders_v1 as f};
 use buffa::Enumeration;
 
 /// A read order. A refused batch replacement, which `GetOrder` answers for
@@ -51,7 +52,7 @@ pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {
     let order_qty =
         |scaled, field| decode_qty_scaled_allow_zero(scaled, None, None, symbol_id_opt, field);
     Ok(Order {
-        order_id: format_uint64_id(msg.order_id),
+        order_id: pid::text(f::order::ORDER_ID, msg.order_id),
         symbol_id: symbol_id_opt,
         client_order_id: msg.client_order_id.clone(),
         side: reported_term(enum_value_side(msg.side)),
@@ -112,7 +113,7 @@ pub fn order_from_proto(msg: &ProtoOrder) -> Result<Order> {
         market_max_slippage: positive_price_ticks(msg.market_max_slippage_ticks),
         market_max_slippage_bps: msg.market_max_slippage_bps,
         expire_at: expire_at_rfc3339(msg.expire_at.as_option()),
-        batch_request_id: format_optional_uint64_id(msg.batch_request_id),
+        batch_request_id: pid::text(f::order::BATCH_REQUEST_ID, msg.batch_request_id),
         reject_reason: order_reject_reason(msg.reject_reason),
         cancel_reason: order_cancel_reason(msg.cancel_reason),
     })
@@ -167,13 +168,12 @@ fn order_origin_from_proto(msg: &ProtoOrderOrigin) -> Option<OrderOrigin> {
     let origin = OrderOrigin {
         scope: origin_label(msg.scope),
         trigger_type: origin_label(msg.trigger_type),
-        trigger_id: msg.trigger_id.map(format_uint64_id).unwrap_or_default(),
-        parent_order_id: msg
-            .parent_order_id
-            .map(format_uint64_id)
+        trigger_id: pid::optional_text(f::order_origin::TRIGGER_ID, msg.trigger_id)
+            .unwrap_or_default(),
+        parent_order_id: pid::optional_text(f::order_origin::PARENT_ORDER_ID, msg.parent_order_id)
             .unwrap_or_default(),
         child_seq: msg.child_seq,
-        swap_id: msg.swap_id.map(format_uint64_id).unwrap_or_default(),
+        swap_id: pid::optional_text(f::order_origin::SWAP_ID, msg.swap_id).unwrap_or_default(),
     };
     (origin != OrderOrigin::default()).then_some(origin)
 }
@@ -222,7 +222,7 @@ fn order_lineage_from_proto(msg: Option<&ProtoOrderLineage>) -> Option<OrderLine
         return None;
     }
     Some(OrderLineage {
-        id: format_uint64_id(msg.id),
+        id: pid::text(f::order_lineage::ID, msg.id),
         generation: msg.generation,
     })
 }
@@ -241,7 +241,7 @@ fn order_transfer_from_proto(msg: &ProtoOrderTransfer) -> Result<OrderTransfer> 
         transfer_code: msg.transfer_code.to_i32(),
         account_code: msg.account_code.to_i32(),
         ts_ns: TsNs::from_wire(msg.ts_ns, "OrderTransfer.ts_ns")?.optional_string(),
-        tx_id: msg.tx_id.clone(),
+        tx_id: pid::decimal_text(f::order_transfer::TX_ID, &msg.tx_id),
     })
 }
 
@@ -375,8 +375,11 @@ fn attached_risk_leg_state_from_proto(
             .optional_string(),
         terminal_ts_ns: TsNs::from_wire(msg.terminal_ts_ns, "AttachedRiskLegState.terminal_ts_ns")?
             .optional_string(),
-        trigger_id: msg.trigger_id.map(format_uint64_id),
-        child_order_id: msg.child_order_id.map(format_uint64_id),
+        trigger_id: pid::optional_text(f::attached_risk_leg_state::TRIGGER_ID, msg.trigger_id),
+        child_order_id: pid::optional_text(
+            f::attached_risk_leg_state::CHILD_ORDER_ID,
+            msg.child_order_id,
+        ),
     })
 }
 
@@ -493,7 +496,7 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
         } else {
             msg.match_id.to_string()
         },
-        order_id: format_uint64_id(msg.order_id),
+        order_id: pid::text(f::user_trade::ORDER_ID, msg.order_id),
         side: enum_value_side(msg.side).to_owned(),
         is_maker: msg.is_maker,
         price: decode_price_ticks(msg.price_ticks, None),
@@ -510,7 +513,7 @@ pub fn user_trade_from_proto(msg: &ProtoUserTrade) -> Result<UserTrade> {
         ts_ns: TsNs::from_wire(msg.ts_ns, "UserTrade.ts_ns")?.optional_string(),
         fee_is_rebate: msg.fee_is_rebate,
         lineage: order_lineage_from_proto(msg.lineage.as_option()),
-        integrator_id: msg.integrator_id.map(format_uint64_id),
+        integrator_id: pid::optional_text(f::user_trade::INTEGRATOR_ID, msg.integrator_id),
         integrator_fee_amount_e18: u128_field(msg.integrator_fee_amount_e18.as_option()),
     })
 }
@@ -573,7 +576,12 @@ pub fn order_mutation_from_create(msg: &CreateOrderResponse) -> Result<OrderMuta
     if msg.order_id == 0 {
         return Err(Error::response_contract("CreateOrder", "missing order_id"));
     }
-    let mut result = order_mutation("accepted", msg.order_id, &msg.client_order_id);
+    let mut result = order_mutation(
+        "accepted",
+        f::create_order_response::ORDER_ID,
+        msg.order_id,
+        &msg.client_order_id,
+    );
     result.accepted_ts_ns = paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option());
     result.resolved_base_qty = decode_qty_scaled(
         msg.resolved_base_qty_scaled,
@@ -584,9 +592,13 @@ pub fn order_mutation_from_create(msg: &CreateOrderResponse) -> Result<OrderMuta
     )?;
     result.submitted_max_quote_debit_scaled = msg.submitted_max_quote_debit_scaled;
     result.submitted_quote_proceeds_scaled = msg.submitted_quote_proceeds_scaled;
-    result.take_profit_trigger_id = leg_trigger_id(msg.take_profit_trigger_id);
-    result.stop_loss_trigger_id = leg_trigger_id(msg.stop_loss_trigger_id);
-    result.trailing_stop_trigger_id = leg_trigger_id(msg.trailing_stop_trigger_id);
+    use f::create_order_response as leg;
+    result.take_profit_trigger_id =
+        pid::optional_text(leg::TAKE_PROFIT_TRIGGER_ID, msg.take_profit_trigger_id);
+    result.stop_loss_trigger_id =
+        pid::optional_text(leg::STOP_LOSS_TRIGGER_ID, msg.stop_loss_trigger_id);
+    result.trailing_stop_trigger_id =
+        pid::optional_text(leg::TRAILING_STOP_TRIGGER_ID, msg.trailing_stop_trigger_id);
     Ok(result)
 }
 
@@ -599,7 +611,12 @@ pub fn order_mutation_from_cancel(msg: &CancelOrderResponse) -> Result<OrderMuta
             "missing order_id or status",
         ));
     }
-    Ok(order_mutation(status, msg.order_id, ""))
+    Ok(order_mutation(
+        status,
+        f::cancel_order_response::ORDER_ID,
+        msg.order_id,
+        "",
+    ))
 }
 
 fn cancel_order_status_name(
@@ -611,10 +628,15 @@ fn cancel_order_status_name(
     }
 }
 
-fn order_mutation(status: &str, order_id: u64, client_order_id: &str) -> OrderMutationResult {
+fn order_mutation(
+    status: &str,
+    kind: IdKind,
+    order_id: u64,
+    client_order_id: &str,
+) -> OrderMutationResult {
     OrderMutationResult {
         status: status.to_owned(),
-        order_id: format_uint64_id(order_id),
+        order_id: pid::text(kind, order_id),
         client_order_id: client_order_id.to_owned(),
         accepted_ts_ns: 0,
         resolved_base_qty: None,
@@ -624,12 +646,6 @@ fn order_mutation(status: &str, order_id: u64, client_order_id: &str) -> OrderMu
         stop_loss_trigger_id: None,
         trailing_stop_trigger_id: None,
     }
-}
-
-/// Public ID of an attached-risk leg's trigger; `None` for a leg the order
-/// does not have (absent or zero on the wire).
-fn leg_trigger_id(id: Option<u64>) -> Option<String> {
-    id.filter(|id| *id != 0).map(format_uint64_id)
 }
 
 fn timestamp_ms(ts: &buffa_types::google::protobuf::Timestamp) -> i64 {
@@ -718,12 +734,21 @@ pub fn modify_order_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrderR
     }
     Ok(ModifyOrderResult {
         action_taken,
-        old_order_id: format_uint64_id(msg.old_order_id),
-        final_order_id: format_uint64_id(msg.final_order_id),
+        old_order_id: pid::text(f::modify_order_response::OLD_ORDER_ID, msg.old_order_id),
+        final_order_id: pid::text(f::modify_order_response::FINAL_ORDER_ID, msg.final_order_id),
         code: modify_refusal_code(&msg.code),
-        take_profit_trigger_id: leg_trigger_id(msg.take_profit_trigger_id),
-        stop_loss_trigger_id: leg_trigger_id(msg.stop_loss_trigger_id),
-        trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),
+        take_profit_trigger_id: pid::optional_text(
+            f::modify_order_response::TAKE_PROFIT_TRIGGER_ID,
+            msg.take_profit_trigger_id,
+        ),
+        stop_loss_trigger_id: pid::optional_text(
+            f::modify_order_response::STOP_LOSS_TRIGGER_ID,
+            msg.stop_loss_trigger_id,
+        ),
+        trailing_stop_trigger_id: pid::optional_text(
+            f::modify_order_response::TRAILING_STOP_TRIGGER_ID,
+            msg.trailing_stop_trigger_id,
+        ),
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
     })
 }
@@ -811,21 +836,23 @@ fn modify_order_answer_from_proto(msg: &ModifyOrderResponse) -> Result<ModifyOrd
 /// order path names one: a rejected answer, or one under a phase this SDK
 /// does not know.
 fn modify_order_answer_as_sent(msg: &ModifyOrderResponse) -> ModifyOrderResult {
-    let id = |id: u64| {
-        if id == 0 {
-            String::new()
-        } else {
-            format_uint64_id(id)
-        }
-    };
     ModifyOrderResult {
         action_taken: modify_action_name(msg.action_taken),
-        old_order_id: id(msg.old_order_id),
-        final_order_id: id(msg.final_order_id),
+        old_order_id: pid::text(f::modify_order_response::OLD_ORDER_ID, msg.old_order_id),
+        final_order_id: pid::text(f::modify_order_response::FINAL_ORDER_ID, msg.final_order_id),
         code: modify_refusal_code(&msg.code),
-        take_profit_trigger_id: leg_trigger_id(msg.take_profit_trigger_id),
-        stop_loss_trigger_id: leg_trigger_id(msg.stop_loss_trigger_id),
-        trailing_stop_trigger_id: leg_trigger_id(msg.trailing_stop_trigger_id),
+        take_profit_trigger_id: pid::optional_text(
+            f::modify_order_response::TAKE_PROFIT_TRIGGER_ID,
+            msg.take_profit_trigger_id,
+        ),
+        stop_loss_trigger_id: pid::optional_text(
+            f::modify_order_response::STOP_LOSS_TRIGGER_ID,
+            msg.stop_loss_trigger_id,
+        ),
+        trailing_stop_trigger_id: pid::optional_text(
+            f::modify_order_response::TRAILING_STOP_TRIGGER_ID,
+            msg.trailing_stop_trigger_id,
+        ),
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
     }
 }
@@ -886,7 +913,7 @@ pub fn cancel_all_from_proto(msg: &CancelAllOrdersResponse) -> Result<CancelAllO
             .map(|order| {
                 require_id("CancelAllOrders", "order_id", order.order_id)?;
                 Ok(CancelledOrder {
-                    order_id: format_uint64_id(order.order_id),
+                    order_id: pid::text(f::cancelled_order::ORDER_ID, order.order_id),
                     client_order_id: order.client_order_id.clone(),
                 })
             })
@@ -921,12 +948,6 @@ fn cancel_all_status_name(
     }
 }
 
-/// Per-item results now carry an `Accepted`/`Rejected` outcome oneof instead of
-/// flat status/order_id/code fields.
-fn optional_order_id(id: u64) -> Option<String> {
-    (id != 0).then(|| format_uint64_id(id))
-}
-
 pub fn batch_create_from_proto(msg: &BatchCreateOrdersResponse) -> Result<BatchCreateOrdersResult> {
     let mut accepted = 0usize;
     let mut rejected = 0usize;
@@ -954,7 +975,7 @@ pub fn batch_create_from_proto(msg: &BatchCreateOrdersResponse) -> Result<BatchC
                     accepted += 1;
                     require_id("BatchCreateOrders", "order_id", value.order_id)?;
                     out.status = "accepted".to_owned();
-                    out.order_id = format_uint64_id(value.order_id);
+                    out.order_id = pid::text(f::batch_create_accepted::ORDER_ID, value.order_id);
                     // Unscaled: the service attaches the item's pair scale.
                     out.resolved_base_qty = decode_qty_scaled(
                         value.resolved_base_qty_scaled,
@@ -965,9 +986,17 @@ pub fn batch_create_from_proto(msg: &BatchCreateOrdersResponse) -> Result<BatchC
                     )?;
                     out.submitted_max_quote_debit_scaled = value.submitted_max_quote_debit_scaled;
                     out.submitted_quote_proceeds_scaled = value.submitted_quote_proceeds_scaled;
-                    out.take_profit_trigger_id = leg_trigger_id(value.take_profit_trigger_id);
-                    out.stop_loss_trigger_id = leg_trigger_id(value.stop_loss_trigger_id);
-                    out.trailing_stop_trigger_id = leg_trigger_id(value.trailing_stop_trigger_id);
+                    use f::batch_create_accepted as leg;
+                    out.take_profit_trigger_id = pid::optional_text(
+                        leg::TAKE_PROFIT_TRIGGER_ID,
+                        value.take_profit_trigger_id,
+                    );
+                    out.stop_loss_trigger_id =
+                        pid::optional_text(leg::STOP_LOSS_TRIGGER_ID, value.stop_loss_trigger_id);
+                    out.trailing_stop_trigger_id = pid::optional_text(
+                        leg::TRAILING_STOP_TRIGGER_ID,
+                        value.trailing_stop_trigger_id,
+                    );
                 }
                 Some(batch_create_result_item::Outcome::Rejected(value)) => {
                     rejected += 1;
@@ -985,11 +1014,12 @@ pub fn batch_create_from_proto(msg: &BatchCreateOrdersResponse) -> Result<BatchC
                             .as_option()
                             .map(crate::codecs::decode::rate_limit_detail_from_proto)
                     });
-                    out.existing_order_id = value
-                        .error
-                        .as_option()
-                        .and_then(|err| err.existing_order_id)
-                        .and_then(optional_order_id);
+                    out.existing_order_id = value.error.as_option().and_then(|err| {
+                        pid::optional_text(
+                            f::error_detail::EXISTING_ORDER_ID,
+                            err.existing_order_id,
+                        )
+                    });
                     out.violations = field_violations_from_proto(value.error.as_option());
                 }
                 None => {
@@ -1047,8 +1077,8 @@ pub fn batch_cancel_from_proto(msg: &BatchCancelOrdersResponse) -> Result<BatchC
         }
         results.push(BatchCancelResultItem {
             status: status.to_owned(),
-            // Zero is no order: an unresolved item stays empty instead of "0".
-            order_id: optional_order_id(item.order_id).unwrap_or_default(),
+            // Zero is no order: an unresolved item stays empty.
+            order_id: pid::text(f::batch_cancel_result_item::ORDER_ID, item.order_id),
             client_order_id: item.client_order_id.clone(),
             code: order_refusal_code(item.error.as_option(), &item.code),
             rate_limit: item.error.as_option().and_then(|err| {
@@ -1115,9 +1145,15 @@ pub fn batch_replace_from_proto(
         results.push(BatchReplaceAdmissionItem {
             item_index: item.item_index,
             status: item_status.to_owned(),
-            // Zero is no order: an absent ID stays empty instead of "0".
-            old_order_id: optional_order_id(item.old_order_id).unwrap_or_default(),
-            replacement_order_id: optional_order_id(item.replacement_order_id).unwrap_or_default(),
+            // Zero is no order: an absent ID stays empty.
+            old_order_id: pid::text(
+                f::batch_replace_admission_item::OLD_ORDER_ID,
+                item.old_order_id,
+            ),
+            replacement_order_id: pid::text(
+                f::batch_replace_admission_item::REPLACEMENT_ORDER_ID,
+                item.replacement_order_id,
+            ),
             client_order_id: item.client_order_id.clone(),
             action_taken: modify_action_name(item.action_taken),
             code: order_refusal_code(item.error.as_option(), &item.code),
@@ -1126,11 +1162,9 @@ pub fn batch_replace_from_proto(
                     .as_option()
                     .map(crate::codecs::decode::rate_limit_detail_from_proto)
             }),
-            existing_order_id: item
-                .error
-                .as_option()
-                .and_then(|err| err.existing_order_id)
-                .and_then(optional_order_id),
+            existing_order_id: item.error.as_option().and_then(|err| {
+                pid::optional_text(f::error_detail::EXISTING_ORDER_ID, err.existing_order_id)
+            }),
             violations: field_violations_from_proto(item.error.as_option()),
         });
     }
@@ -1156,7 +1190,10 @@ pub fn batch_replace_from_proto(
         msg.accepted_ts.as_option(),
     );
     Ok(BatchReplaceOrdersResult {
-        batch_request_id: format_uint64_id(msg.batch_request_id),
+        batch_request_id: pid::text(
+            f::batch_replace_orders_response::BATCH_REQUEST_ID,
+            msg.batch_request_id,
+        ),
         status: status.to_owned(),
         results,
         accepted_count: msg.accepted_count,
@@ -1204,12 +1241,18 @@ pub fn batch_replace_status_from_proto(
         let replacement_order_id = if phase == "rejected" || item.replacement_order_id == 0 {
             String::new()
         } else {
-            format_uint64_id(item.replacement_order_id)
+            pid::text(
+                f::batch_replace_status_item::REPLACEMENT_ORDER_ID,
+                item.replacement_order_id,
+            )
         };
         items.push(BatchReplaceStatusItem {
             item_index: item.item_index,
             phase: phase.to_owned(),
-            old_order_id: format_uint64_id(item.old_order_id),
+            old_order_id: pid::text(
+                f::batch_replace_status_item::OLD_ORDER_ID,
+                item.old_order_id,
+            ),
             replacement_order_id,
             action_taken: modify_action_name(item.action_taken),
             order_status: enum_value_order_status(item.order_status).to_owned(),
@@ -1242,7 +1285,10 @@ pub fn batch_replace_status_from_proto(
     let updated_ts_ns =
         TsNs::from_wire(msg.updated_ts_ns, "BatchReplaceStatus.updated_ts_ns")?.get();
     Ok(BatchReplaceStatusResult {
-        batch_request_id: format_uint64_id(msg.batch_request_id),
+        batch_request_id: pid::text(
+            f::get_batch_replace_status_response::BATCH_REQUEST_ID,
+            msg.batch_request_id,
+        ),
         admission_status: admission_status.to_owned(),
         items,
         accepted_count: msg.accepted_count,
@@ -1319,7 +1365,7 @@ pub fn cancel_all_after_from_proto(msg: &CancelAllAfterResponse) -> Result<Cance
             .effective_scope
             .as_option()
             .map(|scope| DeadManSwitchScope {
-                account_id: format_uint64_id(scope.account_id),
+                account_id: pid::text(f::dead_man_switch_scope::ACCOUNT_ID, scope.account_id),
                 symbol_id: scope.symbol_id,
                 side: enum_value_side(scope.side),
             }),
@@ -1330,11 +1376,11 @@ pub fn cancel_all_after_from_proto(msg: &CancelAllAfterResponse) -> Result<Cance
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::scalars::format_uint64_id;
     use crate::proto::orders::v1::{
         GetOpenOrdersResponse, GetOrderHistoryResponse, GetOrderResponse, OrderStatus, OrderType,
         Side, TimeInForce,
     };
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn order_from_proto_maps_enums_and_ids() {
@@ -1356,7 +1402,7 @@ mod tests {
             ..Default::default()
         };
         let order = order_from_proto(&msg).unwrap();
-        assert_eq!(order.order_id, format_uint64_id(42));
+        assert_eq!(order.order_id, pid(IdKind::Order, 42));
         assert_eq!(order.side.as_deref(), Some("buy"));
         assert_eq!(order.status, "working");
         assert_eq!(order.order_type.as_deref(), Some("limit"));
@@ -2090,7 +2136,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(trade.integrator_id, Some(format_uint64_id(77)));
+        assert_eq!(trade.integrator_id, Some(pid(IdKind::Account, 77)));
         assert_eq!(trade.integrator_fee_amount_e18, "18446744073709551621");
         assert_eq!(trade.fee_amount_e18, "2500000000000000");
 
@@ -2423,8 +2469,8 @@ mod tests {
             "status: \"completed\"",
             "armed_ts_ns: \"101\"",
             "terminal_ts_ns: \"201\"",
-            &format!("trigger_id: Some(\"{}\")", format_uint64_id(41)),
-            &format!("child_order_id: Some(\"{}\")", format_uint64_id(51)),
+            &format!("trigger_id: Some(\"{}\")", pid(IdKind::Trigger, 41)),
+            &format!("child_order_id: Some(\"{}\")", pid(IdKind::Order, 51)),
             "status: \"armed\"",
             "armed_ts_ns: \"102\"",
             "status: \"failed\"",
@@ -2463,11 +2509,11 @@ mod tests {
         assert_eq!(state.terminal_ts_ns, "1700000000000000202");
         assert_eq!(
             state.trigger_id.as_deref(),
-            Some(format_uint64_id(trigger_id).as_str())
+            Some(pid(IdKind::Trigger, trigger_id).as_str())
         );
         assert_eq!(
             state.child_order_id.as_deref(),
-            Some(format_uint64_id(child_order_id).as_str())
+            Some(pid(IdKind::Order, child_order_id).as_str())
         );
     }
 
@@ -2727,7 +2773,10 @@ mod tests {
             ..Default::default()
         };
         let result = get_order_from_proto(&msg).unwrap();
-        assert_eq!(result.order.as_ref().unwrap().order_id, format_uint64_id(7));
+        assert_eq!(
+            result.order.as_ref().unwrap().order_id,
+            pid(IdKind::Order, 7)
+        );
         assert_eq!(result.trades.len(), 1);
         assert_eq!(result.trades[0].match_id, "99");
         assert_eq!(result.trades[0].fee_amount_e18, "5");
@@ -2911,7 +2960,7 @@ mod tests {
                     Some(OrderOrigin {
                         scope: "standalone_trigger".into(),
                         trigger_type: "twap".into(),
-                        trigger_id: format_uint64_id(77),
+                        trigger_id: pid(IdKind::Trigger, 77),
                         parent_order_id: String::new(),
                         child_seq: 3,
                         swap_id: String::new(),
@@ -2943,7 +2992,7 @@ mod tests {
                     Some(OrderOrigin {
                         scope: "standalone_trigger".into(),
                         trigger_type: "pov".into(),
-                        trigger_id: format_uint64_id(79),
+                        trigger_id: pid(IdKind::Trigger, 79),
                         parent_order_id: String::new(),
                         child_seq: 4,
                         swap_id: String::new(),
@@ -2977,8 +3026,8 @@ mod tests {
                     Some(OrderOrigin {
                         scope: "attached_risk".into(),
                         trigger_type: "stop_loss".into(),
-                        trigger_id: format_uint64_id(78),
-                        parent_order_id: format_uint64_id(10),
+                        trigger_id: pid(IdKind::Trigger, 78),
+                        parent_order_id: pid(IdKind::Order, 10),
                         child_seq: 0,
                         swap_id: String::new(),
                     }),
@@ -3032,7 +3081,7 @@ mod tests {
                     Some(OrderOrigin {
                         scope: "swap".into(),
                         // base58 of 0x7fff_ffff_ffff_fff1
-                        swap_id: "NQm6nKp8qEx".into(),
+                        swap_id: "swp_NQm6nKp8qEx".into(),
                         ..Default::default()
                     }),
                     None,
@@ -3080,7 +3129,7 @@ mod tests {
                 order.origin,
                 Some(OrderOrigin {
                     scope: "swap".into(),
-                    swap_id: "j".into(), // base58 of 42
+                    swap_id: "swp_j".into(), // base58 of 42
                     ..Default::default()
                 }),
                 "{path}"
@@ -3179,7 +3228,7 @@ mod tests {
         let result = get_order_from_proto(&msg).unwrap();
         let order = result.order.as_ref().unwrap();
         let lineage = order.lineage.as_ref().unwrap();
-        assert_eq!(lineage.id, format_uint64_id(7));
+        assert_eq!(lineage.id, pid(IdKind::Order, 7));
         assert_eq!(lineage.generation, 2);
         assert_eq!(result.trades[0].lineage.as_ref().unwrap().generation, 1);
         assert_eq!(result.transfers[0].tx_id, "tx-1");
@@ -3201,8 +3250,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(modified.action_taken, "amended");
-        assert_eq!(modified.old_order_id, format_uint64_id(10));
-        assert_eq!(modified.final_order_id, format_uint64_id(11));
+        assert_eq!(modified.old_order_id, pid(IdKind::Order, 10));
+        assert_eq!(modified.final_order_id, pid(IdKind::Order, 11));
 
         let created = order_mutation_from_create(&CreateOrderResponse {
             order_id: 42,
@@ -3211,7 +3260,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(created.status, "accepted");
-        assert_eq!(created.order_id, format_uint64_id(42));
+        assert_eq!(created.order_id, pid(IdKind::Order, 42));
         assert_eq!(created.client_order_id, "coid-1");
 
         let created_without_client_id = order_mutation_from_create(&CreateOrderResponse {
@@ -3220,7 +3269,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(created_without_client_id.order_id, format_uint64_id(43));
+        assert_eq!(created_without_client_id.order_id, pid(IdKind::Order, 43));
         assert!(created_without_client_id.client_order_id.is_empty());
 
         let cancelled = order_mutation_from_cancel(&CancelOrderResponse {
@@ -3230,7 +3279,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(cancelled.status, "accepted");
-        assert_eq!(cancelled.order_id, format_uint64_id(42));
+        assert_eq!(cancelled.order_id, pid(IdKind::Order, 42));
         assert!(cancelled.client_order_id.is_empty());
     }
 
@@ -3251,8 +3300,14 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(created.take_profit_trigger_id, Some(format_uint64_id(501)));
-        assert_eq!(created.stop_loss_trigger_id, Some(format_uint64_id(502)));
+        assert_eq!(
+            created.take_profit_trigger_id,
+            Some(pid(IdKind::Trigger, 501))
+        );
+        assert_eq!(
+            created.stop_loss_trigger_id,
+            Some(pid(IdKind::Trigger, 502))
+        );
         assert_eq!(created.trailing_stop_trigger_id, None);
 
         let plain = order_mutation_from_create(&CreateOrderResponse {
@@ -3277,7 +3332,7 @@ mod tests {
         assert_eq!(modified.stop_loss_trigger_id, None);
         assert_eq!(
             modified.trailing_stop_trigger_id,
-            Some(format_uint64_id(777))
+            Some(pid(IdKind::Trigger, 777))
         );
 
         let batch = batch_create_from_proto(&BatchCreateOrdersResponse {
@@ -3311,11 +3366,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             batch.results[0].take_profit_trigger_id,
-            Some(format_uint64_id(601))
+            Some(pid(IdKind::Trigger, 601))
         );
         assert_eq!(
             batch.results[0].stop_loss_trigger_id,
-            Some(format_uint64_id(602))
+            Some(pid(IdKind::Trigger, 602))
         );
         assert_eq!(batch.results[0].trailing_stop_trigger_id, None);
         assert_eq!(batch.results[1].take_profit_trigger_id, None);
@@ -3507,7 +3562,7 @@ mod tests {
         let result = batch_create_from_proto(&msg).expect("valid batch response");
         assert_eq!(result.accepted_count, 1);
         assert_eq!(result.results[0].status, "accepted");
-        assert_eq!(result.results[0].order_id, format_uint64_id(9));
+        assert_eq!(result.results[0].order_id, pid(IdKind::Order, 9));
         assert_eq!(result.results[0].client_order_id, "c1");
     }
 
@@ -3590,7 +3645,7 @@ mod tests {
         assert_eq!(canceled.results[0].violations, want);
         assert_eq!(canceled.results[0].order_id, "");
         assert!(canceled.results[1].violations.is_empty());
-        assert_eq!(canceled.results[1].order_id, format_uint64_id(7));
+        assert_eq!(canceled.results[1].order_id, pid(IdKind::Order, 7));
 
         let replaced = batch_replace_from_proto(&BatchReplaceOrdersResponse {
             batch_request_id: 1,
@@ -4023,7 +4078,7 @@ mod tests {
         let result = batch_create_from_proto(&msg).unwrap();
         assert_eq!(
             result.results[0].existing_order_id,
-            Some(format_uint64_id(77))
+            Some(pid(IdKind::Order, 77))
         );
         assert_eq!(result.results[1].existing_order_id, None);
     }
@@ -4121,7 +4176,7 @@ mod tests {
             ..Default::default()
         };
         let decoded = batch_replace_from_proto(&valid).expect("consistent response");
-        assert_eq!(decoded.batch_request_id, format_uint64_id(9));
+        assert_eq!(decoded.batch_request_id, pid(IdKind::BatchRequest, 9));
         assert_eq!(decoded.status, "partially_admitted");
         assert_eq!(decoded.accepted_count, 1);
         assert_eq!(decoded.rejected_count, 1);
@@ -4226,7 +4281,7 @@ mod tests {
         assert_eq!(item.code, "ERROR_CODE_POST_ONLY_CROSS");
         // The planned successor never became an order.
         assert_eq!(item.replacement_order_id, "");
-        assert_eq!(item.old_order_id, format_uint64_id(1));
+        assert_eq!(item.old_order_id, pid(IdKind::Order, 1));
         assert!(status.is_settled());
 
         // An item rejected at admission must still read rejected.
@@ -4275,13 +4330,13 @@ mod tests {
         assert_eq!(
             decoded.cancelled_orders[0],
             CancelledOrder {
-                order_id: format_uint64_id(1),
+                order_id: pid(IdKind::Order, 1),
                 client_order_id: "first".into(),
             }
         );
         assert_eq!(
             decoded.cancelled_orders[199].order_id,
-            format_uint64_id(200)
+            pid(IdKind::Order, 200)
         );
         assert!(decoded.cancelled_orders[199].client_order_id.is_empty());
         assert_eq!(decoded.total_cancelled, 203);
@@ -4337,7 +4392,7 @@ mod tests {
         assert_eq!(
             cancel_all_after_from_proto(&armed).unwrap().effective_scope,
             Some(DeadManSwitchScope {
-                account_id: format_uint64_id(77),
+                account_id: pid(IdKind::Account, 77),
                 symbol_id: 3,
                 side: "sell".into(),
             })
@@ -4516,10 +4571,10 @@ mod tests {
             })
             .collect();
         let (c11, c12, c13, c99) = (
-            format_uint64_id(11),
-            format_uint64_id(12),
-            format_uint64_id(13),
-            format_uint64_id(99),
+            pid(IdKind::Order, 11),
+            pid(IdKind::Order, 12),
+            pid(IdKind::Order, 13),
+            pid(IdKind::Order, 99),
         );
         assert_eq!(
             ids,
@@ -4665,7 +4720,7 @@ mod tests {
                 assert_eq!(state.status, "created", "{path}");
                 assert_eq!(
                     state.trigger_id.as_deref(),
-                    Some(format_uint64_id(id + 100).as_str()),
+                    Some(pid(IdKind::Trigger, id + 100).as_str()),
                     "{path}"
                 );
             }
@@ -4871,7 +4926,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             result.results[0].existing_order_id.as_deref(),
-            Some(format_uint64_id(77).as_str())
+            Some(pid(IdKind::Order, 77).as_str())
         );
         assert_eq!(result.results[1].existing_order_id, None);
     }

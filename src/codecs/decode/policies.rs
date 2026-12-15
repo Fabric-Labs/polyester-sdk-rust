@@ -1,7 +1,6 @@
 //! Policy decoders.
 
 use crate::codecs::decode::common::require_id;
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
     ApiPoliciesList, ApiPolicy, PolicyTemplateSource, SpotMarketRule, SubaccountPoliciesList,
@@ -13,6 +12,7 @@ use crate::proto::auth::v1::{
     PolicyAction, SpotMarketRule as ProtoSpotMarketRule, SubaccountPolicyView,
     UpdateApiPolicyResponse, UpdateSubaccountPolicyResponse, market_scope,
 };
+use crate::public_id::{self as pid, IdKind, fields::auth_v1 as f};
 
 /// Contract label for a market scope: `"ALL"` or `"ALLOWLIST"`, empty when
 /// unspecified, and `UNKNOWN(n)` for a value newer than this SDK.
@@ -46,6 +46,7 @@ fn spot_market_rule_from_proto(msg: &ProtoSpotMarketRule) -> SpotMarketRule {
 /// refused with `Error::ResponseContract` when only one half is set.
 fn template_source(
     operation: &str,
+    kind: IdKind,
     template_id: u64,
     template_revision: u64,
 ) -> Result<Option<PolicyTemplateSource>> {
@@ -59,7 +60,7 @@ fn template_source(
             ),
         )),
         (id, revision) => Ok(Some(PolicyTemplateSource {
-            template_id: format_uint64_id(id),
+            template_id: pid::text(kind, id),
             template_revision: revision,
         })),
     }
@@ -69,7 +70,7 @@ fn template_source(
 /// its template lineage names a template without its revision or the reverse.
 pub fn subaccount_policy_from_proto(msg: &SubaccountPolicyView) -> Result<SubaccountPolicy> {
     Ok(SubaccountPolicy {
-        policy_id: format_uint64_id(msg.id),
+        policy_id: pid::text(f::subaccount_policy_view::ID, msg.id),
         name: msg.name.clone(),
         description: msg.description.clone(),
         spot_markets: msg
@@ -86,6 +87,7 @@ pub fn subaccount_policy_from_proto(msg: &SubaccountPolicyView) -> Result<Subacc
         is_template: msg.is_template,
         source_template: template_source(
             "SubaccountPolicy",
+            f::subaccount_policy_view::SOURCE_TEMPLATE_ID,
             msg.source_template_id,
             msg.source_template_revision,
         )?,
@@ -139,7 +141,7 @@ pub fn update_subaccount_policy_from_proto(
 /// template lineage names a template without its revision or the reverse.
 pub fn api_policy_from_proto(msg: &ApiPolicyView) -> Result<ApiPolicy> {
     Ok(ApiPolicy {
-        policy_id: format_uint64_id(msg.id),
+        policy_id: pid::text(f::api_policy_view::ID, msg.id),
         name: msg.name.clone(),
         description: msg.description.clone(),
         spot_markets: msg
@@ -153,6 +155,7 @@ pub fn api_policy_from_proto(msg: &ApiPolicyView) -> Result<ApiPolicy> {
         is_template: msg.is_template,
         source_template: template_source(
             "ApiPolicy",
+            f::api_policy_view::SOURCE_TEMPLATE_ID,
             msg.source_template_id,
             msg.source_template_revision,
         )?,
@@ -194,6 +197,7 @@ pub fn update_api_policy_from_proto(msg: &UpdateApiPolicyResponse) -> Result<Api
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn subaccount_policies_list_maps_ids() {
@@ -209,7 +213,7 @@ mod tests {
         };
         let result = subaccount_policies_list_from_proto(&msg).unwrap();
         assert_eq!(result.policies.len(), 1);
-        assert_eq!(result.policies[0].policy_id, format_uint64_id(42));
+        assert_eq!(result.policies[0].policy_id, pid(IdKind::Policy, 42));
         assert_eq!(result.policies[0].name, "default");
         assert_eq!(result.policies[0].revision, 3);
         assert!(result.policies[0].spot_markets.is_empty());
@@ -232,7 +236,7 @@ mod tests {
         };
         let result = api_policies_list_from_proto(&msg).unwrap();
         assert_eq!(result.policies.len(), 1);
-        assert_eq!(result.policies[0].policy_id, format_uint64_id(7));
+        assert_eq!(result.policies[0].policy_id, pid(IdKind::Policy, 7));
         assert_eq!(result.policies[0].revision, 2);
         assert_eq!(result.policies[0].spot_markets.len(), 1);
         assert_eq!(result.policies[0].spot_markets[0].symbol_id, 3);

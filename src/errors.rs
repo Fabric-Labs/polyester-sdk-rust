@@ -3856,7 +3856,10 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 .map(|id| {
                     vec![(
                         EXISTING_ORDER_ID_METADATA.to_owned(),
-                        crate::codecs::scalars::format_uint64_id(id),
+                        crate::public_id::text(
+                            crate::public_id::fields::orders_v1::error_detail::EXISTING_ORDER_ID,
+                            id,
+                        ),
                     )]
                 })
                 .unwrap_or_default(),
@@ -4153,7 +4156,10 @@ fn map_connect_answer(err: ConnectError, header_retry: Option<f64>) -> Error {
                 .map(|id| {
                     vec![(
                         EXISTING_ORDER_ID_METADATA.to_owned(),
-                        crate::codecs::scalars::format_uint64_id(id),
+                        crate::public_id::text(
+                            crate::public_id::fields::orders_v1::error_detail::EXISTING_ORDER_ID,
+                            id,
+                        ),
                     )]
                 })
                 .unwrap_or_default();
@@ -5587,7 +5593,7 @@ mod tests {
         );
         assert_eq!(
             err.existing_order_id(),
-            Some(crate::codecs::scalars::format_uint64_id(77).as_str())
+            Some(crate::public_id::test_id(crate::public_id::IdKind::Order, 77).as_str())
         );
         assert_eq!(
             err.auth_error_code(),

@@ -4,18 +4,19 @@
 //! server. Only the requested procedure is counted and every expectation needs
 //! at least one request, so a case that never reached the server fails.
 
+use super::hardening_support::pid;
 use super::hardening_support::{
     HttpScript, MockHttpServer, STALL, assert_returned_at_once, backoff_waited, connect_proto_ok,
     on_backoff_clock, prompt,
 };
 use base64::Engine as _;
 use buffa::Message as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::models::{CreateOrderParams, CreateOrderType, CreateSide, CreateTimeInForce};
 use polyester::proto::orders::v1::{ErrorCode as OrderErrorCode, ErrorDetail, FieldViolation};
 use polyester::proto::polyester::ratelimit::v1::RateLimitDetail;
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Error, Price, Quantity, QuantityDomain};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -166,7 +167,7 @@ async fn call_stalled(
     let error = if op == "read" {
         client
             .triggers
-            .get_by_id(&format_id(9), SubAccountScope::Default)
+            .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
             .await
             .err()
     } else {
@@ -1831,7 +1832,7 @@ async fn round4_answer_status_and_no_answer() {
     .expect("client");
     let err = client
         .triggers
-        .get_by_id(&format_id(9), SubAccountScope::Default)
+        .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
         .await
         .expect_err("refused connection");
     assert!(err.answer().is_none(), "{err:?}");
@@ -1965,7 +1966,7 @@ async fn scripted_call(
         if op == "read" {
             return client
                 .triggers
-                .get_by_id(&format_id(9), SubAccountScope::Default)
+                .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
                 .await
                 .err();
         }
@@ -2061,7 +2062,7 @@ async fn round6_unreadable_bodies_keep_their_answer() {
     .expect("client");
     let err = client
         .triggers
-        .get_by_id(&format_id(9), SubAccountScope::Default)
+        .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
         .await
         .expect_err("refused connection");
     assert!(err.answer().is_none(), "{err:?}");

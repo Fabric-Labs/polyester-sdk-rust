@@ -5,8 +5,9 @@
 //! the channel always names it with one `acc_`. The API refuses a channel
 //! with a bare ID.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, MockWsServer};
-use polyester::codecs::format_id;
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Error};
 use std::future::Future;
 use std::pin::Pin;
@@ -135,9 +136,9 @@ fn private_channels() -> Vec<(&'static str, Subscribe)> {
 
 #[tokio::test]
 async fn private_channels_name_the_account_with_its_acc_prefix() {
-    let account = format_id(ACCOUNT);
+    let account = pid(IdKind::Account, ACCOUNT);
     for (template, subscribe) in private_channels() {
-        let want = template.replace("{}", &format!("acc_{account}"));
+        let want = template.replace("{}", &account);
         // The configured default, then the same ID given explicitly.
         for explicit in [None, Some(account.as_str())] {
             let (client, channels, _http, _ws) = recording_client(Some(account.clone())).await;
@@ -157,7 +158,7 @@ async fn private_channels_name_the_account_with_its_acc_prefix() {
 /// subscribes to the account's private lifecycle channel.
 #[tokio::test]
 async fn private_lifecycle_flows_name_the_account_with_its_acc_prefix() {
-    let account = format_id(ACCOUNT);
+    let account = pid(IdKind::Account, ACCOUNT);
     let (client, channels, _http, _ws) = recording_client(None).await;
     client
         .lifecycle
@@ -167,25 +168,22 @@ async fn private_lifecycle_flows_name_the_account_with_its_acc_prefix() {
         .close();
     assert_eq!(
         channels.lock().unwrap().clone(),
-        vec![format!("private:chain:lifecycle:flows:acc_{account}:proto")]
+        vec![format!("private:chain:lifecycle:flows:{account}:proto")]
     );
 }
 
 /// An account ID as the API writes it, `acc_` and the base58 ID, given
-/// explicitly or as the configured default, names the same channel as the
-/// bare ID: one `acc_`, never `acc_acc_...`.
+/// explicitly or as the configured default, names the channel with one
+/// `acc_`, never `acc_acc_...`.
 #[tokio::test]
 async fn a_prefixed_account_id_names_the_channel_with_one_acc_prefix() {
-    let account = format_id(ACCOUNT);
-    let prefixed = format!("acc_{account}");
+    let prefixed = pid(IdKind::Account, ACCOUNT);
     for (template, subscribe) in private_channels() {
         let want = template.replace("{}", &prefixed);
         for (default, explicit) in [
             (None, Some(prefixed.as_str())),
             (Some(prefixed.clone()), None),
             (Some(prefixed.clone()), Some(prefixed.as_str())),
-            (Some(account.clone()), Some(prefixed.as_str())),
-            (Some(prefixed.clone()), Some(account.as_str())),
         ] {
             let (client, channels, _http, _ws) = recording_client(default.clone()).await;
             subscribe(&client, explicit)
@@ -207,16 +205,19 @@ async fn a_prefixed_account_id_names_the_channel_with_one_acc_prefix() {
         .close();
     assert_eq!(
         channels.lock().unwrap().clone(),
-        vec![format!("private:chain:lifecycle:flows:acc_{account}:proto")]
+        vec![format!("private:chain:lifecycle:flows:{prefixed}:proto")]
     );
 }
 
-/// Only the exact lower-case `acc_`, once, is taken: any other spelling is
-/// refused before anything is requested, given or configured.
+/// Only the exact lower-case `acc_`, once, is taken: a bare ID, another
+/// kind's or any other spelling is refused before anything is requested,
+/// given or configured.
 #[tokio::test]
 async fn a_misspelled_account_id_is_refused_before_requesting_a_token() {
-    let id = format_id(ACCOUNT);
+    let id = polyester::codecs::scalars::format_id(ACCOUNT);
     for raw in [
+        id.clone(),
+        format!("ord_{id}"),
         "acc_".to_owned(),
         format!("acc_acc_{id}"),
         format!("ACC_{id}"),

@@ -259,8 +259,14 @@ async fn server(wire: WireFormat) -> Server {
     }
 }
 
-fn id(raw: u64) -> String {
-    polyester::codecs::format_uint64_id(raw)
+/// An OCO's public ID, as REST writes it.
+fn oco(raw: u64) -> String {
+    polyester::public_id::format_public_id(polyester::public_id::IdKind::OrderList, raw).unwrap()
+}
+
+/// A trigger's public ID, as REST writes it.
+fn trg(raw: u64) -> String {
+    polyester::public_id::format_public_id(polyester::public_id::IdKind::Trigger, raw).unwrap()
 }
 
 /// A sell OCO over 0.002 BTC: a limit take-profit at 65000 (limit 64990) and
@@ -297,10 +303,10 @@ async fn create_oco_sends_both_legs_and_a_retry_sends_the_same_request() {
             .create_oco(sell_oco())
             .await
             .expect("create");
-        assert_eq!(first.order_list_id, id(70), "{wire:?}");
+        assert_eq!(first.order_list_id, oco(70), "{wire:?}");
         assert_eq!(first.client_list_id, "oco-btc-1", "{wire:?}");
-        assert_eq!(first.take_profit_trigger_id, id(71), "{wire:?}");
-        assert_eq!(first.stop_loss_trigger_id, id(72), "{wire:?}");
+        assert_eq!(first.take_profit_trigger_id, trg(71), "{wire:?}");
+        assert_eq!(first.stop_loss_trigger_id, trg(72), "{wire:?}");
 
         let creates = s.creates.lock().unwrap().clone();
         let sent: CreateOcoRequest = request(wire, &creates[0]);
@@ -396,21 +402,21 @@ async fn create_oco_refuses_invalid_params_before_sending() {
     }
 }
 
-/// `cancel_oco_by_id` sends the OCO's base58 ID and returns it with both
-/// legs' status; an ID that is not bare canonical base58 (decimal, with
+/// `cancel_oco_by_id` sends the OCO's ID and returns it with both legs'
+/// status; an ID that is not `ol_` and canonical base58 (bare, decimal, with
 /// whitespace, or with a leading `1`) is refused before sending.
 #[tokio::test]
 async fn cancel_oco_sends_the_oco_id() {
     for wire in WIRES {
         let s = server(wire).await;
-        for raw in [id(70)] {
+        for raw in [oco(70)] {
             let canceled = s
                 .client
                 .triggers
                 .cancel_oco_by_id(&raw, SubAccountScope::Id(3))
                 .await
                 .expect("cancel");
-            assert_eq!(canceled.order_list_id, id(70), "{wire:?} {raw}");
+            assert_eq!(canceled.order_list_id, oco(70), "{wire:?} {raw}");
             assert_eq!(canceled.status, "canceled", "{wire:?} {raw}");
             let sent = s.cancels.lock().unwrap().last().cloned().unwrap();
             assert_eq!(sent.order_list_id, 70, "{wire:?} {raw}");
@@ -418,8 +424,17 @@ async fn cancel_oco_sends_the_oco_id() {
         }
         let sent = s.sent();
         // A leading `1` is a base58 zero: another spelling of OCO 70.
-        let padded = format!("1{}", id(70));
-        for bad in ["", "0", "70", " 2 ", "not an id", padded.as_str()] {
+        let padded = format!("ol_1{}", polyester::codecs::scalars::format_id(70));
+        let bare = polyester::codecs::scalars::format_id(70);
+        for bad in [
+            "",
+            "0",
+            "70",
+            " 2 ",
+            "not an id",
+            padded.as_str(),
+            bare.as_str(),
+        ] {
             let err = s
                 .client
                 .triggers
@@ -448,7 +463,7 @@ async fn cancel_oco_sends_the_oco_id() {
 async fn batch_cancel_returns_each_triggers_result() {
     for wire in WIRES {
         let s = server(wire).await;
-        let ids = vec![id(42), id(40)];
+        let ids = vec![trg(42), trg(40)];
         let result = s
             .client
             .triggers
@@ -464,11 +479,11 @@ async fn batch_cancel_returns_each_triggers_result() {
             panic!("{wire:?}: {:?}", result.results);
         };
         assert_eq!(accepted.status, "accepted", "{wire:?}");
-        assert_eq!(accepted.trigger_id, id(42), "{wire:?}");
+        assert_eq!(accepted.trigger_id, trg(42), "{wire:?}");
         assert_eq!(accepted.code, "", "{wire:?}");
         assert!(accepted.rate_limit.is_none() && accepted.violations.is_empty());
         assert_eq!(rejected.status, "rejected", "{wire:?}");
-        assert_eq!(rejected.trigger_id, id(40), "{wire:?}");
+        assert_eq!(rejected.trigger_id, trg(40), "{wire:?}");
         assert_eq!(rejected.code, "ERROR_CODE_RATE_LIMIT_EXCEEDED", "{wire:?}");
         assert_eq!(
             rejected.rate_limit.as_ref().and_then(|r| r.retry_after_ms),
@@ -501,7 +516,7 @@ async fn batch_cancel_returns_each_triggers_result() {
 async fn batch_cancel_refuses_invalid_batches_before_sending() {
     for wire in WIRES {
         let s = server(wire).await;
-        let fifty_one: Vec<String> = (1..=51).map(|n: u64| id(n * 1000)).collect();
+        let fifty_one: Vec<String> = (1..=51).map(|n: u64| trg(n * 1000)).collect();
         let err = s
             .client
             .triggers
@@ -516,10 +531,16 @@ async fn batch_cancel_refuses_invalid_batches_before_sending() {
         assert!(err.to_string().contains("at most 50"), "{wire:?}: {err}");
         for (ids, want) in [
             (Vec::new(), "at least one trigger_id"),
-            (vec![id(40), id(40)], "duplicate trigger_id"),
+            (vec![trg(40), trg(40)], "duplicate trigger_id"),
             // A leading `1` is a base58 zero: another spelling of trigger 40.
-            (vec![format!("1{}", id(40))], "canonical form"),
-            (vec!["40".into()], "trigger_id must be a base58 ID"),
+            (
+                vec![format!(
+                    "trg_1{}",
+                    polyester::codecs::scalars::format_id(40)
+                )],
+                "canonical form",
+            ),
+            (vec!["40".into()], "with the trg_ prefix"),
         ] {
             let err = s
                 .client
@@ -749,11 +770,11 @@ async fn trigger_reads_report_the_oco_of_each_leg() {
         let got = s
             .client
             .triggers
-            .get_by_id(&id(71), SubAccountScope::Default)
+            .get_by_id(&trg(71), SubAccountScope::Default)
             .await
             .expect("get")
             .expect("trigger");
-        assert_eq!(got.order_list_id, Some(id(70)), "{wire:?} get");
+        assert_eq!(got.order_list_id, Some(oco(70)), "{wire:?} get");
         assert_eq!(got.client_list_id, "oco-btc-1", "{wire:?} get");
         assert_eq!(got.parent_order_id, None, "{wire:?} get");
 
@@ -771,8 +792,8 @@ async fn trigger_reads_report_the_oco_of_each_leg() {
         assert_eq!(
             read,
             vec![
-                (Some(id(70)), "oco-btc-1"),
-                (Some(id(70)), "oco-btc-1"),
+                (Some(oco(70)), "oco-btc-1"),
+                (Some(oco(70)), "oco-btc-1"),
                 (None, ""),
             ],
             "{wire:?} list"
@@ -787,11 +808,11 @@ async fn trigger_reads_report_the_oco_of_each_leg() {
     let (client, _http) = super::streaming_client(&ws).await;
     let mut sub = client
         .triggers
-        .subscribe(Some("acct"))
+        .subscribe(Some("acc_t"))
         .await
         .expect("subscribe");
     let streamed: Vec<Trigger> = super::recv_n(&mut sub, 2).await;
-    assert_eq!(streamed[0].order_list_id, Some(id(70)), "stream");
+    assert_eq!(streamed[0].order_list_id, Some(oco(70)), "stream");
     assert_eq!(streamed[0].client_list_id, "oco-btc-1", "stream");
     assert_eq!(streamed[1].order_list_id, None, "stream");
     assert_eq!(streamed[1].client_list_id, "", "stream");
@@ -814,7 +835,7 @@ async fn list_sends_the_oco_filters() {
         assert_eq!(unfiltered.order_list_id, None, "{wire:?}");
         assert_eq!(unfiltered.client_list_id, None, "{wire:?}");
 
-        for raw in [id(70)] {
+        for raw in [oco(70)] {
             s.client
                 .triggers
                 .list_with(ListTriggersOpts {
@@ -846,8 +867,17 @@ async fn list_sends_the_oco_filters() {
 
         let sent_before = s.sent();
         // A leading `1` is a base58 zero: another spelling of OCO 70.
-        let padded = format!("1{}", id(70));
-        for bad in ["", "0", "70", " 2 ", "not an id", padded.as_str()] {
+        let padded = format!("ol_1{}", polyester::codecs::scalars::format_id(70));
+        let bare = polyester::codecs::scalars::format_id(70);
+        for bad in [
+            "",
+            "0",
+            "70",
+            " 2 ",
+            "not an id",
+            padded.as_str(),
+            bare.as_str(),
+        ] {
             let err = s
                 .client
                 .triggers

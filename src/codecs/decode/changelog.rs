@@ -3,8 +3,6 @@
 #[cfg(feature = "changelog")]
 use crate::codecs::decode::common::require_id;
 #[cfg(feature = "changelog")]
-use crate::codecs::scalars::format_id;
-#[cfg(feature = "changelog")]
 use crate::errors::{Error, Result};
 #[cfg(feature = "changelog")]
 use crate::models::{
@@ -46,7 +44,7 @@ pub fn changelog_enum_label<T: Enumeration>(value: &buffa::EnumValue<T>) -> Stri
 #[cfg(feature = "changelog")]
 fn change_from_proto(msg: &Change) -> ChangelogChange {
     ChangelogChange {
-        id: format_id(msg.id),
+        id: crate::public_id::text(crate::public_id::fields::changelog_v1::change::ID, msg.id),
         title: msg.title.clone(),
         summary: msg.summary.clone(),
         details: msg.details.clone(),
@@ -454,7 +452,13 @@ mod tests {
             ..Default::default()
         };
         let decoded = change_from_proto(&change);
-        assert_eq!(decoded.id, format_id(3_914_982_961_873_321_678));
+        assert_eq!(
+            decoded.id,
+            crate::public_id::test_id(
+                crate::public_id::IdKind::ChangelogChange,
+                3_914_982_961_873_321_678
+            )
+        );
         assert_eq!(decoded.category, "breaking_change");
         assert_eq!(decoded.audiences, vec!["developers", "unknown(42)"]);
         assert_eq!(decoded.surfaces, vec!["api", "unknown(99)"]);
@@ -595,7 +599,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(post.summary.slug, "2026-09-24");
-        assert_eq!(post.sections[0].changes[0].id, "2");
+        assert_eq!(post.sections[0].changes[0].id, "chg_2");
     }
 
     fn ts(seconds: i64) -> Timestamp {
@@ -851,7 +855,10 @@ mod tests {
         .unwrap();
         assert_eq!(group.summary.slug, "testnet-v0.92.9");
         assert_eq!(group.attention[0].post_slug, "v0.92.9");
-        assert_eq!(group.attention[0].change.id, format_id(7));
+        assert_eq!(
+            group.attention[0].change.id,
+            crate::public_id::test_id(crate::public_id::IdKind::ChangelogChange, 7)
+        );
         assert_eq!(group.attention[0].change.category, "breaking_change");
         assert_eq!(group.highlights[0].text, "**OCO** orders");
     }

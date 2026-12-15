@@ -167,7 +167,13 @@ fn internal_transfer_status_label(status: &buffa::EnumValue<InternalTransferStat
 pub fn internal_transfer_from_proto(
     msg: &CreateInternalTransferResponse,
 ) -> Result<InternalTransferResult> {
-    if msg.request_id.trim().is_empty() || msg.transfer_id.trim().is_empty() {
+    use crate::public_id::{self as pid, fields::transfer_v1 as f};
+    // The decimal "0" is written as nothing: it is no ID either.
+    let transfer_id = pid::decimal_text(
+        f::create_internal_transfer_response::TRANSFER_ID,
+        &msg.transfer_id,
+    );
+    if msg.request_id.trim().is_empty() || transfer_id.trim().is_empty() {
         return Err(Error::transport(
             "invalid CreateInternalTransfer response: missing request_id or transfer_id",
         ));
@@ -184,7 +190,7 @@ pub fn internal_transfer_from_proto(
     });
     Ok(InternalTransferResult {
         request_id: msg.request_id.clone(),
-        transfer_id: msg.transfer_id.clone(),
+        transfer_id,
         asset_id,
         asset_code: msg.asset_code.clone(),
         quantity,
@@ -194,8 +200,9 @@ pub fn internal_transfer_from_proto(
 }
 
 #[cfg(feature = "transfers")]
-/// A credited leg's resolved destination: its root account as a canonical
-/// base58 public ID, its sub-account, when it names one, the same way, and
+/// A credited leg's resolved destination: its root account as the canonical
+/// bare base58 ID the wire carries, its sub-account, when it names one, the
+/// same way, and
 /// its smart-account address as `0x` and 40 hex digits.
 fn credited_destination(
     op: &str,
@@ -379,6 +386,7 @@ fn internal_transfer_batch(
     legs: &[ProtoInternalTransferBatchLegResult],
     read: bool,
 ) -> Result<InternalTransferBatchResult> {
+    use crate::public_id::{self as pid, fields::transfer_v1 as f};
     let status = match status.as_known() {
         Some(InternalTransferBatchStatus::BATCH_ACCEPTED) => "accepted",
         Some(InternalTransferBatchStatus::BATCH_PROCESSING) => "processing",
@@ -403,6 +411,11 @@ fn internal_transfer_batch(
                     format!("leg result {index} has leg_index {}", leg.leg_index),
                 ));
             }
+            // The decimal "0" is written as nothing: it is no ID either.
+            let transfer_id = pid::decimal_text(
+                f::internal_transfer_batch_leg_result::TRANSFER_ID,
+                &leg.transfer_id,
+            );
             let status = match leg.status.as_known() {
                 Some(InternalTransferBatchLegStatus::LEG_STATUS_UNSPECIFIED) => {
                     return Err(Error::response_contract(
@@ -411,7 +424,7 @@ fn internal_transfer_batch(
                     ));
                 }
                 Some(InternalTransferBatchLegStatus::LEG_CREDITED) => {
-                    super::common::require_str_id(op, "transfer_id", &leg.transfer_id)?;
+                    super::common::require_str_id(op, "transfer_id", &transfer_id)?;
                     super::common::require_str_id(op, "flow_id", &leg.flow_id)?;
                     // A credited leg has passed its checks and moved: the
                     // contract sets its credit time, echoes its asset and
@@ -441,7 +454,7 @@ fn internal_transfer_batch(
                     "credited".to_owned()
                 }
                 Some(InternalTransferBatchLegStatus::LEG_PROCESSING) => {
-                    super::common::require_str_id(op, "transfer_id", &leg.transfer_id)?;
+                    super::common::require_str_id(op, "transfer_id", &transfer_id)?;
                     "processing".to_owned()
                 }
                 Some(InternalTransferBatchLegStatus::LEG_NOT_MOVED) => "not_moved".to_owned(),
@@ -455,15 +468,22 @@ fn internal_transfer_batch(
             Ok(InternalTransferBatchLegResult {
                 leg_index: leg.leg_index,
                 status,
-                transfer_id: leg.transfer_id.clone(),
+                transfer_id,
                 flow_id: leg.flow_id.clone(),
                 credited_at_ts_ns: leg.credited_at_ts_ns,
                 asset_id: leg.asset_id,
                 asset_code: leg.asset_code.clone(),
                 quantity,
                 destination: leg.destination.as_option().map(|d| ResolvedDestination {
-                    root_account_public_id: d.root_account_public_id.clone(),
-                    subaccount_public_id: d.subaccount_public_id.clone(),
+                    // The wire carries these bare: the prefix is put before them.
+                    root_account_public_id: pid::bare_text(
+                        f::resolved_destination::ROOT_ACCOUNT_PUBLIC_ID,
+                        &d.root_account_public_id,
+                    ),
+                    subaccount_public_id: pid::bare_text(
+                        f::resolved_destination::SUBACCOUNT_PUBLIC_ID,
+                        &d.subaccount_public_id,
+                    ),
                     smart_account_address: d.smart_account_address.clone(),
                 }),
                 error_code: super::dust::transfer_reason_label(&leg.error_code),
@@ -810,6 +830,28 @@ mod tests {
         leg
     }
 
+    /// A credited leg's transfer ID is required: an empty one, or the
+    /// decimal `"0"` written as nothing, is missing.
+    #[test]
+    fn a_credited_leg_without_its_transfer_id_is_refused() {
+        for id in ["", "0"] {
+            let mut leg = credited(0);
+            leg.transfer_id = id.into();
+            let msg = BatchCreateInternalTransfersResponse {
+                request_id: "92640625967207661803151833376978068001".into(),
+                status: InternalTransferBatchStatus::BATCH_ACCEPTED.into(),
+                legs: vec![leg],
+                ..Default::default()
+            };
+            match internal_transfer_batch_from_proto(&msg, 1) {
+                Err(Error::ResponseContract { message, .. }) => {
+                    assert!(message.contains("transfer_id"), "{id:?}: {message}")
+                }
+                other => panic!("{id:?}: want Error::ResponseContract, got {other:?}"),
+            }
+        }
+    }
+
     #[test]
     fn batch_decodes_each_leg_in_order() {
         use crate::proto::transfer::v1::{ErrorCode, ResolvedDestination as ProtoDestination};
@@ -840,8 +882,8 @@ mod tests {
         assert_eq!(
             got.legs[0].destination,
             Some(ResolvedDestination {
-                root_account_public_id: "AAo8yKqygTg".into(),
-                subaccount_public_id: "Bht3tfQZv8E".into(),
+                root_account_public_id: "acc_AAo8yKqygTg".into(),
+                subaccount_public_id: "acc_Bht3tfQZv8E".into(),
                 smart_account_address: "0x2222222222222222222222222222222222222222".into(),
             })
         );
@@ -854,7 +896,8 @@ mod tests {
                 got.legs[1].credited_at_ts_ns
             ),
             (
-                "92640625967207661803151833376978068587",
+                // The wire's decimal transfer ID, as REST writes it.
+                "xfr_9cAQL7S4L8sNHC4dGNf4NW",
                 "flow_8d1f2c",
                 1_763_330_000_000_000_001
             )

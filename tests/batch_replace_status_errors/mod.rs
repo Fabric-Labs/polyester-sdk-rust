@@ -2,15 +2,16 @@
 //! (contract 1bf038e): UNAVAILABLE is retryable, NOT_FOUND is a not-found
 //! error and never a rejected batch.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use base64::Engine as _;
 use buffa::Message as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::proto::orders::v1::{
     BatchReplaceAdmissionStatus, ErrorCode, ErrorDetail, GetBatchReplaceStatusRequest,
     GetBatchReplaceStatusResponse,
 };
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Error};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -57,7 +58,10 @@ async fn get_batch_replace_status_errors_and_exact_batch_id() {
     let http = MockHttpServer::spawn(move |_| connect_error(503, unavailable.clone())).await;
     let err = api_key_client(&http)
         .orders
-        .get_batch_replace_status(&format_id(u64::MAX), SubAccountScope::Default)
+        .get_batch_replace_status(
+            &pid(IdKind::BatchRequest, u64::MAX),
+            SubAccountScope::Default,
+        )
         .await
         .expect_err("unavailable");
     // The generic orders UNAVAILABLE can follow a write already sent on, so
@@ -79,7 +83,10 @@ async fn get_batch_replace_status_errors_and_exact_batch_id() {
     .await;
     let err = api_key_client(&http)
         .orders
-        .get_batch_replace_status(&format_id(u64::MAX), SubAccountScope::Default)
+        .get_batch_replace_status(
+            &pid(IdKind::BatchRequest, u64::MAX),
+            SubAccountScope::Default,
+        )
         .await
         .expect_err("not found");
     assert!(
@@ -102,12 +109,12 @@ async fn get_batch_replace_status_errors_and_exact_batch_id() {
     .await;
     let status = api_key_client(&http)
         .orders
-        .get_batch_replace_status(&format_id(u64::MAX), SubAccountScope::Default)
+        .get_batch_replace_status(
+            &pid(IdKind::BatchRequest, u64::MAX),
+            SubAccountScope::Default,
+        )
         .await
         .unwrap();
     assert_eq!(*seen.lock().unwrap(), [u64::MAX]);
-    assert_eq!(
-        status.batch_request_id,
-        polyester::codecs::scalars::format_uint64_id(u64::MAX)
-    );
+    assert_eq!(status.batch_request_id, pid(IdKind::BatchRequest, u64::MAX));
 }

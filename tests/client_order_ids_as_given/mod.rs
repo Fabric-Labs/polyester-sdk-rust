@@ -87,7 +87,7 @@ fn limit_order(client_order_id: Option<&str>) -> CreateOrderParams {
 fn modify(new_client_order_id: &str) -> ModifyOrderParams {
     ModifyOrderParams {
         symbol: "BTC-USDT".into(),
-        key: OrderKey::OrderId("9".into()),
+        key: OrderKey::OrderId("ord_9".into()),
         subaccount_id: SubAccountScope::Default,
         request_id: None,
         new_price: Some(price()),
@@ -101,7 +101,7 @@ fn modify(new_client_order_id: &str) -> ModifyOrderParams {
 
 fn replace_item(new_client_order_id: &str) -> BatchReplaceItem {
     BatchReplaceItem {
-        key: OrderKey::OrderId("9".into()),
+        key: OrderKey::OrderId("ord_9".into()),
         new_price: Some(price()),
         new_qty: None,
         new_attached_risk: None,
