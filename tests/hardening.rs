@@ -129,6 +129,10 @@ mod private_orders_capacity;
 mod private_orders_stale;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
+#[path = "prefixed_public_ids/mod.rs"]
+mod prefixed_public_ids;
+#[path = "public_id_helpers/mod.rs"]
+mod public_id_helpers;
 #[path = "public_id_strings/mod.rs"]
 mod public_id_strings;
 #[path = "public_reads_keyless/mod.rs"]
