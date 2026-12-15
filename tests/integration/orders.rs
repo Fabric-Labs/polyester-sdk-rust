@@ -1,8 +1,10 @@
+use crate::support::pid;
 use crate::support::{
     call_optional, call_required, is_internal_order_error, require_live_client, smoke_symbol,
 };
 use polyester::Result;
 use polyester::models::SubAccountScope;
+use polyester::public_id::IdKind;
 
 async fn soft_list_rpc<T, F, Fut>(label: &str, f: F) -> Option<T>
 where
@@ -86,7 +88,7 @@ async fn trades_list_accepts_transfers_and_scope_fields() {
     let listed = client
         .trades
         .list_with(polyester::models::ListUserTradesOpts {
-            order_id: Some(polyester::codecs::scalars::format_uint64_id(1)),
+            order_id: Some(pid(IdKind::Order, 1)),
             include_transfers: true,
             limit: Some(5),
             ..Default::default()

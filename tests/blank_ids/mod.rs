@@ -4,12 +4,13 @@
 //! back to the public feed, the main account, no filter or the configured
 //! default.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, MockWsServer};
-use polyester::codecs::scalars::format_id;
 use polyester::models::{
     BatchCreateInternalTransfersParams, CreateInternalTransferParams, InternalTransferBatchLeg,
     ListOpenOrdersOpts, ListOrderHistoryOpts, SubAccountScope,
 };
+use polyester::public_id::IdKind;
 use polyester::types::{AssetAmount, QuantityDomain};
 use polyester::{Client, Config, Error};
 use std::future::Future;
@@ -132,7 +133,7 @@ async fn private_subscriptions_refuse_a_blank_account_instead_of_the_default() {
         &http,
         Config {
             ws_url: Some(ws.ws_url()),
-            default_account_id: Some(format_id(5)),
+            default_account_id: Some(pid(IdKind::Account, 5)),
             ..Default::default()
         },
     );
@@ -235,7 +236,7 @@ async fn internal_transfers_refuse_a_blank_destination_instead_of_another() {
     let c = client(&http, Config::default());
     let amount =
         || AssetAmount::from_scaled(1, Some(18), QuantityDomain::LedgerE18, Some(7)).unwrap();
-    let valid = Some(format_id(9));
+    let valid = Some(pid(IdKind::Account, 9));
     for id in BLANK {
         for (account, sub) in [
             (Some(id.to_owned()), valid.clone()),

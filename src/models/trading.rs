@@ -365,8 +365,8 @@ impl Order {
 /// `swap_id` is the user's Swap the order was placed for, set exactly when
 /// `scope` is `swap`: every leg of a routed Swap and every scheduled slice of
 /// a TWAP Swap, from the order's first, pending version. It is the Swap's
-/// public ID in base58, without the `swp_` prefix REST adds, and the ID the
-/// Swap API (`swap.v1.SwapService.GetSwap`) takes. Such an order has no
+/// public ID as REST writes it, `swp_` and the base58 ID; the Swap API
+/// (`swap.v1.SwapService.GetSwap`) takes its number. Such an order has no
 /// trigger type, trigger, parent order or child sequence. Orders placed
 /// before devnet 0.94.3 keep their earlier origin; the scope is never derived
 /// from the client order ID.
@@ -907,9 +907,9 @@ pub struct AttachedRiskLegState {
     pub armed_ts_ns: String,
     /// Nanoseconds since epoch as a decimal string; empty when not terminal.
     pub terminal_ts_ns: String,
-    /// Public base58 trigger ID when supplied by the host.
+    /// Public trigger ID (`trg_`) when supplied by the host.
     pub trigger_id: Option<String>,
-    /// Public base58 child order ID when supplied by the host.
+    /// Public child order ID (`ord_`) when supplied by the host.
     pub child_order_id: Option<String>,
 }
 
@@ -1909,7 +1909,8 @@ pub struct InternalTransferBatchLegResult {
     /// `UNKNOWN(<n>)` for a status this SDK does not know: treat it as not
     /// known yet.
     pub status: String,
-    /// Stable transfer ID of the leg, a decimal string. Never empty for a
+    /// Stable transfer ID of the leg, `xfr_` and the base58 of the unsigned
+    /// 128-bit ID. Never empty for a
     /// `credited` or `processing` leg; it names the leg in the transfer
     /// history.
     pub transfer_id: String,

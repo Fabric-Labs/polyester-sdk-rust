@@ -204,7 +204,7 @@ fn reply_decoders_refuse_a_zero_required_id() {
 
 #[test]
 fn reply_decoders_keep_a_real_required_id() {
-    let id = crate::codecs::scalars::format_uint64_id;
+    use crate::public_id::{IdKind, test_id as pid};
     assert_eq!(
         trigger_mutation_from_cancel(&CancelTriggerResponse {
             trigger_id: 7,
@@ -213,42 +213,45 @@ fn reply_decoders_keep_a_real_required_id() {
         })
         .unwrap()
         .trigger_id,
-        id(7)
+        pid(IdKind::Trigger, 7)
     );
     assert_eq!(
         create_oco_from_proto(&create_oco(1, 2, 3))
             .unwrap()
             .order_list_id,
-        id(1)
+        pid(IdKind::OrderList, 1)
     );
     assert_eq!(
         batch_cancel_triggers_from_proto(&batch_cancel_triggers(7))
             .unwrap()
             .results[0]
             .trigger_id,
-        id(7)
+        pid(IdKind::Trigger, 7)
     );
     assert_eq!(
         batch_create_from_proto(&batch_create(9)).unwrap().results[0].order_id,
-        id(9)
+        pid(IdKind::Order, 9)
     );
     assert_eq!(
         cancel_all_from_proto(&cancel_all(9))
             .unwrap()
             .cancelled_orders[0]
             .order_id,
-        id(9)
+        pid(IdKind::Order, 9)
     );
     let created = entry_from_create_proto(&CreateAddressBookEntryResponse {
         entry: entry(4).into(),
         ..Default::default()
     })
     .unwrap();
-    assert_eq!(created.address_book_entry_id, id(4));
+    assert_eq!(
+        created.address_book_entry_id,
+        pid(IdKind::AddressBookEntry, 4)
+    );
     let tagged = tag_from_create_proto(&CreateAddressBookTagResponse {
         tag: tag(5).into(),
         ..Default::default()
     })
     .unwrap();
-    assert_eq!(tagged.tag_id, id(5));
+    assert_eq!(tagged.tag_id, pid(IdKind::AddressBookTag, 5));
 }

@@ -113,7 +113,7 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
 
     let replace = |item: BatchReplaceItem| async {
         o.batch_replace(
-            vec![replace_item("9"), item],
+            vec![replace_item("ord_9"), item],
             PAIR,
             SubAccountScope::Default,
             None,
@@ -121,7 +121,7 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
         .await
         .map(drop)
     };
-    let mut other_pair = replace_item("A");
+    let mut other_pair = replace_item("ord_A");
     other_pair.new_price = Some(price(Some("ETH-USDT")));
     check(
         "batch_replace new_price for another pair",
@@ -131,7 +131,7 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
             "items[1]: price symbol mismatch: value is for ETH-USDT, destination is BTC-USDT",
         ),
     );
-    let mut finer = replace_item("A");
+    let mut finer = replace_item("ord_A");
     finer.new_price = None;
     finer.new_qty =
         Some(Quantity::from_decimal_str("0.000000001", 9, Some(PAIR.into()), Some(1)).unwrap());
@@ -143,7 +143,7 @@ async fn a_batch_item_refusal_with_no_field_names_the_item() {
             "items[1]: quantity scale mismatch: value scale is 9, destination is 8",
         ),
     );
-    let mut new_id = replace_item("A");
+    let mut new_id = replace_item("ord_A");
     new_id.new_client_order_id = Some("a b".into());
     // It names its field, under the item's index, so it keeps its message.
     let got = replace(new_id).await;

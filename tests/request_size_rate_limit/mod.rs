@@ -593,7 +593,7 @@ async fn trading_reads_over_the_read_limit_are_rate_limits() {
             "GetBatchReplaceStatus",
             client
                 .orders
-                .get_batch_replace_status("23", SubAccountScope::Default)
+                .get_batch_replace_status("bat_23", SubAccountScope::Default)
                 .await
                 .map(drop)
                 .unwrap_err(),

@@ -2,7 +2,7 @@
 
 use crate::codecs::decode::common::{require_id, require_str_id};
 use crate::codecs::decode::money::decode_asset_amount_u128;
-use crate::codecs::scalars::{LEDGER_SCALE, format_uint64_id, u128_to_str};
+use crate::codecs::scalars::{LEDGER_SCALE, u128_to_str};
 use crate::errors::{Error, Result};
 use crate::models::{
     AssetBalance, BalanceHistory, BalanceHistorySeries, BalanceUpdate, BalanceUpdateAccount,
@@ -15,6 +15,7 @@ use crate::proto::ledger::read::v1::{
 };
 use crate::proto::ledger::v1::AccountCode;
 use crate::proto::polyester::r#type::v1::U128;
+use crate::public_id::{self as pid, fields::ledger_read_v1 as f};
 use crate::types::QuantityDomain;
 
 fn u128_field(msg: Option<&U128>) -> String {
@@ -243,8 +244,11 @@ pub fn equity_history_from_proto(
                         row.asset_symbol = a.symbol.clone();
                     }
                     Some(Grouping::PortfolioAccount(a)) => {
-                        row.portfolio_account_id =
-                            a.account_id.map(format_uint64_id).unwrap_or_default();
+                        row.portfolio_account_id = pid::optional_text(
+                            f::portfolio_account_grouping::ACCOUNT_ID,
+                            a.account_id,
+                        )
+                        .unwrap_or_default();
                         row.portfolio_remaining = a.remaining;
                     }
                     None => {}
@@ -271,7 +275,8 @@ fn transfer_side_from_proto(msg: Option<&ProtoTransferSide>) -> Option<TransferS
     let msg = msg?;
     let side = TransferSide {
         kind: transfer_side_kind_label(msg.kind),
-        account_id: msg.account_id.map(format_uint64_id).unwrap_or_default(),
+        account_id: pid::optional_text(f::transfer_side::ACCOUNT_ID, msg.account_id)
+            .unwrap_or_default(),
         address: msg.address.clone(),
         chain_id: msg.chain_id,
     };
@@ -298,13 +303,22 @@ pub fn transfer_row_from_proto(msg: &TransferRow) -> LedgerTransfer {
         is_debit: msg.is_debit,
         source: transfer_side_from_proto(msg.source.as_option()),
         destination: transfer_side_from_proto(msg.destination.as_option()),
-        transfer_id: msg.transfer_id.clone(),
+        transfer_id: pid::decimal_text(f::transfer_row::TRANSFER_ID, &msg.transfer_id),
         balance_after: msg
             .balance_after_e18
             .as_option()
             .map(|u| u128_to_str(u.hi, u.lo)),
         link_id: (msg.link_id != 0).then(|| msg.link_id.to_string()),
     }
+}
+
+/// A transfer row, refused with `Error::ResponseContract` without its
+/// transfer ID: an empty one, or the decimal `"0"`, which is written as
+/// nothing.
+pub(crate) fn required_transfer_row(operation: &str, row: &TransferRow) -> Result<LedgerTransfer> {
+    let transfer = transfer_row_from_proto(row);
+    require_str_id(operation, "transfer_id", &transfer.transfer_id)?;
+    Ok(transfer)
 }
 
 /// Decode a `ListTransfers` answer, refused with `Error::ResponseContract`
@@ -314,10 +328,7 @@ pub fn transfers_list_from_proto(msg: &ListTransfersResponse) -> Result<Transfer
         transfers: msg
             .transfers
             .iter()
-            .map(|row| {
-                require_str_id("ListTransfers", "transfer_id", &row.transfer_id)?;
-                Ok(transfer_row_from_proto(row))
-            })
+            .map(|row| required_transfer_row("ListTransfers", row))
             .collect::<Result<_>>()?,
         next_page_token: msg.next_page_token.clone(),
     })
@@ -331,6 +342,7 @@ mod tests {
         AccountGrouping, BalanceSeries, GetBalanceHistoryResponse, GetEquityHistorySeriesResponse,
         ListTransfersResponse, PortfolioAccountGrouping,
     };
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn balances_list_maps_u128() {
@@ -442,7 +454,8 @@ mod tests {
         let leg = &update.transfers[0];
         assert_eq!(leg.ts_ns, 1_767_225_600_123_456_789);
         assert_eq!(leg.timestamp, 1_767_225_600_123_456);
-        assert_eq!(leg.transfer_id, "340282366920938463463374607431768211455");
+        // The wire's decimal u128, as REST writes it.
+        assert_eq!(leg.transfer_id, "xfr_YcVfxkQb6JRzqk5kF2tNLv");
         assert!(leg.is_debit);
     }
 
@@ -695,7 +708,10 @@ mod tests {
         };
         let result = equity_history_from_proto(&msg).unwrap();
         assert_eq!(result.series.len(), 2);
-        assert_eq!(result.series[0].portfolio_account_id, format_uint64_id(42));
+        assert_eq!(
+            result.series[0].portfolio_account_id,
+            pid(IdKind::Account, 42)
+        );
         assert!(!result.series[0].portfolio_remaining);
         assert_eq!(result.series[0].account_code, 0);
         assert!(result.series[1].portfolio_account_id.is_empty());
@@ -848,7 +864,7 @@ mod tests {
         let with_sides = transfer_row_from_proto(&external);
         let source = with_sides.source.expect("source");
         assert_eq!(source.kind, "funding_account");
-        assert_eq!(source.account_id, format_uint64_id(11));
+        assert_eq!(source.account_id, pid(IdKind::Account, 11));
         assert_eq!(source.chain_id, None);
         let destination = with_sides.destination.expect("destination");
         assert_eq!(destination.kind, "external_address");

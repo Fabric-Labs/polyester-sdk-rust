@@ -2,7 +2,6 @@
 
 use crate::codecs::decode::changelog_enum_label;
 use crate::codecs::decode::common::require_id;
-use crate::codecs::scalars::format_id;
 use crate::errors::{Error, Result};
 use crate::models::{ServerTime, ServerVersion, StatusEvent, StatusEventUpdate, StatusEventsPage};
 use crate::proto::system::v1::{
@@ -43,7 +42,10 @@ fn status_event_update_from_proto(msg: &ProtoStatusEventUpdate) -> StatusEventUp
 
 pub fn status_event_from_proto(msg: &ProtoStatusEvent) -> StatusEvent {
     StatusEvent {
-        id: format_id(msg.id),
+        id: crate::public_id::text(
+            crate::public_id::fields::system_v1::status_event::ID,
+            msg.id,
+        ),
         kind: changelog_enum_label(&msg.kind),
         state: changelog_enum_label(&msg.state),
         title: msg.title.clone(),
@@ -166,7 +168,13 @@ mod tests {
         let page = status_events_page_from_proto(&msg).unwrap();
         assert_eq!(page.next_page_token, "p2");
         let incident = &page.events[0];
-        assert_eq!(incident.id, format_id(7_433_029_815_562_201_289));
+        assert_eq!(
+            incident.id,
+            crate::public_id::test_id(
+                crate::public_id::IdKind::StatusEvent,
+                7_433_029_815_562_201_289
+            )
+        );
         assert_eq!(incident.kind, "incident");
         assert_eq!(incident.state, "in_progress");
         assert_eq!(incident.impact, "partial_outage");

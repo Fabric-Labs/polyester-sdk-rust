@@ -665,7 +665,7 @@ async fn the_stream_and_its_cached_view_keep_the_stp_reduced_quantity() {
 }
 
 fn format_uint64(id: u64) -> String {
-    crate::codecs::scalars::format_uint64_id(id)
+    crate::public_id::test_id(crate::public_id::IdKind::Order, id)
 }
 
 #[tokio::test(start_paused = true)]
@@ -907,7 +907,7 @@ async fn unavailable_and_available_toggle_the_stale_flag() {
 
 #[tokio::test(start_paused = true)]
 async fn order_unavailable_names_its_orders_and_a_later_report_replaces_it() {
-    use crate::codecs::scalars::format_uint64_id;
+    use crate::public_id::{IdKind, test_id as pid};
 
     let mut harness = Harness::new();
     let mut consumer = harness.connect(ACCOUNT);
@@ -930,7 +930,7 @@ async fn order_unavailable_names_its_orders_and_a_later_report_replaces_it() {
     let only_some = OrdersStale {
         stale: true,
         reason: "order_unavailable".into(),
-        order_ids: vec![format_uint64_id(1), format_uint64_id(3)],
+        order_ids: vec![pid(IdKind::Order, 1), pid(IdKind::Order, 3)],
     };
     assert_eq!(expect_stale(&mut consumer).await, only_some);
     // The rest of the view stays current: units keep arriving.
@@ -2424,6 +2424,151 @@ async fn a_refused_subscribe_token_waits_for_its_retry_after_up_to_a_day() {
         assert!(
             matches!(rx.try_recv(), Ok(PrivateOrdersEvent::Error(_))),
             "{name}: the refusal is reported"
+        );
+    }
+}
+
+/// An order the stream names by ID 0 has no ID: the frame breaks the
+/// contract and nothing of it is applied, so two such orders never share
+/// one empty key in the cached view and one is never lost.
+#[test]
+fn a_stream_order_without_its_id_is_refused() {
+    let snapshot = ServerMessage {
+        frame: Some(
+            SnapshotPage {
+                orders: vec![proto_order(0, 1), proto_order(0, 1)],
+                ..Default::default()
+            }
+            .into(),
+        ),
+        ..Default::default()
+    };
+    let changed = ServerMessage {
+        frame: Some(unit("c1", "c2", &[0]).into()),
+        ..Default::default()
+    };
+    for (name, msg) in [("snapshot page", snapshot), ("unit", changed)] {
+        match decode(&msg) {
+            Err(Error::ResponseContract { message, .. }) => {
+                assert!(message.contains("order_id"), "{name}: {message}")
+            }
+            Err(other) => panic!("{name}: want Error::ResponseContract, got {other:?}"),
+            Ok(_) => panic!("{name}: an order without its ID decoded"),
+        }
+    }
+}
+
+/// The frames that name an order by ID 0, each with the field it misses: a
+/// present lineage without its ID, in a snapshot page and in a unit; a
+/// removed order ID of 0; an `ORDER_UNAVAILABLE` report naming order 0; and
+/// an order event without its order ID.
+fn frames_naming_order_0() -> Vec<(&'static str, &'static str, Frame)> {
+    use crate::proto::orders::v1::OrderLineage;
+    let lineage = |generation| {
+        Some(OrderLineage {
+            id: 0,
+            generation,
+            ..Default::default()
+        })
+        .into()
+    };
+    let mut page = SnapshotPage {
+        orders: vec![proto_order(1, 1)],
+        ..Default::default()
+    };
+    page.orders[0].lineage = lineage(2);
+    let mut lineage_unit = unit("c1", "c2", &[1]);
+    lineage_unit.orders[0].lineage = lineage(0);
+    let mut removed = unit("c1", "c2", &[]);
+    removed.removed_order_ids = vec![5, 0];
+    let unavailable = Unavailable {
+        reason: UnavailableReason::ORDER_UNAVAILABLE.into(),
+        order_ids: vec![7, 0],
+        ..Default::default()
+    };
+    let mut event = unit("c1", "c2", &[]);
+    event.events = vec![UnitEvent {
+        kind: Some(
+            crate::proto::privatews::v1::OrderEvent {
+                order_id: 0,
+                version: 2,
+                kind: order_event::Kind::CANCELED.into(),
+                ..Default::default()
+            }
+            .into(),
+        ),
+        ..Default::default()
+    }];
+    vec![
+        ("snapshot page lineage", "lineage.id", page.into()),
+        ("unit lineage", "lineage.id", lineage_unit.into()),
+        ("removed order", "removed_order_ids", removed.into()),
+        ("unavailable order", "order_ids", unavailable.into()),
+        ("order event", "order_id", event.into()),
+    ]
+}
+
+#[test]
+fn a_frame_naming_order_0_is_refused_and_an_absent_one_decodes() {
+    for (name, field, frame) in frames_naming_order_0() {
+        let msg = ServerMessage {
+            frame: Some(frame),
+            ..Default::default()
+        };
+        match decode(&msg) {
+            Err(Error::ResponseContract { message, .. }) => {
+                assert!(message.contains(field), "{name}: {message}")
+            }
+            Err(other) => panic!("{name}: want Error::ResponseContract, got {other:?}"),
+            Ok(_) => panic!("{name}: decoded"),
+        }
+    }
+    // No lineage, no removal and a report naming real orders all decode.
+    let unavailable = Unavailable {
+        reason: UnavailableReason::ORDER_UNAVAILABLE.into(),
+        order_ids: vec![7],
+        ..Default::default()
+    };
+    for frame in [Frame::from(unit("c1", "c2", &[1])), unavailable.into()] {
+        let msg = ServerMessage {
+            frame: Some(frame),
+            ..Default::default()
+        };
+        decode(&msg).expect("decodes");
+    }
+}
+
+/// A frame naming order 0 changes neither the cursor nor the cached view:
+/// the account gets the error and subscribes again from its last applied
+/// cursor, and its view resumes from there.
+#[tokio::test(start_paused = true)]
+async fn a_frame_naming_order_0_resubscribes_from_the_last_applied_cursor() {
+    for (name, _, frame) in frames_naming_order_0() {
+        let mut harness = Harness::new();
+        let mut consumer = harness.connect(ACCOUNT);
+        let (mut server, _) = harness.accept("s1").await;
+        expect_connected(&mut consumer).await;
+        let seq = server.snapshot("s1", 1, "c1", &[1]).await;
+        expect_snapshot(&mut consumer).await;
+        server.send("s1", seq, frame).await;
+        match expect_error(&mut consumer).await {
+            Error::ResponseContract { .. } => {}
+            other => panic!("{name}: want a response contract error, got {other:?}"),
+        }
+        match server.recv().await {
+            client_message::Op::Unsubscribe(unsubscribe) => assert_eq!(unsubscribe.sub, "s1"),
+            other => panic!("{name}: want unsubscribe, got {other:?}"),
+        }
+        let resubscribe = server.subscribe().await;
+        assert_eq!(resubscribe.cursor, "c1", "{name}");
+        expect_disconnected(&mut consumer).await;
+        server.confirm(&resubscribe, "s2").await;
+        expect_connected(&mut consumer).await;
+        server.send("s2", 1, unit("c1", "c2", &[1])).await;
+        assert_eq!(
+            expect_unit(&mut consumer).await.orders,
+            vec![order(1, 2)],
+            "{name}"
         );
     }
 }

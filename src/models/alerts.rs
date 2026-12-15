@@ -224,7 +224,7 @@ impl CreateAlertParams {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateAlertParams {
-    /// Public alert ID, in base58 as alert reads return it.
+    /// Public alert ID as alert reads return it: `alr_` and the base58 ID.
     pub alert_id: String,
     /// The alert's current `revision`; a stale one is refused with
     /// `REVISION_CONFLICT`: read the alert again.

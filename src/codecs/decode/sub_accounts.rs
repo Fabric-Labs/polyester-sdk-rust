@@ -5,7 +5,6 @@ use crate::codecs::decode::balances::balances_list;
 use crate::codecs::decode::common::require_id;
 use crate::codecs::decode::enums::enum_proto_name;
 use crate::codecs::decode::policies::subaccount_policy_from_proto;
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::Result as SdkResult;
 use crate::models::{
     AccountActivityEvent, AccountActivityList, ActivityAccountDetails, ActivityActor,
@@ -29,6 +28,7 @@ use crate::proto::auth::v1::{
     Subaccount, SubaccountInvite, SubaccountInviteDirection, SubaccountMemberView, SubaccountRole,
     SubaccountStatus,
 };
+use crate::public_id::{self as pid, IdKind, fields::auth_v1 as f};
 
 fn timestamp_ms(ts: Option<&buffa_types::google::protobuf::Timestamp>) -> i64 {
     match ts {
@@ -86,7 +86,7 @@ fn subaccount_role(role: &buffa::EnumValue<SubaccountRole>) -> Option<String> {
 
 pub fn subaccount_from_proto(msg: &Subaccount) -> SubAccount {
     SubAccount {
-        subaccount_id: format_uint64_id(msg.id),
+        subaccount_id: pid::text(f::subaccount::ID, msg.id),
         label: msg.label.clone(),
         smart_account_address: msg.smart_account_address.clone(),
         status: subaccount_status_name(&msg.status),
@@ -94,8 +94,10 @@ pub fn subaccount_from_proto(msg: &Subaccount) -> SubAccount {
         revision: msg.revision,
         role: subaccount_role(&msg.role),
         removed: msg.removed,
-        subaccount_policy_id: (msg.subaccount_policy_id != 0)
-            .then(|| format_uint64_id(msg.subaccount_policy_id)),
+        subaccount_policy_id: optional_id(
+            f::subaccount::SUBACCOUNT_POLICY_ID,
+            msg.subaccount_policy_id,
+        ),
         require_member_mfa: msg.require_member_mfa,
         smart_account_salt_nonce: msg.smart_account_salt_nonce,
         icon: msg.icon.clone(),
@@ -108,7 +110,7 @@ pub fn subaccount_from_proto(msg: &Subaccount) -> SubAccount {
 }
 
 /// A read sub-account, refused with `Error::ResponseContract` without its ID.
-fn required_subaccount(operation: &str, msg: &Subaccount) -> SdkResult<SubAccount> {
+pub(crate) fn required_subaccount(operation: &str, msg: &Subaccount) -> SdkResult<SubAccount> {
     require_id(operation, "id", msg.id)?;
     Ok(subaccount_from_proto(msg))
 }
@@ -176,7 +178,7 @@ pub fn get_subaccount_from_proto(msg: &GetSubaccountResponse) -> SdkResult<GetSu
 fn member_from_proto(operation: &str, msg: &SubaccountMemberView) -> SdkResult<SubAccountMember> {
     require_id(operation, "member account_id", msg.account_id)?;
     Ok(SubAccountMember {
-        grantee_account_id: format_uint64_id(msg.account_id),
+        grantee_account_id: pid::text(f::subaccount_member_view::ACCOUNT_ID, msg.account_id),
         role: enum_proto_name(&msg.role),
         mfa_enrolled: msg.mfa_enrolled,
         username: msg.username.clone(),
@@ -199,11 +201,16 @@ pub fn subaccount_members_list_from_proto(
 
 fn invite_from_proto(msg: &SubaccountInvite) -> SubAccountInvite {
     SubAccountInvite {
-        invite_id: format_uint64_id(msg.id),
-        subaccount_id: format_uint64_id(msg.subaccount_id),
-        grantee_account_id: format_uint64_id(msg.grantee_account_id),
-        inviter_account_id: (msg.inviter_account_id != 0)
-            .then(|| format_uint64_id(msg.inviter_account_id)),
+        invite_id: pid::text(f::subaccount_invite::ID, msg.id),
+        subaccount_id: pid::text(f::subaccount_invite::SUBACCOUNT_ID, msg.subaccount_id),
+        grantee_account_id: pid::text(
+            f::subaccount_invite::GRANTEE_ACCOUNT_ID,
+            msg.grantee_account_id,
+        ),
+        inviter_account_id: optional_id(
+            f::subaccount_invite::INVITER_ACCOUNT_ID,
+            msg.inviter_account_id,
+        ),
         role: enum_proto_name(&msg.role),
         status: enum_proto_name(&msg.status),
         created_at_ms: msg.created_at.as_option().map(|t| timestamp_ms(Some(t))),
@@ -279,7 +286,7 @@ pub fn subaccount_activity_list_from_proto(
                     source: activity_source(&e.source),
                     ip: e.ip.clone(),
                     user_agent: e.user_agent.clone(),
-                    subaccount_id: optional_id(e.subaccount_id),
+                    subaccount_id: optional_id(f::activity_event::SUBACCOUNT_ID, e.subaccount_id),
                     actor,
                     item,
                     details,
@@ -290,10 +297,10 @@ pub fn subaccount_activity_list_from_proto(
     }
 }
 
-/// A nonzero opaque ID as base58; `None` for 0, which the contract uses for
-/// an absent reference.
-fn optional_id(id: u64) -> Option<String> {
-    (id != 0).then(|| format_uint64_id(id))
+/// A nonzero ID of `kind` as its public ID; `None` for 0, which the contract
+/// uses for an absent reference.
+fn optional_id(kind: IdKind, id: u64) -> Option<String> {
+    pid::optional_text(kind, Some(id))
 }
 
 /// A detail time as sent, at full precision; `None` when unset.
@@ -339,8 +346,10 @@ fn time_change(
 fn id_change(
     msg: &buffa::MessageField<pb::ActivityIdChange>,
 ) -> Option<ActivityChange<Option<String>>> {
-    msg.as_option()
-        .map(|c| change(c.from_id, c.to_id, optional_id))
+    msg.as_option().map(|c| ActivityChange {
+        from: optional_id(f::activity_id_change::FROM_ID, c.from_id),
+        to: optional_id(f::activity_id_change::TO_ID, c.to_id),
+    })
 }
 
 /// A change of an enum shared with other APIs, kept as the contract's own
@@ -487,7 +496,7 @@ fn activity_allowlist_action(
 fn activity_actor(msg: &pb::ActivityActor) -> ActivityActor {
     ActivityActor {
         kind: activity_actor_kind(&msg.kind),
-        account_id: optional_id(msg.account_id),
+        account_id: optional_id(f::activity_actor::ACCOUNT_ID, msg.account_id),
         username: msg.username.clone(),
         api_key_id: msg.api_key_id.clone(),
         api_key_kind: activity_api_key_kind(&msg.api_key_kind),
@@ -497,21 +506,29 @@ fn activity_actor(msg: &pb::ActivityActor) -> ActivityActor {
 }
 
 fn activity_item(msg: &pb::ActivityItem) -> ActivityItem {
+    use f::activity_item as item;
     use pb::activity_item::Id;
     ActivityItem {
         id: msg.id.as_ref().map(|id| match id {
-            Id::AccountId(v) => ActivityItemId::Account(format_uint64_id(*v)),
-            Id::SubaccountId(v) => ActivityItemId::Subaccount(format_uint64_id(*v)),
-            Id::InviteId(v) => ActivityItemId::Invite(format_uint64_id(*v)),
-            Id::SubaccountPolicyId(v) => ActivityItemId::SubaccountPolicy(format_uint64_id(*v)),
-            Id::ApiPolicyId(v) => ActivityItemId::ApiPolicy(format_uint64_id(*v)),
+            Id::AccountId(v) => ActivityItemId::Account(pid::text(item::ACCOUNT_ID, *v)),
+            Id::SubaccountId(v) => ActivityItemId::Subaccount(pid::text(item::SUBACCOUNT_ID, *v)),
+            Id::InviteId(v) => ActivityItemId::Invite(pid::text(item::INVITE_ID, *v)),
+            Id::SubaccountPolicyId(v) => {
+                ActivityItemId::SubaccountPolicy(pid::text(item::SUBACCOUNT_POLICY_ID, *v))
+            }
+            Id::ApiPolicyId(v) => ActivityItemId::ApiPolicy(pid::text(item::API_POLICY_ID, *v)),
             Id::ApiKeyId(v) => ActivityItemId::ApiKey(v.clone()),
             Id::MfaFactorId(v) => ActivityItemId::MfaFactor(v.clone()),
-            Id::AddressBookEntryId(v) => ActivityItemId::AddressBookEntry(format_uint64_id(*v)),
-            Id::BrokerAllowlistChangeId(v) => {
-                ActivityItemId::BrokerAllowlistChange(format_uint64_id(*v))
+            Id::AddressBookEntryId(v) => {
+                ActivityItemId::AddressBookEntry(pid::text(item::ADDRESS_BOOK_ENTRY_ID, *v))
             }
-            Id::ConnectedAppId(v) => ActivityItemId::ConnectedApp(format_uint64_id(*v)),
+            Id::BrokerAllowlistChangeId(v) => ActivityItemId::BrokerAllowlistChange(pid::text(
+                item::BROKER_ALLOWLIST_CHANGE_ID,
+                *v,
+            )),
+            Id::ConnectedAppId(v) => {
+                ActivityItemId::ConnectedApp(pid::text(item::CONNECTED_APP_ID, *v))
+            }
         }),
         name: msg.name.clone(),
     }
@@ -545,7 +562,10 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
             }),
             expires_at: time_change(&d.expires_at),
             api_policy_id: id_change(&d.api_policy_id),
-            strategy_bot_id: optional_id(d.strategy_bot_id),
+            strategy_bot_id: optional_id(
+                f::activity_api_key_details::STRATEGY_BOT_ID,
+                d.strategy_bot_id,
+            ),
         }),
         Kind::Policy(d) => ActivityDetails::Policy(ActivityPolicyDetails {
             name: text_change(&d.name),
@@ -562,10 +582,16 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
             review_at: time_change(&d.review_at),
             expires_at: time_change(&d.expires_at),
             assistant_preset: d.assistant_preset,
-            source_template_id: optional_id(d.source_template_id),
+            source_template_id: optional_id(
+                f::activity_policy_details::SOURCE_TEMPLATE_ID,
+                d.source_template_id,
+            ),
             source_template_revision: d.source_template_revision,
             subaccount_policy_id: id_change(&d.subaccount_policy_id),
-            strategy_bot_id: optional_id(d.strategy_bot_id),
+            strategy_bot_id: optional_id(
+                f::activity_policy_details::STRATEGY_BOT_ID,
+                d.strategy_bot_id,
+            ),
         }),
         Kind::Subaccount(d) => ActivityDetails::Subaccount(ActivitySubaccountDetails {
             label: text_change(&d.label),
@@ -583,7 +609,10 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
             ownership_transfer: d.ownership_transfer,
         }),
         Kind::Invite(d) => ActivityDetails::Invite(ActivityInviteDetails {
-            grantee_account_id: optional_id(d.grantee_account_id),
+            grantee_account_id: optional_id(
+                f::activity_invite_details::GRANTEE_ACCOUNT_ID,
+                d.grantee_account_id,
+            ),
             role: d.role,
             broker_role: activity_broker_role(&d.broker_role),
             status: d.status.as_option().map(|c| enum_change(c.from, c.to)),
@@ -592,12 +621,15 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
             label: text_change(&d.label),
             note_changed: d.note_changed,
             tag_ids: d.tag_ids.as_option().map(|c| ActivityListChange {
-                added: c.added_ids.iter().copied().map(format_uint64_id).collect(),
+                added: c
+                    .added_ids
+                    .iter()
+                    .map(|id| pid::text(f::activity_id_list_change::ADDED_IDS, *id))
+                    .collect(),
                 removed: c
                     .removed_ids
                     .iter()
-                    .copied()
-                    .map(format_uint64_id)
+                    .map(|id| pid::text(f::activity_id_list_change::REMOVED_IDS, *id))
                     .collect(),
             }),
         }),
@@ -644,7 +676,7 @@ fn activity_details(msg: &pb::ActivityDetails) -> Option<ActivityDetails> {
                 limits_changed: d.limits_changed,
                 pause_asset_id: d.pause_asset_id,
                 pause_reason: d.pause_reason.clone(),
-                rule_id: optional_id(d.rule_id),
+                rule_id: optional_id(f::activity_auto_withdraw_rule_details::RULE_ID, d.rule_id),
                 name: d.name.clone(),
             })
         }
@@ -722,7 +754,7 @@ fn account_activity_event_from_proto(e: &ProtoActivityEvent) -> SdkResult<Accoun
         ),
         ts_ms: timestamp_ms(Some(created_at)),
         source: activity_source(&e.source),
-        subaccount_id: optional_id(e.subaccount_id),
+        subaccount_id: optional_id(f::activity_event::SUBACCOUNT_ID, e.subaccount_id),
         ip: e.ip.clone(),
         user_agent: e.user_agent.clone(),
         actor,
@@ -750,6 +782,7 @@ pub fn account_activity_list_from_proto(
 mod tests {
     use super::*;
     use crate::proto::auth::v1::{ActivityEntityKind, ActivityEvent, ActivityEventAction};
+    use crate::public_id::{IdKind, test_id as pid};
     use buffa_types::google::protobuf::Timestamp;
 
     /// The policy a sub-account read expands keeps its template lineage, and
@@ -776,7 +809,7 @@ mod tests {
         };
         let copy = read(60, 2).unwrap().policy.unwrap();
         let source = copy.source_template.unwrap();
-        assert_eq!(source.template_id, format_uint64_id(60));
+        assert_eq!(source.template_id, pid(IdKind::Policy, 60));
         assert_eq!(source.template_revision, 2);
         assert!(
             read(0, 0)
@@ -845,7 +878,7 @@ mod tests {
         assert_eq!(first.event_type, "api_key:created");
         assert_eq!(first.ts_ms, 1_794_700_000_250);
         assert_eq!(first.source, "api");
-        assert_eq!(first.subaccount_id, Some(format_uint64_id(42)));
+        assert_eq!(first.subaccount_id, Some(pid(IdKind::Account, 42)));
         let main = &list.events[1];
         assert_eq!((&main.subaccount_id, main.source.as_str()), (&None, ""));
         assert_eq!(list.events[2].source, "system");
@@ -873,7 +906,10 @@ mod tests {
         };
         let result = subaccounts_list_from_proto(&msg).unwrap();
         assert_eq!(result.subaccounts.len(), 1);
-        assert_eq!(result.subaccounts[0].subaccount_id, format_uint64_id(12));
+        assert_eq!(
+            result.subaccounts[0].subaccount_id,
+            pid(IdKind::Account, 12)
+        );
         assert_eq!(result.subaccounts[0].smart_account_address, "0xabc");
         assert_eq!(result.subaccounts[0].status, "active");
         assert_eq!(
@@ -960,7 +996,10 @@ mod tests {
         };
         let result = subaccount_members_list_from_proto(&msg).unwrap();
         assert_eq!(result.members.len(), 1);
-        assert_eq!(result.members[0].grantee_account_id, format_uint64_id(99));
+        assert_eq!(
+            result.members[0].grantee_account_id,
+            pid(IdKind::Account, 99)
+        );
         assert!(!result.members[0].role.is_empty());
     }
 
@@ -1034,7 +1073,7 @@ mod tests {
             web.user_agent,
             "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"
         );
-        assert_eq!(web.subaccount_id, Some(format_uint64_id(42)));
+        assert_eq!(web.subaccount_id, Some(pid(IdKind::Account, 42)));
         assert_eq!(web.actor.as_ref().unwrap().username, "alice");
 
         // A system event records no IP or user agent; its sub-millisecond
@@ -1251,8 +1290,8 @@ mod tests {
         })
         .unwrap();
         let invite = &invites.invites[0];
-        assert_eq!(invite.subaccount_id, format_uint64_id(2));
-        assert_eq!(invite.inviter_account_id, Some(format_uint64_id(4)));
+        assert_eq!(invite.subaccount_id, pid(IdKind::Account, 2));
+        assert_eq!(invite.inviter_account_id, Some(pid(IdKind::Account, 4)));
         assert_eq!(invite.created_at_ms, Some(10_000));
         assert_eq!(invite.responded_at_ms, Some(20_000));
         assert_eq!(invite.grantee_username, "bob");
@@ -1308,7 +1347,10 @@ mod tests {
             strategy_bot: true,
             ..Default::default()
         });
-        assert_eq!(subaccount.subaccount_policy_id, Some(format_uint64_id(5)));
+        assert_eq!(
+            subaccount.subaccount_policy_id,
+            Some(pid(IdKind::Policy, 5))
+        );
         assert!(subaccount.require_member_mfa);
         assert_eq!(subaccount.smart_account_salt_nonce, Some(0));
         assert_eq!(subaccount.icon, "rocket");
@@ -1347,6 +1389,7 @@ mod activity_tests {
         ActivitySubaccountDetails, ActivitySystemReason, ActivityWhitelistDetails,
     };
     use crate::proto::auth::v1 as pb;
+    use crate::public_id::{IdKind, test_id as pid};
     use buffa::EnumValue;
     use buffa_types::google::protobuf::Timestamp;
 
@@ -1468,10 +1511,6 @@ mod activity_tests {
         .into()
     }
 
-    fn id(value: u64) -> String {
-        format_uint64_id(value)
-    }
-
     /// An API key created through the API names the key that acted
     /// (`ak_…`), its kind and label, and its account.
     #[test]
@@ -1493,7 +1532,7 @@ mod activity_tests {
             actor,
             Some(ActivityActor {
                 kind: Some(ActivityActorKind::ApiKey),
-                account_id: Some(id(9_000_000_003)),
+                account_id: Some(pid(IdKind::Account, 9_000_000_003)),
                 username: "qa".into(),
                 api_key_id: "ak_QAPROBE".into(),
                 api_key_kind: Some(ActivityApiKeyKind::Assistant),
@@ -1518,7 +1557,7 @@ mod activity_tests {
             }),
             ActivityActor {
                 kind: Some(ActivityActorKind::User),
-                account_id: Some(id(77)),
+                account_id: Some(pid(IdKind::Account, 77)),
                 username: "alice".into(),
                 ..Default::default()
             }
@@ -1654,14 +1693,26 @@ mod activity_tests {
             .unwrap()
         };
         for (sent, want) in [
-            (Id::AccountId(11), ActivityItemId::Account(id(11))),
-            (Id::SubaccountId(12), ActivityItemId::Subaccount(id(12))),
-            (Id::InviteId(13), ActivityItemId::Invite(id(13))),
+            (
+                Id::AccountId(11),
+                ActivityItemId::Account(pid(IdKind::Account, 11)),
+            ),
+            (
+                Id::SubaccountId(12),
+                ActivityItemId::Subaccount(pid(IdKind::Account, 12)),
+            ),
+            (
+                Id::InviteId(13),
+                ActivityItemId::Invite(pid(IdKind::Invite, 13)),
+            ),
             (
                 Id::SubaccountPolicyId(14),
-                ActivityItemId::SubaccountPolicy(id(14)),
+                ActivityItemId::SubaccountPolicy(pid(IdKind::Policy, 14)),
             ),
-            (Id::ApiPolicyId(15), ActivityItemId::ApiPolicy(id(15))),
+            (
+                Id::ApiPolicyId(15),
+                ActivityItemId::ApiPolicy(pid(IdKind::Policy, 15)),
+            ),
             (
                 Id::ApiKeyId("ak_0123".into()),
                 ActivityItemId::ApiKey("ak_0123".into()),
@@ -1672,13 +1723,16 @@ mod activity_tests {
             ),
             (
                 Id::AddressBookEntryId(18),
-                ActivityItemId::AddressBookEntry(id(18)),
+                ActivityItemId::AddressBookEntry(pid(IdKind::AddressBookEntry, 18)),
             ),
             (
                 Id::BrokerAllowlistChangeId(19),
-                ActivityItemId::BrokerAllowlistChange(id(19)),
+                ActivityItemId::BrokerAllowlistChange(pid(IdKind::AllowlistChange, 19)),
             ),
-            (Id::ConnectedAppId(20), ActivityItemId::ConnectedApp(id(20))),
+            (
+                Id::ConnectedAppId(20),
+                ActivityItemId::ConnectedApp(pid(IdKind::ConnectedApp, 20)),
+            ),
         ] {
             assert_eq!(
                 item(Some(sent)),
@@ -1869,9 +1923,9 @@ mod activity_tests {
                 }),
                 api_policy_id: Some(ActivityChange {
                     from: None,
-                    to: Some(id(31)),
+                    to: Some(pid(IdKind::Policy, 31)),
                 }),
-                strategy_bot_id: Some(id(32)),
+                strategy_bot_id: Some(pid(IdKind::Bot, 32)),
             })
         );
         assert_eq!(
@@ -1961,13 +2015,13 @@ mod activity_tests {
                     to: None,
                 }),
                 assistant_preset: pb::AssistantKeyPreset::TRADE_WITH_APPROVAL.into(),
-                source_template_id: Some(id(41)),
+                source_template_id: Some(pid(IdKind::Policy, 41)),
                 source_template_revision: 3,
                 subaccount_policy_id: Some(ActivityChange {
-                    from: Some(id(42)),
-                    to: Some(id(43)),
+                    from: Some(pid(IdKind::Policy, 42)),
+                    to: Some(pid(IdKind::Policy, 43)),
                 }),
-                strategy_bot_id: Some(id(44)),
+                strategy_bot_id: Some(pid(IdKind::Bot, 44)),
             })
         );
     }
@@ -2098,7 +2152,7 @@ mod activity_tests {
                 }
             ))),
             ActivityDetails::Invite(ActivityInviteDetails {
-                grantee_account_id: Some(id(51)),
+                grantee_account_id: Some(pid(IdKind::Account, 51)),
                 role: pb::SubaccountRole::VIEWER.into(),
                 broker_role: Some(ActivityBrokerRole::Finance),
                 status: Some(ActivityChange {
@@ -2130,8 +2184,11 @@ mod activity_tests {
                 label: text_change("", "cold wallet"),
                 note_changed: true,
                 tag_ids: Some(ActivityListChange {
-                    added: vec![id(61), id(62)],
-                    removed: vec![id(63)],
+                    added: vec![
+                        pid(IdKind::AddressBookTag, 61),
+                        pid(IdKind::AddressBookTag, 62)
+                    ],
+                    removed: vec![pid(IdKind::AddressBookTag, 63)],
                 }),
             })
         );
@@ -2327,7 +2384,7 @@ mod activity_tests {
             ActivityDetails::AutoWithdrawRule(ActivityAutoWithdrawRuleDetails {
                 pause_asset_id: 2,
                 pause_reason: "destination_not_whitelisted".into(),
-                rule_id: Some(format_uint64_id(41)),
+                rule_id: Some(pid(IdKind::AutoWithdrawRule, 41)),
                 name: "weekly sweep".into(),
                 ..Default::default()
             })

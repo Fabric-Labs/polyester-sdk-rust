@@ -259,7 +259,8 @@ pub struct LedgerTransfer {
     pub is_debit: bool,
     pub source: Option<TransferSide>,
     pub destination: Option<TransferSide>,
-    /// Transfer ID, an unsigned 128-bit integer as a decimal string. Both
+    /// Transfer ID as REST writes it: `xfr_` and the base58 of the unsigned
+    /// 128-bit ID the wire carries as decimal text. Both
     /// legs of a transfer share it; with `account_code` and `is_debit` it
     /// identifies this leg. An order's settlement legs carry it as
     /// `OrderTransfer::tx_id`. Empty when the server did not send one.

@@ -367,10 +367,10 @@ fn assert_deposit_steps(read: &str, flow: &LifecycleFlowDetail) {
     );
     assert_eq!(settlement.milestone_tx_chain_id, 0, "{read}");
     let ledger = &settlement.activities[0];
-    // The ledger transfer ID is the decimal `LedgerTransfer::transfer_id`
-    // carries, as sent.
+    // The ledger transfer ID is written as `LedgerTransfer::transfer_id`
+    // writes it: `xfr_` and the base58 of the wire's decimal.
     assert_eq!(
-        ledger.ledger_transfer_id, "340282366920938463463374607431768211455",
+        ledger.ledger_transfer_id, "xfr_YcVfxkQb6JRzqk5kF2tNLv",
         "{read}"
     );
     assert_eq!(ledger.lifecycle_source, "ledger", "{read}");

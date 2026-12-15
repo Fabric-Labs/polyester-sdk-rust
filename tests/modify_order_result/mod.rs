@@ -103,10 +103,11 @@ async fn an_answered_modification_carries_its_final_answer() {
     assert_eq!(status.phase, ModifyOrderResultPhase::Answered);
     let result = status.result.expect("answered result");
     assert_eq!(result.action_taken, "replaced");
-    let id = polyester::codecs::format_uint64_id;
-    assert_eq!(result.old_order_id, id(u64::MAX));
-    assert_eq!(result.final_order_id, id(7));
-    assert_eq!(result.take_profit_trigger_id, Some(id(9)));
+    let id = |kind, id| polyester::public_id::format_public_id(kind, id).unwrap();
+    use polyester::public_id::IdKind;
+    assert_eq!(result.old_order_id, id(IdKind::Order, u64::MAX));
+    assert_eq!(result.final_order_id, id(IdKind::Order, 7));
+    assert_eq!(result.take_profit_trigger_id, Some(id(IdKind::Trigger, 9)));
     assert_eq!(result.code, "");
     assert_eq!(result.ts_ns, 1_700_000_000_000_000_001);
 }

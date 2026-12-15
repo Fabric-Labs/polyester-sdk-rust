@@ -110,7 +110,7 @@ pub struct StatusEventUpdate {
 /// [`crate::Client::list_status_events`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StatusEvent {
-    /// Stable public identifier in base58; it never changes when the event
+    /// Stable public ID (`sev_` and the base58 ID); it never changes when the event
     /// is updated. Match events across pages and polls by it.
     pub id: String,
     /// A `STATUS_EVENT_KIND_*` label.

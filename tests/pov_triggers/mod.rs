@@ -5,11 +5,11 @@
 //! refuses sends nothing, and the server's POV refusals read the same over
 //! ConnectRPC and REST.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use base64::Engine as _;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
-use polyester::codecs::scalars::format_id;
 use polyester::models::{
     CancelAllTriggersOpts, CreateOrderType, CreateSide, CreateTimeInForce, CreateTriggerParams,
     CreateTriggerType, ListTriggersOpts, SubAccountScope, TriggerDetails,
@@ -22,6 +22,7 @@ use polyester::proto::triggers::v1::{
     PovDetails, PovTrigger, Trigger as ProtoTrigger, TriggerStatus, TriggerType,
     cancel_all_triggers_response, trigger, trigger_intent,
 };
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error, Price, Quantity};
 use serde_json::json;
@@ -210,7 +211,7 @@ async fn a_pov_create_sends_its_intent() {
             let mut params = pov_create();
             params.time_in_force = tif;
             let result = s.client.triggers.create(params).await.expect("create");
-            assert_eq!(result.trigger_id, format_id(21), "{wire:?}");
+            assert_eq!(result.trigger_id, pid(IdKind::Trigger, 21), "{wire:?}");
             let sent = s.creates.lock().unwrap().pop().expect("one create");
             let intent = sent.trigger.as_option().expect("intent");
             assert_eq!(intent.symbol_id, 1, "{wire:?}");
@@ -244,7 +245,7 @@ async fn a_pov_read_reports_its_settings_and_progress() {
         let got = s
             .client
             .triggers
-            .get_by_id(&format_id(21), SubAccountScope::Default)
+            .get_by_id(&pid(IdKind::Trigger, 21), SubAccountScope::Default)
             .await
             .expect("get")
             .expect("trigger");

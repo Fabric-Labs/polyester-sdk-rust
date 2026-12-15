@@ -296,7 +296,13 @@ async fn every_tls_connection_trusts_the_operating_system_store() {
                 .allow_insecure_http(true);
                 async move {
                     let mut orders = realtime
-                        .subscribe_private_orders(&polyester::codecs::scalars::format_id(7))
+                        .subscribe_private_orders(
+                            &polyester::public_id::format_public_id(
+                                polyester::public_id::IdKind::Account,
+                                7,
+                            )
+                            .unwrap(),
+                        )
                         .await?;
                     orders.recv().await;
                     Ok::<_, polyester::Error>(())
@@ -385,7 +391,13 @@ async fn every_tls_connection_trusts_the_operating_system_store() {
                 );
                 async move {
                     let mut orders = realtime
-                        .subscribe_private_orders(&polyester::codecs::scalars::format_id(7))
+                        .subscribe_private_orders(
+                            &polyester::public_id::format_public_id(
+                                polyester::public_id::IdKind::Account,
+                                7,
+                            )
+                            .unwrap(),
+                        )
                         .await?;
                     orders.recv().await;
                     Ok::<_, polyester::Error>(())

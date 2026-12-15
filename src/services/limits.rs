@@ -50,10 +50,6 @@ pub(crate) const IDEMPOTENCY_KEY_MAX_LEN: usize = 128;
 /// Longest dust quote ID, in characters: the `string.max_len` rule on
 /// `CreateDustConversionRequest.quote_id` (also `min_len: 1`).
 pub(crate) const DUST_QUOTE_ID_MAX_LEN: usize = 64;
-/// Longest dust conversion ID, in characters: the `string.max_len` rule on
-/// `GetDustConversionRequest.conversion_id`, whose `pattern` is
-/// `^[1-9][0-9]*$`.
-pub(crate) const DUST_CONVERSION_ID_MAX_LEN: usize = 39;
 /// Most balances one dust quote selects: the `repeated.max_items` rule on
 /// `QuoteDustConversionRequest.source_asset_ids`, with `unique: true` and
 /// `items.uint32.gt: 0`.
@@ -628,7 +624,6 @@ mod tests {
         assert_eq!(BATCH_TRANSFER_LEGS_MIN, 1);
         assert_eq!(IDEMPOTENCY_KEY_MAX_LEN, 128);
         assert_eq!(DUST_QUOTE_ID_MAX_LEN, 64);
-        assert_eq!(DUST_CONVERSION_ID_MAX_LEN, 39);
         assert_eq!(BATCH_TRANSFER_REQUEST_ID_MAX_LEN, 39);
         assert_eq!(DUST_PAGE_TOKEN_MAX_LEN, 256);
         assert_eq!(STATEMENT_EXPORT_PAGE_TOKEN_MAX_LEN, 512);

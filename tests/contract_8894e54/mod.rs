@@ -4,15 +4,16 @@
 //! `GetInternalTransferBatch`'s refusal of a key without
 //! `READ_INTERNAL_TRANSFERS`.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use base64::Engine as _;
 use buffa::Message as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::{OrderKey, SubAccountScope};
 use polyester::proto::ledger::read::v1::{ListTransfersRequest, ListTransfersResponse};
 use polyester::proto::ledger::v1::TransferCode;
 use polyester::proto::orders::v1::GetOrderResponse;
 use polyester::proto::transfer::v1::{ErrorCode as TransferErrorCode, ErrorDetail};
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error};
 use serde_json::{Value, json};
@@ -102,7 +103,7 @@ async fn get_order_decodes_a_refused_batch_replacement_without_terms() {
                 }]
             }))
             .expect("catalog");
-        let order_id = format_id(SUCCESSOR_ID);
+        let order_id = pid(IdKind::Order, SUCCESSOR_ID);
         let read = client
             .orders
             .get(
@@ -121,7 +122,11 @@ async fn get_order_decodes_a_refused_batch_replacement_without_terms() {
             "{wire:?}"
         );
         assert_eq!(order.version, 1, "{wire:?}");
-        assert_eq!(order.batch_request_id, format_id(BATCH_ID), "{wire:?}");
+        assert_eq!(
+            order.batch_request_id,
+            pid(IdKind::BatchRequest, BATCH_ID),
+            "{wire:?}"
+        );
         assert_eq!(order.created_ts_ns, "1763600000123456789", "{wire:?}");
         assert_eq!(order.terminal_ts_ns, "", "{wire:?}");
         let lineage = order.lineage.as_ref().expect("lineage");
@@ -221,7 +226,10 @@ async fn get_order_with_its_terms_still_reads_them() {
         .expect("catalog");
     let order = client
         .orders
-        .get(OrderKey::OrderId(format_id(7)), SubAccountScope::Default)
+        .get(
+            OrderKey::OrderId(pid(IdKind::Order, 7)),
+            SubAccountScope::Default,
+        )
         .await
         .unwrap()
         .order
@@ -565,6 +573,10 @@ async fn get_order_by_client_order_id_decodes_a_refused_batch_replacement() {
             ("rejected", "succ-1", None, 1),
             "{wire:?}"
         );
-        assert_eq!(order.batch_request_id, format_id(BATCH_ID), "{wire:?}");
+        assert_eq!(
+            order.batch_request_id,
+            pid(IdKind::BatchRequest, BATCH_ID),
+            "{wire:?}"
+        );
     }
 }

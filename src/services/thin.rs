@@ -1429,9 +1429,9 @@ impl SubAccountsService {
     /// `balances` is `None`.
     ///
     /// `subaccount_id` is the sub-account's public ID as `sub_accounts.list`
-    /// returns it (base58), or the same ID with the `acc_` prefix the API
-    /// writes before it. Any other spelling, or one that names 0, is refused
-    /// with `Error::Validation` before sending.
+    /// and REST return it: `acc_` and the base58 ID. A bare ID, any other
+    /// spelling, or one that names 0, is refused with `Error::Validation`
+    /// before sending.
     pub async fn get(
         &self,
         subaccount_id: &str,
@@ -1475,7 +1475,10 @@ impl SubAccountsService {
                 "GetSubaccount",
                 "subaccount_id",
                 &subaccount.subaccount_id,
-                &crate::codecs::scalars::format_id(req_subaccount_id),
+                &crate::public_id::text(
+                    crate::public_id::fields::auth_v1::get_subaccount_request::SUBACCOUNT_ID,
+                    req_subaccount_id,
+                ),
             )?;
         }
         result.balances = if opts.include_balances {

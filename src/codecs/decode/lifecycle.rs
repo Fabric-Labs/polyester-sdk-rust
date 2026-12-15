@@ -339,7 +339,10 @@ fn flow_step_activity_from_proto(
             &msg.amount_e18,
             unified_asset_id,
         )?,
-        ledger_transfer_id: msg.ledger_transfer_id.clone(),
+        ledger_transfer_id: crate::public_id::decimal_text(
+            crate::public_id::fields::chain_lifecycle_v1::flow_step_activity_view::LEDGER_TRANSFER_ID,
+            &msg.ledger_transfer_id,
+        ),
     })
 }
 

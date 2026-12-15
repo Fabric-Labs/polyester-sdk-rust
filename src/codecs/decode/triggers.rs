@@ -5,7 +5,6 @@ use super::enums::{enum_value_self_trade_prevention_mode, enum_value_side};
 use super::money::{attach_qty_scale, decode_price_ticks, decode_qty_scaled};
 use super::orders::u128_field;
 use crate::codecs::scalars::TsNs;
-use crate::codecs::scalars::format_uint64_id;
 use crate::models::{
     BatchCancelTriggersResult, BatchCancelTriggersResultItem, CancelAllTriggersResult,
     CancelOcoResult, CreateOcoResult, MaxSlippage, Trigger, TriggerDetails, TriggerEvent,
@@ -25,6 +24,7 @@ use crate::proto::triggers::v1::{
     conditional_child_execution, trailing_stop_trigger, trigger, trigger_event, trigger_market_ioc,
     twap_market_ioc, twap_trigger,
 };
+use crate::public_id::{self as pid, IdKind, fields::triggers_v1 as f};
 use crate::types::Price;
 use buffa::Enumeration;
 use buffa_types::google::protobuf::Timestamp;
@@ -541,18 +541,16 @@ pub fn trigger_from_proto(msg: &ProtoTrigger) -> crate::errors::Result<Trigger> 
         .or_else(|| trigger_price_from_details(&details));
     let (cancel_reason, failure_reason) = trigger_terminal_reasons(msg.terminal_reason.as_ref());
     Ok(Trigger {
-        trigger_id: format_uint64_id(msg.trigger_id),
-        subaccount_id: format_uint64_id(msg.subaccount_id),
+        trigger_id: pid::text(f::trigger::TRIGGER_ID, msg.trigger_id),
+        // Empty for the main account (0 on the wire).
+        subaccount_id: pid::text(f::trigger::SUBACCOUNT_ID, msg.subaccount_id),
         symbol_id,
         symbol: String::new(),
         trigger_type: proj.trigger_type,
         status: enum_value_trigger_status(msg.status),
-        parent_order_id: msg.parent_order_id.map(format_uint64_id),
+        parent_order_id: pid::optional_text(f::trigger::PARENT_ORDER_ID, msg.parent_order_id),
         // Zero is no OCO: it reads as `None`, never as an ID.
-        order_list_id: msg
-            .order_list_id
-            .filter(|id| *id != 0)
-            .map(format_uint64_id),
+        order_list_id: pid::optional_text(f::trigger::ORDER_LIST_ID, msg.order_list_id),
         client_list_id: msg.client_list_id.clone(),
         side: proj.side,
         order_type: proj.order_type,
@@ -602,7 +600,10 @@ pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32
 }
 
 /// A read trigger, refused with `Error::ResponseContract` without its ID.
-fn required_trigger(operation: &str, msg: &ProtoTrigger) -> crate::errors::Result<Trigger> {
+pub(crate) fn required_trigger(
+    operation: &str,
+    msg: &ProtoTrigger,
+) -> crate::errors::Result<Trigger> {
     require_id(operation, "trigger_id", msg.trigger_id)?;
     trigger_from_proto(msg)
 }
@@ -637,6 +638,7 @@ pub fn get_trigger_from_proto(msg: &GetTriggerResponse) -> crate::errors::Result
 /// `ts` ([`paired_ts_ns`]).
 fn trigger_mutation(
     operation: &str,
+    kind: IdKind,
     trigger_id: u64,
     status: buffa::EnumValue<TriggerStatus>,
     ts_ns: u64,
@@ -650,7 +652,7 @@ fn trigger_mutation(
         ));
     }
     Ok(TriggerMutationResult {
-        trigger_id: format_uint64_id(trigger_id),
+        trigger_id: pid::text(kind, trigger_id),
         client_trigger_id: String::new(),
         status,
         accepted_ts_ns: 0,
@@ -670,7 +672,7 @@ pub fn trigger_mutation_from_create(
         ));
     }
     Ok(TriggerMutationResult {
-        trigger_id: format_uint64_id(msg.trigger_id),
+        trigger_id: pid::text(f::create_trigger_response::TRIGGER_ID, msg.trigger_id),
         client_trigger_id: msg.client_trigger_id.clone(),
         status: "accepted".to_owned(),
         accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
@@ -683,6 +685,7 @@ pub fn trigger_mutation_from_cancel(
 ) -> crate::errors::Result<TriggerMutationResult> {
     trigger_mutation(
         "CancelTrigger",
+        f::cancel_trigger_response::TRIGGER_ID,
         msg.trigger_id,
         msg.status,
         msg.ts_ns,
@@ -695,6 +698,7 @@ pub fn trigger_mutation_from_pause(
 ) -> crate::errors::Result<TriggerMutationResult> {
     trigger_mutation(
         "PauseTrigger",
+        f::pause_trigger_response::TRIGGER_ID,
         msg.trigger_id,
         msg.status,
         msg.ts_ns,
@@ -707,6 +711,7 @@ pub fn trigger_mutation_from_resume(
 ) -> crate::errors::Result<TriggerMutationResult> {
     trigger_mutation(
         "ResumeTrigger",
+        f::resume_trigger_response::TRIGGER_ID,
         msg.trigger_id,
         msg.status,
         msg.ts_ns,
@@ -719,6 +724,7 @@ pub fn trigger_mutation_from_modify(
 ) -> crate::errors::Result<TriggerMutationResult> {
     trigger_mutation(
         "ModifyTrigger",
+        f::modify_trigger_response::TRIGGER_ID,
         msg.trigger_id,
         msg.status,
         msg.ts_ns,
@@ -746,10 +752,16 @@ pub fn create_oco_from_proto(msg: &CreateOcoResponse) -> crate::errors::Result<C
         ));
     }
     Ok(CreateOcoResult {
-        order_list_id: format_uint64_id(msg.order_list_id),
+        order_list_id: pid::text(f::create_oco_response::ORDER_LIST_ID, msg.order_list_id),
         client_list_id: msg.client_list_id.clone(),
-        take_profit_trigger_id: format_uint64_id(msg.take_profit_trigger_id),
-        stop_loss_trigger_id: format_uint64_id(msg.stop_loss_trigger_id),
+        take_profit_trigger_id: pid::text(
+            f::create_oco_response::TAKE_PROFIT_TRIGGER_ID,
+            msg.take_profit_trigger_id,
+        ),
+        stop_loss_trigger_id: pid::text(
+            f::create_oco_response::STOP_LOSS_TRIGGER_ID,
+            msg.stop_loss_trigger_id,
+        ),
         accepted_ts_ns: paired_ts_ns(msg.accepted_at_ts_ns, msg.accepted_at.as_option()),
     })
 }
@@ -763,7 +775,7 @@ pub fn cancel_oco_from_proto(msg: &CancelOcoResponse) -> crate::errors::Result<C
         ));
     }
     Ok(CancelOcoResult {
-        order_list_id: format_uint64_id(msg.order_list_id),
+        order_list_id: pid::text(f::cancel_oco_response::ORDER_LIST_ID, msg.order_list_id),
         status,
         ts_ns: paired_ts_ns(msg.ts_ns, msg.ts.as_option()),
     })
@@ -804,7 +816,10 @@ pub fn batch_cancel_triggers_from_proto(
         require_id("BatchCancelTriggers", "trigger_id", item.trigger_id)?;
         results.push(BatchCancelTriggersResultItem {
             status: status.to_owned(),
-            trigger_id: format_uint64_id(item.trigger_id),
+            trigger_id: pid::text(
+                f::batch_cancel_triggers_result_item::TRIGGER_ID,
+                item.trigger_id,
+            ),
             code: crate::errors::order_refusal_code(item.error.as_option(), &item.code),
             rate_limit: item.error.as_option().and_then(|err| {
                 err.rate_limit
@@ -906,22 +921,14 @@ pub fn trigger_event_from_proto(msg: &ProtoTriggerEvent) -> crate::errors::Resul
     let (cancel_reason, failure_reason) =
         trigger_event_terminal_reasons(msg.terminal_reason.as_ref());
     Ok(TriggerEvent {
-        trigger_id: format_uint64_id(msg.trigger_id),
-        subaccount_id: if msg.subaccount_id == 0 {
-            String::new()
-        } else {
-            format_uint64_id(msg.subaccount_id)
-        },
+        trigger_id: pid::text(f::trigger_event::TRIGGER_ID, msg.trigger_id),
+        subaccount_id: pid::text(f::trigger_event::SUBACCOUNT_ID, msg.subaccount_id),
         symbol_id: msg.symbol_id,
         trigger_type: trigger_type_label(msg.trigger_type),
         event_type: trigger_event_type_label(msg.event_type),
         ts_ns: TsNs::from_wire(msg.ts_ns, "TriggerEvent.ts_ns")?.optional_string(),
         child_seq: msg.child_seq,
-        child_order_id: if msg.child_order_id == 0 {
-            String::new()
-        } else {
-            format_uint64_id(msg.child_order_id)
-        },
+        child_order_id: pid::text(f::trigger_event::CHILD_ORDER_ID, msg.child_order_id),
         fire_price: msg
             .fire_price_ticks
             .and_then(|ticks| decode_price_ticks(ticks, None)),
@@ -961,6 +968,7 @@ mod tests {
         ListTriggerEventsResponse, ListTriggersResponse, PovDetails, StopDetails,
         TriggerCancelReason, TriggerEventType, TriggerFailureReason, TriggerLimitGtc, TriggerType,
     };
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn trigger_from_proto_refuses_a_negative_quantity() {
@@ -1030,7 +1038,7 @@ mod tests {
         assert_eq!(t.side, "buy");
         assert_eq!(t.order_type, "market");
         assert_eq!(t.time_in_force, "ioc");
-        assert_eq!(t.parent_order_id, Some(format_uint64_id(9001)));
+        assert_eq!(t.parent_order_id, Some(pid(IdKind::Order, 9001)));
     }
 
     #[test]
@@ -1094,8 +1102,8 @@ mod tests {
             ..Default::default()
         };
         let t = trigger_from_proto(&msg).unwrap();
-        assert_eq!(t.trigger_id, format_uint64_id(42));
-        assert_eq!(t.subaccount_id, format_uint64_id(9));
+        assert_eq!(t.trigger_id, pid(IdKind::Trigger, 42));
+        assert_eq!(t.subaccount_id, pid(IdKind::Account, 9));
         assert_eq!(t.symbol, "");
         assert_eq!(t.symbol_id, 3);
         assert_eq!(t.trigger_type, "stop_loss");
@@ -1840,7 +1848,7 @@ mod tests {
             crate::codecs::decode::trigger_from_bytes(&buffa::Message::encode_to_vec(&leg))
                 .unwrap(),
         ] {
-            assert_eq!(read.order_list_id, Some(format_uint64_id(70)));
+            assert_eq!(read.order_list_id, Some(pid(IdKind::OrderList, 70)));
             assert_eq!(read.client_list_id, "oco-1");
             assert_eq!(read.parent_order_id, None);
         }
@@ -1870,10 +1878,10 @@ mod tests {
         assert_eq!(
             created,
             CreateOcoResult {
-                order_list_id: format_uint64_id(70),
+                order_list_id: pid(IdKind::OrderList, 70),
                 client_list_id: "oco-1".into(),
-                take_profit_trigger_id: format_uint64_id(71),
-                stop_loss_trigger_id: format_uint64_id(72),
+                take_profit_trigger_id: pid(IdKind::Trigger, 71),
+                stop_loss_trigger_id: pid(IdKind::Trigger, 72),
                 accepted_ts_ns: 0,
             }
         );
@@ -1914,7 +1922,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(canceled.order_list_id, format_uint64_id(70));
+        assert_eq!(canceled.order_list_id, pid(IdKind::OrderList, 70));
         assert_eq!(canceled.status, "canceled");
         assert!(cancel_oco_from_proto(&CancelOcoResponse::default()).is_err());
         assert!(
@@ -2130,10 +2138,10 @@ mod tests {
         })
         .unwrap();
         assert_eq!(ok.results[0].status, "accepted");
-        assert_eq!(ok.results[0].trigger_id, format_uint64_id(42));
+        assert_eq!(ok.results[0].trigger_id, pid(IdKind::Trigger, 42));
         assert_eq!(ok.results[0].code, "");
         assert_eq!(ok.results[1].status, "rejected");
-        assert_eq!(ok.results[1].trigger_id, format_uint64_id(43));
+        assert_eq!(ok.results[1].trigger_id, pid(IdKind::Trigger, 43));
         assert_eq!(ok.results[1].code, "ERROR_CODE_TRIGGER_NOT_FOUND");
         assert_eq!((ok.accepted_count, ok.rejected_count), (1, 1));
 
@@ -2185,7 +2193,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(got.unwrap().trigger_id, format_uint64_id(3));
+        assert_eq!(got.unwrap().trigger_id, pid(IdKind::Trigger, 3));
     }
 
     #[test]
@@ -2227,9 +2235,9 @@ mod tests {
         assert_eq!(failed.failure_reason, "insufficient_funds");
         assert!(failed.cancel_reason.is_empty());
         assert_eq!(event.trigger_type, "take_profit");
-        assert_eq!(event.subaccount_id, format_uint64_id(9));
+        assert_eq!(event.subaccount_id, pid(IdKind::Account, 9));
         assert_eq!(event.child_seq, 3);
-        assert_eq!(event.child_order_id, format_uint64_id(77));
+        assert_eq!(event.child_order_id, pid(IdKind::Order, 77));
         assert_eq!(event.fire_price.as_ref().unwrap().as_ticks(), 100);
         assert_eq!(event.cancel_reason, "user_request");
         assert!(event.failure_reason.is_empty());
@@ -2578,7 +2586,7 @@ mod tests {
         .unwrap();
         assert_eq!(event.event_type, "exit_modified");
         assert_eq!(event.child_seq, 1);
-        assert_eq!(event.child_order_id, format_uint64_id(92));
+        assert_eq!(event.child_order_id, pid(IdKind::Order, 92));
         assert!(event.cancel_reason.is_empty() && event.failure_reason.is_empty());
         assert!(event.fire_refusal_reason.is_empty());
     }
@@ -2679,7 +2687,7 @@ mod tests {
             ("fired", "fire_refused")
         );
         assert_eq!(fired.child_seq, refused.child_seq);
-        assert_eq!(fired.child_order_id, format_uint64_id(91));
+        assert_eq!(fired.child_order_id, pid(IdKind::Order, 91));
         assert_eq!(refused.fire_refusal_reason, "post_only_cross");
         assert_eq!(refused.fire_price, fired.fire_price);
         assert!(refused.failure_reason.is_empty() && refused.cancel_reason.is_empty());
@@ -2720,7 +2728,7 @@ mod tests {
         assert_eq!(event.event_type, "fire_refused");
         assert_eq!(event.fire_refusal_reason, "self_trade_prevented");
         assert_eq!(event.child_seq, 2);
-        assert_eq!(event.child_order_id, format_uint64_id(77));
+        assert_eq!(event.child_order_id, pid(IdKind::Order, 77));
         assert!(event.cancel_reason.is_empty() && event.failure_reason.is_empty());
     }
 

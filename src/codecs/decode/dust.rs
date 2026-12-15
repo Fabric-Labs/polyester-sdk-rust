@@ -191,10 +191,16 @@ pub fn dust_quote_from_proto(msg: &QuoteDustConversionResponse) -> Result<DustQu
 /// A conversion, refused with [`Error::ResponseContract`] without its
 /// conversion ID.
 fn dust_conversion(operation: &str, msg: &ProtoDustConversion) -> Result<DustConversion> {
-    require_str_id(operation, "conversion_id", &msg.conversion_id)?;
+    use crate::public_id as pid;
+    // The decimal "0" is written as nothing: it is no ID either.
+    let conversion_id = pid::decimal_text(
+        crate::public_id::fields::transfer_v1::dust_conversion::CONVERSION_ID,
+        &msg.conversion_id,
+    );
+    require_str_id(operation, "conversion_id", &conversion_id)?;
     let target = Some(msg.target_asset_id);
     Ok(DustConversion {
-        conversion_id: msg.conversion_id.clone(),
+        conversion_id,
         quote_id: msg.quote_id.clone(),
         state: prefixed_label::<DustConversionState>(&msg.state, "DUST_CONVERSION_STATE_"),
         refusal_code: transfer_reason_label(&msg.refusal_code),
@@ -282,6 +288,24 @@ mod tests {
             hi: (value >> 64) as u64,
             lo: value as u64,
             ..Default::default()
+        }
+    }
+
+    /// A conversion's ID is required: an empty one, or the decimal `"0"`
+    /// written as nothing, is missing.
+    #[test]
+    fn a_conversion_without_its_id_is_refused() {
+        for id in ["", "0"] {
+            let got = dust_conversion_from_get_response(&GetDustConversionResponse {
+                conversion: conversion(id).into(),
+                ..Default::default()
+            });
+            match got {
+                Err(Error::ResponseContract { message, .. }) => {
+                    assert!(message.contains("conversion_id"), "{id:?}: {message}")
+                }
+                other => panic!("{id:?}: want Error::ResponseContract, got {other:?}"),
+            }
         }
     }
 
@@ -399,7 +423,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(got.conversion_id, "17");
+        assert_eq!(got.conversion_id, "cnv_J");
         assert_eq!(got.state, "refused");
         assert_eq!(got.refusal_code.as_deref(), Some("dust_price_moved"));
         assert_eq!(got.quoted_payout.as_scaled(), 5_400_000_000_000_000_001);

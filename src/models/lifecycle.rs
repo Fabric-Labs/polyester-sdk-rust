@@ -326,9 +326,9 @@ pub struct LifecycleFlowStepActivity {
     /// ledger scale in units of its step's `unified_asset_id`. It may be net
     /// of fees. `None` when the server sends none.
     pub amount: Option<AssetAmount>,
-    /// The ledger transfer of a ledger settlement activity: an unsigned
-    /// 128-bit integer as a decimal string, as
-    /// [`crate::models::LedgerTransfer::transfer_id`] carries it. Empty for
+    /// The ledger transfer of a ledger settlement activity, as
+    /// [`crate::models::LedgerTransfer::transfer_id`] writes it: `xfr_` and
+    /// the base58 of the unsigned 128-bit ID. Empty for
     /// any other activity.
     pub ledger_transfer_id: String,
 }

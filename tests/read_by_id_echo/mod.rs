@@ -3,8 +3,8 @@
 //! with `Error::ResponseContract`; the reply that names the requested object
 //! decodes. Each read goes through its public service against a local server.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
-use polyester::codecs::scalars::format_id;
 use polyester::models::{GetOrderOpts, OrderKey, SubAccountScope};
 use polyester::proto::auth::v1::{ApiKey, GetApiKeyResponse, GetSubaccountResponse, Subaccount};
 use polyester::proto::chain::lifecycle::v1::{
@@ -23,6 +23,7 @@ use polyester::proto::orders::v1::{
 };
 use polyester::proto::transfer::v1::{DustConversion, GetDustConversionResponse};
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
+use polyester::public_id::IdKind;
 use polyester::services::GetSubaccountOpts;
 use polyester::{Client, Config, Error};
 use std::collections::VecDeque;
@@ -78,7 +79,7 @@ async fn get_batch_replace_status_refuses_another_batch() {
         ..Default::default()
     };
     let client = wrong_then_right(&reply(8), &reply(7)).await;
-    let id = format_id(7);
+    let id = pid(IdKind::BatchRequest, 7);
     assert_contract(
         client
             .orders
@@ -121,13 +122,13 @@ fn order_opts(key: OrderKey) -> GetOrderOpts {
 #[tokio::test]
 async fn get_order_by_order_id_refuses_another_order() {
     let client = wrong_then_right(&order_reply(43, "cid-1"), &order_reply(42, "cid-1")).await;
-    let key = OrderKey::OrderId(format_id(42));
+    let key = OrderKey::OrderId(pid(IdKind::Order, 42));
     assert_contract(
         client.orders.get_with(order_opts(key.clone())).await,
         "GetOrder",
     );
     let read = client.orders.get_with(order_opts(key)).await.unwrap();
-    assert_eq!(read.order.unwrap().order_id, format_id(42));
+    assert_eq!(read.order.unwrap().order_id, pid(IdKind::Order, 42));
 }
 
 #[tokio::test]
@@ -154,7 +155,7 @@ async fn get_trigger_refuses_another_trigger() {
         ..Default::default()
     };
     let client = wrong_then_right(&reply(6), &reply(5)).await;
-    let id = format_id(5);
+    let id = pid(IdKind::Trigger, 5);
     assert_contract(
         client
             .triggers
@@ -184,16 +185,16 @@ async fn get_dust_conversion_refuses_another_conversion() {
     assert_contract(
         client
             .dust
-            .get_conversion("123", SubAccountScope::Default)
+            .get_conversion("cnv_38", SubAccountScope::Default)
             .await,
         "GetDustConversion",
     );
     let read = client
         .dust
-        .get_conversion("123", SubAccountScope::Default)
+        .get_conversion("cnv_38", SubAccountScope::Default)
         .await
         .unwrap();
-    assert_eq!(read.conversion_id, "123");
+    assert_eq!(read.conversion_id, "cnv_38");
 }
 
 fn flow(flow_id: &str) -> FlowDetailView {
@@ -253,7 +254,7 @@ async fn get_subaccount_refuses_another_subaccount() {
         ..Default::default()
     };
     let client = wrong_then_right(&reply(10), &reply(9)).await;
-    let id = format_id(9);
+    let id = pid(IdKind::Account, 9);
     assert_contract(
         client
             .sub_accounts
@@ -353,7 +354,7 @@ async fn get_statement_export_refuses_another_export() {
         ..Default::default()
     };
     let client = wrong_then_right(&reply(78), &reply(77)).await;
-    let id = format_id(77);
+    let id = pid(IdKind::StatementExport, 77);
     assert_contract(
         client.statements.get_export(&id).await,
         "GetStatementExport",
@@ -369,7 +370,7 @@ async fn cancel_statement_export_refuses_another_export() {
         ..Default::default()
     };
     let client = wrong_then_right(&reply(78), &reply(77)).await;
-    let id = format_id(77);
+    let id = pid(IdKind::StatementExport, 77);
     assert_contract(
         client.statements.cancel_export(&id).await,
         "CancelStatementExport",

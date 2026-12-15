@@ -159,7 +159,7 @@ pub struct SubAccountActivityEvent {
     pub ip: String,
     /// User agent of the event; empty when not recorded.
     pub user_agent: String,
-    /// Sub-account the event belongs to, as a base58 ID; `None` when the
+    /// Sub-account the event belongs to, as its `acc_` ID; `None` when the
     /// server sends none.
     pub subaccount_id: Option<String>,
     /// Who performed the event; `None` only when the server sends none.
@@ -243,7 +243,7 @@ pub enum ActivitySystemReason {
 pub struct ActivityActor {
     /// `None` when the server sends no kind.
     pub kind: Option<ActivityActorKind>,
-    /// The account that acted, as a base58 ID, for a user or an API key: a
+    /// The account that acted, as its `acc_` ID, for a user or an API key: a
     /// sub-account member is named by their own account, and a QuickSwap
     /// broker's key by the broker's account. `None` for the system and an
     /// unauthenticated request.
@@ -265,8 +265,8 @@ pub struct ActivityActor {
 }
 
 /// ID of the item an activity event affected: which variant is set says
-/// what the item is. Opaque IDs are base58, as each item's own APIs return
-/// them.
+/// what the item is. Opaque IDs are public IDs with their kind's prefix, as
+/// each item's own APIs return them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ActivityItemId {
@@ -479,9 +479,9 @@ pub struct ActivityApiKeyDetails {
     pub ip_allowlist: Option<ActivityListChange<String>>,
     /// The key's expiry.
     pub expires_at: Option<ActivityChange<Option<Timestamp>>>,
-    /// The API key policy bound to the key, as base58 IDs.
+    /// The API key policy bound to the key, as `pol_` IDs.
     pub api_policy_id: Option<ActivityChange<Option<String>>>,
-    /// The strategy bot the key belongs to, as a base58 ID, for a strategy
+    /// The strategy bot the key belongs to, as its `bot_` ID, for a strategy
     /// bot key.
     pub strategy_bot_id: Option<String>,
 }
@@ -512,14 +512,14 @@ pub struct ActivityPolicyDetails {
     pub expires_at: Option<ActivityChange<Option<Timestamp>>>,
     /// The AI assistant key preset the policy follows.
     pub assistant_preset: EnumValue<pb::AssistantKeyPreset>,
-    /// The template the policy was copied from, as a base58 ID.
+    /// The template the policy was copied from, as its `pol_` ID.
     pub source_template_id: Option<String>,
     /// That template's revision when it was copied; 0 when none.
     pub source_template_revision: u64,
-    /// The sub-account policy bound to the event's sub-account, as base58
+    /// The sub-account policy bound to the event's sub-account, as `pol_`
     /// IDs.
     pub subaccount_policy_id: Option<ActivityChange<Option<String>>>,
-    /// The strategy bot the policy was made for, as a base58 ID.
+    /// The strategy bot the policy was made for, as its `bot_` ID.
     pub strategy_bot_id: Option<String>,
 }
 
@@ -554,7 +554,7 @@ pub struct ActivityMemberDetails {
 /// What an invitation event recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ActivityInviteDetails {
-    /// The account invited, as a base58 ID.
+    /// The account invited, as its `acc_` ID.
     pub grantee_account_id: Option<String>,
     /// The sub-account role offered.
     pub role: EnumValue<pb::SubaccountRole>,
@@ -569,7 +569,7 @@ pub struct ActivityDestinationDetails {
     pub label: Option<ActivityChange<String>>,
     /// The entry's note changed. The note itself is not shown.
     pub note_changed: bool,
-    /// Tags added to and removed from the entry, as base58 IDs.
+    /// Tags added to and removed from the entry, as `tag_` IDs.
     pub tag_ids: Option<ActivityListChange<String>>,
 }
 
@@ -747,7 +747,7 @@ pub struct AccountActivityEvent {
     /// `"api"`, or `"system"` for an event Polyester recorded by itself;
     /// empty when unspecified.
     pub source: String,
-    /// Sub-account the event belongs to, as a base58 ID; `None` for an event
+    /// Sub-account the event belongs to, as its `acc_` ID; `None` for an event
     /// of the main account itself.
     pub subaccount_id: Option<String>,
     /// Origin IP address, masked for callers other than the owner and admins.

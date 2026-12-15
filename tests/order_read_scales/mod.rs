@@ -3,9 +3,9 @@
 //! without the caller passing the scale. Without catalogs a read
 //! decodes as before: quantities without a scale.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, MockWsServer, connect_proto_ok};
 use buffa::Message as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::models::{ListTriggersOpts, Order, OrderKey, TriggerDetails, UserTrade};
 use polyester::proto::orders::v1::{
@@ -16,6 +16,7 @@ use polyester::proto::triggers::v1::{
     GetTriggerResponse, LadderDetails, ListTriggersResponse, Trigger as ProtoTrigger, TwapDetails,
     trigger,
 };
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Quantity};
 use serde_json::json;
 
@@ -180,7 +181,10 @@ async fn read_all(client: &Client) -> Vec<(String, Option<u32>)> {
     let mut seen = Vec::new();
     let got = client
         .orders
-        .get(OrderKey::OrderId(format_id(9)), SubAccountScope::Default)
+        .get(
+            OrderKey::OrderId(pid(IdKind::Order, 9)),
+            SubAccountScope::Default,
+        )
         .await
         .expect("get");
     seen.extend(order_scales("get", got.order.as_ref().expect("order")));
@@ -211,10 +215,7 @@ async fn read_all(client: &Client) -> Vec<(String, Option<u32>)> {
     seen.extend(trade_scales("trades.list", &trades.trades));
     let one = client
         .triggers
-        .get_by_id(
-            &polyester::codecs::scalars::format_id(11),
-            SubAccountScope::Default,
-        )
+        .get_by_id(&pid(IdKind::Trigger, 11), SubAccountScope::Default)
         .await
         .expect("trigger get")
         .expect("trigger");
@@ -255,7 +256,10 @@ async fn order_and_trigger_reads_carry_the_catalog_base_scale() {
 
     let order = client
         .orders
-        .get(OrderKey::OrderId(format_id(9)), SubAccountScope::Default)
+        .get(
+            OrderKey::OrderId(pid(IdKind::Order, 9)),
+            SubAccountScope::Default,
+        )
         .await
         .unwrap()
         .order
@@ -316,6 +320,7 @@ async fn trade_stream_carries_the_catalog_base_scale() {
             .map(|(symbol_id, match_id)| ProtoUserTrade {
                 symbol_id,
                 match_id,
+                order_id: 9,
                 qty_scaled: 5_000,
                 ..Default::default()
             })
@@ -329,7 +334,7 @@ async fn trade_stream_carries_the_catalog_base_scale() {
         let (client, _http, _ws) = stream_client(vec![batch.encode_to_vec()], catalogs).await;
         let mut sub = client
             .trades
-            .subscribe(Some("acct"))
+            .subscribe(Some("acc_t"))
             .await
             .expect("subscribe");
         let got: Vec<_> = super::recv_n(&mut sub, 3)
@@ -367,7 +372,7 @@ async fn trigger_stream_carries_the_catalog_base_scale() {
         let (client, _http, _ws) = stream_client(publications.clone(), catalogs).await;
         let mut sub = client
             .triggers
-            .subscribe(Some("acct"))
+            .subscribe(Some("acc_t"))
             .await
             .expect("subscribe");
         let got: Vec<_> = super::recv_n(&mut sub, 3)

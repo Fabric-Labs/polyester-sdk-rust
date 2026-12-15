@@ -110,7 +110,7 @@ async fn server() -> (Client, MockHttpServer, Sent) {
 
 fn get_order(limit: Option<u32>) -> GetOrderOpts {
     GetOrderOpts {
-        key: OrderKey::OrderId("2".into()),
+        key: OrderKey::OrderId("ord_2".into()),
         subaccount_id: SubAccountScope::Default,
         include_attached_risk: false,
         include_attached_risk_state: false,
@@ -209,7 +209,7 @@ async fn page_sizes_the_contract_refuses_are_never_sent() {
             "triggers.list_events_by_id",
             c.triggers
                 .list_events_by_id(
-                    "2",
+                    "trg_2",
                     ListTriggerEventsOpts {
                         limit: Some(limit),
                         ..Default::default()
@@ -453,7 +453,7 @@ async fn page_sizes_within_the_contract_are_sent_unchanged() {
             .unwrap();
         c.triggers
             .list_events_by_id(
-                "2",
+                "trg_2",
                 ListTriggerEventsOpts {
                     limit,
                     ..Default::default()

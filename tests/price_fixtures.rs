@@ -681,7 +681,7 @@ async fn order_read_price_decodes_from_q9() {
     let result = client
         .orders
         .get_with(GetOrderOpts {
-            key: OrderKey::OrderId("A".into()),
+            key: OrderKey::OrderId("ord_A".into()),
             subaccount_id: SubAccountScope::Default,
             include_attached_risk: false,
             include_attached_risk_state: false,

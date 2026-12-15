@@ -315,10 +315,13 @@ fn format_scaled(value: i128, scale: u32) -> Result<String> {
 /// The base58 alphabet of public IDs: no `0`, `O`, `I` or `l`.
 const BASE58_ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
-/// Parse a string public ID, refusing one that decodes to 0.
+/// Parse the base58 digits of a public ID, without its kind prefix, refusing
+/// digits that decode to 0. The SDK's ID parameters take the whole public ID
+/// as REST writes it, `<prefix>_<base58>`: read one with
+/// [`crate::public_id::parse_public_id`].
 ///
-/// A string public ID is base58 and only base58, read byte by byte as the
-/// server reads it. A digit-only string is base58 too: `"23"` is 60, and an
+/// The digits are base58 and only base58, read byte by byte as the
+/// server reads them. A digit-only string is base58 too: `"23"` is 60, and an
 /// ID with a `0`, such as `"100"`, is refused, never read as decimal. Only
 /// the canonical spelling, the one [`format_id`] writes, is accepted: a
 /// leading `1` is a base58 zero, so `"123"` would be 60 as well, another
@@ -379,54 +382,38 @@ fn parse_id(value: &str, label: &str) -> Result<u64> {
     Ok(id)
 }
 
-/// Parse an account or sub-account ID as [`id_to_u64`] does, which refuses 0.
+/// Parse an account or sub-account ID as REST writes it, `acc_` and the
+/// base58 ID ([`crate::public_id`]), refusing 0.
 ///
 /// On the wire 0 is unset: sub-account 0 is the main account, and account 0
-/// names no account. So `"1"` (`format_id(0)`), `"0"` or `"00"` would address
-/// another account than the one named. Omit a sub-account ID to address the
-/// main account.
+/// names no account. So `acc_1` would address another account than the one
+/// named. Omit a sub-account ID to address the main account.
 ///
-/// The ID is taken bare or as the API writes it (`auth.me()` over REST
-/// returns `accountId` so): `acc_` and the base58 ID. Only that exact
-/// lower-case prefix is taken, once; any other spelling is refused.
+/// A bare base58 ID, another kind's prefix or any other spelling is refused
+/// with [`Error::Validation`] naming `label` and the `acc_` prefix.
 pub fn parse_account_id(value: &str, label: &str) -> Result<u64> {
     parse_account_id_or(value, label, Error::validation)
 }
 
-/// [`parse_account_id`], with an ID that decodes to 0 refused by `zero`, as
-/// [`id_to_u64_or`] refuses it.
+/// [`parse_account_id`], with an ID that names 0 refused by `zero`, given the
+/// message.
 pub(crate) fn parse_account_id_or(
     value: &str,
     label: &str,
     zero: impl FnOnce(String) -> Error,
 ) -> Result<u64> {
-    if value == ACCOUNT_REF_PREFIX {
-        return Err(Error::validation(format!(
-            "{label} must be a base58 ID: {ACCOUNT_REF_PREFIX} names no account without one"
-        )));
-    }
-    id_to_u64_or(bare_account_id(value), label, zero)
+    crate::public_id::parse_input_or(crate::public_id::IdKind::Account, value, label, zero)
 }
-
-/// An account or sub-account ID without the `acc_` prefix the API writes
-/// before it, taken off once; a bare ID is returned as given.
-pub(crate) fn bare_account_id(value: &str) -> &str {
-    value.strip_prefix(ACCOUNT_REF_PREFIX).unwrap_or(value)
-}
-
-/// The prefix REST puts before an account or sub-account public ID: an
-/// account is `acc_` and its base58 ID in REST bodies and in private realtime
-/// channel names. [`parse_account_id`] takes an ID with or without it.
-pub(crate) const ACCOUNT_REF_PREFIX: &str = "acc_";
 
 /// The prefix REST puts before a transfer ID: `xfr_` and the base58 of its
 /// unsigned 128-bit value.
 const TRANSFER_REF_PREFIX: &str = "xfr_";
 
 /// A ConnectRPC transfer ID, an unsigned 128-bit integer as a decimal string
-/// (as [`crate::models::LedgerTransfer::transfer_id`] carries it), in its
-/// REST spelling: `xfr_` and the base58 of the value, as statement and ledger
-/// files written from devnet 0.94.2 on name it. `"0"` is `xfr_1`.
+/// (as the wire and statement files written before devnet 0.94.2 carry it),
+/// in its REST spelling: `xfr_` and the base58 of the value, as
+/// [`crate::models::LedgerTransfer::transfer_id`] and later files write it.
+/// `"0"` is `xfr_1`.
 ///
 /// Refused with [`Error::Validation`]: anything but decimal digits, a leading
 /// zero, and a value above `u128::MAX`.
@@ -460,10 +447,9 @@ pub fn format_transfer_ref(transfer_id: &str) -> Result<String> {
     ))
 }
 
-/// A transfer ID in its REST spelling (`xfr_` and base58, as statement and
-/// ledger files written from devnet 0.94.2 on carry it) as the decimal string
-/// ConnectRPC uses, for example to match a file's row with
-/// [`crate::models::LedgerTransfer::transfer_id`]. `xfr_1` is `"0"`.
+/// A transfer ID in its REST spelling (`xfr_` and base58, as
+/// [`crate::models::LedgerTransfer::transfer_id`] writes it) as the decimal
+/// string the ConnectRPC wire carries. `xfr_1` is `"0"`.
 ///
 /// Refused with [`Error::Validation`]: another or no prefix (matched case
 /// by case), no digits, a character outside the base58 alphabet, a leading
@@ -494,6 +480,9 @@ pub fn parse_transfer_ref(reference: &str) -> Result<String> {
     Ok(value.to_string())
 }
 
+/// The base58 digits of a public ID, without its kind prefix (`"1"` for 0).
+/// The SDK writes IDs as REST does, `<prefix>_<base58>`: write one with
+/// [`crate::public_id::format_public_id`].
 pub fn format_id(id: u64) -> String {
     if id == 0 {
         return bs58::encode([0u8]).into_string();
@@ -503,20 +492,11 @@ pub fn format_id(id: u64) -> String {
     bs58::encode(&bytes[start..]).into_string()
 }
 
-/// Format a uint64 id as base58, or `"0"` when zero (order/trade ids).
+/// [`format_id`], or `"0"` when zero: the base58 digits of a public ID,
+/// without its kind prefix.
 pub fn format_uint64_id(id: u64) -> String {
     if id == 0 {
         "0".to_owned()
-    } else {
-        format_id(id)
-    }
-}
-
-/// Format a uint64 id the server may leave out as base58: zero is none, so it
-/// stays empty instead of becoming `"0"`.
-pub(crate) fn format_optional_uint64_id(id: u64) -> String {
-    if id == 0 {
-        String::new()
     } else {
         format_id(id)
     }
@@ -746,21 +726,22 @@ mod tests {
         assert_eq!(format_uint64_id(1), "2");
     }
 
-    /// An account or sub-account ID is taken bare or as the API writes it,
-    /// `acc_` and the base58 ID, which reads as the same account. Only that
-    /// exact prefix is taken, once; other public IDs take no prefix.
+    /// An account or sub-account ID is taken as the API writes it, `acc_`
+    /// and the base58 ID. Only that exact prefix is taken, once: a bare ID or
+    /// another kind's is refused, naming the prefix.
     #[test]
     fn parse_account_id_takes_the_acc_prefix_the_api_writes() {
         for id in [1, 60, 2_305_843_009_213_693_953, u64::MAX] {
             let bare = format_id(id);
-            assert_eq!(parse_account_id(&bare, "account_id").unwrap(), id);
             assert_eq!(
                 parse_account_id(&format!("acc_{bare}"), "account_id").unwrap(),
                 id,
                 "acc_{bare}"
             );
-            // Other IDs take no prefix.
-            assert!(id_to_u64(&format!("acc_{bare}"), "order_id").is_err());
+            let err = parse_account_id(&bare, "account_id").unwrap_err();
+            assert!(err.to_string().contains("acc_"), "{bare}: {err}");
+            let err = parse_account_id(&format!("ord_{bare}"), "account_id").unwrap_err();
+            assert!(err.to_string().contains("not ord_"), "{bare}: {err}");
         }
         let bare = format_id(60);
         for raw in [

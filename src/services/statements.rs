@@ -15,7 +15,6 @@ use crate::codecs::decode::{
     statement_export_from_create_response, statement_export_from_get_response,
     statement_exports_list_from_proto, statement_history_from_proto,
 };
-use crate::codecs::scalars::id_to_u64;
 use crate::connect::ledger::read::v1::StatementExportServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
@@ -29,6 +28,7 @@ use crate::proto::ledger::read::v1::{
     ListStatementExportsRequest, StatementExportFormat as ProtoStatementExportFormat,
     StatementExportType as ProtoStatementExportType,
 };
+use crate::public_id::{self as pid, fields::ledger_read_v1 as f};
 use crate::transport::SharedTransport;
 use std::time::SystemTime;
 
@@ -226,7 +226,11 @@ impl StatementsService {
     /// expiry.
     pub async fn get_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = GetStatementExportRequest {
-            export_id: id_to_u64(export_id, "export_id")?,
+            export_id: pid::parse_input(
+                f::get_statement_export_request::EXPORT_ID,
+                export_id,
+                "export_id",
+            )?,
             ..Default::default()
         };
         let client = self.export_client();
@@ -264,7 +268,11 @@ impl StatementsService {
         export_id: &str,
     ) -> Result<StatementExportDownloadUrl> {
         let req = GetStatementExportDownloadUrlRequest {
-            export_id: id_to_u64(export_id, "export_id")?,
+            export_id: pid::parse_input(
+                f::get_statement_export_download_url_request::EXPORT_ID,
+                export_id,
+                "export_id",
+            )?,
             ..Default::default()
         };
         let client = self.export_client();
@@ -288,7 +296,11 @@ impl StatementsService {
     /// [`crate::errors::ledger_codes::STATEMENT_EXPORT_NOT_CANCELABLE`].
     pub async fn cancel_export(&self, export_id: &str) -> Result<StatementExport> {
         let req = CancelStatementExportRequest {
-            export_id: id_to_u64(export_id, "export_id")?,
+            export_id: pid::parse_input(
+                f::cancel_statement_export_request::EXPORT_ID,
+                export_id,
+                "export_id",
+            )?,
             ..Default::default()
         };
         let client = self.export_client();

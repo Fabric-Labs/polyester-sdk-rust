@@ -4,6 +4,7 @@
 //! sub-account policy stream read them. Every read goes through the public
 //! service against a local server, in binary and JSON.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use buffa::Message as _;
 use polyester::codecs::decode::{
@@ -18,6 +19,7 @@ use polyester::proto::auth::v1::{
     SubaccountInviteDirection, SubaccountInviteStatus, SubaccountMemberView, SubaccountPolicyView,
     SubaccountRole, market_scope,
 };
+use polyester::public_id::IdKind;
 use polyester::services::GetSubaccountOpts;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config};
@@ -156,7 +158,10 @@ async fn sub_accounts_get_returns_members_invites_and_policy_when_asked() {
         let (client, _http, requests) = server(wire, true).await;
         let plain = client
             .sub_accounts
-            .get(&format_id(SUBACCOUNT), GetSubaccountOpts::default())
+            .get(
+                &pid(IdKind::Account, SUBACCOUNT),
+                GetSubaccountOpts::default(),
+            )
             .await
             .expect("get");
         assert!(plain.members.is_empty(), "{wire:?}: members without asking");
@@ -166,7 +171,7 @@ async fn sub_accounts_get_returns_members_invites_and_policy_when_asked() {
         let got = client
             .sub_accounts
             .get(
-                &format_id(SUBACCOUNT),
+                &pid(IdKind::Account, SUBACCOUNT),
                 GetSubaccountOpts {
                     include_members: true,
                     include_invites: true,
@@ -179,19 +184,19 @@ async fn sub_accounts_get_returns_members_invites_and_policy_when_asked() {
             .expect("get with expansions");
         assert_eq!(
             got.subaccount.as_ref().map(|s| s.subaccount_id.as_str()),
-            Some(format_id(SUBACCOUNT).as_str()),
+            Some(pid(IdKind::Account, SUBACCOUNT).as_str()),
             "{wire:?}: sub-account"
         );
 
         let want_members = vec![
             SubAccountMember {
-                grantee_account_id: format_id(7),
+                grantee_account_id: pid(IdKind::Account, 7),
                 role: "OWNER".into(),
                 username: "alice".into(),
                 ..Default::default()
             },
             SubAccountMember {
-                grantee_account_id: format_id(9),
+                grantee_account_id: pid(IdKind::Account, 9),
                 role: "TRADER".into(),
                 username: "bob".into(),
                 ..Default::default()
@@ -210,10 +215,10 @@ async fn sub_accounts_get_returns_members_invites_and_policy_when_asked() {
         );
 
         let want_invites = vec![SubAccountInvite {
-            invite_id: format_id(11),
-            subaccount_id: format_id(SUBACCOUNT),
-            grantee_account_id: format_id(12),
-            inviter_account_id: Some(format_id(7)),
+            invite_id: pid(IdKind::Invite, 11),
+            subaccount_id: pid(IdKind::Account, SUBACCOUNT),
+            grantee_account_id: pid(IdKind::Account, 12),
+            inviter_account_id: Some(pid(IdKind::Account, 7)),
             role: "VIEWER".into(),
             status: "SUBACCOUNT_INVITE_STATUS_PENDING".into(),
             ..Default::default()
@@ -233,7 +238,7 @@ async fn sub_accounts_get_returns_members_invites_and_policy_when_asked() {
         let p = got.policy.as_ref().expect("policy");
         let streamed = subaccount_policy_from_bytes(&policy().encode_to_vec()).expect("stream");
         assert_eq!(p, &streamed, "{wire:?}: as the policy stream");
-        assert_eq!(p.policy_id, format_id(5), "{wire:?}");
+        assert_eq!(p.policy_id, pid(IdKind::Policy, 5), "{wire:?}");
         assert_eq!(p.name, "desk", "{wire:?}");
         assert_eq!(p.description, "desk limits", "{wire:?}");
         assert_eq!(p.spot_market_scope, "ALLOWLIST", "{wire:?}");
@@ -278,7 +283,7 @@ async fn sub_accounts_get_without_attached_policy_reads_none() {
         let got = client
             .sub_accounts
             .get(
-                &format_id(SUBACCOUNT),
+                &pid(IdKind::Account, SUBACCOUNT),
                 GetSubaccountOpts {
                     include_policy: true,
                     ..Default::default()
@@ -308,14 +313,14 @@ async fn sub_accounts_get_takes_an_id_with_its_acc_prefix() {
             .expect("get");
         assert_eq!(
             got.subaccount.as_ref().map(|s| s.subaccount_id.as_str()),
-            Some(format_id(SUBACCOUNT).as_str()),
+            Some(pid(IdKind::Account, SUBACCOUNT).as_str()),
             "{wire:?}: sub-account"
         );
         let seen = requests.lock().unwrap().clone();
         assert_eq!(seen.len(), 1, "{wire:?}");
         assert_eq!(seen[0].subaccount_id, SUBACCOUNT, "{wire:?}");
 
-        let id = format_id(SUBACCOUNT);
+        let id = pid(IdKind::Account, SUBACCOUNT);
         for raw in [
             "acc_".to_owned(),
             format!("acc_acc_{id}"),

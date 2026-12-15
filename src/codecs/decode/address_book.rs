@@ -2,7 +2,6 @@
 
 use crate::codecs::decode::common::require_id;
 use crate::codecs::decode::enums::enum_proto_name;
-use crate::codecs::scalars::{format_id, format_uint64_id};
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountScope, AddressBookEntriesList, AddressBookEntriesView, AddressBookEntry,
@@ -33,6 +32,7 @@ use crate::proto::auth::v1::{
     address_book_entry::Entry, transfer_counterparty::Counterparty,
     transfer_destination::Destination,
 };
+use crate::public_id::{self as pid, fields::auth_v1 as f};
 use buffa_types::google::protobuf::Timestamp;
 
 fn time(ts: &buffa::MessageField<Timestamp>) -> Option<Timestamp> {
@@ -42,9 +42,9 @@ fn time(ts: &buffa::MessageField<Timestamp>) -> Option<Timestamp> {
 fn scope_from_proto(scope: &buffa::MessageField<AccountScopeRef>) -> Option<AccountScope> {
     scope.as_option().map(|scope| AccountScope {
         scope_type: enum_proto_name(&scope.scope_type),
-        root_account_id: nonzero_id(scope.root_account_id),
+        root_account_id: pid::text(f::account_scope_ref::ROOT_ACCOUNT_ID, scope.root_account_id),
         // A root scope sends sub-account 0, which is not an ID: name none.
-        sub_account_id: nonzero_id(scope.subaccount_id),
+        sub_account_id: pid::text(f::account_scope_ref::SUBACCOUNT_ID, scope.subaccount_id),
     })
 }
 
@@ -56,9 +56,10 @@ fn external_from_proto(msg: &ProtoExternalWithdrawAddress) -> ExternalWithdrawAd
 }
 
 fn internal_from_proto(msg: &ProtoInternalTransferAccount) -> InternalTransferAccount {
+    use f::internal_transfer_account::{ROOT_ACCOUNT_ID as ROOT, TARGET_ACCOUNT_ID as TARGET};
     InternalTransferAccount {
-        root_account_id: nonzero_id(msg.root_account_id),
-        target_account_id: nonzero_id(msg.target_account_id),
+        root_account_id: pid::text(ROOT, msg.root_account_id),
+        target_account_id: pid::text(TARGET, msg.target_account_id),
         target_scope_type: enum_proto_name(&msg.target_scope_type),
         smart_account_address: msg.smart_account_address.clone(),
         root_username: msg.root_username.clone(),
@@ -96,7 +97,10 @@ fn entry_from_proto(operation: &str, msg: &ProtoAddressBookEntry) -> Result<Addr
         None => (None, None),
     };
     Ok(AddressBookEntry {
-        address_book_entry_id: format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id: pid::text(
+            f::address_book_entry::ADDRESS_BOOK_ENTRY_ID,
+            msg.address_book_entry_id,
+        ),
         scope: scope_from_proto(&msg.scope),
         kind: enum_proto_name(&msg.kind),
         label: msg.label.clone(),
@@ -159,7 +163,7 @@ pub fn entry_from_copy_proto(msg: &CopyAddressBookEntryResponse) -> Result<Addre
 fn tag_from_proto(operation: &str, msg: &ProtoAddressBookTag) -> Result<AddressBookTag> {
     require_id(operation, "tag_id", msg.tag_id)?;
     Ok(AddressBookTag {
-        tag_id: format_uint64_id(msg.tag_id),
+        tag_id: pid::text(f::address_book_tag::TAG_ID, msg.tag_id),
         scope: scope_from_proto(&msg.scope),
         name: msg.name.clone(),
         color: msg.color.clone(),
@@ -188,12 +192,18 @@ fn counterparty_from_proto(msg: &ProtoTransferCounterparty) -> Result<TransferCo
         None => (None, None),
     };
     Ok(TransferCounterparty {
-        counterparty_id: format_uint64_id(msg.counterparty_id),
+        counterparty_id: pid::text(
+            f::transfer_counterparty::COUNTERPARTY_ID,
+            msg.counterparty_id,
+        ),
         scope: scope_from_proto(&msg.scope),
         direction: enum_proto_name(&msg.direction),
         kind: enum_proto_name(&msg.kind),
         saved: msg.saved,
-        address_book_entry_id: nonzero_id(msg.address_book_entry_id),
+        address_book_entry_id: pid::text(
+            f::transfer_counterparty::ADDRESS_BOOK_ENTRY_ID,
+            msg.address_book_entry_id,
+        ),
         use_count: msg.use_count,
         first_seen_at: time(&msg.first_seen_at),
         last_seen_at: time(&msg.last_seen_at),
@@ -261,11 +271,14 @@ fn internal_whitelist_entry_from_proto(
         "entry_id",
         msg.entry_id,
     )?;
+    use f::internal_transfer_whitelist_entry::{
+        ROOT_ACCOUNT_ID as ROOT, TARGET_ACCOUNT_ID as TARGET,
+    };
     Ok(InternalTransferWhitelistEntry {
-        entry_id: format_uint64_id(msg.entry_id),
+        entry_id: pid::text(f::internal_transfer_whitelist_entry::ENTRY_ID, msg.entry_id),
         scope: scope_from_proto(&msg.scope),
-        root_account_id: nonzero_id(msg.root_account_id),
-        target_account_id: nonzero_id(msg.target_account_id),
+        root_account_id: pid::text(ROOT, msg.root_account_id),
+        target_account_id: pid::text(TARGET, msg.target_account_id),
         target_scope_type: enum_proto_name(&msg.target_scope_type),
         smart_account_address: msg.smart_account_address.clone(),
         root_username: msg.root_username.clone(),
@@ -322,12 +335,18 @@ fn external_entry_view_from_proto(
         "address_book_entry_id",
         msg.address_book_entry_id,
     )?;
+    use f::external_address_book_entry as entry;
+    require_tag_ids(&msg.tag_ids)?;
     Ok(ExternalAddressBookEntryView {
-        address_book_entry_id: format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id: pid::text(entry::ADDRESS_BOOK_ENTRY_ID, msg.address_book_entry_id),
         scope: scope_from_proto(&msg.scope),
         label: msg.label.clone(),
         note: msg.note.clone(),
-        tag_ids: msg.tag_ids.iter().copied().map(format_uint64_id).collect(),
+        tag_ids: msg
+            .tag_ids
+            .iter()
+            .map(|id| pid::text(entry::TAG_IDS, *id))
+            .collect(),
         whitelist_status: enum_proto_name(&msg.whitelist_status),
         polychain_chain_id: msg.polychain_chain_id,
         address: msg.address.clone(),
@@ -345,15 +364,23 @@ fn internal_entry_view_from_proto(
         "address_book_entry_id",
         msg.address_book_entry_id,
     )?;
+    use f::internal_address_book_entry::{
+        self as entry, ROOT_ACCOUNT_ID as ROOT, TARGET_ACCOUNT_ID as TARGET,
+    };
+    require_tag_ids(&msg.tag_ids)?;
     Ok(InternalAddressBookEntryView {
-        address_book_entry_id: format_uint64_id(msg.address_book_entry_id),
+        address_book_entry_id: pid::text(entry::ADDRESS_BOOK_ENTRY_ID, msg.address_book_entry_id),
         scope: scope_from_proto(&msg.scope),
         label: msg.label.clone(),
         note: msg.note.clone(),
-        tag_ids: msg.tag_ids.iter().copied().map(format_uint64_id).collect(),
+        tag_ids: msg
+            .tag_ids
+            .iter()
+            .map(|id| pid::text(entry::TAG_IDS, *id))
+            .collect(),
         whitelist_status: enum_proto_name(&msg.whitelist_status),
-        root_account_id: nonzero_id(msg.root_account_id),
-        target_account_id: nonzero_id(msg.target_account_id),
+        root_account_id: pid::text(ROOT, msg.root_account_id),
+        target_account_id: pid::text(TARGET, msg.target_account_id),
         target_scope_type: enum_proto_name(&msg.target_scope_type),
         smart_account_address: msg.smart_account_address.clone(),
         root_username: msg.root_username.clone(),
@@ -365,6 +392,17 @@ fn internal_entry_view_from_proto(
 }
 
 /// The composed address-book view, with the public IDs the other reads use.
+/// An entry's tags, each naming a tag: an element of 0 names none.
+fn require_tag_ids(tag_ids: &[u64]) -> Result<()> {
+    if tag_ids.contains(&0) {
+        return Err(Error::response_contract(
+            "GetAddressBookView",
+            "tag_ids names tag 0",
+        ));
+    }
+    Ok(())
+}
+
 pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<AddressBookView> {
     Ok(AddressBookView {
         books: msg.books.iter().map(summary_from_proto).collect(),
@@ -387,6 +425,7 @@ pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<
             })
             .transpose()?,
         recent_destinations: msg.recent_destinations.as_option().map(|recent| {
+            use f::internal_recent_destination as recent_internal;
             AddressBookRecentDestinationsView {
                 external: recent
                     .external
@@ -395,7 +434,10 @@ pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<
                         scope: scope_from_proto(&item.scope),
                         last_direction: enum_proto_name(&item.last_direction),
                         saved: item.saved,
-                        address_book_entry_id: nonzero_id(item.address_book_entry_id),
+                        address_book_entry_id: pid::text(
+                            f::external_recent_destination::ADDRESS_BOOK_ENTRY_ID,
+                            item.address_book_entry_id,
+                        ),
                         use_count: item.use_count,
                         last_seen_at: time(&item.last_seen_at),
                         polychain_chain_id: item.polychain_chain_id,
@@ -409,11 +451,20 @@ pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<
                         scope: scope_from_proto(&item.scope),
                         last_direction: enum_proto_name(&item.last_direction),
                         saved: item.saved,
-                        address_book_entry_id: nonzero_id(item.address_book_entry_id),
+                        address_book_entry_id: pid::text(
+                            recent_internal::ADDRESS_BOOK_ENTRY_ID,
+                            item.address_book_entry_id,
+                        ),
                         use_count: item.use_count,
                         last_seen_at: time(&item.last_seen_at),
-                        root_account_id: nonzero_id(item.root_account_id),
-                        target_account_id: nonzero_id(item.target_account_id),
+                        root_account_id: pid::text(
+                            recent_internal::ROOT_ACCOUNT_ID,
+                            item.root_account_id,
+                        ),
+                        target_account_id: pid::text(
+                            recent_internal::TARGET_ACCOUNT_ID,
+                            item.target_account_id,
+                        ),
                         target_scope_type: enum_proto_name(&item.target_scope_type),
                         smart_account_address: item.smart_account_address.clone(),
                         root_username: item.root_username.clone(),
@@ -428,7 +479,7 @@ pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<
             .map(|tag| {
                 require_id("GetAddressBookView", "tag_id", tag.tag_id)?;
                 Ok(AddressBookTagSummary {
-                    tag_id: format_uint64_id(tag.tag_id),
+                    tag_id: pid::text(f::address_book_tag_summary::TAG_ID, tag.tag_id),
                     name: tag.name.clone(),
                     color: tag.color.clone(),
                 })
@@ -456,14 +507,6 @@ pub fn address_book_invalidation_from_proto(
         scope,
         invalidated_at,
         view_revision: msg.view_revision,
-    }
-}
-
-fn nonzero_id(id: u64) -> String {
-    if id == 0 {
-        String::new()
-    } else {
-        format_id(id)
     }
 }
 
@@ -512,6 +555,7 @@ mod tests {
         TransferCounterparty, TransferCounterpartyDirection, TransferDestination,
         WithdrawWhitelistView,
     };
+    use crate::public_id::{IdKind, test_id as pid};
     use buffa_types::google::protobuf::Timestamp;
 
     // An entry, its root and target accounts, and a counterparty: the decimal
@@ -521,15 +565,6 @@ mod tests {
     const TARGET_ACCOUNT_ID: u64 = 98_765_432_109_876_543;
     const COUNTERPARTY_ID: u64 = 13_835_058_055_282_163_729;
     const SMART_ACCOUNT: &str = "0x1111111111111111111111111111111111111111";
-
-    fn public(id: u64) -> String {
-        let id = format_id(id);
-        assert!(
-            !id.chars().all(|c| c.is_ascii_digit()),
-            "{id} reads as decimal"
-        );
-        id
-    }
 
     fn ts(seconds: i64, nanos: i32) -> Timestamp {
         Timestamp {
@@ -577,15 +612,15 @@ mod tests {
     fn public_root_scope() -> AccountScope {
         AccountScope {
             scope_type: "SCOPE_ROOT".into(),
-            root_account_id: public(ROOT_ACCOUNT_ID),
+            root_account_id: pid(IdKind::Account, ROOT_ACCOUNT_ID),
             sub_account_id: String::new(),
         }
     }
 
     fn public_internal_account() -> crate::models::InternalTransferAccount {
         crate::models::InternalTransferAccount {
-            root_account_id: public(ROOT_ACCOUNT_ID),
-            target_account_id: format_id(TARGET_ACCOUNT_ID),
+            root_account_id: pid(IdKind::Account, ROOT_ACCOUNT_ID),
+            target_account_id: pid(IdKind::Account, TARGET_ACCOUNT_ID),
             target_scope_type: "SCOPE_SUBACCOUNT".into(),
             smart_account_address: SMART_ACCOUNT.into(),
             root_username: "alice".into(),
@@ -598,7 +633,7 @@ mod tests {
     #[test]
     fn entries_read_destination_note_scope_and_times() {
         let want = AddressBookEntry {
-            address_book_entry_id: public(ENTRY_ID),
+            address_book_entry_id: pid(IdKind::AddressBookEntry, ENTRY_ID),
             scope: Some(public_root_scope()),
             kind: "INTERNAL_ACCOUNT".into(),
             label: "treasury".into(),
@@ -749,27 +784,42 @@ mod tests {
         .unwrap();
         let entries = view.entries.as_ref().expect("entries");
         let internal = &entries.internal[0];
-        assert_eq!(internal.address_book_entry_id, public(ENTRY_ID));
+        assert_eq!(
+            internal.address_book_entry_id,
+            pid(IdKind::AddressBookEntry, ENTRY_ID)
+        );
         assert_eq!(
             internal.address_book_entry_id,
             listed.entries[0].address_book_entry_id
         );
         assert_eq!(internal.scope, Some(public_root_scope()));
-        assert_eq!(internal.root_account_id, public(ROOT_ACCOUNT_ID));
-        assert_eq!(internal.target_account_id, format_id(TARGET_ACCOUNT_ID));
-        assert_eq!(internal.tag_ids, vec![format_id(11)]);
+        assert_eq!(
+            internal.root_account_id,
+            pid(IdKind::Account, ROOT_ACCOUNT_ID)
+        );
+        assert_eq!(
+            internal.target_account_id,
+            pid(IdKind::Account, TARGET_ACCOUNT_ID)
+        );
+        assert_eq!(internal.tag_ids, vec![pid(IdKind::AddressBookTag, 11)]);
         assert_eq!(internal.whitelist_status, "DESTINATION_WHITELIST_ACTIVE");
         assert_eq!(internal.created_at, Some(ts(1_794_505_093, 825_341_000)));
         assert_eq!(internal.revision, 1);
-        assert_eq!(entries.external[0].address_book_entry_id, format_id(9));
+        assert_eq!(
+            entries.external[0].address_book_entry_id,
+            pid(IdKind::AddressBookEntry, 9)
+        );
         assert_eq!(entries.external[0].address, SMART_ACCOUNT);
         let recent = &view.recent_destinations.as_ref().expect("recent").internal[0];
-        assert_eq!(recent.address_book_entry_id, public(ENTRY_ID));
+        assert_eq!(
+            recent.address_book_entry_id,
+            pid(IdKind::AddressBookEntry, ENTRY_ID)
+        );
         assert_eq!(recent.last_direction, "WITHDRAW_TO");
         assert_eq!((recent.saved, recent.use_count), (true, 4));
         assert_eq!(view.books[0].scope, Some(public_root_scope()));
         assert_eq!(view.books[0].caller_role, "OWNER");
-        assert_eq!(view.tags[0].tag_id, format_id(11));
+        assert_eq!(view.tags[0].tag_id, pid(IdKind::AddressBookTag, 11));
         let whitelist = view.withdraw_whitelist.as_ref().expect("whitelist");
         assert!(whitelist.external_whitelist_required);
         assert_eq!(whitelist.active_entries[0].canonical_address, SMART_ACCOUNT);
@@ -805,8 +855,14 @@ mod tests {
         })
         .unwrap();
         let row = &counterparties.counterparties[0];
-        assert_eq!(row.counterparty_id, public(COUNTERPARTY_ID));
-        assert_eq!(row.address_book_entry_id, public(ENTRY_ID));
+        assert_eq!(
+            row.counterparty_id,
+            pid(IdKind::Counterparty, COUNTERPARTY_ID)
+        );
+        assert_eq!(
+            row.address_book_entry_id,
+            pid(IdKind::AddressBookEntry, ENTRY_ID)
+        );
         assert_eq!(row.direction, "WITHDRAW_TO");
         assert_eq!(row.internal, Some(public_internal_account()));
         assert_eq!(row.last_seen_at, Some(ts(1_794_505_093, 0)));
@@ -844,14 +900,17 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        assert_eq!(whitelist.entries[0].entry_id, public(ENTRY_ID));
+        assert_eq!(
+            whitelist.entries[0].entry_id,
+            pid(IdKind::WhitelistEntry, ENTRY_ID)
+        );
         assert_eq!(
             whitelist.entries[0].root_account_id,
-            public(ROOT_ACCOUNT_ID)
+            pid(IdKind::Account, ROOT_ACCOUNT_ID)
         );
         assert_eq!(
             whitelist.entries[0].target_account_id,
-            format_id(TARGET_ACCOUNT_ID)
+            pid(IdKind::Account, TARGET_ACCOUNT_ID)
         );
 
         let withdraw = withdraw_whitelist_view_from_proto(&GetWithdrawWhitelistViewResponse {
@@ -872,6 +931,49 @@ mod tests {
         );
     }
 
+    /// A tag list names tags: an element naming tag 0 is no tag, and the
+    /// view is refused.
+    #[test]
+    fn an_entry_tag_list_naming_tag_0_is_refused() {
+        let view = |tag_ids: Vec<u64>| GetAddressBookViewResponse {
+            entries: AddressBookEntriesView {
+                internal: vec![InternalAddressBookEntry {
+                    address_book_entry_id: ENTRY_ID,
+                    scope: root_scope().into(),
+                    tag_ids: tag_ids.clone(),
+                    root_account_id: ROOT_ACCOUNT_ID,
+                    target_account_id: TARGET_ACCOUNT_ID,
+                    ..Default::default()
+                }],
+                external: vec![ExternalAddressBookEntry {
+                    address_book_entry_id: 9,
+                    scope: root_scope().into(),
+                    tag_ids,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        match address_book_view_from_proto(&view(vec![5, 0])) {
+            Err(Error::ResponseContract { message, .. }) => {
+                assert!(message.contains("tag_ids"), "{message}")
+            }
+            other => panic!("want Error::ResponseContract, got {other:?}"),
+        }
+        let got = address_book_view_from_proto(&view(vec![5])).unwrap();
+        let entries = got.entries.unwrap();
+        assert_eq!(
+            entries.internal[0].tag_ids,
+            vec![pid(IdKind::AddressBookTag, 5)]
+        );
+        assert_eq!(
+            entries.external[0].tag_ids,
+            vec![pid(IdKind::AddressBookTag, 5)]
+        );
+    }
+
     #[test]
     fn list_entries_maps_id_label_kind() {
         let msg = ListAddressBookEntriesResponse {
@@ -887,7 +989,10 @@ mod tests {
         };
         let result = list_entries_from_proto(&msg).unwrap();
         assert_eq!(result.entries.len(), 1);
-        assert_eq!(result.entries[0].address_book_entry_id, format_uint64_id(7));
+        assert_eq!(
+            result.entries[0].address_book_entry_id,
+            pid(IdKind::AddressBookEntry, 7)
+        );
         assert_eq!(result.entries[0].label, "vault");
         assert!(!result.entries[0].kind.is_empty());
         assert_eq!(result.entries[0].revision, 5);
@@ -918,9 +1023,12 @@ mod tests {
             ..Default::default()
         };
         let created = entry_from_create_proto(&create).expect("create entry");
-        assert_eq!(created.address_book_entry_id, format_uint64_id(9));
+        assert_eq!(
+            created.address_book_entry_id,
+            pid(IdKind::AddressBookEntry, 9)
+        );
         assert_eq!(created.tags.len(), 1);
-        assert_eq!(created.tags[0].tag_id, format_uint64_id(11));
+        assert_eq!(created.tags[0].tag_id, pid(IdKind::AddressBookTag, 11));
         assert_eq!(created.tags[0].name, "hot");
         assert_eq!(created.tags[0].color, "#ff00aa");
 
@@ -970,8 +1078,8 @@ mod tests {
             out.scope,
             Some(crate::models::AccountScope {
                 scope_type: "SCOPE_SUBACCOUNT".into(),
-                root_account_id: "Xiw8QFupu6d".into(),
-                sub_account_id: "2nphEX67UQT".into(),
+                root_account_id: "acc_Xiw8QFupu6d".into(),
+                sub_account_id: "acc_2nphEX67UQT".into(),
             })
         );
         assert_eq!(out.view_revision, 1_004_932_554_200);
@@ -989,7 +1097,7 @@ mod tests {
             out.scope,
             Some(crate::models::AccountScope {
                 scope_type: "SCOPE_ROOT".into(),
-                root_account_id: "Xiw8QFupu6d".into(),
+                root_account_id: "acc_Xiw8QFupu6d".into(),
                 sub_account_id: String::new(),
             })
         );
@@ -1014,7 +1122,7 @@ mod tests {
             ..Default::default()
         };
         let out = address_book_invalidation_from_proto(&msg);
-        assert_eq!(out.scope.unwrap().root_account_id, format_id(42));
+        assert_eq!(out.scope.unwrap().root_account_id, pid(IdKind::Account, 42));
         assert_eq!(out.invalidated_at, "1970-01-01T00:00:00Z");
         assert_eq!(out.view_revision, 7);
     }

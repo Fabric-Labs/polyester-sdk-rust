@@ -4,9 +4,9 @@
 //! `trigger_type` and `parent_order_id` filters, a ladder taking no market
 //! order type, and modify taking a buy stop's 10000 bps cap.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, MockWsServer};
 use buffa::Message as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::models::{
     CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, ListTriggersOpts,
@@ -19,6 +19,7 @@ use polyester::proto::triggers::v1::{
     Trigger as ProtoTrigger, TriggerStatus, TriggerType, TwapMarketIoc, TwapTrigger,
     modify_trigger_request, trailing_stop_trigger, trigger, twap_market_ioc, twap_trigger,
 };
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Price, Quantity};
 use serde_json::json;
@@ -247,7 +248,7 @@ async fn trigger_reads_report_the_twap_and_trailing_caps() {
         let got = s
             .client
             .triggers
-            .get_by_id(&format_id(3), SubAccountScope::Default)
+            .get_by_id(&pid(IdKind::Trigger, 3), SubAccountScope::Default)
             .await
             .expect("get")
             .expect("trigger");
@@ -283,7 +284,7 @@ async fn trigger_reads_and_stream_name_the_pair() {
             let got = s
                 .client
                 .triggers
-                .get_by_id(&format_id(3), SubAccountScope::Default)
+                .get_by_id(&pid(IdKind::Trigger, 3), SubAccountScope::Default)
                 .await
                 .unwrap()
                 .unwrap();
@@ -312,7 +313,7 @@ async fn trigger_reads_and_stream_name_the_pair() {
         }
         let mut sub = client
             .triggers
-            .subscribe(Some("acct"))
+            .subscribe(Some("acc_t"))
             .await
             .expect("subscribe");
         let streamed: Vec<Trigger> = super::recv_n(&mut sub, 1).await;
@@ -328,7 +329,7 @@ async fn trigger_reads_and_stream_name_the_pair() {
 async fn list_sends_the_trigger_type_and_parent_order_filters() {
     // The ID a trigger read reports. The same ID with a leading base58 zero
     // (`1`) and the decimal spelling are refused below.
-    let parent = polyester::codecs::format_uint64_id(10_203);
+    let parent = pid(IdKind::Order, 10_203);
     let padded = format!("1{parent}");
     for wire in WIRES {
         let s = server(wire, true).await;
@@ -447,7 +448,7 @@ async fn ladder_refuses_a_market_order_type_before_sending() {
 
 fn modify_bps(bps: i32) -> ModifyTriggerParams {
     ModifyTriggerParams {
-        trigger_id: "9".into(),
+        trigger_id: "trg_9".into(),
         subaccount_id: SubAccountScope::Default,
         symbol: Some("BTC-USDT".into()),
         symbol_id: None,

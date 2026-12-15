@@ -11,15 +11,16 @@
 //! unknown outcome is read before a final order code, whichever part of the
 //! answer carries either.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok, on_backoff_clock};
 use base64::Engine as _;
 use buffa::Enumeration as _;
-use polyester::codecs::scalars::format_id;
 use polyester::models::{
     CreateApiKeyTradingWithdrawParams, CreateInternalTransferParams, CreateOrderParams,
     CreateOrderType, CreateSide, CreateTimeInForce, ModifyTriggerParams, SubAccountScope,
 };
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
+use polyester::public_id::IdKind;
 use polyester::{AssetAmount, Client, Config, Error, Price, Quantity, QuantityDomain};
 use serde_json::json;
 use std::sync::Arc;
@@ -122,13 +123,13 @@ async fn call(
         }
         Op::GetTrigger => client
             .triggers
-            .get_by_id(&format_id(9), SubAccountScope::Default)
+            .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
             .await
             .err(),
         Op::ModifyTrigger => client
             .triggers
             .modify(ModifyTriggerParams {
-                trigger_id: format_id(9),
+                trigger_id: pid(IdKind::Trigger, 9),
                 subaccount_id: SubAccountScope::Default,
                 symbol: Some("BTC-USDT".into()),
                 symbol_id: None,
@@ -163,7 +164,7 @@ async fn call(
                 quantity: amount().expect("amount"),
                 idempotency_key: "typed-codes".into(),
                 subaccount_id: SubAccountScope::Main,
-                destination_account_id: Some(format_id(9)),
+                destination_account_id: Some(pid(IdKind::Account, 9)),
                 destination_subaccount_id: None,
                 destination_smart_account_address: None,
                 quantity_scale: Some(18),

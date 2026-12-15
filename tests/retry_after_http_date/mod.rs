@@ -4,13 +4,14 @@
 //! The wall clock is fixed at [`now`], so a date's delay is the same on
 //! every run.
 
+use super::hardening_support::pid;
 use super::hardening_support::{
     HttpScript, MockHttpServer, assert_returned_at_once, backoff_waited, connect_proto_ok,
     on_backoff_clock, on_wall_clock,
 };
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Error};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -258,7 +259,7 @@ async fn trigger_read(retry_after: &'static str, fail_for: usize) -> (Option<Err
     .await;
     let err = client(&http)
         .triggers
-        .get_by_id(&format_id(9), SubAccountScope::Default)
+        .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
         .await
         .err();
     (err, calls.load(Ordering::SeqCst))

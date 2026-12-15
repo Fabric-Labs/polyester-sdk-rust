@@ -1,8 +1,8 @@
-//! A string public ID is base58 only, read as the server reads it, and is
-//! never trimmed: a digit-only string such as `"23"` is base58 (60), a
-//! decimal-looking one with a `0` such as `"100"` is refused, and so is any
-//! whitespace or a spelling other than the canonical one (`"123"`, a leading
-//! base58 zero). A typed `u64` ID is sent as given.
+//! A string public ID is its kind's prefix and base58 digits, read as the
+//! server reads them, and is never trimmed: digits such as `ord_23` are
+//! base58 (60), a decimal-looking ID with a `0` such as `ord_100` is refused,
+//! and so is any whitespace, a bare ID or a spelling other than the canonical
+//! one (`ord_123`, a leading base58 zero). A typed `u64` ID is sent as given.
 
 use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
@@ -65,47 +65,53 @@ async fn server() -> (Client, MockHttpServer, Sent) {
 #[tokio::test]
 async fn string_ids_that_are_not_bare_base58_are_refused_before_sending() {
     let (client, http, _) = server().await;
-    for id in [
+    for digits in [
         "100", "00023", "0", " 23", "23 ", "\t23", "2 3", "123", "1123",
     ] {
-        match client
-            .orders
-            .get(OrderKey::OrderId(id.into()), SubAccountScope::Default)
-            .await
-        {
-            Err(Error::Validation(message)) => {
-                assert!(message.contains("order_id"), "{id:?}: {message}")
+        let (order, trigger) = (format!("ord_{digits}"), format!("trg_{digits}"));
+        for id in [digits, order.as_str(), trigger.as_str()] {
+            match client
+                .orders
+                .get(OrderKey::OrderId(id.into()), SubAccountScope::Default)
+                .await
+            {
+                Err(Error::Validation(message)) => {
+                    assert!(message.contains("order_id"), "{id:?}: {message}")
+                }
+                other => panic!("orders.get({id:?}): want Error::Validation, got {other:?}"),
             }
-            other => panic!("orders.get({id:?}): want Error::Validation, got {other:?}"),
-        }
-        match client
-            .triggers
-            .list_events_by_id(id, ListTriggerEventsOpts::default())
-            .await
-        {
-            Err(Error::Validation(message)) => {
-                assert!(message.contains("trigger_id"), "{id:?}: {message}")
+            match client
+                .triggers
+                .list_events_by_id(id, ListTriggerEventsOpts::default())
+                .await
+            {
+                Err(Error::Validation(message)) => {
+                    assert!(message.contains("trigger_id"), "{id:?}: {message}")
+                }
+                other => panic!("list_events_by_id({id:?}): want Error::Validation, got {other:?}"),
             }
-            other => panic!("list_events_by_id({id:?}): want Error::Validation, got {other:?}"),
         }
     }
     assert_eq!(http.requests.load(Ordering::SeqCst), 0);
 }
 
-/// A digit-only string is base58: `"23"` names 60. A typed `u64` ID, 100 or
+/// Digits are base58: `ord_23` names 60. A typed `u64` ID, 100 or
 /// 23, is sent as that number.
 #[tokio::test]
 async fn digit_only_strings_are_base58_and_typed_ids_are_sent_as_given() {
     let (client, _http, sent) = server().await;
-    for id in ["23"] {
+    for digits in ["23"] {
         client
             .orders
-            .get(OrderKey::OrderId(id.into()), SubAccountScope::Default)
+            .get(
+                OrderKey::OrderId(format!("ord_{digits}")),
+                SubAccountScope::Default,
+            )
             .await
             .unwrap();
         client
             .triggers
-            .list_events_by_id(id, ListTriggerEventsOpts::default())
+            .list_events_by_id(&format!("trg_{digits}"), ListTriggerEventsOpts::default())
             .await
             .unwrap();
     }
@@ -125,7 +131,7 @@ async fn digit_only_strings_are_base58_and_typed_ids_are_sent_as_given() {
             .unwrap();
         client
             .orders
-            .get(OrderKey::OrderId("2".into()), SubAccountScope::Id(id))
+            .get(OrderKey::OrderId("ord_2".into()), SubAccountScope::Id(id))
             .await
             .unwrap();
     }

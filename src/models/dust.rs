@@ -132,8 +132,8 @@ pub struct DustSource {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DustConversion {
     /// Stable conversion ID, for
-    /// [`crate::services::DustConversionService::get_conversion`]. Never
-    /// empty.
+    /// [`crate::services::DustConversionService::get_conversion`]: `cnv_`
+    /// and the base58 of the unsigned 128-bit ID. Never empty.
     pub conversion_id: String,
     /// The quote the conversion converted.
     pub quote_id: String,

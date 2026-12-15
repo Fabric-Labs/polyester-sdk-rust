@@ -3,7 +3,6 @@
 
 use crate::codecs::decode::common::require_id;
 use crate::codecs::decode::dust::prefixed_label;
-use crate::codecs::scalars::format_uint64_id;
 use crate::errors::{Error, Result};
 use crate::models::{
     BalancesRow, LedgerRow, StatementExport, StatementExportDownloadUrl, StatementExportsList,
@@ -16,6 +15,7 @@ use crate::proto::ledger::read::v1::{
     StatementExportFailureReason, StatementExportFormat, StatementExportStatus,
     StatementExportType,
 };
+use crate::public_id::{self as pid, fields::ledger_read_v1 as f};
 use buffa_types::google::protobuf::Timestamp;
 use serde::Deserialize;
 
@@ -147,11 +147,8 @@ fn statement_export(operation: &str, msg: &ProtoStatementExport) -> Result<State
         "STATEMENT_EXPORT_FAILURE_REASON_",
     );
     Ok(StatementExport {
-        export_id: format_uint64_id(msg.export_id),
-        subaccount_id: msg
-            .subaccount_id
-            .filter(|id| *id != 0)
-            .map(format_uint64_id),
+        export_id: pid::text(f::statement_export::EXPORT_ID, msg.export_id),
+        subaccount_id: pid::optional_text(f::statement_export::SUBACCOUNT_ID, msg.subaccount_id),
         start_time: msg.start_time.as_option().cloned(),
         end_time: msg.end_time.as_option().cloned(),
         asset_id: msg.asset_id,
@@ -524,6 +521,7 @@ fn csv_table<const N: usize>(file: &str, csv: &str, required: [&str; N]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::public_id::{IdKind, test_id as pid};
 
     /// A statement as devnet 0.94.2 writes it: `entry_id` in the REST
     /// spelling, `xfr_` and base58.
@@ -704,8 +702,8 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(got.export_id, format_uint64_id(7));
-        assert_eq!(got.subaccount_id, Some(format_uint64_id(9)));
+        assert_eq!(got.export_id, pid(IdKind::StatementExport, 7));
+        assert_eq!(got.subaccount_id, Some(pid(IdKind::Account, 9)));
         assert_eq!(got.status, "failed");
         assert_eq!(got.failure_reason.as_deref(), Some("too_large"));
         assert_eq!((got.movements, got.bytes), (u64::MAX, 12));
@@ -748,7 +746,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             (got.export_id, got.status.as_str()),
-            (format_uint64_id(10), "canceled")
+            (pid(IdKind::StatementExport, 10), "canceled")
         );
     }
 

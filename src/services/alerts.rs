@@ -16,7 +16,6 @@ use super::{ServiceContext, changelog::paginate, unary};
 use crate::codecs::decode::{
     price_alerts_page_from_proto, required_price_alert, update_alert_result_from_proto,
 };
-use crate::codecs::scalars::id_to_u64;
 use crate::connect::alerts::v1::PriceAlertServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::{
@@ -28,6 +27,7 @@ use crate::proto::alerts::v1::{
     AlertPriceSource as ProtoPriceSource, AlertStatus as ProtoStatus, AlertUpdate,
     CancelAlertRequest, CreateAlertRequest, ListAlertsRequest, UpdateAlertRequest,
 };
+use crate::public_id::{self as pid, IdKind, fields::alerts_v1 as f};
 use crate::transport::SharedTransport;
 use crate::types::Price;
 use buffa_types::google::protobuf::FieldMask;
@@ -140,7 +140,7 @@ impl AlertsService {
     /// without the alert, or with an alert whose ID is 0, is
     /// [`Error::ResponseContract`] whatever its outcome.
     pub async fn update(&self, params: UpdateAlertParams) -> Result<UpdateAlertResult> {
-        let alert_id = alert_id(&params.alert_id)?;
+        let alert_id = alert_id(f::update_alert_request::ALERT_ID, &params.alert_id)?;
         if params.expected_revision == 0 {
             return Err(Error::validation("expected_revision must be positive"));
         }
@@ -197,7 +197,7 @@ impl AlertsService {
     /// [`Error::ResponseContract`].
     pub async fn cancel(&self, alert_id: &str) -> Result<PriceAlert> {
         let req = CancelAlertRequest {
-            alert_id: self::alert_id(alert_id)?,
+            alert_id: self::alert_id(f::cancel_alert_request::ALERT_ID, alert_id)?,
             ..Default::default()
         };
         self.ctx.settle_catalogs().await;
@@ -306,12 +306,9 @@ impl AlertsService {
     }
 }
 
-fn alert_id(value: &str) -> Result<u64> {
-    let id = id_to_u64(value, "alert_id")?;
-    if id == 0 {
-        return Err(Error::validation("alert_id must be non-zero"));
-    }
-    Ok(id)
+/// An `alr_` alert ID parameter, refused unless it names an alert.
+fn alert_id(kind: IdKind, value: &str) -> Result<u64> {
+    pid::parse_input(kind, value, "alert_id")
 }
 
 fn positive_price(price: &Price) -> Result<i64> {

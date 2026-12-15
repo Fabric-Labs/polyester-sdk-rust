@@ -2,13 +2,13 @@
 
 use crate::codecs::decode::common::{require_id, require_str_id};
 use crate::codecs::decode::enums::enum_proto_name;
-use crate::codecs::scalars::{format_optional_uint64_id, format_uint64_id};
 use crate::errors::{Error, Result};
 use crate::models::{ApiKeySummary, ApiKeysList, ResolvedAccount, ResolvedAccountsList};
 use crate::proto::auth::v1::{
     ApiKey as ProtoApiKey, CreateApiKeyResponse, GetApiKeyResponse, ListApiKeysResponse,
     ResolveAccountResponse, ResolvedAccount as ProtoResolvedAccount, UpdateApiKeyResponse,
 };
+use crate::public_id::{self as pid, fields::auth_v1 as f};
 
 pub fn api_key_from_proto(msg: &ProtoApiKey) -> ApiKeySummary {
     let status = enum_proto_name(&msg.status);
@@ -20,8 +20,11 @@ pub fn api_key_from_proto(msg: &ProtoApiKey) -> ApiKeySummary {
         created_by_actor: msg.created_by_actor.clone(),
         status,
         public_key_ed25519: hex::encode(&msg.public_key_ed25519),
-        subaccount_id: format_optional_uint64_id(msg.subaccount_id.unwrap_or_default()),
-        policy_id: format_optional_uint64_id(msg.policy_id.unwrap_or_default()),
+        subaccount_id: pid::text(
+            f::api_key::SUBACCOUNT_ID,
+            msg.subaccount_id.unwrap_or_default(),
+        ),
+        policy_id: pid::text(f::api_key::POLICY_ID, msg.policy_id.unwrap_or_default()),
         ip_whitelist: msg.ip_whitelist.clone(),
         created_at: msg.created_at.as_option().cloned(),
         last_used_at: msg.last_used_at.as_option().cloned(),
@@ -33,7 +36,10 @@ pub fn api_key_from_proto(msg: &ProtoApiKey) -> ApiKeySummary {
         } else {
             enum_proto_name(&msg.purpose)
         },
-        strategy_bot_id: format_optional_uint64_id(msg.strategy_bot_id.unwrap_or_default()),
+        strategy_bot_id: pid::text(
+            f::api_key::STRATEGY_BOT_ID,
+            msg.strategy_bot_id.unwrap_or_default(),
+        ),
     }
 }
 
@@ -90,7 +96,7 @@ pub fn resolved_account_from_proto(msg: &ProtoResolvedAccount) -> ResolvedAccoun
         msg.root_username.clone()
     };
     ResolvedAccount {
-        account_id: format_uint64_id(msg.account_id),
+        account_id: pid::text(f::resolved_account::ACCOUNT_ID, msg.account_id),
         username,
         smart_account_address: msg.smart_account_address.clone(),
     }
@@ -115,6 +121,7 @@ pub fn resolved_accounts_from_proto(msg: &ResolveAccountResponse) -> Result<Reso
 mod tests {
     use super::*;
     use crate::proto::auth::v1::ApiKeyStatus;
+    use crate::public_id::{IdKind, test_id as pid};
     use buffa_types::google::protobuf::Timestamp;
 
     /// A key reads its purpose: `"STANDARD"` for the user's own keys,
@@ -152,7 +159,7 @@ mod tests {
         assert_eq!(bot.purpose, "STRATEGY_BOT");
         assert_eq!(
             bot.strategy_bot_id,
-            format_uint64_id(9_223_372_036_854_775_808)
+            pid(IdKind::Bot, 9_223_372_036_854_775_808)
         );
         let standard = api_key_from_proto(&ProtoApiKey {
             key_id: "ak_2".into(),
@@ -193,7 +200,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(updated, read);
-        assert_eq!(updated.policy_id, format_uint64_id(42));
+        assert_eq!(updated.policy_id, pid(IdKind::Policy, 42));
         assert_eq!(updated.public_key_ed25519, "ab".repeat(32));
         assert_eq!(updated.created_by_actor, "alice");
         let created = updated.created_at.as_ref().unwrap();
@@ -257,7 +264,7 @@ mod tests {
         };
         let result = resolved_accounts_from_proto(&msg).unwrap();
         assert_eq!(result.accounts.len(), 1);
-        assert_eq!(result.accounts[0].account_id, format_uint64_id(99));
+        assert_eq!(result.accounts[0].account_id, pid(IdKind::Account, 99));
         assert_eq!(result.accounts[0].smart_account_address, "0x123");
     }
 }

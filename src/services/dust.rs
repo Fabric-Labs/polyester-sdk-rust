@@ -1,9 +1,9 @@
 //! Dust conversion (`transfer.v1.DustConversionService`).
 
 use super::limits::{
-    DUST_CONVERSION_ID_MAX_LEN, DUST_PAGE_TOKEN_MAX_LEN, DUST_QUOTE_ID_MAX_LEN,
-    DUST_QUOTE_SOURCES_MAX, IDEMPOTENCY_KEY_MAX_LEN, LIST_DUST_CONVERSIONS_LIMIT_MAX,
-    check_id_filter, check_len, check_limit, check_page_token,
+    DUST_PAGE_TOKEN_MAX_LEN, DUST_QUOTE_ID_MAX_LEN, DUST_QUOTE_SOURCES_MAX,
+    IDEMPOTENCY_KEY_MAX_LEN, LIST_DUST_CONVERSIONS_LIMIT_MAX, check_id_filter, check_len,
+    check_limit, check_page_token,
 };
 use super::{ServiceContext, scope, unary};
 use crate::codecs::decode::{
@@ -204,30 +204,22 @@ impl DustConversionService {
         dust_conversion_from_create_response(&resp)
     }
 
-    /// One of the account's conversions. `conversion_id` is the decimal ID a
-    /// conversion carries (1 to 39 digits, no leading zero).
+    /// One of the account's conversions. `conversion_id` is its public ID as
+    /// [`DustConversion::conversion_id`] and REST write it: `cnv_` and the
+    /// base58 of the unsigned 128-bit ID.
     pub async fn get_conversion(
         &self,
         conversion_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<DustConversion> {
-        const OP: &str = "get_dust_conversion";
-        check_len(
-            OP,
-            "conversion_id",
+        let wire_id = crate::public_id::parse_wide_input(
+            crate::public_id::fields::transfer_v1::get_dust_conversion_request::CONVERSION_ID,
             conversion_id,
-            DUST_CONVERSION_ID_MAX_LEN,
+            "conversion_id",
         )?;
-        let bytes = conversion_id.as_bytes();
-        if !(bytes[0].is_ascii_digit() && bytes[0] != b'0' && bytes.iter().all(u8::is_ascii_digit))
-        {
-            return Err(Error::validation(format!(
-                "{OP} conversion_id {conversion_id:?} is not a conversion ID: decimal digits without a leading zero"
-            )));
-        }
         let req = GetDustConversionRequest {
             subaccount_id: self.subaccount(subaccount_id)?,
-            conversion_id: conversion_id.to_owned(),
+            conversion_id: wire_id,
             ..Default::default()
         };
         let client = self.client();

@@ -36,7 +36,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 const TEST_KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 const SIGNED_HEADER: &str = "X-API-KEY-ID";
-const DEFAULT_SUB: &str = "Bht3tfQZv8E";
+const DEFAULT_SUB: &str = "acc_Bht3tfQZv8E";
 
 /// Each request a server saw: its path, whether it was signed, and its body.
 type Seen = Arc<Mutex<Vec<(String, bool, Vec<u8>)>>>;
@@ -959,7 +959,7 @@ async fn batch_transfer_sends_exact_legs_and_reads_each_outcome() {
     let mut second = leg(3, "0.000000000000000001");
     second.subaccount_id = SubAccountScope::Main;
     second.destination_smart_account_address = None;
-    second.destination_subaccount_id = Some("Bht3tfQZv8E".into());
+    second.destination_subaccount_id = Some("acc_Bht3tfQZv8E".into());
     let result = client
         .internal_transfers
         .batch_create(BatchCreateInternalTransfersParams {
@@ -1172,7 +1172,7 @@ async fn dust_conversion_round_trip() {
         .unwrap();
     assert_eq!(
         (conversion.conversion_id.as_str(), conversion.state.as_str()),
-        ("42", "processing")
+        ("cnv_j", "processing")
     );
     client
         .dust
@@ -1366,7 +1366,7 @@ async fn statement_export_files_are_created_and_listed() {
             .list_exports(SubAccountScope::Default, 0, Some(&"p".repeat(513)))
             .await
             .map(|_| ()),
-        client.statements.get_export("1").await.map(|_| ()),
+        client.statements.get_export("exp_1").await.map(|_| ()),
     ] {
         assert!(matches!(err, Err(Error::Validation(_))), "{err:?}");
     }

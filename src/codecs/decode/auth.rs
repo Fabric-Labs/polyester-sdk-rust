@@ -2,7 +2,6 @@
 
 use crate::codecs::decode::common::{require_id, require_str_id};
 use crate::codecs::decode::enums::enum_proto_name;
-use crate::codecs::scalars::{format_id, format_uint64_id};
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountIdentity, MeResult, MeSession, UserProfile, UsernameHistoryEntry, UsernameHistoryList,
@@ -11,6 +10,7 @@ use crate::proto::auth::v1::{
     AccountIdentity as ProtoAccountIdentity, AccountScopeType, GetUsernameHistoryResponse,
     MeResponse, UserProfile as ProtoUserProfile,
 };
+use crate::public_id::{self as pid, fields::auth_v1 as f};
 
 fn timestamp_ms(ts: Option<&buffa_types::google::protobuf::Timestamp>) -> Option<i64> {
     ts.map(|t| t.seconds.saturating_mul(1000) + (t.nanos as i64) / 1_000_000)
@@ -37,7 +37,7 @@ pub fn me_from_proto(msg: &MeResponse) -> Result<MeResult> {
         None => {}
     }
     Ok(MeResult {
-        account_id: format_uint64_id(msg.account_id),
+        account_id: pid::text(f::me_response::ACCOUNT_ID, msg.account_id),
         api_key_id: msg
             .api_key_id
             .as_ref()
@@ -62,7 +62,7 @@ pub fn me_from_proto(msg: &MeResponse) -> Result<MeResult> {
         }),
         api_key_scope: (msg.api_key_scope.as_known() != Some(AccountScopeType::SCOPE_UNSPECIFIED))
             .then(|| enum_proto_name(&msg.api_key_scope)),
-        subaccount_id: msg.subaccount_id.map(format_uint64_id),
+        subaccount_id: pid::optional_text(f::me_response::SUBACCOUNT_ID, msg.subaccount_id),
     })
 }
 
@@ -98,7 +98,7 @@ pub fn username_history_from_proto(msg: &GetUsernameHistoryResponse) -> Username
 
 pub fn account_identity_from_proto(msg: &ProtoAccountIdentity) -> AccountIdentity {
     AccountIdentity {
-        account_id: format_id(msg.account_id),
+        account_id: pid::text(f::account_identity::ACCOUNT_ID, msg.account_id),
         username: msg.username.clone(),
         avatar_url: msg.avatar_url.clone(),
         root_smart_account_address: msg.root_smart_account_address.clone(),
@@ -108,8 +108,8 @@ pub fn account_identity_from_proto(msg: &ProtoAccountIdentity) -> AccountIdentit
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::scalars::format_uint64_id;
     use crate::proto::auth::v1::MeResponse;
+    use crate::public_id::{IdKind, test_id as pid};
 
     #[test]
     fn me_from_proto_formats_ids() {
@@ -121,7 +121,7 @@ mod tests {
             ..Default::default()
         };
         let me = me_from_proto(&msg).unwrap();
-        assert_eq!(me.account_id, format_uint64_id(42));
+        assert_eq!(me.account_id, pid(IdKind::Account, 42));
         assert_eq!(
             me.api_key_id.as_deref(),
             Some("ak_0123456789abcdef0123456789abcdef")
@@ -143,8 +143,8 @@ mod tests {
         })
         .unwrap();
         assert_eq!(sub.api_key_scope.as_deref(), Some("SCOPE_SUBACCOUNT"));
-        assert_eq!(sub.subaccount_id.as_deref(), Some("23"));
-        assert_eq!(sub.account_channel_target(), "23");
+        assert_eq!(sub.subaccount_id.as_deref(), Some("acc_23"));
+        assert_eq!(sub.account_channel_target(), "acc_23");
 
         let root = me_from_proto(&MeResponse {
             account_id: 42,
@@ -154,7 +154,7 @@ mod tests {
         .unwrap();
         assert_eq!(root.api_key_scope.as_deref(), Some("SCOPE_ROOT"));
         assert_eq!(root.subaccount_id, None);
-        assert_eq!(root.account_channel_target(), format_uint64_id(42));
+        assert_eq!(root.account_channel_target(), pid(IdKind::Account, 42));
 
         let session = me_from_proto(&MeResponse {
             account_id: 42,
@@ -162,7 +162,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(session.api_key_scope, None);
-        assert_eq!(session.account_channel_target(), format_uint64_id(42));
+        assert_eq!(session.account_channel_target(), pid(IdKind::Account, 42));
 
         let future = me_from_proto(&MeResponse {
             account_id: 42,

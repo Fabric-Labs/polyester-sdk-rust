@@ -24,7 +24,7 @@ pub struct MeResult {
     /// session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key_scope: Option<String>,
-    /// The sub-account a `"SCOPE_SUBACCOUNT"` key is bound to, as a base58
+    /// The sub-account a `"SCOPE_SUBACCOUNT"` key is bound to, as its `acc_`
     /// ID; `None` otherwise. The key's private channels and account reads
     /// name this sub-account.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -121,6 +121,8 @@ mod orders_lineage_filter;
 mod policy_reads;
 #[path = "pov_triggers/mod.rs"]
 mod pov_triggers;
+#[path = "prefixed_public_ids/mod.rs"]
+mod prefixed_public_ids;
 #[path = "private_channel_names/mod.rs"]
 mod private_channel_names;
 #[path = "private_orders_capacity/mod.rs"]
@@ -129,6 +131,8 @@ mod private_orders_capacity;
 mod private_orders_stale;
 #[path = "profit_and_loss/mod.rs"]
 mod profit_and_loss;
+#[path = "public_id_helpers/mod.rs"]
+mod public_id_helpers;
 #[path = "public_id_strings/mod.rs"]
 mod public_id_strings;
 #[path = "public_reads_keyless/mod.rs"]
@@ -191,6 +195,7 @@ mod zipper_supply;
 
 use buffa::Message;
 use futures_util::future::FutureExt;
+use hardening_support::pid;
 use hardening_support::{
     GET_BALANCES_PATH, GET_ORDER_PATH, GET_TRADES_PATH, MockHttpServer, MockWsServer, PROMPT,
     SPOT_CONFIG_PATH, STALL, ZIPPER_CONFIG_PATH, centrifugo_ok_reply, connect_proto_ok, prompt,
@@ -201,6 +206,7 @@ use polyester::auth::Credentials;
 use polyester::chain::JsonRpcClient;
 use polyester::codecs::{MAX_PROTOCOL_SCALE, format_ledger_u128, format_qty_scaled};
 use polyester::models::SubAccountScope;
+use polyester::public_id::IdKind;
 use polyester::realtime::Client as RealtimeClient;
 use polyester::realtime::{
     MAX_REALTIME_MESSAGE_BYTES, SnapshotThenStream, SnapshotThenStreamConfig,
@@ -664,7 +670,7 @@ async fn digit_only_public_subaccount_id_uses_canonical_base58_on_order_wire() {
         api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: Some("5".into()),
+        default_sub_account_id: Some("acc_5".into()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -826,7 +832,7 @@ async fn singular_mutation_default_connect_responses_fail_closed() {
             quantity: amount,
             idempotency_key: "fault-transfer".into(),
             subaccount_id: SubAccountScope::Id(4),
-            destination_account_id: Some("2".into()),
+            destination_account_id: Some("acc_2".into()),
             destination_subaccount_id: None,
             destination_smart_account_address: None,
             quantity_scale: Some(18),
@@ -2782,7 +2788,7 @@ async fn l2_wait_for_order_trades_complete_polls_get_order_until_trade_sum_match
     let result = client
         .orders
         .wait_for_order_trades_complete(
-            polyester::models::OrderKey::OrderId("2".into()),
+            polyester::models::OrderKey::OrderId("ord_2".into()),
             Duration::from_secs(2),
         )
         .await
@@ -2839,7 +2845,7 @@ async fn l2_wait_for_order_trades_complete_enforces_overall_deadline() {
     let err = prompt(
         "the helper",
         client.orders.wait_for_order_trades_complete(
-            polyester::models::OrderKey::OrderId("2".into()),
+            polyester::models::OrderKey::OrderId("ord_2".into()),
             helper_timeout,
         ),
     )
@@ -3024,7 +3030,7 @@ async fn l2_batch_cancel_rejects_inconsistent_server_counts_through_public_servi
         .orders
         .batch_cancel(
             vec![BatchCancelItem {
-                key: polyester::models::OrderKey::OrderId("9".into()),
+                key: polyester::models::OrderKey::OrderId("ord_9".into()),
                 symbol_id: None,
             }],
             SubAccountScope::Default,
@@ -3324,6 +3330,7 @@ async fn l2_batch_replace_rejects_inconsistent_server_counts_through_public_serv
         status: BatchReplaceAdmissionStatus::Admitted.into(),
         results: vec![ProtoItem {
             status: BatchReplaceItemAdmissionStatus::Admitted.into(),
+            old_order_id: 8,
             replacement_order_id: 9,
             ..Default::default()
         }],
@@ -3357,7 +3364,7 @@ async fn l2_batch_replace_rejects_inconsistent_server_counts_through_public_serv
         .orders
         .batch_replace(
             vec![BatchReplaceItem {
-                key: polyester::models::OrderKey::OrderId("9".into()),
+                key: polyester::models::OrderKey::OrderId("ord_9".into()),
                 new_price: Some(Price::from_ticks(1, Some("BTC-USDT".into())).expect("price")),
                 new_qty: None,
                 new_attached_risk: None,
@@ -3780,23 +3787,11 @@ fn _reply_helper() -> Vec<u8> {
 /// `orders.subscribe` end to end over real TCP: signed token requests for the
 /// base order channel, then the private WebSocket on the API host with the
 /// binary protobuf subprotocol, auth first, and orders decoded like the reads.
+/// The default account is as the API writes it, `acc_` and the base58 ID
+/// (`POLYESTER_ACCOUNT_ID` from `auth.me()`), and the channel names it so.
 #[tokio::test]
 async fn l2_orders_subscribe_streams_over_the_private_websocket() {
-    orders_subscribe_streams_over_the_private_websocket("").await;
-}
-
-/// `orders.subscribe` with the default account as the API writes it, `acc_`
-/// and the base58 ID (`POLYESTER_ACCOUNT_ID` from `auth.me()`), streams the
-/// same account's channel, named with one `acc_`.
-#[tokio::test]
-async fn l2_orders_subscribe_takes_an_account_id_with_its_acc_prefix() {
-    orders_subscribe_streams_over_the_private_websocket("acc_").await;
-}
-
-/// The default account is `prefix` and the account's base58 ID.
-async fn orders_subscribe_streams_over_the_private_websocket(prefix: &str) {
     use futures_util::{SinkExt, StreamExt};
-    use polyester::codecs::scalars::format_id;
     use polyester::models::PrivateOrdersEvent;
     use polyester::proto::orders::v1::Order as ProtoOrder;
     use polyester::proto::privatews::v1::{
@@ -3949,7 +3944,7 @@ async fn orders_subscribe_streams_over_the_private_websocket(prefix: &str) {
         api_url: Some(format!("http://{addr}")),
         api_key_id: Some("orders-stream".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_account_id: Some(format!("{prefix}{}", format_id(ACCOUNT))),
+        default_account_id: Some(pid(IdKind::Account, ACCOUNT)),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -3968,12 +3963,12 @@ async fn orders_subscribe_streams_over_the_private_websocket(prefix: &str) {
         other => panic!("expected a snapshot, got {other:?}"),
     };
     assert_eq!(snapshot.len(), 1);
-    assert_eq!(snapshot[0].order_id, format_id(9));
+    assert_eq!(snapshot[0].order_id, pid(IdKind::Order, 9));
     assert_eq!(snapshot[0].price.as_ref().unwrap().format(), "2420");
     let ready = next(&mut orders).await;
     assert!(matches!(ready, PrivateOrdersEvent::Ready), "{ready:?}");
 
-    let account = format_id(ACCOUNT);
+    let account = polyester::codecs::scalars::format_id(ACCOUNT);
     assert_eq!(
         *token_requests.lock().unwrap(),
         vec![
@@ -4492,6 +4487,7 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
             .map(|match_id| UserTrade {
                 symbol_id: 1,
                 match_id,
+                order_id: 9,
                 ..Default::default()
             })
             .collect(),
@@ -4503,7 +4499,7 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
     )
     .await;
     let (client, _http) = streaming_client(&ws).await;
-    let mut sub = client.trades.subscribe(Some("acct")).await.unwrap();
+    let mut sub = client.trades.subscribe(Some("acc_t")).await.unwrap();
     let got: Vec<String> = recv_n(&mut sub, 2)
         .await
         .into_iter()
@@ -4531,13 +4527,16 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
     )
     .await;
     let (client, _http) = streaming_client(&ws).await;
-    let mut sub = client.transfers.subscribe(Some("acct")).await.unwrap();
+    let mut sub = client.transfers.subscribe(Some("acc_t")).await.unwrap();
     let got = recv_n(&mut sub, 2).await;
     assert_eq!(
         got.iter()
             .map(|t| (t.transfer_id.as_str(), t.is_debit))
             .collect::<Vec<_>>(),
-        [(transfer_id, true), (transfer_id, false)]
+        [
+            ("xfr_YcVfxkQb6JRzqk5kF2tNLv", true),
+            ("xfr_YcVfxkQb6JRzqk5kF2tNLv", false)
+        ]
     );
     sub.close();
 
@@ -4560,7 +4559,7 @@ async fn l2_batched_publications_deliver_every_event_in_order() {
     let (client, _http) = streaming_client(&ws).await;
     let mut sub = client
         .triggers
-        .subscribe_events(Some("acct"))
+        .subscribe_events(Some("acc_t"))
         .await
         .unwrap();
     let got: Vec<String> = recv_n(&mut sub, 2)
@@ -4700,12 +4699,12 @@ async fn l2_trigger_modify_and_resume_send_without_a_symbol() {
 
     let _ = client
         .triggers
-        .resume_by_id("2", None, SubAccountScope::Default)
+        .resume_by_id("trg_2", None, SubAccountScope::Default)
         .await;
     let _ = client
         .triggers
         .modify(ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             subaccount_id: SubAccountScope::Default,
             symbol: None,
             symbol_id: None,
@@ -5028,12 +5027,12 @@ async fn l2_changelog_since_helpers_page_filters_and_tolerate_unknown_enums() {
         .await
         .unwrap();
     assert_eq!(breaking.len(), 2);
-    assert_eq!(breaking[0].change.id, "2");
+    assert_eq!(breaking[0].change.id, "chg_2");
     assert_eq!(breaking[0].change.category, "breaking_change");
     assert_eq!(breaking[0].change.audiences, ["developers", "unknown(77)"]);
     assert_eq!(breaking[0].change.surfaces, ["unknown(88)", "api"]);
     assert_eq!(breaking[0].section_heading, "API");
-    assert_eq!(breaking[1].change.id, "21");
+    assert_eq!(breaking[1].change.id, "chg_21");
     assert_eq!(breaking[1].change.category, "unknown(9)");
 
     let action = client.changelog.action_required_since(since).await.unwrap();
@@ -5185,7 +5184,7 @@ async fn l2_trigger_reads_retry_unavailable_with_the_same_request() {
                 .await
                 .expect("the retry succeeds")
                 .expect("trigger");
-            assert_eq!(trigger.trigger_id, polyester::codecs::format_uint64_id(77));
+            assert_eq!(trigger.trigger_id, pid(IdKind::Trigger, 77));
             let list = client
                 .triggers
                 .list(ListTriggersRequest {
@@ -5359,7 +5358,7 @@ async fn l2_wait_batch_replace_polls_until_no_item_is_admitted() {
         let status = api_key_client(&http)
             .orders
             .wait_batch_replace(
-                &polyester::codecs::format_uint64_id(4242),
+                &pid(IdKind::BatchRequest, 4242),
                 SubAccountScope::Default,
                 None,
             )
@@ -5404,7 +5403,7 @@ async fn l2_wait_batch_replace_polls_until_90_seconds_after_acceptance() {
     let err = api_key_client(&http)
         .orders
         .wait_batch_replace(
-            &polyester::codecs::format_uint64_id(4242),
+            &pid(IdKind::BatchRequest, 4242),
             SubAccountScope::Default,
             None,
         )
@@ -5425,7 +5424,7 @@ async fn l2_wait_batch_replace_stops_at_its_deadline_and_surfaces_errors() {
     let err = api_key_client(&http)
         .orders
         .wait_batch_replace(
-            &polyester::codecs::format_uint64_id(4242),
+            &pid(IdKind::BatchRequest, 4242),
             SubAccountScope::Default,
             Some(Duration::from_millis(300)),
         )
@@ -5448,7 +5447,7 @@ async fn l2_wait_batch_replace_stops_at_its_deadline_and_surfaces_errors() {
     let err = api_key_client(&http)
         .orders
         .wait_batch_replace(
-            "2",
+            "bat_2",
             SubAccountScope::Default,
             Some(Duration::from_millis(300)),
         )
@@ -5470,7 +5469,7 @@ async fn l2_wait_batch_replace_stops_at_its_deadline_and_surfaces_errors() {
     .await;
     let err = api_key_client(&http)
         .orders
-        .wait_batch_replace("2", SubAccountScope::Default, None)
+        .wait_batch_replace("bat_2", SubAccountScope::Default, None)
         .await
         .expect_err("denied");
     assert!(!matches!(err, Error::Transport { .. }), "{err:?}");
@@ -5551,7 +5550,7 @@ async fn l2_wait_batch_replace_reports_a_transport_failure_during_its_window() {
     // One read shows the failure really is the network, not an answer.
     let direct = client
         .orders
-        .get_batch_replace_status("2", SubAccountScope::Default)
+        .get_batch_replace_status("bat_2", SubAccountScope::Default)
         .await
         .expect_err("nothing listens");
     assert!(
@@ -5563,7 +5562,7 @@ async fn l2_wait_batch_replace_reports_a_transport_failure_during_its_window() {
     let err = client
         .orders
         .wait_batch_replace(
-            "2",
+            "bat_2",
             SubAccountScope::Default,
             Some(Duration::from_millis(300)),
         )
@@ -6262,7 +6261,7 @@ async fn l2_subaccount_get_requests_and_parses_balances_only_when_asked() {
     let with = client
         .sub_accounts
         .get(
-            &polyester::codecs::scalars::format_id(42),
+            &pid(IdKind::Account, 42),
             GetSubaccountOpts {
                 include_balances: true,
                 ..Default::default()
@@ -6288,10 +6287,7 @@ async fn l2_subaccount_get_requests_and_parses_balances_only_when_asked() {
 
     let without = client
         .sub_accounts
-        .get(
-            &polyester::codecs::scalars::format_id(42),
-            GetSubaccountOpts::default(),
-        )
+        .get(&pid(IdKind::Account, 42), GetSubaccountOpts::default())
         .await
         .expect("get without balances");
     assert!(without.balances.is_none());
@@ -8241,7 +8237,7 @@ async fn l2_snapshot_refresh_retries_gateway_504() {
                 client
                     .orders
                     .get_batch_replace_status(
-                        &polyester::codecs::format_uint64_id(4242),
+                        &pid(IdKind::BatchRequest, 4242),
                         SubAccountScope::Default,
                     )
                     .await
@@ -8490,7 +8486,7 @@ async fn l2_retry_contract_read_recovery() {
                         client
                             .orders
                             .wait_batch_replace(
-                                &polyester::codecs::format_uint64_id(4242),
+                                &pid(IdKind::BatchRequest, 4242),
                                 SubAccountScope::Default,
                                 // Past the first read's 1 s timeout and
                                 // its retry, however slow the runner.
@@ -8510,7 +8506,7 @@ async fn l2_retry_contract_read_recovery() {
                                     client
                                         .orders
                                         .get_batch_replace_status(
-                                            &polyester::codecs::format_uint64_id(4242),
+                                            &pid(IdKind::BatchRequest, 4242),
                                             SubAccountScope::Default,
                                         )
                                         .await
@@ -9302,7 +9298,7 @@ async fn batch_create_refuses_item_subaccount_instead_of_using_default() {
         api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: Some(polyester::codecs::scalars::format_id(42)),
+        default_sub_account_id: Some(pid(IdKind::Account, 42)),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -9493,7 +9489,7 @@ async fn order_writes_check_quantity_scale_against_the_resolved_market() {
     fn modify(symbol: &str, quantity: Quantity) -> ModifyOrderParams {
         ModifyOrderParams {
             symbol: symbol.into(),
-            key: OrderKey::OrderId(polyester::codecs::scalars::format_id(9)),
+            key: OrderKey::OrderId(pid(IdKind::Order, 9)),
             subaccount_id: SubAccountScope::Default,
             request_id: None,
             new_price: None,
@@ -9769,7 +9765,7 @@ async fn scope_capture_client(default: Option<u64>) -> (MockHttpServer, Client, 
         api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: default.map(polyester::codecs::scalars::format_id),
+        default_sub_account_id: default.map(|id| pid(IdKind::Account, id)),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -9835,7 +9831,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
                 assert_eq!(got, expected, "{} default={default:?} sub={sub:?}", $label);
             }};
         }
-        let id = || OrderKey::OrderId("9".into());
+        let id = || OrderKey::OrderId("ord_9".into());
 
         captures!(
             "orders.create",
@@ -9922,7 +9918,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "orders.cancel_by_order_id",
             ["CancelOrder"],
             client.orders.cancel_by_order_id(
-                "9",
+                "ord_9",
                 sub.map_or(SubAccountScope::Default, SubAccountScope::Id)
             )
         );
@@ -9983,7 +9979,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.modify",
             ["ModifyTrigger"],
             client.triggers.modify(ModifyTriggerParams {
-                trigger_id: "9".into(),
+                trigger_id: "trg_9".into(),
                 subaccount_id: sub.map_or(SubAccountScope::Default, SubAccountScope::Id),
                 symbol: None,
                 symbol_id: None,
@@ -9999,7 +9995,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.cancel_by_id",
             ["CancelTrigger"],
             client.triggers.cancel_by_id(
-                "9",
+                "trg_9",
                 sub.map_or(SubAccountScope::Default, SubAccountScope::Id)
             )
         );
@@ -10007,7 +10003,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.pause_by_id",
             ["PauseTrigger"],
             client.triggers.pause_by_id(
-                "9",
+                "trg_9",
                 sub.map_or(SubAccountScope::Default, SubAccountScope::Id)
             )
         );
@@ -10015,7 +10011,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.resume_by_id",
             ["ResumeTrigger"],
             client.triggers.resume_by_id(
-                "9",
+                "trg_9",
                 None,
                 sub.map_or(SubAccountScope::Default, SubAccountScope::Id)
             )
@@ -10024,7 +10020,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.resume_with",
             ["ResumeTrigger"],
             client.triggers.resume_with(ResumeTriggerParams {
-                trigger_id: "9".into(),
+                trigger_id: "trg_9".into(),
                 subaccount_id: sub.map_or(SubAccountScope::Default, SubAccountScope::Id),
                 symbol: None,
                 symbol_id: None,
@@ -10034,7 +10030,7 @@ async fn order_and_trigger_writes_send_the_resolved_subaccount() {
             "triggers.get_by_id",
             ["GetTrigger"],
             client.triggers.get_by_id(
-                "9",
+                "trg_9",
                 sub.map_or(SubAccountScope::Default, SubAccountScope::Id)
             )
         );
@@ -10462,7 +10458,7 @@ async fn subaccount_and_trigger_event_reads_take_public_ids() {
         api_url: Some(server.base_url()),
         api_key_id: Some("public-ids".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: Some(format_id(42)),
+        default_sub_account_id: Some(pid(IdKind::Account, 42)),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -10470,16 +10466,19 @@ async fn subaccount_and_trigger_event_reads_take_public_ids() {
 
     let _ = client
         .sub_accounts
-        .get(&format_id(SUB), GetSubaccountOpts::default())
-        .await;
-    let _ = client
-        .triggers
-        .list_events_by_id(&format_id(TRIGGER), ListTriggerEventsOpts::default())
+        .get(&pid(IdKind::Account, SUB), GetSubaccountOpts::default())
         .await;
     let _ = client
         .triggers
         .list_events_by_id(
-            &format_id(TRIGGER),
+            &pid(IdKind::Trigger, TRIGGER),
+            ListTriggerEventsOpts::default(),
+        )
+        .await;
+    let _ = client
+        .triggers
+        .list_events_by_id(
+            &pid(IdKind::Trigger, TRIGGER),
             ListTriggerEventsOpts {
                 subaccount_id: SubAccountScope::Id(44),
                 limit: Some(25),
@@ -10558,7 +10557,7 @@ async fn subaccount_and_trigger_event_reads_take_public_ids() {
         client
             .triggers
             .list_events_by_id(
-                &format_id(TRIGGER),
+                &pid(IdKind::Trigger, TRIGGER),
                 ListTriggerEventsOpts {
                     event_type: Some("exploded".into()),
                     ..Default::default()
@@ -10937,7 +10936,7 @@ async fn l2_batch_cancel_and_replace_send_up_to_fifty_items() {
     let cancel = |n: usize| {
         (0..n)
             .map(|i| BatchCancelItem {
-                key: OrderKey::OrderId(polyester::codecs::scalars::format_id(i as u64 + 2)),
+                key: OrderKey::OrderId(pid(IdKind::Order, i as u64 + 2)),
                 symbol_id: None,
             })
             .collect::<Vec<_>>()
@@ -10945,7 +10944,7 @@ async fn l2_batch_cancel_and_replace_send_up_to_fifty_items() {
     let replace = |n: usize| {
         (0..n)
             .map(|i| BatchReplaceItem {
-                key: OrderKey::OrderId(polyester::codecs::scalars::format_id(i as u64 + 2)),
+                key: OrderKey::OrderId(pid(IdKind::Order, i as u64 + 2)),
                 new_price: Some(Price::from_ticks(1_000_000_000, None).expect("price")),
                 new_qty: None,
                 new_attached_risk: None,
@@ -11042,7 +11041,7 @@ async fn l2_batch_replace_sends_new_attached_risk() {
         .orders
         .batch_replace(
             vec![BatchReplaceItem {
-                key: OrderKey::OrderId("9".into()),
+                key: OrderKey::OrderId("ord_9".into()),
                 new_price: None,
                 new_qty: None,
                 new_attached_risk: Some(AttachedRisk {
@@ -11098,7 +11097,7 @@ async fn explicit_subaccount_zero_is_refused_before_sending() {
         api_url: Some(server.base_url()),
         api_key_id: Some("scope-test".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: Some("5".into()),
+        default_sub_account_id: Some("acc_5".into()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -11151,14 +11150,14 @@ async fn explicit_subaccount_zero_is_refused_before_sending() {
             .map(|_| ()),
         client
             .sub_accounts
-            .get("1", GetSubaccountOpts::default())
+            .get("acc_1", GetSubaccountOpts::default())
             .await
             .map(|_| ()),
     ];
     for result in refused {
         let err = result.expect_err("sub-account 0 must be refused");
         assert!(matches!(err, Error::Validation(_)), "{err:?}");
-        assert!(err.to_string().contains("not 0"), "{err}");
+        assert!(err.to_string().contains("non-zero ID"), "{err}");
     }
     assert_eq!(server.requests.load(Ordering::SeqCst), 1);
 }
@@ -11290,8 +11289,9 @@ request_object_refuses_subaccount_zero! {
 
 // A sub-account or account ID that decodes to 0 is refused before anything is
 // sent. On the wire 0 is unset: sub-account 0 is the main account, and account
-// 0 names no account. "1" is the public ID of 0, and "0" and "00" read as 0.
-const ZERO_ID_STRINGS: [&str; 4] = ["0", "00", "1", " 1 "];
+// 0 names no account. "acc_1" is the public ID of 0; the bare "0" and "1" have
+// no prefix, and " acc_1 " is not trimmed.
+const ZERO_ID_STRINGS: [&str; 4] = ["acc_1", "0", "1", " acc_1 "];
 
 async fn zero_id_client(
     default_sub_account_id: Option<&str>,
@@ -11308,7 +11308,7 @@ async fn zero_id_client(
         api_key_id: Some("zero-ids".into()),
         api_private_key: Some(TEST_KEY.into()),
         default_sub_account_id: default_sub_account_id.map(str::to_owned),
-        default_account_id: Some(default_account_id.unwrap_or("8").to_owned()),
+        default_account_id: Some(default_account_id.unwrap_or("acc_8").to_owned()),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -11376,7 +11376,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
         p.client_order_id = Some("zero-default".into());
         p
     };
-    let id = "j";
+    let (order_id, trigger_id, batch_id) = ("ord_j", "trg_j", "bat_j");
     for zero in ZERO_ID_STRINGS {
         let (client, server) = zero_id_client(Some(zero), None).await;
         let calls: Vec<(&str, Result<(), Error>)> = vec![
@@ -11404,7 +11404,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
                 "orders.get_batch_replace_status",
                 client
                     .orders
-                    .get_batch_replace_status(id, SubAccountScope::Default)
+                    .get_batch_replace_status(batch_id, SubAccountScope::Default)
                     .await
                     .map(drop),
             ),
@@ -11433,7 +11433,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
                     .orders
                     .batch_cancel(
                         vec![BatchCancelItem {
-                            key: OrderKey::OrderId(id.into()),
+                            key: OrderKey::OrderId(order_id.into()),
                             symbol_id: Some(1),
                         }],
                         SubAccountScope::Default,
@@ -11462,7 +11462,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
                 "triggers.get_by_id",
                 client
                     .triggers
-                    .get_by_id(id, SubAccountScope::Default)
+                    .get_by_id(trigger_id, SubAccountScope::Default)
                     .await
                     .map(drop),
             ),
@@ -11470,7 +11470,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
                 "triggers.cancel_by_id",
                 client
                     .triggers
-                    .cancel_by_id(id, SubAccountScope::Default)
+                    .cancel_by_id(trigger_id, SubAccountScope::Default)
                     .await
                     .map(drop),
             ),
@@ -11478,7 +11478,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
                 "triggers.pause_by_id",
                 client
                     .triggers
-                    .pause_by_id(id, SubAccountScope::Default)
+                    .pause_by_id(trigger_id, SubAccountScope::Default)
                     .await
                     .map(drop),
             ),
@@ -11514,7 +11514,7 @@ async fn zero_default_subaccount_is_refused_before_sending() {
 
 #[tokio::test]
 async fn omitted_and_non_zero_default_subaccounts_still_send() {
-    for default in [None, Some("j")] {
+    for default in [None, Some("acc_j")] {
         let (client, server) = zero_id_client(default, None).await;
         let result = client.orders.list_open(SubAccountScope::Default).await;
         assert!(
@@ -11678,7 +11678,7 @@ async fn zero_internal_transfer_destination_is_refused_before_sending() {
             // decodes to 0 by its schema (`fixed64.gt` on the field), any
             // other by its handler (`ERROR_CODE_INVALID_DESTINATION`).
             let sent = server.requests.swap(0, Ordering::SeqCst);
-            let (want_code, want_path) = if zero == "1" {
+            let (want_code, want_path) = if zero == "acc_1" {
                 ("ERROR_CODE_INVALID_REQUEST", Some(label))
             } else {
                 ("ERROR_CODE_INVALID_DESTINATION", None)

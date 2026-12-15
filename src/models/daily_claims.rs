@@ -68,7 +68,7 @@ pub struct DailyClaimReward {
 pub struct DailyClaimTransfer {
     /// Numeric asset ID.
     pub asset_id: u32,
-    /// Transfer ID.
+    /// Transfer ID: `xfr_` and the base58 of the unsigned 128-bit ID.
     pub transfer_id: String,
 }
 
@@ -89,7 +89,7 @@ pub struct DailyClaimStatus {
     /// The campaign of today's reward or claim; `None` when no campaign
     /// applies.
     pub campaign: Option<DailyClaimCampaign>,
-    /// The sub-account (base58 ID) that receives today's claimed reward;
+    /// The sub-account (`acc_` ID) that receives today's claimed reward;
     /// `None` when no claim was created yet or the reward is paid to the
     /// main account.
     pub subaccount_id: Option<String>,
@@ -123,7 +123,7 @@ pub struct DailyClaim {
     /// The claim's campaign, with the name and description that applied
     /// when the claim was created.
     pub campaign: Option<DailyClaimCampaign>,
-    /// The sub-account (base58 ID) that receives the reward; `None` when it
+    /// The sub-account (`acc_` ID) that receives the reward; `None` when it
     /// is paid to the main account. Fixed when the claim is created.
     pub subaccount_id: Option<String>,
 }

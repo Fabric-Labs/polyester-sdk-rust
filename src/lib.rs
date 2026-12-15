@@ -150,6 +150,7 @@ pub mod test_util {
 }
 
 pub mod problem;
+pub mod public_id;
 
 /// Compiles every Rust example in `README.md` as a doctest so README drift
 /// fails `cargo test --doc`.

@@ -132,7 +132,7 @@ impl Stub {
                 ws_url: Some(self.ws_url.clone()),
                 api_key_id: Some("ak_test".into()),
                 api_private_key: Some(TEST_KEY.into()),
-                default_account_id: Some("1".into()),
+                default_account_id: Some("acc_2".into()),
                 timeout: Duration::from_secs(5),
                 hydrate_catalogs,
                 allow_insecure_http: true,
@@ -602,7 +602,7 @@ fn labelled_reads() -> Vec<(&'static str, bool, Probe)> {
         ("triggers.get_by_id", false, |c, _| {
             Box::pin(async move {
                 c.triggers
-                    .get_by_id("2", SubAccountScope::Default)
+                    .get_by_id("trg_2", SubAccountScope::Default)
                     .await
                     .map(drop)
             })

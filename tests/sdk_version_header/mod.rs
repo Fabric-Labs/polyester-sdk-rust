@@ -5,11 +5,12 @@
 //! real local sockets.
 
 use super::centrifugo::Centrifugo;
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer, SPOT_CONFIG_PATH, connect_proto_ok};
-use polyester::codecs::scalars::format_id;
 use polyester::models::SubAccountScope;
 use polyester::proto::marketdata::v1::GetSpotConfigResponse;
 use polyester::proto::triggers::v1::{GetTriggerResponse, Trigger};
+use polyester::public_id::IdKind;
 use polyester::update_warning::LATEST_HEADER;
 use polyester::user_agent::{SDK_HEADER, sdk_header_value, user_agent};
 use polyester::{Client, Config, Error};
@@ -109,7 +110,7 @@ async fn every_connect_call_names_the_sdk_beside_its_user_agent() {
     client.market_data.get_spot_config().await.expect("public");
     client
         .triggers
-        .get_by_id(&format_id(9), SubAccountScope::Default)
+        .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
         .await
         .expect("signed");
     let seen = seen.lock().unwrap().clone();
@@ -290,7 +291,7 @@ async fn read(client: &Client) -> String {
 async fn refused(client: &Client) -> String {
     let err = client
         .triggers
-        .get_by_id(&format_id(9), SubAccountScope::Default)
+        .get_by_id(&pid(IdKind::Trigger, 9), SubAccountScope::Default)
         .await
         .expect_err("refused");
     format!("{err}")

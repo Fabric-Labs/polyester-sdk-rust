@@ -6,7 +6,6 @@ use crate::codecs::decode::{
     api_policies_list_from_proto, get_api_policy_from_proto, get_subaccount_policy_from_proto,
     require_echoed_id, subaccount_policies_list_from_proto,
 };
-use crate::codecs::scalars::id_to_u64;
 use crate::connect::auth::v1::PolicyServiceClient;
 use crate::errors::Result;
 use crate::models::{
@@ -17,6 +16,7 @@ use crate::proto::auth::v1::{
     GetApiPolicyRequest, GetSubaccountPolicyRequest, ListApiPoliciesRequest,
     ListSubaccountPoliciesRequest,
 };
+use crate::public_id::{self as pid, fields::auth_v1 as f};
 use crate::transport::SharedTransport;
 
 /// The account's sub-account and API-key policies: their list and get reads,
@@ -92,7 +92,11 @@ impl PoliciesService {
         subaccount_id: SubAccountScope,
     ) -> Result<SubaccountPolicy> {
         let req = GetSubaccountPolicyRequest {
-            policy_id: id_to_u64(policy_id, "policy_id")?,
+            policy_id: pid::parse_input(
+                f::get_subaccount_policy_request::POLICY_ID,
+                policy_id,
+                "policy_id",
+            )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         };
@@ -152,7 +156,11 @@ impl PoliciesService {
     /// [`crate::Error::ResponseContract`].
     pub async fn get_api_policy(&self, policy_id: &str, key_id: Option<&str>) -> Result<ApiPolicy> {
         let req = GetApiPolicyRequest {
-            policy_id: id_to_u64(policy_id, "policy_id")?,
+            policy_id: pid::parse_input(
+                f::get_api_policy_request::POLICY_ID,
+                policy_id,
+                "policy_id",
+            )?,
             key_id: key_id.map(str::to_owned),
             ..Default::default()
         };

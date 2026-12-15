@@ -2,11 +2,11 @@
 //! server: the sub-account and key each sends, the policies it returns, and
 //! what it refuses before sending or after the reply.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use base64::Engine as _;
 use buffa::Message as _;
 use buffa_types::google::protobuf::Timestamp;
-use polyester::codecs::format_uint64_id;
 use polyester::models::SubAccountScope;
 use polyester::proto::auth::v1::{
     ApiPolicyView, AuthErrorCode, AuthErrorDetail, GetApiPolicyRequest, GetApiPolicyResponse,
@@ -14,6 +14,7 @@ use polyester::proto::auth::v1::{
     ListApiPoliciesResponse, ListSubaccountPoliciesRequest, ListSubaccountPoliciesResponse,
     PolicyAction, SpotMarketRule, SubaccountPolicyView, market_scope,
 };
+use polyester::public_id::IdKind;
 use polyester::{Client, Config, Error};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -120,7 +121,7 @@ async fn server(answers: Answers, default_sub: Option<u64>) -> Server {
         api_url: Some(http.base_url()),
         api_key_id: Some("ak_test".into()),
         api_private_key: Some(TEST_KEY.into()),
-        default_sub_account_id: default_sub.map(format_uint64_id),
+        default_sub_account_id: default_sub.map(|id| pid(IdKind::Account, id)),
         hydrate_catalogs: false,
         ..Default::default()
     })
@@ -239,7 +240,7 @@ async fn subaccount_policy_reads_send_the_sub_account_scope() {
         let policies = &s.client.policies;
         policies.list_subaccount_policies(scope).await.unwrap();
         policies
-            .get_subaccount_policy(&format_uint64_id(POLICY), scope)
+            .get_subaccount_policy(&pid(IdKind::Policy, POLICY), scope)
             .await
             .unwrap();
         let seen = s.seen.lock().unwrap();
@@ -264,7 +265,7 @@ async fn api_policy_reads_send_the_key_as_given() {
         let policies = &s.client.policies;
         policies.list_api_policies(key_id).await.unwrap();
         policies
-            .get_api_policy(&format_uint64_id(POLICY), key_id)
+            .get_api_policy(&pid(IdKind::Policy, POLICY), key_id)
             .await
             .unwrap();
         let seen = s.seen.lock().unwrap();
@@ -290,9 +291,9 @@ async fn policy_reads_return_the_policies() {
         .await
         .unwrap();
     assert_eq!(list.policies.len(), 2);
-    assert_eq!(list.policies[1].policy_id, format_uint64_id(OTHER));
+    assert_eq!(list.policies[1].policy_id, pid(IdKind::Policy, OTHER));
     let p = &list.policies[0];
-    assert_eq!(p.policy_id, format_uint64_id(POLICY));
+    assert_eq!(p.policy_id, pid(IdKind::Policy, POLICY));
     assert_eq!(
         (p.name.as_str(), p.revision, p.max_open_orders),
         ("desk", 3, 50)
@@ -305,10 +306,10 @@ async fn policy_reads_return_the_policies() {
     assert_eq!(p.created_at, Some(created()));
     assert_eq!(p.updated_at, Some(updated()));
     let template = p.source_template.as_ref().unwrap();
-    assert_eq!(template.template_id, format_uint64_id(TEMPLATE));
+    assert_eq!(template.template_id, pid(IdKind::Policy, TEMPLATE));
     assert_eq!(template.template_revision, 2);
     let got = policies
-        .get_subaccount_policy(&format_uint64_id(POLICY), SubAccountScope::Default)
+        .get_subaccount_policy(&pid(IdKind::Policy, POLICY), SubAccountScope::Default)
         .await
         .unwrap();
     assert_eq!(&got, p);
@@ -327,7 +328,7 @@ async fn policy_reads_return_the_policies() {
         (Some(&created()), None)
     );
     let got = policies
-        .get_api_policy(&format_uint64_id(POLICY), None)
+        .get_api_policy(&pid(IdKind::Policy, POLICY), None)
         .await
         .unwrap();
     assert_eq!(&got, a);
@@ -378,7 +379,7 @@ async fn a_reply_that_breaks_the_contract_is_refused() {
     ] {
         let s = server(answers, None).await;
         let policies = &s.client.policies;
-        let id = format_uint64_id(POLICY);
+        let id = pid(IdKind::Policy, POLICY);
         let err = policies
             .get_subaccount_policy(&id, SubAccountScope::Default)
             .await
@@ -426,7 +427,7 @@ async fn a_refused_read_returns_the_refusal() {
     )
     .await;
     let policies = &s.client.policies;
-    let id = format_uint64_id(POLICY);
+    let id = pid(IdKind::Policy, POLICY);
     let errors = [
         policies
             .list_subaccount_policies(SubAccountScope::Default)

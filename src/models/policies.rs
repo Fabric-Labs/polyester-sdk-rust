@@ -13,7 +13,7 @@ pub struct SpotMarketRule {
 /// It never changes, even after the template is edited or deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyTemplateSource {
-    /// Public ID of the template, base58.
+    /// Public ID of the template: `pol_` and the base58 ID.
     pub template_id: String,
     /// The template's revision when it was copied: compare it with the
     /// template's current `revision` to see whether it changed since.

@@ -14,8 +14,8 @@ use crate::models::{
     Order, OrderStreamEvent, OrderUnitEvent, OrdersStale, OrdersUnit, PrivateOrdersEvent,
 };
 use crate::proto::privatews::v1::{
-    Auth, Channel, ClientMessage, ServerMessage, Subscribe, SubscribeRefresh, Unsubscribe,
-    client_message, request_error, server_message,
+    Auth, Channel, ClientMessage, ServerMessage, Subscribe, SubscribeRefresh, UnavailableReason,
+    Unsubscribe, client_message, request_error, server_message, unit_event,
 };
 use crate::services::scale_order;
 use buffa::{Enumeration, Message as _};
@@ -532,16 +532,62 @@ fn decode(msg: &ServerMessage) -> Result<Decoded> {
         Some(Frame::SnapshotPage(page)) => Decoded::Page(
             page.orders
                 .iter()
-                .map(|order| Ok((order.order_id, order_from_proto(order)?)))
+                .map(|order| {
+                    require_order_id("SnapshotPage", order)?;
+                    Ok((order.order_id, order_from_proto(order)?))
+                })
                 .collect::<Result<Vec<_>>>()?,
         ),
-        Some(Frame::Unit(unit)) => Decoded::Unit(
-            unit.orders.iter().map(|order| order.order_id).collect(),
-            unit.removed_order_ids.clone(),
-            orders_unit_from_proto(unit)?,
-        ),
+        Some(Frame::Unit(unit)) => {
+            for order in &unit.orders {
+                require_order_id("Unit", order)?;
+            }
+            if unit.removed_order_ids.contains(&0) {
+                return Err(missing("Unit", "removed_order_ids names order 0"));
+            }
+            for event in &unit.events {
+                if let Some(unit_event::Kind::Order(event)) = &event.kind
+                    && event.order_id == 0
+                {
+                    return Err(missing("Unit", "an order event without its order_id"));
+                }
+            }
+            Decoded::Unit(
+                unit.orders.iter().map(|order| order.order_id).collect(),
+                unit.removed_order_ids.clone(),
+                orders_unit_from_proto(unit)?,
+            )
+        }
+        Some(Frame::Unavailable(unavailable))
+            if unavailable.reason.as_known() == Some(UnavailableReason::ORDER_UNAVAILABLE)
+                && unavailable.order_ids.contains(&0) =>
+        {
+            return Err(missing("Unavailable", "order_ids names order 0"));
+        }
         _ => Decoded::Other,
     })
+}
+
+/// A frame naming order 0, refused before anything of it is applied.
+fn missing(frame: &str, what: &str) -> Error {
+    Error::response_contract(frame, what)
+}
+
+/// An order the stream sends names itself, and its lineage when it has one:
+/// ID 0 is none, and the view keys orders by their ID, so it would take
+/// another order's place.
+fn require_order_id(frame: &str, order: &crate::proto::orders::v1::Order) -> Result<()> {
+    if order.order_id == 0 {
+        return Err(missing(frame, "an order without its order_id"));
+    }
+    if order
+        .lineage
+        .as_option()
+        .is_some_and(|lineage| lineage.id == 0)
+    {
+        return Err(missing(frame, "an order lineage without its lineage.id"));
+    }
+    Ok(())
 }
 
 impl Actor {
@@ -658,9 +704,11 @@ impl Actor {
         // The token request names the account as REST does; the subscribe
         // frame keeps its fixed64 `account`.
         let channel = format!(
-            "private:spot:orders:{}{}",
-            crate::codecs::scalars::ACCOUNT_REF_PREFIX,
-            crate::codecs::scalars::format_id(account)
+            "private:spot:orders:{}",
+            crate::public_id::text(
+                crate::public_id::fields::privatews_v1::subscribe::ACCOUNT,
+                account
+            )
         );
         self.subs.insert(
             account,

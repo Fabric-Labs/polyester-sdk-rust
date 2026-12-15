@@ -15,6 +15,8 @@ use polyester::{Client, Config};
 const TEST_KEY: &str = "0101010101010101010101010101010101010101010101010101010101010101";
 const FLOW_ID: &str = "flow_steps";
 const TRANSFER_ID: &str = "333030704870562447072956002232205656728";
+/// [`TRANSFER_ID`] as the SDK writes it.
+const TRANSFER_REF: &str = "xfr_XwRS7HYfy6VS34of8ZWKp3";
 
 fn detail() -> FlowDetailView {
     let tx = |n: u8| format!("0x{n:064x}");
@@ -156,7 +158,7 @@ async fn flow_detail_reads_return_the_observed_steps() {
                 "{label}"
             );
             assert_eq!(
-                refunded.activities[0].ledger_transfer_id, TRANSFER_ID,
+                refunded.activities[0].ledger_transfer_id, TRANSFER_REF,
                 "{label}"
             );
         }

@@ -12,7 +12,6 @@ use crate::codecs::decode::{
     trigger_mutation_from_modify, trigger_mutation_from_pause, trigger_mutation_from_resume,
     triggers_list_from_proto,
 };
-use crate::codecs::scalars::{id_to_u64, id_to_u64_or};
 use crate::connect::triggers::v1::TriggersServiceClient;
 use crate::errors::{Error, Result};
 use crate::models::SubAccountScope;
@@ -37,6 +36,7 @@ use crate::proto::triggers::v1::{
     conditional_child_execution, modify_trigger_request, trailing_stop_trigger, trigger_intent,
     trigger_market_ioc, twap_market_ioc, twap_trigger,
 };
+use crate::public_id::{self as pid, IdKind, fields::triggers_v1 as f};
 use crate::types::resolve_qty_scaled;
 
 const MAX_BPS: i32 = 10_000;
@@ -307,8 +307,8 @@ fn handler_within_range(held: &mut HeldRule, bps: i32, checked: Result<()>) -> R
 /// The ID a trigger write names, at `field_path` of its request: one that
 /// decodes to 0 breaks the contract's `fixed64.gt` rule there and is refused
 /// with `ERROR_CODE_VALIDATION_ERROR` and that violation.
-fn write_trigger_id(raw: &str, label: &str, field_path: &str) -> Result<u64> {
-    id_to_u64_or(raw, label, |message| {
+fn write_trigger_id(kind: IdKind, raw: &str, label: &str, field_path: &str) -> Result<u64> {
+    pid::parse_input_or(kind, raw, label, |message| {
         violation_text::rule_refusal(
             field_path,
             "fixed64.gt",
@@ -692,20 +692,18 @@ impl TriggersService {
             req.trigger_type = trigger_type_to_proto(trigger_type).into();
         }
         if let Some(parent) = opts.parent_order_id.as_deref() {
-            let id = id_to_u64(parent, "parent_order_id")?;
-            if id == 0 {
-                return Err(Error::validation(
-                    "parent_order_id must be a non-zero order ID",
-                ));
-            }
-            req.parent_order_id = Some(id);
+            req.parent_order_id = Some(pid::parse_input(
+                f::list_triggers_request::PARENT_ORDER_ID,
+                parent,
+                "parent_order_id",
+            )?);
         }
         if let Some(oco) = opts.order_list_id.as_deref() {
-            let id = id_to_u64(oco, "order_list_id")?;
-            if id == 0 {
-                return Err(Error::validation("order_list_id must be a non-zero OCO ID"));
-            }
-            req.order_list_id = Some(id);
+            req.order_list_id = Some(pid::parse_input(
+                f::list_triggers_request::ORDER_LIST_ID,
+                oco,
+                "order_list_id",
+            )?);
         }
         if let Some(key) = opts.client_list_id.as_deref() {
             req.client_list_id = Some(require_client_list_id(key, "client_list_id")?);
@@ -731,7 +729,7 @@ impl TriggersService {
     /// it from a [`SubAccountScope`] first, so [`SubAccountScope::Main`] stays the main
     /// account.
     async fn get_scoped(&self, req: GetTriggerRequest) -> Result<Option<Trigger>> {
-        let requested = crate::codecs::scalars::format_id(req.trigger_id);
+        let requested = pid::text(f::get_trigger_request::TRIGGER_ID, req.trigger_id);
         // The trigger is labelled with its symbol from the catalogs.
         self.ctx.settle_catalogs().await;
         let client = self.client();
@@ -782,7 +780,11 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
     ) -> Result<Option<Trigger>> {
         self.get_scoped(GetTriggerRequest {
-            trigger_id: id_to_u64(trigger_id, "trigger_id")?,
+            trigger_id: pid::parse_input(
+                f::get_trigger_request::TRIGGER_ID,
+                trigger_id,
+                "trigger_id",
+            )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         })
@@ -1764,7 +1766,12 @@ impl TriggersService {
             let id = held
                 .note(
                     (2, index, 0),
-                    write_trigger_id(raw, "trigger_id", &format!("trigger_ids[{index}]")),
+                    write_trigger_id(
+                        f::batch_cancel_triggers_request::TRIGGER_IDS,
+                        raw,
+                        "trigger_id",
+                        &format!("trigger_ids[{index}]"),
+                    ),
                 )?
                 .unwrap_or_default();
             if ids.contains(&id) {
@@ -1901,7 +1908,12 @@ impl TriggersService {
         let trigger_id = held
             .note(
                 (0, 0, 1),
-                write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id"),
+                write_trigger_id(
+                    f::modify_trigger_request::TRIGGER_ID,
+                    &params.trigger_id,
+                    "trigger_id",
+                    "trigger_id",
+                ),
             )?
             .unwrap_or_default();
         let subaccount_id = scope::resolve_write_subaccount(&self.ctx, params.subaccount_id, held)?;
@@ -2151,7 +2163,12 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
         self.cancel_scoped(CancelTriggerRequest {
-            trigger_id: write_trigger_id(trigger_id, "trigger_id", "trigger_id")?,
+            trigger_id: write_trigger_id(
+                f::cancel_trigger_request::TRIGGER_ID,
+                trigger_id,
+                "trigger_id",
+                "trigger_id",
+            )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         })
@@ -2219,7 +2236,12 @@ impl TriggersService {
         order_list_id: &str,
         subaccount_id: SubAccountScope,
     ) -> Result<CancelOcoResult> {
-        let order_list_id = write_trigger_id(order_list_id, "order_list_id", "order_list_id")?;
+        let order_list_id = write_trigger_id(
+            f::cancel_oco_request::ORDER_LIST_ID,
+            order_list_id,
+            "order_list_id",
+            "order_list_id",
+        )?;
         self.cancel_oco_scoped(CancelOcoRequest {
             order_list_id,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
@@ -2348,7 +2370,12 @@ impl TriggersService {
         subaccount_id: SubAccountScope,
     ) -> Result<TriggerMutationResult> {
         self.pause_scoped(PauseTriggerRequest {
-            trigger_id: write_trigger_id(trigger_id, "trigger_id", "trigger_id")?,
+            trigger_id: write_trigger_id(
+                f::pause_trigger_request::TRIGGER_ID,
+                trigger_id,
+                "trigger_id",
+                "trigger_id",
+            )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, subaccount_id)?,
             ..Default::default()
         })
@@ -2433,7 +2460,12 @@ impl TriggersService {
             let trigger_id = held
                 .note(
                     (0, 0, 0),
-                    write_trigger_id(&params.trigger_id, "trigger_id", "trigger_id"),
+                    write_trigger_id(
+                        f::resume_trigger_request::TRIGGER_ID,
+                        &params.trigger_id,
+                        "trigger_id",
+                        "trigger_id",
+                    ),
                 )?
                 .unwrap_or_default();
             Ok(ResumeTriggerRequest {
@@ -2522,7 +2554,7 @@ impl TriggersService {
     }
 
     /// List a trigger's events by the public trigger ID that create and list
-    /// calls return (base58), with the filters of
+    /// calls return (`trg_` and the base58 ID), with the filters of
     /// [`ListTriggerEventsOpts`]. The configured default sub-account applies
     /// when `opts.subaccount_id` is `None`. An ID that does not parse, or an
     /// unknown event type, is refused with `Error::Validation` before sending.
@@ -2533,7 +2565,11 @@ impl TriggersService {
     ) -> Result<TriggerEventsList> {
         use crate::codecs::decode::trigger_event_type_from_label;
         let mut req = ListTriggerEventsRequest {
-            trigger_id: id_to_u64(trigger_id, "trigger_id")?,
+            trigger_id: pid::parse_input(
+                f::list_trigger_events_request::TRIGGER_ID,
+                trigger_id,
+                "trigger_id",
+            )?,
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             // Proto u32: 0 means omit / server default.
             limit: opts.limit.unwrap_or(0),
@@ -2595,7 +2631,10 @@ impl TriggersService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::scalars::format_id;
+    /// A trigger's public ID, as REST writes it.
+    fn format_id(id: u64) -> String {
+        crate::public_id::test_id(crate::public_id::IdKind::Trigger, id)
+    }
     use buffa::Message;
     use serde_json::json;
 
@@ -3161,7 +3200,7 @@ mod tests {
     fn trigger_modify_requires_a_patch() {
         let client = client();
         let params = ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             subaccount_id: SubAccountScope::Default,
             symbol: Some("BTC-USDT".into()),
             symbol_id: None,
@@ -3314,7 +3353,7 @@ mod tests {
         // A modify takes 10000 (a buy stop-loss or take-profit
         // market child's cap) and leaves the side check to the server.
         let modify_full = ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             symbol: Some("BTC-USDT".into()),
             max_slippage_bps: Some(10_000),
             ..modify_params(None, None)
@@ -3436,7 +3475,7 @@ mod tests {
         }
 
         let base = ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             symbol: Some("BTC-USDT".into()),
             ..modify_params(None, None)
         };
@@ -3525,7 +3564,7 @@ mod tests {
         // A modify carries no side: it takes 1 to 10000, and the server
         // refuses 10000 for a SELL.
         let base = ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             symbol: Some("BTC-USDT".into()),
             ..modify_params(None, None)
         };
@@ -3555,8 +3594,10 @@ mod tests {
     #[test]
     fn public_trigger_ids_convert_for_lifecycle_helpers() {
         let encoded = format_id(42);
-        assert_eq!(id_to_u64(&encoded, "trigger_id").unwrap(), 42);
-        assert!(id_to_u64("not a trigger id", "trigger_id").is_err());
+        assert_eq!(encoded, "trg_j");
+        let kind = crate::public_id::IdKind::Trigger;
+        assert_eq!(pid::parse_input(kind, &encoded, "trigger_id").unwrap(), 42);
+        assert!(pid::parse_input(kind, "not a trigger id", "trigger_id").is_err());
     }
 
     fn modify_params(
@@ -3564,7 +3605,7 @@ mod tests {
         activation_price: Option<crate::Price>,
     ) -> ModifyTriggerParams {
         ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             subaccount_id: SubAccountScope::Default,
             symbol: Some("BTC-USDT".into()),
             symbol_id: None,
@@ -4462,7 +4503,7 @@ mod tests {
     fn trigger_modify_refusals_carry_the_server_codes() {
         let client = client();
         let base = ModifyTriggerParams {
-            trigger_id: "2".into(),
+            trigger_id: "trg_2".into(),
             subaccount_id: SubAccountScope::Default,
             symbol: Some("BTC-USDT".into()),
             symbol_id: None,
@@ -5340,20 +5381,25 @@ mod tests {
             "repeated.unique",
         );
         // Another spelling of a trigger: a leading `1` is a base58 zero.
-        refused(vec![format!("1{}", format_id(40))], None, "canonical form");
+        refused(
+            vec![format!("trg_1{}", crate::codecs::scalars::format_id(40))],
+            None,
+            "canonical form",
+        );
         ruled(
-            vec![format_id(40), "1".into()],
+            vec![format_id(40), "trg_1".into()],
             None,
             "non-zero ID",
             "trigger_ids[1]",
             "fixed64.gt",
         );
-        // A decimal-looking ID is not base58.
+        // A bare ID, or a decimal-looking one, has no trg_ prefix.
         refused(
-            vec!["40".into(), "0".into()],
+            vec![crate::codecs::scalars::format_id(40), "0".into()],
             None,
-            "trigger_id must be a base58 ID",
+            "with the trg_ prefix",
         );
+        refused(vec!["40".into()], None, "with the trg_ prefix");
         refused(vec!["not an id".into()], None, "trigger_id");
         ruled(
             vec![format_id(42)],

@@ -13,3 +13,8 @@ pub use client::*;
 pub use env::*;
 pub use trade::*;
 pub use wait::*;
+
+/// `id` as a public ID of `kind`, as REST writes it (`ord_XpsZERAyJ1Z`).
+pub fn pid(kind: polyester::public_id::IdKind, id: u64) -> String {
+    polyester::public_id::format_public_id(kind, id).expect("a kind with a number")
+}

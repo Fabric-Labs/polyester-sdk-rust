@@ -3,11 +3,13 @@
 //! lineage ID reaches the request as given, none sends none, and an ID that
 //! is not an order ID, or zero, is refused before sending.
 
+use super::hardening_support::pid;
 use super::hardening_support::{HttpScript, MockHttpServer};
 use polyester::models::{ListOpenOrdersOpts, ListOrderHistoryOpts};
 use polyester::proto::orders::v1::{
     GetOpenOrdersRequest, GetOpenOrdersResponse, GetOrderHistoryRequest, GetOrderHistoryResponse,
 };
+use polyester::public_id::IdKind;
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error};
 use std::sync::{Arc, Mutex};
@@ -79,7 +81,7 @@ async fn server(
 async fn order_lists_send_the_lineage_filter_as_given() {
     for wire in [WireFormat::Binary, WireFormat::Json] {
         let (client, _http, open, history) = server(wire).await;
-        let lineage = Some(polyester::codecs::format_id(1234567890123456789));
+        let lineage = Some(pid(IdKind::Order, 1234567890123456789));
         client
             .orders
             .list_open_with(ListOpenOrdersOpts {

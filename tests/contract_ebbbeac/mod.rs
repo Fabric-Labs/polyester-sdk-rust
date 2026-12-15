@@ -3,6 +3,7 @@
 //! information and status events. The statement export calls follow the
 //! 0.93.5 contract, which removed `LedgerReadService.ExportStatement`.
 
+use super::hardening_support::pid;
 use super::hardening_support::{MockHttpServer, connect_proto_ok};
 use buffa::Message as _;
 use futures_util::TryStreamExt;
@@ -18,6 +19,7 @@ use polyester::proto::system::v1::{
     ListStatusEventsRequest, ListStatusEventsResponse, StatusEvent, StatusEventKind,
     StatusEventState,
 };
+use polyester::public_id::IdKind;
 use polyester::services::ListStatusEventsOptions;
 use polyester::{Client, Config, Error};
 use std::sync::{Arc, Mutex};
@@ -98,8 +100,8 @@ async fn statement_export_download_url_and_cancel_are_signed() {
         ..Default::default()
     })
     .unwrap();
-    let export_id = polyester::codecs::scalars::format_uint64_id(7);
-    let id = polyester::codecs::scalars::parse_account_id(&export_id, "export_id").unwrap();
+    let export_id = pid(IdKind::StatementExport, 7);
+    let id = polyester::public_id::parse_public_id(IdKind::StatementExport, &export_id).unwrap();
 
     let url = client
         .statements
@@ -169,7 +171,7 @@ async fn statement_export_download_url_and_cancel_refuse_before_sending() {
         ..Default::default()
     })
     .unwrap();
-    let export_id = polyester::codecs::scalars::format_uint64_id(7);
+    let export_id = pid(IdKind::StatementExport, 7);
     let err = anonymous
         .statements
         .get_export_download_url(&export_id)
@@ -293,10 +295,7 @@ async fn status_events_are_public_and_resend_their_filters_with_each_token() {
     let ids: Vec<_> = all.iter().map(|event| event.id.as_str()).collect();
     assert_eq!(
         ids,
-        [
-            polyester::codecs::scalars::format_id(2),
-            polyester::codecs::scalars::format_id(1)
-        ]
+        [pid(IdKind::StatusEvent, 2), pid(IdKind::StatusEvent, 1)]
     );
 
     let requests = seen.lock().unwrap();

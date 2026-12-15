@@ -304,7 +304,7 @@ fn oco() -> CreateOcoParams {
 
 fn modify_trigger() -> ModifyTriggerParams {
     ModifyTriggerParams {
-        trigger_id: "2".into(),
+        trigger_id: "trg_2".into(),
         subaccount_id: SubAccountScope::Default,
         symbol: Some(PAIR.into()),
         symbol_id: None,
@@ -884,7 +884,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "batch_cancel 51 items",
         Box::pin(async move {
             let item = BatchCancelItem {
-                key: OrderKey::OrderId("9".into()),
+                key: OrderKey::OrderId("ord_9".into()),
                 symbol_id: Some(1),
             };
             done(
@@ -900,7 +900,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace 51 items",
         Box::pin(async move {
-            let item = replace_item(OrderKey::OrderId("9".into()));
+            let item = replace_item(OrderKey::OrderId("ord_9".into()));
             done(
                 o.batch_replace(vec![item; 51], PAIR, SubAccountScope::Default, None)
                     .await,
@@ -915,7 +915,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "triggers.batch_cancel 51 ids",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into(); 51], SubAccountScope::Default, None)
+                t.batch_cancel(vec!["trg_2".into(); 51], SubAccountScope::Default, None)
                     .await,
             )
         }),
@@ -947,7 +947,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify new_client_order_id",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_client_order_id = Some("x".repeat(37));
             done(o.modify(p).await)
         }),
@@ -983,7 +983,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace new_client_order_id",
         Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
+            let mut item = replace_item(OrderKey::OrderId("ord_9".into()));
             item.new_client_order_id = Some(BAD_CID.into());
             done(
                 o.batch_replace(vec![item], PAIR, SubAccountScope::Default, None)
@@ -1046,7 +1046,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify behavior label",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.behavior = Some("fast".into());
             done(o.modify(p).await)
         }),
@@ -1058,7 +1058,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify attached mark",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_attached_risk = Some(tp_mark());
             done(o.modify(p).await)
         }),
@@ -1166,7 +1166,7 @@ fn other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "triggers.batch_cancel sub-account 0",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into()], SubAccountScope::Id(0), None)
+                t.batch_cancel(vec!["trg_2".into()], SubAccountScope::Id(0), None)
                     .await,
             )
         }),
@@ -1480,7 +1480,7 @@ fn unlisted_calls<'a>(client: &'a Client) -> Vec<(&'static str, Call<'a>)> {
             done(
                 o.modify(ModifyOrderParams {
                     symbol: UNLISTED.into(),
-                    ..modify(OrderKey::OrderId("9".into()))
+                    ..modify(OrderKey::OrderId("ord_9".into()))
                 })
                 .await,
             )
@@ -1489,7 +1489,7 @@ fn unlisted_calls<'a>(client: &'a Client) -> Vec<(&'static str, Call<'a>)> {
     add(
         "batch_replace unlisted",
         Box::pin(async move {
-            let item = replace_item(OrderKey::OrderId("9".into()));
+            let item = replace_item(OrderKey::OrderId("ord_9".into()));
             done(
                 o.batch_replace(vec![item], UNLISTED, SubAccountScope::Default, None)
                     .await,
@@ -1501,7 +1501,7 @@ fn unlisted_calls<'a>(client: &'a Client) -> Vec<(&'static str, Call<'a>)> {
         Box::pin(async move {
             done(
                 o.cancel_with(CancelOrderParams {
-                    key: OrderKey::OrderId("9".into()),
+                    key: OrderKey::OrderId("ord_9".into()),
                     symbol: Some(UNLISTED.into()),
                     symbol_id: None,
                     subaccount_id: SubAccountScope::Default,
@@ -1854,7 +1854,7 @@ async fn a_bad_new_client_order_id_carries_the_api_violation() {
     ];
     let mut failures = Vec::new();
     for (id, rule_id, message, detail) in &cases {
-        let mut p = modify(OrderKey::OrderId("9".into()));
+        let mut p = modify(OrderKey::OrderId("ord_9".into()));
         p.new_client_order_id = Some(id.clone());
         let want = with_detail(
             want_at(
@@ -1869,9 +1869,9 @@ async fn a_bad_new_client_order_id_carries_the_api_violation() {
             failures.push(format!("modify {id:?}: {why}"));
         }
 
-        let mut second = replace_item(OrderKey::OrderId("8".into()));
+        let mut second = replace_item(OrderKey::OrderId("ord_8".into()));
         second.new_client_order_id = Some(id.clone());
-        let items = vec![replace_item(OrderKey::OrderId("9".into())), second];
+        let items = vec![replace_item(OrderKey::OrderId("ord_9".into())), second];
         let want = with_detail(
             want_at(
                 "INVALID_CLIENT_ORDER_ID",
@@ -2186,13 +2186,19 @@ fn order_key_cases<'a>(
 ) {
     let long_chars = "é".repeat(20);
     let order_id_cases: [(&str, &str); 4] = [
-        // "1" is 0 in base58.
-        ("1", ZERO_ORDER_ID),
-        ("", "order_id must be a base58 ID"),
-        (" 9", "order_id must be a base58 ID without whitespace"),
+        // "ord_1" is 0: "1" is 0 in base58.
+        ("ord_1", ZERO_ORDER_ID),
         (
-            "19",
-            "order_id must be a public ID in canonical form, as the SDK writes it (no leading 1)",
+            "",
+            "order_id must be a public ID with the ord_ prefix, not empty",
+        ),
+        (
+            "9",
+            "order_id must be a public ID with the ord_ prefix, as REST writes it: ord_ and the base58 ID",
+        ),
+        (
+            "ord_19",
+            "order_id must be a public ID in canonical form: ord_ and base58 digits, without a leading 1 or whitespace",
         ),
     ];
     for (raw, message) in order_id_cases {
@@ -2205,7 +2211,7 @@ fn order_key_cases<'a>(
             &format!("batch_replace order_id {raw:?}"),
             Box::pin(async move {
                 let items = vec![
-                    replace_item(OrderKey::OrderId("9".into())),
+                    replace_item(OrderKey::OrderId("ord_9".into())),
                     replace_item(OrderKey::OrderId(raw.into())),
                 ];
                 done(
@@ -2242,7 +2248,7 @@ fn order_key_cases<'a>(
             Box::pin(async move {
                 let items = vec![
                     BatchCancelItem {
-                        key: OrderKey::OrderId("9".into()),
+                        key: OrderKey::OrderId("ord_9".into()),
                         symbol_id: Some(1),
                     },
                     BatchCancelItem {
@@ -2310,7 +2316,7 @@ fn order_key_cases<'a>(
             &format!("batch_replace client_order_id {b:?}"),
             Box::pin(async move {
                 let items = vec![
-                    replace_item(OrderKey::OrderId("9".into())),
+                    replace_item(OrderKey::OrderId("ord_9".into())),
                     replace_item(OrderKey::ClientOrderId(b)),
                 ];
                 done(
@@ -2370,7 +2376,7 @@ fn order_key_cases<'a>(
             Box::pin(async move {
                 let items = vec![
                     BatchCancelItem {
-                        key: OrderKey::OrderId("9".into()),
+                        key: OrderKey::OrderId("ord_9".into()),
                         symbol_id: Some(1),
                     },
                     BatchCancelItem {
@@ -2400,8 +2406,8 @@ fn id_detail(rule_id: &str, too_long: &'static str, pattern: &'static str) -> &'
 const REQUEST_ID_CHARSET: &str =
     "request_id contains invalid characters; allowed: A-Z a-z 0-9 . _ : / -";
 const REQUEST_ID_LENGTH: &str = "request_id must be 1 to 64 characters";
-const ZERO_ORDER_ID: &str = "order_id must be a non-zero ID, not 0";
-const ZERO_TRIGGER_ID: &str = "trigger_id must be a non-zero ID, not 0";
+const ZERO_ORDER_ID: &str = "order_id must be a non-zero ID, not ord_1 (0)";
+const ZERO_TRIGGER_ID: &str = "trigger_id must be a non-zero ID, not trg_1 (0)";
 const BLANK_CID: &str = "client_order_id is required and must remain stable across retries";
 const OCO_SHAPE: &str =
     "attached_risk oco=true requires take_profit plus exactly one of stop_loss or trailing_stop";
@@ -2571,7 +2577,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify without a patch",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = None;
             done(o.modify(p).await)
         }),
@@ -2587,7 +2593,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify new_price 0",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = Some(px("0"));
             done(o.modify(p).await)
         }),
@@ -2603,7 +2609,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify new_qty 0",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_qty = zero_new_qty();
             done(o.modify(p).await)
         }),
@@ -2619,7 +2625,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "modify new_attached_risk oco shape",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_attached_risk = Some(bad_oco());
             done(o.modify(p).await)
         }),
@@ -2653,7 +2659,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         add(
             name,
             Box::pin(async move {
-                let mut p = modify(OrderKey::OrderId("9".into()));
+                let mut p = modify(OrderKey::OrderId("ord_9".into()));
                 p.request_id = Some(id);
                 done(o.modify(p).await)
             }),
@@ -2667,14 +2673,14 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     // Batch replace: the second item is the refused one.
     let replace = |item: BatchReplaceItem| -> Call<'a> {
         Box::pin(async move {
-            let items = vec![replace_item(OrderKey::OrderId("9".into())), item];
+            let items = vec![replace_item(OrderKey::OrderId("ord_9".into())), item];
             done(
                 o.batch_replace(items, PAIR, SubAccountScope::Default, None)
                     .await,
             )
         })
     };
-    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    let mut item = replace_item(OrderKey::OrderId("ord_8".into()));
     item.new_price = None;
     add(
         "batch_replace item without a patch",
@@ -2688,7 +2694,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             "at least one patch field must be set",
         ),
     );
-    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    let mut item = replace_item(OrderKey::OrderId("ord_8".into()));
     item.new_price = Some(px("0"));
     add(
         "batch_replace item new_price 0",
@@ -2702,7 +2708,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             GREATER_THAN_ZERO,
         ),
     );
-    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    let mut item = replace_item(OrderKey::OrderId("ord_8".into()));
     item.new_qty = zero_new_qty();
     add(
         "batch_replace item new_qty 0",
@@ -2716,7 +2722,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
             GREATER_THAN_ZERO,
         ),
     );
-    let mut item = replace_item(OrderKey::OrderId("8".into()));
+    let mut item = replace_item(OrderKey::OrderId("ord_8".into()));
     item.new_attached_risk = Some(bad_oco());
     add(
         "batch_replace item oco shape",
@@ -2729,7 +2735,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     add(
         "batch_replace request_id",
         Box::pin(async move {
-            let items = vec![replace_item(OrderKey::OrderId("9".into()))];
+            let items = vec![replace_item(OrderKey::OrderId("ord_9".into()))];
             done(
                 o.batch_replace(items, PAIR, SubAccountScope::Default, Some("bad id".into()))
                     .await,
@@ -2823,7 +2829,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "batch_cancel request_id",
         Box::pin(async move {
             let items = vec![BatchCancelItem {
-                key: OrderKey::OrderId("9".into()),
+                key: OrderKey::OrderId("ord_9".into()),
                 symbol_id: Some(1),
             }];
             done(
@@ -2942,17 +2948,22 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
     };
     add(
         "triggers.cancel_by_id 0",
-        Box::pin(async move { done(t.cancel_by_id("1", SubAccountScope::Default).await) }),
+        Box::pin(async move { done(t.cancel_by_id("trg_1", SubAccountScope::Default).await) }),
         same(&zero_trigger),
     );
     add(
         "triggers.pause_by_id 0",
-        Box::pin(async move { done(t.pause_by_id("1", SubAccountScope::Default).await) }),
+        Box::pin(async move { done(t.pause_by_id("trg_1", SubAccountScope::Default).await) }),
         same(&zero_trigger),
     );
     add(
         "triggers.resume_by_id 0",
-        Box::pin(async move { done(t.resume_by_id("1", None, SubAccountScope::Default).await) }),
+        Box::pin(async move {
+            done(
+                t.resume_by_id("trg_1", None, SubAccountScope::Default)
+                    .await,
+            )
+        }),
         same(&zero_trigger),
     );
     add(
@@ -2960,7 +2971,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         Box::pin(async move {
             done(
                 t.resume_with(ResumeTriggerParams {
-                    trigger_id: "1".into(),
+                    trigger_id: "trg_1".into(),
                     subaccount_id: SubAccountScope::Default,
                     symbol: None,
                     symbol_id: Some(1),
@@ -2974,17 +2985,17 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "triggers.modify 0",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             done(t.modify(p).await)
         }),
         same(&zero_trigger),
     );
     add(
         "triggers.cancel_oco_by_id 0",
-        Box::pin(async move { done(t.cancel_oco_by_id("1", SubAccountScope::Default).await) }),
+        Box::pin(async move { done(t.cancel_oco_by_id("ol_1", SubAccountScope::Default).await) }),
         with_detail(
             rule(
-                "order_list_id must be a non-zero ID, not 0",
+                "order_list_id must be a non-zero ID, not ol_1 (0)",
                 "order_list_id",
                 "fixed64.gt",
             ),
@@ -2995,8 +3006,12 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "triggers.batch_cancel id 0",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into(), "1".into()], SubAccountScope::Default, None)
-                    .await,
+                t.batch_cancel(
+                    vec!["trg_2".into(), "trg_1".into()],
+                    SubAccountScope::Default,
+                    None,
+                )
+                .await,
             )
         }),
         with_detail(
@@ -3008,13 +3023,17 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         "triggers.batch_cancel duplicate id",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into(), "2".into()], SubAccountScope::Default, None)
-                    .await,
+                t.batch_cancel(
+                    vec!["trg_2".into(), "trg_2".into()],
+                    SubAccountScope::Default,
+                    None,
+                )
+                .await,
             )
         }),
         with_detail(
             rule(
-                "duplicate trigger_id \"2\" in batch_cancel",
+                "duplicate trigger_id \"trg_2\" in batch_cancel",
                 "trigger_ids",
                 "repeated.unique",
             ),
@@ -3026,7 +3045,7 @@ fn schema_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Want)> {
         Box::pin(async move {
             done(
                 t.batch_cancel(
-                    vec!["2".into()],
+                    vec!["trg_2".into()],
                     SubAccountScope::Default,
                     Some("bad id".into()),
                 )
@@ -3154,11 +3173,11 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
     let mut calls: Vec<(&str, Call<'_>)> = vec![
         (
             "triggers.get_by_id 0",
-            Box::pin(async move { done(t.get_by_id("1", SubAccountScope::Default).await) }),
+            Box::pin(async move { done(t.get_by_id("trg_1", SubAccountScope::Default).await) }),
         ),
         (
             "triggers.list_events_by_id 0",
-            Box::pin(async move { done(t.list_events_by_id("1", Default::default()).await) }),
+            Box::pin(async move { done(t.list_events_by_id("trg_1", Default::default()).await) }),
         ),
         (
             "triggers.list_with limit 1001",
@@ -3176,7 +3195,7 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
             "orders.get order_id 0",
             Box::pin(async move {
                 done(
-                    o.get(OrderKey::OrderId("1".into()), SubAccountScope::Default)
+                    o.get(OrderKey::OrderId("ord_1".into()), SubAccountScope::Default)
                         .await,
                 )
             }),
@@ -3203,7 +3222,7 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
     calls.push((
         "modify new_qty 0 at another scale",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_qty = other_scale();
             done(o.modify(p).await)
         }),
@@ -3211,7 +3230,7 @@ async fn a_refusal_the_server_answers_with_no_validation_error_stays_uncoded() {
     calls.push((
         "batch_replace new_qty 0 at another scale",
         Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
+            let mut item = replace_item(OrderKey::OrderId("ord_9".into()));
             item.new_qty = other_scale();
             done(
                 o.batch_replace(vec![item], PAIR, SubAccountScope::Default, None)
@@ -3758,7 +3777,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify new_price 0 and a bad new_client_order_id",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = Some(px("0"));
             p.new_client_order_id = Some("bad id!".into());
             done(o.modify(p).await)
@@ -3792,7 +3811,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify order_id 0 and an unlisted market",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("1".into()));
+            let mut p = modify(OrderKey::OrderId("ord_1".into()));
             p.symbol = UNLISTED.into();
             done(o.modify(p).await)
         }),
@@ -3803,7 +3822,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         Box::pin(async move {
             done(
                 o.cancel_with(CancelOrderParams {
-                    key: OrderKey::OrderId("1".into()),
+                    key: OrderKey::OrderId("ord_1".into()),
                     symbol: Some(UNLISTED.into()),
                     symbol_id: None,
                     subaccount_id: SubAccountScope::Default,
@@ -3816,7 +3835,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify request_id and order_id 0",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("1".into()));
+            let mut p = modify(OrderKey::OrderId("ord_1".into()));
             p.request_id = bad_id();
             done(o.modify(p).await)
         }),
@@ -3825,7 +3844,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify new_price 0 and a behavior label",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = Some(px("0"));
             p.behavior = Some("amend".into());
             done(o.modify(p).await)
@@ -4060,9 +4079,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace item without a patch and a later item's order_id 0",
         Box::pin(async move {
-            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            let mut first = replace_item(OrderKey::OrderId("ord_9".into()));
             first.new_price = None;
-            let items = vec![first, replace_item(OrderKey::OrderId("1".into()))];
+            let items = vec![first, replace_item(OrderKey::OrderId("ord_1".into()))];
             done(
                 o.batch_replace(items, PAIR, SubAccountScope::Default, None)
                     .await,
@@ -4080,7 +4099,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace item without a patch and with order_id 0",
         Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("1".into()));
+            let mut item = replace_item(OrderKey::OrderId("ord_1".into()));
             item.new_price = None;
             done(
                 o.batch_replace(vec![item], PAIR, SubAccountScope::Default, None)
@@ -4132,9 +4151,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace item new_price 0 and a later item's new_client_order_id",
         Box::pin(async move {
-            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            let mut first = replace_item(OrderKey::OrderId("ord_9".into()));
             first.new_price = Some(px("0"));
-            let mut second = replace_item(OrderKey::OrderId("8".into()));
+            let mut second = replace_item(OrderKey::OrderId("ord_8".into()));
             second.new_client_order_id = Some(BAD_CID.into());
             done(
                 o.batch_replace(vec![first, second], PAIR, SubAccountScope::Default, None)
@@ -4166,7 +4185,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_cancel request_id and an item's order_id 0",
         Box::pin(async move {
-            let items = vec![cancel_item("9"), cancel_item("1")];
+            let items = vec![cancel_item("ord_9"), cancel_item("ord_1")];
             done(
                 o.batch_cancel(items, SubAccountScope::Default, bad_id())
                     .await,
@@ -4198,7 +4217,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "batch_cancel an item's order_id 0 before a later item's bad key",
         Box::pin(async move {
             let items = vec![
-                cancel_item("1"),
+                cancel_item("ord_1"),
                 BatchCancelItem {
                     key: OrderKey::ClientOrderId("bad id!".into()),
                     symbol_id: Some(1),
@@ -4230,8 +4249,8 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "batch_replace the same order ID twice",
         Box::pin(async move {
             let items = vec![
-                replace_item(OrderKey::OrderId("9".into())),
-                replace_item(OrderKey::OrderId("9".into())),
+                replace_item(OrderKey::OrderId("ord_9".into())),
+                replace_item(OrderKey::OrderId("ord_9".into())),
             ];
             done(
                 o.batch_replace(items, PAIR, SubAccountScope::Default, None)
@@ -4271,9 +4290,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace a repeated order and a zero price",
         Box::pin(async move {
-            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            let mut first = replace_item(OrderKey::OrderId("ord_9".into()));
             first.new_price = Some(px("0"));
-            let items = vec![first, replace_item(OrderKey::OrderId("9".into()))];
+            let items = vec![first, replace_item(OrderKey::OrderId("ord_9".into()))];
             done(
                 o.batch_replace(items, PAIR, SubAccountScope::Default, bad_id())
                     .await,
@@ -4329,13 +4348,17 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.batch_cancel duplicate and sub-account 0",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into(), "2".into()], SubAccountScope::Id(0), None)
-                    .await,
+                t.batch_cancel(
+                    vec!["trg_2".into(), "trg_2".into()],
+                    SubAccountScope::Id(0),
+                    None,
+                )
+                .await,
             )
         }),
         with_detail(
             rule(
-                "duplicate trigger_id \"2\" in batch_cancel",
+                "duplicate trigger_id \"trg_2\" in batch_cancel",
                 "trigger_ids",
                 "repeated.unique",
             ),
@@ -4346,7 +4369,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.batch_cancel sub-account 0 alone",
         Box::pin(async move {
             done(
-                t.batch_cancel(vec!["2".into()], SubAccountScope::Id(0), None)
+                t.batch_cancel(vec!["trg_2".into()], SubAccountScope::Id(0), None)
                     .await,
             )
         }),
@@ -4360,7 +4383,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify sub-account 0 and new_price 0",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.subaccount_id = SubAccountScope::Id(0);
             p.new_price = Some(px("0"));
             done(o.modify(p).await)
@@ -4413,7 +4436,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "batch_cancel sub-account 0 and request_id",
         Box::pin(async move {
             done(
-                o.batch_cancel(vec![cancel_item("9")], SubAccountScope::Id(0), bad_id())
+                o.batch_cancel(vec![cancel_item("ord_9")], SubAccountScope::Id(0), bad_id())
                     .await,
             )
         }),
@@ -4443,7 +4466,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify sub-account 0 and trigger_id 0",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.subaccount_id = SubAccountScope::Id(0);
             done(t.modify(p).await)
         }),
@@ -4456,7 +4479,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and an unlisted symbol",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.symbol = Some(UNLISTED.into());
             done(t.modify(p).await)
         }),
@@ -4472,7 +4495,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and a zero trigger_price",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.trigger_price = Some(px("0"));
             done(t.modify(p).await)
         }),
@@ -4482,7 +4505,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and a trailing distance of 0 ticks",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.trailing_distance_bps = None;
             p.trailing_distance_ticks = Some(0);
             done(t.modify(p).await)
@@ -4496,7 +4519,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and a trailing distance of 0 bps",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.trailing_distance_bps = Some(0);
             done(t.modify(p).await)
         }),
@@ -4509,7 +4532,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and a negative slippage cap",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.max_slippage_bps = Some(-1);
             done(t.modify(p).await)
         }),
@@ -4522,7 +4545,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and a negative slippage cap in ticks",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.max_slippage_ticks = Some(-1);
             done(t.modify(p).await)
         }),
@@ -4535,7 +4558,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         "triggers.modify trigger_id 0 and nothing to change",
         Box::pin(async move {
             let mut p = modify_trigger();
-            p.trigger_id = "1".into();
+            p.trigger_id = "trg_1".into();
             p.trailing_distance_bps = None;
             done(t.modify(p).await)
         }),
@@ -4549,7 +4572,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         Box::pin(async move {
             done(
                 t.resume_with(ResumeTriggerParams {
-                    trigger_id: "1".into(),
+                    trigger_id: "trg_1".into(),
                     subaccount_id: SubAccountScope::Default,
                     symbol: Some(UNLISTED.into()),
                     symbol_id: None,
@@ -4685,7 +4708,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace request_id and an item without a patch",
         Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
+            let mut item = replace_item(OrderKey::OrderId("ord_9".into()));
             item.new_price = None;
             done(
                 o.batch_replace(vec![item], PAIR, SubAccountScope::Default, bad_id())
@@ -4700,9 +4723,9 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "batch_replace item new_qty 0 before a later item without a patch",
         Box::pin(async move {
-            let mut first = replace_item(OrderKey::OrderId("9".into()));
+            let mut first = replace_item(OrderKey::OrderId("ord_9".into()));
             first.new_qty = Some(zero_qty(QuantityDomain::OrderBase, 8));
-            let mut second = replace_item(OrderKey::OrderId("8".into()));
+            let mut second = replace_item(OrderKey::OrderId("ord_8".into()));
             second.new_price = None;
             done(
                 o.batch_replace(vec![first, second], PAIR, SubAccountScope::Default, None)
@@ -4736,7 +4759,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         Box::pin(async move {
             done(
                 t.batch_cancel(
-                    vec!["2".into(), "2".into()],
+                    vec!["trg_2".into(), "trg_2".into()],
                     SubAccountScope::Default,
                     bad_id(),
                 )
@@ -4753,7 +4776,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         Box::pin(async move {
             done(
                 t.batch_cancel(
-                    vec!["1".into(), "2".into(), "2".into()],
+                    vec!["trg_1".into(), "trg_2".into(), "trg_2".into()],
                     SubAccountScope::Default,
                     None,
                 )
@@ -4762,7 +4785,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
         }),
         with_detail(
             rule(
-                "duplicate trigger_id \"2\" in batch_cancel",
+                "duplicate trigger_id \"trg_2\" in batch_cancel",
                 "trigger_ids",
                 "repeated.unique",
             ),
@@ -4772,7 +4795,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify without a patch and request_id",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = None;
             p.request_id = bad_id();
             done(o.modify(p).await)
@@ -4789,7 +4812,7 @@ fn two_mistake_other_cases<'a>(client: &'a Client) -> Vec<(String, Call<'a>, Wan
     add(
         "modify new_price 0 and request_id",
         Box::pin(async move {
-            let mut p = modify(OrderKey::OrderId("9".into()));
+            let mut p = modify(OrderKey::OrderId("ord_9".into()));
             p.new_price = Some(px("0"));
             p.request_id = bad_id();
             done(o.modify(p).await)
@@ -4988,7 +5011,7 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     p.market_max_slippage = Some(MaxSlippage::Bps(10_000));
     add("preview a sell with a cap of 10000", preview_of(p), None);
     let modify_with = |edit: fn(&mut ModifyOrderParams)| -> Call<'_> {
-        let mut p = modify(OrderKey::OrderId("9".into()));
+        let mut p = modify(OrderKey::OrderId("ord_9".into()));
         p.subaccount_id = zero;
         edit(&mut p);
         Box::pin(async move { done(o.modify(p).await) })
@@ -5035,7 +5058,7 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "batch_replace on an unlisted market",
         Box::pin(async move {
-            let items = vec![replace_item(OrderKey::OrderId("9".into()))];
+            let items = vec![replace_item(OrderKey::OrderId("ord_9".into()))];
             done(o.batch_replace(items, UNLISTED, zero, None).await)
         }),
         None,
@@ -5043,7 +5066,7 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     add(
         "batch_replace an item with a zero new_price",
         Box::pin(async move {
-            let mut item = replace_item(OrderKey::OrderId("9".into()));
+            let mut item = replace_item(OrderKey::OrderId("ord_9".into()));
             item.new_price = Some(px("0"));
             done(o.batch_replace(vec![item], PAIR, zero, None).await)
         }),
@@ -5128,7 +5151,7 @@ async fn a_sub_account_of_0_answers_after_the_schema_and_before_the_handler() {
     );
     add(
         "trigger modify of trigger 0",
-        modify_trigger_with(|p| p.trigger_id = "1".into()),
+        modify_trigger_with(|p| p.trigger_id = "trg_1".into()),
         Some(with_detail(
             rule(ZERO_TRIGGER_ID, "trigger_id", "fixed64.gt"),
             GREATER_THAN_ZERO,
