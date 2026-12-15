@@ -6,6 +6,7 @@ Run with: python3 -m unittest discover -s scripts -p 'test_devnet_release.py'
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import importlib.util
 import io
 import json
@@ -37,6 +38,8 @@ DEVNET_TAGS = (
     "v0.35.0-devnet",
     "v0.35.0-devnet.20261117093000",
     "v1.0.0-devnet.20270101000000",
+    # A Python build's own tag carries no "-devnet".
+    "v0.35.0.dev20261117093000",
 )
 # PEP 440 public version (canonical form) and SemVer 2.0.0, from their specs.
 PEP440 = re.compile(
@@ -514,6 +517,49 @@ class CliTest(GitRepoCase):
         self.assertEqual(code, 0)
         self.assertIn("would run: gh release create v0.34.1-devnet.20261117093000", out)
         self.assertEqual(gh.calls, [])
+
+    def test_build_tag_tags_only_a_published_build_of_this_commit(self) -> None:
+        sha = self.commit(CHANGELOG.format(entries="- a\n"), "2026-11-17T09:30:00+00:00")
+        for ecosystem, version in (
+            ("python", "0.34.1.dev20261117093000"),
+            ("rust", "0.34.1-devnet.20261117093000"),
+        ):
+            with self.subTest(ecosystem=ecosystem):
+                refs = FakeRefs()
+                build_tag = ["--ecosystem", ecosystem, "build-tag", "--version", version]
+                with (
+                    mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPOSITORY}),
+                    mock.patch.object(dr, "gh_runner", refs),
+                ):
+                    # Not served by the registry yet: no tag.
+                    with mock.patch.object(dr, "exists", return_value=False):
+                        self.assertEqual(self.main(*build_tag)[0], 1)
+                    with mock.patch.object(dr, "exists", return_value=True):
+                        # Another commit's version: no tag.
+                        other = [*build_tag[:-1], version[:-1] + "1"]
+                        self.assertEqual(self.main(*other)[0], 1)
+                        self.assertEqual(refs.posts, [])
+                        code, out = self.main(*build_tag)
+                        self.assertEqual(code, 0)
+                        self.assertIn(f"created v{version} at {sha}", out)
+                        # A re-run keeps it.
+                        code, out = self.main(*build_tag)
+                        self.assertEqual(code, 0)
+                        self.assertIn("nothing to do", out)
+                self.assertEqual(refs.tags, {f"v{version}": sha})
+                self.assertEqual(len(refs.posts), 1)
+
+    def test_go_has_no_build_tag(self) -> None:
+        self.commit(CHANGELOG.format(entries="- a\n"), "2026-11-17T09:30:00+00:00")
+        refs = FakeRefs()
+        version = "0.34.1-devnet.20261117093000"
+        with (
+            mock.patch.object(dr, "gh_runner", refs),
+            mock.patch.object(dr, "exists", side_effect=AssertionError("no lookup")),
+        ):
+            code, _ = self.main("--ecosystem", "go", "build-tag", "--version", version)
+        self.assertEqual(code, 1)
+        self.assertEqual(refs.posts, [])
 
     def test_the_notes_commands_detect_the_sdk_at_the_selected_commit(self) -> None:
         sha = self.commit(STABLE_CHANGELOG.format(entries="- a fix\n"), "2026-11-27T05:00:00+00:00")
@@ -1350,8 +1396,169 @@ def channel_of(all_jobs: dict[str, dict[str, object]], name: str) -> set[str]:
     return set().union(*(channel_of(all_jobs, n) for n in needs))
 
 
+REPOSITORY = "Fabric-Labs/polyester-sdk-z"
+SHA = "a" * 40
+OTHER_SHA = "b" * 40
+
+
+class FakeRefs:
+    """GitHub's tag refs, as ``gh api`` reads and creates them: tag name to the
+    object it names, a commit or, for an annotated tag, a tag object."""
+
+    def __init__(
+        self,
+        tags: dict[str, str] | None = None,
+        annotated: dict[str, str] | None = None,
+        created_meanwhile: str | None = None,
+    ) -> None:
+        self.tags = dict(tags or {})
+        self.annotated = dict(annotated or {})  # tag object -> commit
+        self.created_meanwhile = created_meanwhile
+        self.posts: list[list[str]] = []
+
+    def __call__(self, args: Sequence[str]) -> str:
+        args = list(args)
+        if args[:2] == ["gh", "api"] and len(args) == 3:
+            path = args[2]
+            if "/git/matching-refs/tags/" in path:
+                prefix = path.rsplit("/git/matching-refs/tags/", 1)[1]
+                return json.dumps(
+                    [
+                        {
+                            "ref": f"refs/tags/{tag}",
+                            "object": {
+                                "type": "tag" if sha in self.annotated else "commit",
+                                "sha": sha,
+                            },
+                        }
+                        for tag, sha in sorted(self.tags.items())
+                        if tag.startswith(prefix)
+                    ]
+                )
+            if "/git/tags/" in path:
+                sha = path.rsplit("/", 1)[1]
+                return json.dumps({"object": {"type": "commit", "sha": self.annotated[sha]}})
+        if args[:4] == ["gh", "api", "--method", "POST"]:
+            self.posts.append(args)
+            fields = dict(arg.split("=", 1) for arg in args[5:] if "=" in arg)
+            tag = fields["ref"].removeprefix("refs/tags/")
+            if self.created_meanwhile is not None:
+                self.tags[tag] = self.created_meanwhile
+                raise dr.ReleaseError("gh api failed (1): Reference already exists")
+            if tag in self.tags:
+                raise dr.ReleaseError("gh api failed (1): Reference already exists")
+            self.tags[tag] = fields["sha"]
+            return "{}"
+        raise AssertionError(f"unexpected gh call: {args}")
+
+
+class TagBuildTest(unittest.TestCase):
+    python = dr.Plan(
+        "python",
+        SHA,
+        False,
+        "1 Unreleased entries",
+        target="0.35.0",
+        version="0.35.0.dev20261214193057",
+        tag="v0.35.0-devnet",
+        title="v0.35.0.dev20261214193057",
+    )
+    rust = dataclasses.replace(
+        python,
+        ecosystem="rust",
+        version="0.34.0-devnet.20261214173911",
+        title="v0.34.0-devnet.20261214173911",
+    )
+
+    def tag(self, p: dr.Plan, refs: FakeRefs, dry_run: bool = False) -> list[str]:
+        return dr.tag_build(p.ecosystem, p, REPOSITORY, refs, dry_run)
+
+    def test_the_build_tag_is_the_exact_published_version(self) -> None:
+        self.assertEqual(dr.build_tag(self.python.version), "v0.35.0.dev20261214193057")
+        self.assertEqual(dr.build_tag(self.rust.version), "v0.34.0-devnet.20261214173911")
+        self.assertEqual(dr.BUILD_TAG_ECOSYSTEMS, ("python", "rust"))
+
+    def test_a_new_build_is_tagged_at_its_commit_as_a_lightweight_ref(self) -> None:
+        for p in (self.python, self.rust):
+            with self.subTest(ecosystem=p.ecosystem):
+                refs = FakeRefs({p.tag: OTHER_SHA})
+                self.assertEqual(self.tag(p, refs), [f"created v{p.version} at {SHA}"])
+                self.assertEqual(
+                    refs.posts,
+                    [
+                        [
+                            "gh",
+                            "api",
+                            "--method",
+                            "POST",
+                            f"repos/{REPOSITORY}/git/refs",
+                            "-f",
+                            f"ref=refs/tags/v{p.version}",
+                            "-f",
+                            f"sha={SHA}",
+                        ]
+                    ],
+                )
+                # The rolling tag is release's, and stays as it was.
+                self.assertEqual(refs.tags[p.tag], OTHER_SHA)
+
+    def test_a_re_run_keeps_the_tag(self) -> None:
+        refs = FakeRefs({f"v{self.python.version}": SHA})
+        self.assertIn("nothing to do", self.tag(self.python, refs)[0])
+        self.assertEqual(refs.posts, [])
+
+    def test_an_annotated_tag_naming_the_commit_is_kept(self) -> None:
+        refs = FakeRefs({f"v{self.rust.version}": "c" * 40}, annotated={"c" * 40: SHA})
+        self.assertIn("nothing to do", self.tag(self.rust, refs)[0])
+        self.assertEqual(refs.posts, [])
+
+    def test_a_tag_naming_another_commit_fails_and_never_moves(self) -> None:
+        for refs in (
+            FakeRefs({f"v{self.python.version}": OTHER_SHA}),
+            FakeRefs({f"v{self.python.version}": "c" * 40}, annotated={"c" * 40: OTHER_SHA}),
+        ):
+            with self.assertRaisesRegex(dr.ReleaseError, "never moves"):
+                self.tag(self.python, refs)
+            self.assertEqual(refs.posts, [])
+
+    def test_a_tag_that_only_starts_with_the_name_is_another_tag(self) -> None:
+        refs = FakeRefs({f"v{self.python.version}1": OTHER_SHA})
+        self.assertEqual(self.tag(self.python, refs), [f"created v{self.python.version} at {SHA}"])
+
+    def test_a_tag_created_meanwhile_counts_only_at_this_commit(self) -> None:
+        self.assertIn("nothing to do", self.tag(self.rust, FakeRefs(created_meanwhile=SHA))[0])
+        with self.assertRaises(dr.ReleaseError):
+            self.tag(self.rust, FakeRefs(created_meanwhile=OTHER_SHA))
+
+    def test_a_dry_run_creates_nothing(self) -> None:
+        refs = FakeRefs()
+        (line,) = self.tag(self.python, refs, dry_run=True)
+        self.assertTrue(line.startswith("would run: gh api --method POST"), line)
+        self.assertEqual(refs.posts, [])
+
+    def test_go_has_no_build_tag(self) -> None:
+        go = dataclasses.replace(self.rust, ecosystem="go")
+        with self.assertRaisesRegex(dr.ReleaseError, "no build tag"):
+            self.tag(go, FakeRefs())
+
+
 class WorkflowTest(unittest.TestCase):
     text = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_every_published_build_is_tagged_once_the_registry_serves_it(self) -> None:
+        if ECOSYSTEM not in dr.BUILD_TAG_ECOSYSTEMS:
+            # Go's release tag is the version: its workflow tags nothing more.
+            self.assertNotIn("build-tag", self.text)
+            return
+        body = "\n".join(jobs(self.text)["devnet-release"]["body"])  # type: ignore[arg-type]
+        self.assertIn("contents: write", body)
+        registry = body.index("devnet_release.py check-registry")
+        tag = body.index('devnet_release.py build-tag --version "$VERSION"')
+        release = body.index("devnet_release.py release --notes")
+        self.assertLess(registry, tag)
+        self.assertLess(tag, release)
+        step = body[body.rindex("- name:", 0, tag) : tag]
+        self.assertIn("GH_TOKEN: ${{ github.token }}", step)
 
     def test_filter_emulation(self) -> None:
         self.assertTrue(github_filter(["v*"], "v0.34.0"))
