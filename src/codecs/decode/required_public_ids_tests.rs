@@ -339,3 +339,39 @@ fn a_claimed_reward_transfer_names_its_transfer() {
     let got = daily_claim_from_proto(&claim("77001")).unwrap();
     assert_eq!(got.transfers[0].transfer_id, "xfr_Ptc");
 }
+
+/// An order's settlement leg names its ledger transfer: `tx_id` equals the
+/// transfer row's ID, so an empty one, or the decimal `"0"`, is missing.
+#[test]
+fn an_order_settlement_leg_names_its_transfer() {
+    use crate::proto::orders::v1::{
+        GetOrderResponse, GetUserTradesResponse, Order as ProtoOrder, OrderTransfer,
+    };
+    let leg = |tx_id: &str| OrderTransfer {
+        asset_id: 2,
+        tx_id: tx_id.into(),
+        ..Default::default()
+    };
+    let order = |tx_id: &str| GetOrderResponse {
+        order: Some(ProtoOrder {
+            order_id: 9,
+            symbol_id: 1,
+            ..Default::default()
+        })
+        .into(),
+        transfers: vec![leg(tx_id)],
+        ..Default::default()
+    };
+    let trades = |tx_id: &str| GetUserTradesResponse {
+        transfers: vec![leg(tx_id)],
+        ..Default::default()
+    };
+    for id in ["", "0"] {
+        assert_missing(id, "tx_id", get_order_from_proto(&order(id)));
+        assert_missing(id, "tx_id", user_trades_list_from_proto(&trades(id)));
+    }
+    let got = get_order_from_proto(&order("77001")).unwrap();
+    assert_eq!(got.transfers[0].tx_id, "xfr_Ptc");
+    let got = user_trades_list_from_proto(&trades("77001")).unwrap();
+    assert_eq!(got.transfers[0].tx_id, "xfr_Ptc");
+}
