@@ -417,8 +417,8 @@ async fn l2_wait_keys_each_settlement_leg_by_tx_id_account_and_side() {
                 leg("tx-7", 301, false),
                 // Same tx_id and side, another account bucket: a different leg.
                 leg("tx-7", 300, true),
-                // No tx_id: never merged.
-                leg("", 301, true),
+                // Another transfer, same account bucket and side: a different leg.
+                leg("tx-8", 301, true),
             ],
             ..page(&[40], "", true)
         },
@@ -433,7 +433,7 @@ async fn l2_wait_keys_each_settlement_leg_by_tx_id_account_and_side() {
             ("tx-7", 301, true),
             ("tx-7", 301, false),
             ("tx-7", 300, true),
-            ("", 301, true),
+            ("tx-8", 301, true),
         ]
     );
 }
@@ -441,8 +441,9 @@ async fn l2_wait_keys_each_settlement_leg_by_tx_id_account_and_side() {
 /// The contract repeats a match's settlement legs on every execution page
 /// that holds one of its fills: a leg whose key `(tx_id, account_code,
 /// is_debit)` an earlier page carried is the same leg, kept once where it
-/// first appeared. Legs within one page, legs with distinct keys and legs
-/// without a `tx_id` are all kept.
+/// first appeared. Legs within one page and legs with distinct keys are all
+/// kept. Every leg names its transfer: a leg without a `tx_id` breaks the
+/// contract.
 #[tokio::test]
 async fn l2_wait_keeps_each_settlement_leg_once_across_pages() {
     let cases: Vec<(&str, Vec<Page>, Vec<&str>)> = vec![
@@ -472,12 +473,12 @@ async fn l2_wait_keeps_each_settlement_leg_once_across_pages() {
             vec!["tx-a", "tx-b", "tx-c"],
         ),
         (
-            "legs without a tx_id are never merged",
+            "a new leg beside a repeated one is kept",
             vec![
-                legs(&[60], &["", "tx-x"], "t1", true),
-                legs(&[40], &["", "tx-x"], "", true),
+                legs(&[60], &["tx-y", "tx-x"], "t1", true),
+                legs(&[40], &["tx-z", "tx-x"], "", true),
             ],
-            vec!["", "tx-x", ""],
+            vec!["tx-y", "tx-x", "tx-z"],
         ),
     ];
     for (name, pages, want) in cases {

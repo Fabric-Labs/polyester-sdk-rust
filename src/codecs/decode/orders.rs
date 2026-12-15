@@ -1,6 +1,6 @@
 //! Orders read/mutation decoders.
 
-use super::common::{paired_ts_ns, require_id};
+use super::common::{paired_ts_ns, require_id, require_str_id};
 use super::enums::{
     enum_value_fee_asset, enum_value_order_status, enum_value_order_type,
     enum_value_self_trade_prevention_mode, enum_value_side, enum_value_time_in_force,
@@ -227,7 +227,12 @@ fn order_lineage_from_proto(msg: Option<&ProtoOrderLineage>) -> Option<OrderLine
     })
 }
 
-fn order_transfer_from_proto(msg: &ProtoOrderTransfer) -> Result<OrderTransfer> {
+/// A settlement leg, refused with `Error::ResponseContract` without its
+/// `tx_id`: it equals the ledger transfer row's ID, which every leg has. The
+/// decimal `"0"` is written as nothing, and is none either.
+fn order_transfer_from_proto(operation: &str, msg: &ProtoOrderTransfer) -> Result<OrderTransfer> {
+    let tx_id = pid::decimal_text(f::order_transfer::TX_ID, &msg.tx_id);
+    require_str_id(operation, "transfers.tx_id", &tx_id)?;
     Ok(OrderTransfer {
         match_id: if msg.match_id == 0 {
             String::new()
@@ -241,7 +246,7 @@ fn order_transfer_from_proto(msg: &ProtoOrderTransfer) -> Result<OrderTransfer> 
         transfer_code: msg.transfer_code.to_i32(),
         account_code: msg.account_code.to_i32(),
         ts_ns: TsNs::from_wire(msg.ts_ns, "OrderTransfer.ts_ns")?.optional_string(),
-        tx_id: pid::decimal_text(f::order_transfer::TX_ID, &msg.tx_id),
+        tx_id,
     })
 }
 
@@ -535,7 +540,7 @@ pub fn user_trades_list_from_proto(msg: &GetUserTradesResponse) -> Result<UserTr
         transfers: msg
             .transfers
             .iter()
-            .map(order_transfer_from_proto)
+            .map(|leg| order_transfer_from_proto("GetUserTrades", leg))
             .collect::<Result<Vec<_>>>()?,
         next_page_token: msg.next_page_token.clone(),
     })
@@ -558,7 +563,7 @@ pub fn get_order_from_proto(msg: &GetOrderResponse) -> Result<GetOrderResult> {
     let transfers = msg
         .transfers
         .iter()
-        .map(order_transfer_from_proto)
+        .map(|leg| order_transfer_from_proto("GetOrder", leg))
         .collect::<Result<Vec<_>>>()?;
     Ok(GetOrderResult {
         order,
