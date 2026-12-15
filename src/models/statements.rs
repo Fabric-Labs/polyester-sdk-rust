@@ -1,6 +1,7 @@
 //! Account statements (`ledger.read.v1.StatementExportService`).
 //!
-//! A statement file is RFC 4180 CSV text in UTF-8 with CRLF line endings:
+//! A statement file is RFC 4180 CSV text in UTF-8 with CRLF line endings
+//! unless the export asked for XLSX or PDF ([`StatementExportFormat`]):
 //! an account statement, a ledger or balances, by
 //! [`StatementExport::export_type`]. Read its columns by header name, with
 //! [`crate::codecs::decode::parse_statement_csv`],
@@ -45,21 +46,27 @@ impl StatementExportType {
 
 /// The file format of a statement export,
 /// [`crate::services::CreateStatementExportOptions::format`]: CSV, the
-/// default, or PDF, for an account statement only.
+/// default, or XLSX, for every type, or PDF, for an account statement only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatementExportFormat {
     /// RFC 4180 CSV text; read it with the `parse_*_csv` functions.
     Csv,
     /// A PDF document, for [`StatementExportType::AccountStatement`] only.
     Pdf,
+    /// An Excel (XLSX) workbook, for every type: one worksheet with the CSV
+    /// file's fields in the same order, each stored as text, of at most
+    /// 1,048,575 data rows. An export with more fails with `too_large`. The
+    /// `parse_*_csv` functions do not read it.
+    Xlsx,
 }
 
 impl StatementExportFormat {
-    /// `"csv"` or `"pdf"`, as [`StatementExport::format`] reads it.
+    /// `"csv"`, `"pdf"` or `"xlsx"`, as [`StatementExport::format`] reads it.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Csv => "csv",
             Self::Pdf => "pdf",
+            Self::Xlsx => "xlsx",
         }
     }
 }
@@ -282,8 +289,10 @@ pub struct BalancesRow {
 /// 7 days, from the short-lived URL
 /// [`crate::services::StatementsService::get_export_download_url`] returns,
 /// which needs no credentials, or with an authenticated REST
-/// `GET /v1/statements/exports/{export_id}/file` (`text/csv`, with HTTP
-/// `Range` requests). This SDK does not download it.
+/// `GET /v1/statements/exports/{export_id}/file` (`text/csv`,
+/// `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` for
+/// XLSX or `application/pdf`, with HTTP `Range` requests). This SDK does not
+/// download it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StatementExport {
     /// Public ID of the export. Never empty.
@@ -310,7 +319,7 @@ pub struct StatementExport {
     /// empty for an unvalued file.
     pub reporting_currency: String,
     /// The file's format, as [`StatementExportFormat::as_str`] reads it:
-    /// `csv` or `pdf`; empty from a server that does not say, and
+    /// `csv`, `xlsx` or `pdf`; empty from a server that does not say, and
     /// `UNKNOWN(n)` for a format this SDK does not know.
     pub format: String,
     /// Where the export is: `queued`, `processing`, `ready`, `failed`,
@@ -333,7 +342,8 @@ pub struct StatementExport {
     pub expires_at: Option<Timestamp>,
     /// Why a `failed` export failed: `too_large` (the period holds more than
     /// 4,000,000 ledger movements of the account, counting every asset's even
-    /// when the export keeps one; split the period) or `unavailable` (create
+    /// when the export keeps one; split the period, or its XLSX file would
+    /// hold more than 1,048,575 data rows) or `unavailable` (create
     /// a new export), or `history_unavailable` (a balances export whose
     /// period starts before the account history, which moved later after
     /// the export was created: create a new export from
@@ -370,8 +380,8 @@ pub struct StatementHistory {
     /// [`crate::Error::is_statement_history_unavailable`] and this instant
     /// as [`crate::Error::statement_history_available_from`]. `None` while
     /// no balance history is available yet; such an export is then accepted
-    /// and waits for it. Account statement and ledger CSV exports may start
-    /// earlier.
+    /// and waits for it. Account statement and ledger CSV or XLSX exports may
+    /// start earlier.
     ///
     /// It is the value at the time of the read: the create checks the period
     /// again, so if the start moved later since, the export is refused, or
@@ -398,7 +408,8 @@ pub struct StatementExportDownloadUrl {
     pub expires_at: Timestamp,
     /// Name the download saves the file as, by the export's type:
     /// `account-statement-<export_id>.csv`, `ledger-<export_id>.csv` or
-    /// `balances-<export_id>.csv`. Never empty.
+    /// `balances-<export_id>.csv`; an XLSX export's names end in `.xlsx`, and
+    /// a PDF is `account-statement-<export_id>.pdf`. Never empty.
     pub filename: String,
 }
 

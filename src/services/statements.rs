@@ -1,6 +1,7 @@
 //! Account statements (`ledger.read.v1.StatementExportService`): a
 //! whole-period statement of one account, produced in the background as one
-//! CSV file: an account statement, a ledger or the account's balances.
+//! CSV, XLSX or PDF file: an account statement, a ledger or the account's
+//! balances.
 
 use super::changelog::timestamp_field;
 use super::limits::{
@@ -82,9 +83,9 @@ pub struct CreateStatementExportOptions {
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`). A valued export stays queued
     /// until the prices of its whole period are final.
     pub reporting_currency: Option<String>,
-    /// The file's format: CSV, or PDF for an account statement only; another
-    /// type with PDF is refused with [`Error::Validation`] before sending.
-    /// `None` is CSV.
+    /// The file's format: CSV or XLSX for every type, or PDF for an account
+    /// statement only; another type with PDF is refused with
+    /// [`Error::Validation`] before sending. `None` is CSV.
     pub format: Option<StatementExportFormat>,
 }
 
@@ -188,6 +189,7 @@ impl StatementsService {
         let format = match opts.format {
             None => None,
             Some(StatementExportFormat::Csv) => Some(ProtoStatementExportFormat::CSV),
+            Some(StatementExportFormat::Xlsx) => Some(ProtoStatementExportFormat::XLSX),
             Some(StatementExportFormat::Pdf) => {
                 if opts.export_type != Some(StatementExportType::AccountStatement) {
                     return Err(Error::validation(format!(
