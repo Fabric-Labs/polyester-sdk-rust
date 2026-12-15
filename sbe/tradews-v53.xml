@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<messageSchema package="tradews" id="7" version="52" semanticVersion="3.9.0" byteOrder="littleEndian" description="Public SBE WebSocket contract for low-latency trading commands, acknowledgements, and authenticated private events">
+<messageSchema package="tradews" id="7" version="53" semanticVersion="4.0.0" byteOrder="littleEndian" description="Public SBE WebSocket contract for low-latency trading commands, acknowledgements, and authenticated private events">
   <types>
     <enum name="CancelAllListingStatus" encodingType="uint8" description="Availability of the cancel-all order listing, independent of its submission outcome">
       <validValue name="UNSPECIFIED" description="Listing status was not provided; used for other commands">0</validValue>
@@ -10,7 +10,7 @@
       <type name="blockLength" primitiveType="uint16" description="Encoded length in bytes of the message fixed block, excluding this header and variable-length data"/>
       <type name="templateId" primitiveType="uint16" description="Message template identifier used to select the payload type"/>
       <type name="schemaId" primitiveType="uint16" description="Schema identifier; must equal 7 for this contract"/>
-      <type name="version" primitiveType="uint16" description="Schema version used by the sender to encode the message; must equal 50 for this contract"/>
+      <type name="version" primitiveType="uint16" description="Schema version used by the sender to encode the message, which must equal this schema's version"/>
     </composite>
 
     <composite name="groupSizeEncoding" description="Header describing a repeating group">
@@ -412,9 +412,9 @@
       <validValue name="REJECTED" description="Every item was rejected">3</validValue>
     </enum>
 
-    <enum name="ReplaceAction" encodingType="ZeroNullUint8" description="What an admitted BatchReplaceOrders item did to its order">
+    <enum name="ReplaceAction" encodingType="ZeroNullUint8" description="What an admitted modification did to its order: a BatchReplaceOrders item, in BatchReplaceAck, or a ModifyOrder, in CommandAck's modifyAction">
       <validValue name="AMENDED" description="The order kept oldOrderId and no successor order was created: it was amended in place and kept its queue priority, or, when the new total quantity was at or below its filled quantity, it ended at its filled quantity. Keep tracking oldOrderId">1</validValue>
-      <validValue name="REPLACED" description="The order ended and the successor order replacementOrderId took its place, with its queue priority reset">2</validValue>
+      <validValue name="REPLACED" description="The order oldOrderId ended and a successor order took its place, with its queue priority reset: replacementOrderId in BatchReplaceAck, orderId in CommandAck">2</validValue>
     </enum>
 
     <set name="OrderFlags" encodingType="uint32" description="Order behavior flags">
@@ -597,7 +597,7 @@
     <field name="seq" id="1" type="uint64" description="Client sequence number copied from the accepted command"/>
     <field name="correlationId" id="2" type="uint64" description="Client correlation token copied from the accepted command"/>
     <field name="commandType" id="3" type="CommandType" description="Type of command that was accepted"/>
-    <field name="orderId" id="4" type="ZeroNullUint64" presence="optional" description="Public order identifier returned for CREATE_ORDER, CANCEL_ORDER, or MODIFY_ORDER; zero when the command has no single-order result"/>
+    <field name="orderId" id="4" type="ZeroNullUint64" presence="optional" description="Public order identifier returned for CREATE_ORDER, CANCEL_ORDER, or MODIFY_ORDER, and zero when the command has no single-order result. For MODIFY_ORDER, the order that is current after the modification: the successor for REPLACED, oldOrderId for AMENDED"/>
     <field name="symbolId" id="5" type="ZeroNullUint32" presence="optional" description="Stable numeric trading-pair identifier associated with the result; zero when the command was not scoped to one pair"/>
     <field name="tsNs" id="6" type="uint64" epoch="unix" timeUnit="nanosecond" description="Command acceptance timestamp in nanoseconds since the Unix epoch, UTC"/>
     <field name="matchedOrders" id="7" type="ZeroNullUint32" presence="optional" description="For CANCEL_ALL_ORDERS, number of open orders matching the requested filters; zero for other commands or when none matched"/>
@@ -608,6 +608,11 @@
     <field name="cancelledOrdersTruncated" id="12" type="uint8" sinceVersion="27" description="Boolean encoded as 0 or 1; for non-dry-run CANCEL_ALL_ORDERS, 1 when more orders were cancelled than cancelledOrders lists, and submittedCancels counts every one; 0 otherwise"/>
     <field name="listingStatus" id="16" type="CancelAllListingStatus" sinceVersion="29" description="For CANCEL_ALL_ORDERS, INCLUDED on the initial response and NOT_RETAINED_READ_OPEN_ORDERS on a retry; a retried empty listing does not mean no cancellations were requested. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is NOT_RETAINED_READ_OPEN_ORDERS too, with an empty listing. UNSPECIFIED for other commands"/>
     <field name="matchedTriggers" id="17" type="ZeroNullUint32" presence="optional" sinceVersion="50" description="For CANCEL_ALL_ORDERS with includeTriggers, number of triggers and waiting order lists matching the requested filters, each stopped unless it is a dry run; zero for other commands, without includeTriggers, or when none matched"/>
+    <field name="modifyAction" id="18" type="ReplaceAction" presence="optional" sinceVersion="53" description="For MODIFY_ORDER, what the modification did. AMENDED kept the order under oldOrderId, which orderId repeats. REPLACED ended oldOrderId, and orderId names its successor. Null for other commands"/>
+    <field name="oldOrderId" id="19" type="ZeroNullUint64" presence="optional" sinceVersion="53" description="For MODIFY_ORDER, public identifier of the order the modification targeted: the orderId sent, or the order its clientOrderId names. Zero for other commands"/>
+    <field name="takeProfitTriggerId" id="20" type="ZeroNullUint64" presence="optional" sinceVersion="53" description="For CREATE_ORDER and MODIFY_ORDER, public identifier of the order's attached take-profit trigger after the command. Zero when the order has none, and for other commands"/>
+    <field name="stopLossTriggerId" id="21" type="ZeroNullUint64" presence="optional" sinceVersion="53" description="For CREATE_ORDER and MODIFY_ORDER, public identifier of the order's attached stop-loss trigger after the command. Zero when the order has none, and for other commands"/>
+    <field name="trailingStopTriggerId" id="22" type="ZeroNullUint64" presence="optional" sinceVersion="53" description="For CREATE_ORDER and MODIFY_ORDER, public identifier of the order's attached trailing-stop trigger after the command. Zero when the order has none, and for other commands"/>
     <group name="cancelledOrders" id="13" dimensionType="groupSizeEncoding" sinceVersion="27" description="For non-dry-run CANCEL_ALL_ORDERS, the orders whose cancellation was requested, at most 200, oldest first (the order in which they were created); when more were cancelled, the 200 oldest. Each order reports its final state in order events; empty for other commands and for a dry run. Resending the same correlationId and criteria within 120 seconds returns the original counts and timestamp without a listing, with listingStatus NOT_RETAINED_READ_OPEN_ORDERS, and requests no new cancellations. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is listed the same way, empty">
       <field name="orderId" id="14" type="uint64" description="Public identifier of an order whose cancellation was requested"/>
       <data name="clientOrderId" id="15" type="varDataEncoding" description="Client-generated identifier of that order; empty when the order has none"/>

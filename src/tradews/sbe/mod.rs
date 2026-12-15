@@ -62,8 +62,8 @@ pub mod var_data_encoding_codec;
 pub mod working_reason;
 
 pub const SBE_SCHEMA_ID: u16 = 7;
-pub const SBE_SCHEMA_VERSION: u16 = 52;
-pub const SBE_SEMANTIC_VERSION: &str = "3.9.0";
+pub const SBE_SCHEMA_VERSION: u16 = 53;
+pub const SBE_SEMANTIC_VERSION: &str = "4.0.0";
 
 pub type SbeResult<T> = core::result::Result<T, SbeErr>;
 

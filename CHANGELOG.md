@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking: the trading WebSocket speaks SBE schema 7 version 53 (semantic version 4.0.0), and only that version.** A server on version 53 refuses version 52 frames (`BAD_SBE`), so this release is required to trade over the WebSocket once the backend runs it. Frames of version 52, or of any other version, stop the session with `TradeError::Schema`. The codecs and the schema lock are regenerated from `sbe/tradews-v53.xml`, which replaces `sbe/tradews-v52.xml` (`tradews::sbe::SBE_SCHEMA_VERSION` 53, `SBE_SEMANTIC_VERSION` "4.0.0").
+  - Only `CommandAck` changes. `tradews::OrderAck`, the acknowledgement of `create_order`, `cancel_order` and `modify_order`, gains five fields:
+    - `modify_action` (`Option<ReplaceAction>`): for a modify, `Amended` (the order was kept under `old_order_id`, which `order_id` repeats) or `Replaced` (`old_order_id` ended, and `order_id` names its successor). `None` for other commands.
+    - `old_order_id` (`Option<u64>`): for a modify, the order it targeted, by the order ID sent or the order its client order ID names.
+    - `take_profit_trigger_id`, `stop_loss_trigger_id` and `trailing_stop_trigger_id` (`Option<u64>`): after a create or a modify, the order's attached triggers.
+    - Each ID is `None` when the server sends 0, its null: for an order without that trigger, and for other commands.
+  - For a modify, `order_id` is the order that is current after it: the successor when replaced, the same order when amended.
+  - `OrderAck` is `#[non_exhaustive]`, so the new fields need no code change.
 - Fixed: modifying a trigger's `max_slippage_bps` above 10000 is sent to the server, which answers `MAX_SLIPPAGE_INVALID` for a trailing stop and `SLIPPAGE_BPS_INVALID` for a stop-loss or take-profit, where the SDK refused it locally as `SLIPPAGE_BPS_INVALID`.
 - The generated `proto` modules carry the public contract of Polyester backend 0.94.7 (`manifest.json` `backendRelease`). The daily claim status's `claim_id` and the dust quote's `quote_id` have explicit presence in the generated messages; `DailyClaimStatus::claim_id` and `DustQuote::quote_id` stay `Option<String>`, `None` when the server sends no ID or an empty one. The new auto-withdraw check and run reads, and the lending supply, withdraw and request reads, are not wrapped yet.
 - **Breaking:** `orderbook::apply_delta` applies a `reset` whatever its sequence: one that ends at or below `current_seq` now replaces the book and moves its sequence to the reset's `book_seq_end`, where it was dropped. A caller who passes it updates buffered while a snapshot was read, which may predate that snapshot, now rewinds the snapshot. Migration: use `orderbook::apply_buffered_delta` (new) for updates buffered during a snapshot fetch; it keeps the previous rule for resets.

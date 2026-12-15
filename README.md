@@ -3708,6 +3708,12 @@ good-till-cancelled limit orders.
   process it after the deadline, and the session does not send it once the
   deadline has passed. Prices are `types::Price` ticks and quantities
   `types::Quantity` at the pair's base quantity scale, exact integers.
+  A modify's `OrderAck` says what it did: `modify_action` is `Amended`, the
+  order kept under `old_order_id`, which `order_id` repeats, or `Replaced`,
+  `old_order_id` ended and `order_id` names its successor. After a create or
+  a modify, `take_profit_trigger_id`, `stop_loss_trigger_id` and
+  `trailing_stop_trigger_id` name the order's attached triggers, `None` when
+  it has none.
 - **Checked as the Orders API checks them.** Before a create, modify, batch
   create or batch replace is sent, each quantity and price is checked against
   its pair's catalog row with the same rules as `orders.create`, and the same
@@ -3901,16 +3907,17 @@ async fn quote(sender: &TradeSender, order: &PostOnlyOrder) -> polyester::Result
 ```
 
 The codecs are generated from the schema with Real Logic's sbe-tool
-(`sbe/tradews-v<version>.xml`, schema id 7, version 52, pinned by
+(`sbe/tradews-v<version>.xml`, schema id 7, version 53, pinned by
 `sbe/tradews.lock.json`, whose `source` says whether the schema is published;
 `scripts/generate_tradews_sbe.sh --check` regenerates and compares them). The
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
-52 is the trade WebSocket of a 0.94.5 backend, which refuses frames of any
-other version. Order entry names no integrator: `CreateOrder` and each
-`BatchCreateOrders` item send `integratorId` and `integratorFeeRateTenthBps`
-as 0, their null.
+53 (semantic version 4.0.0) replaces version 52: a server that speaks it
+refuses frames of version 52 or of any other version, so a client of an
+earlier release cannot trade against it. Order entry names no integrator:
+`CreateOrder` and each `BatchCreateOrders` item send `integratorId` and
+`integratorFeeRateTenthBps` as 0, their null.
 
 ## Many sessions per process
 
