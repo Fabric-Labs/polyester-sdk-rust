@@ -918,6 +918,49 @@ mod tests {
         );
     }
 
+    /// A tag list names tags: an element naming tag 0 is no tag, and the
+    /// view is refused.
+    #[test]
+    fn an_entry_tag_list_naming_tag_0_is_refused() {
+        let view = |tag_ids: Vec<u64>| GetAddressBookViewResponse {
+            entries: AddressBookEntriesView {
+                internal: vec![InternalAddressBookEntry {
+                    address_book_entry_id: ENTRY_ID,
+                    scope: root_scope().into(),
+                    tag_ids: tag_ids.clone(),
+                    root_account_id: ROOT_ACCOUNT_ID,
+                    target_account_id: TARGET_ACCOUNT_ID,
+                    ..Default::default()
+                }],
+                external: vec![ExternalAddressBookEntry {
+                    address_book_entry_id: 9,
+                    scope: root_scope().into(),
+                    tag_ids,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        };
+        match address_book_view_from_proto(&view(vec![5, 0])) {
+            Err(Error::ResponseContract { message, .. }) => {
+                assert!(message.contains("tag_ids"), "{message}")
+            }
+            other => panic!("want Error::ResponseContract, got {other:?}"),
+        }
+        let got = address_book_view_from_proto(&view(vec![5])).unwrap();
+        let entries = got.entries.unwrap();
+        assert_eq!(
+            entries.internal[0].tag_ids,
+            vec![pid(IdKind::AddressBookTag, 5)]
+        );
+        assert_eq!(
+            entries.external[0].tag_ids,
+            vec![pid(IdKind::AddressBookTag, 5)]
+        );
+    }
+
     #[test]
     fn list_entries_maps_id_label_kind() {
         let msg = ListAddressBookEntriesResponse {
