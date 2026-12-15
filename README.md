@@ -749,8 +749,10 @@ names no order, which the request's own `cancel_order.key_required` rule
 refuses first, with no field path); a modify's or batch replace item's
 `new_client_order_id` with the violation request validation gives it
 (`new_client_order_id` or `items[i].new_client_order_id`, rule
-`string.max_len` or `string.pattern`; a blank one is sent as none); an
-`orders.get` key with none. An order ID key that is
+`string.max_len` or `string.pattern`); a blank or whitespace-only
+`new_client_order_id` fails locally as `Error::Validation` and nothing is
+sent, so leave it `None` for no new client order ID; an `orders.get` key with
+none. An order ID key that is
 0 or does not decode fails on those writes with `ERROR_CODE_INVALID_ORDER_ID`. The API reserves the prefix `trg:` (lowercase, as written) for the orders
 a trigger places: a create or preview, over REST or the trade WebSocket, with
 a client order ID that starts with it fails locally as `Error::Api` with code
@@ -4393,7 +4395,7 @@ CI rejects private `ledger.write` symbols in public gen (same gate as Go/Python)
 | `src/auth`, `src/transport` | Ed25519 API-key signing + Connect `HttpClient` |
 | `src/types`, `src/codecs` | `Price` / `Quantity` / scalars |
 | `src/services`, `src/client` | Ergonomic async `Client` surface |
-| `src/realtime` | WebSocket subscriptions (always included; `realtime`/`chain` are empty compat flags) |
+| `src/realtime` | WebSocket subscriptions (always compiled, behind no feature) |
 | `src/catalogs`, `src/orderbook` | Catalog cache + local book helpers |
 | `src/marketstream` | Binary market-data stream client, local depth book, trade recovery; `sbe/` holds its schema and `src/marketstream/sbe` the generated SBE decoders |
 | `src/reconnect.rs` | `ReconnectLimiter`, a cap on concurrent WebSocket upgrades shared by many sessions |
