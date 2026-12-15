@@ -1572,8 +1572,8 @@ pub const STATEMENT_EXPORT_SERVICE_GET_STATEMENT_HISTORY_SPEC: ::connectrpc::Spe
     .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
 /// StatementExportService is the account statement API. A statement covers
 /// one account, optionally one asset, for a period of at most 366 days, and is
-/// produced in the background as one CSV file, an account statement, a ledger
-/// or the account's balances, or as one PDF account statement: create an
+/// produced in the background as CSV or XLSX for any type, or as PDF for
+/// an account statement. Create an
 /// export, poll it with
 /// GetStatementExport until it is READY, then download its file (see
 /// StatementExport). API keys need the READ_STATEMENTS policy action. A root

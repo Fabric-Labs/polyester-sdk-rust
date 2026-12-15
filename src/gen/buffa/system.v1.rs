@@ -835,6 +835,17 @@ pub struct GetVersionResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub environment: ::buffa::alloc::string::String,
+    /// Official SDKs this environment checks, one entry per language, in
+    /// ascending order of `language`. Empty when the environment checks none,
+    /// or when it cannot read them at the moment.
+    ///
+    /// Field 4: `sdks`
+    #[serde(
+        rename = "sdks",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub sdks: ::buffa::alloc::vec::Vec<SDKVersion>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -845,6 +856,7 @@ impl ::core::fmt::Debug for GetVersionResponse {
             .field("version", &self.version)
             .field("commit", &self.commit)
             .field("environment", &self.environment)
+            .field("sdks", &self.sdks)
             .finish()
     }
 }
@@ -869,7 +881,7 @@ impl ::buffa::Message for GetVersionResponse {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -882,12 +894,20 @@ impl ::buffa::Message for GetVersionResponse {
         if !self.environment.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.environment) as u32;
         }
+        for v in &self.sdks {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -900,6 +920,10 @@ impl ::buffa::Message for GetVersionResponse {
         }
         if !self.environment.is_empty() {
             ::buffa::types::put_string_field(3u32, &self.environment, buf);
+        }
+        for v in &self.sdks {
+            ::buffa::types::put_len_delimited_header(4u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -935,6 +959,15 @@ impl ::buffa::Message for GetVersionResponse {
                 )?;
                 ::buffa::types::merge_string(&mut self.environment, buf)?;
             }
+            4u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.sdks.push(elem);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -946,6 +979,7 @@ impl ::buffa::Message for GetVersionResponse {
         self.version.clear();
         self.commit.clear();
         self.environment.clear();
+        self.sdks.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -976,6 +1010,188 @@ pub const __GET_VERSION_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry 
     type_url: "type.googleapis.com/system.v1.GetVersionResponse",
     to_json: ::buffa::type_registry::any_to_json::<GetVersionResponse>,
     from_json: ::buffa::type_registry::any_from_json::<GetVersionResponse>,
+    is_wkt: false,
+};
+/// SDKVersion is how this environment treats the versions of one official
+/// SDK. An SDK sends its language and version in the Polyester-SDK request
+/// header. A request from a version below `minimum` is refused with
+/// SDK_VERSION_UNSUPPORTED. An answer to a version below `latest` carries
+/// `latest` in the Polyester-SDK-Latest response header.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct SDKVersion {
+    /// SDK language, as the SDK names it in the Polyester-SDK header, such as
+    /// "go", "python" or "rust".
+    ///
+    /// Field 1: `language`
+    #[serde(
+        rename = "language",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub language: ::buffa::alloc::string::String,
+    /// Oldest version this environment accepts, in the version scheme of the
+    /// language. Empty when every version is accepted.
+    ///
+    /// Field 2: `minimum`
+    #[serde(
+        rename = "minimum",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub minimum: ::buffa::alloc::string::String,
+    /// Version SDK users should be on, in the version scheme of the language.
+    /// Empty when not known.
+    ///
+    /// Field 3: `latest`
+    #[serde(
+        rename = "latest",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub latest: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for SDKVersion {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("SDKVersion")
+            .field("language", &self.language)
+            .field("minimum", &self.minimum)
+            .field("latest", &self.latest)
+            .finish()
+    }
+}
+impl SDKVersion {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/system.v1.SDKVersion";
+}
+::buffa::impl_default_instance!(SDKVersion);
+impl ::buffa::MessageName for SDKVersion {
+    const PACKAGE: &'static str = "system.v1";
+    const NAME: &'static str = "SDKVersion";
+    const FULL_NAME: &'static str = "system.v1.SDKVersion";
+    const TYPE_URL: &'static str = "type.googleapis.com/system.v1.SDKVersion";
+}
+impl ::buffa::Message for SDKVersion {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.language.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.language) as u32;
+        }
+        if !self.minimum.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.minimum) as u32;
+        }
+        if !self.latest.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.latest) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.language.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.language, buf);
+        }
+        if !self.minimum.is_empty() {
+            ::buffa::types::put_string_field(2u32, &self.minimum, buf);
+        }
+        if !self.latest.is_empty() {
+            ::buffa::types::put_string_field(3u32, &self.latest, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.language, buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.minimum, buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.latest, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.language.clear();
+        self.minimum.clear();
+        self.latest.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for SDKVersion {
+    const PROTO_FQN: &'static str = "system.v1.SDKVersion";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for SDKVersion {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __SDK_VERSION_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/system.v1.SDKVersion",
+    to_json: ::buffa::type_registry::any_to_json::<SDKVersion>,
+    from_json: ::buffa::type_registry::any_from_json::<SDKVersion>,
     is_wkt: false,
 };
 /// GetTimeRequest takes no parameters.
@@ -2737,6 +2953,15 @@ pub mod __buffa {
             ///
             /// Field 3: `environment`
             pub environment: &'a str,
+            /// Official SDKs this environment checks, one entry per language, in
+            /// ascending order of `language`. Empty when the environment checks none,
+            /// or when it cannot read them at the moment.
+            ///
+            /// Field 4: `sdks`
+            pub sdks: ::buffa::RepeatedView<
+                'a,
+                super::super::__buffa::view::SDKVersionView<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetVersionResponseView<'a> {
@@ -2791,6 +3016,21 @@ pub mod __buffa {
                         )?;
                         view.environment = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    4u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.sdks
+                            .push(
+                                <super::super::__buffa::view::SDKVersionView as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -2823,6 +3063,11 @@ pub mod __buffa {
                     version: self.version.to_string(),
                     commit: self.commit.to_string(),
                     environment: self.environment.to_string(),
+                    sdks: self
+                        .sdks
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -2833,7 +3078,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for GetVersionResponseView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -2853,13 +3098,21 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.environment)
                                 as u32;
                 }
+                for v in &self.sdks {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -2872,6 +3125,14 @@ pub mod __buffa {
                 }
                 if !self.environment.is_empty() {
                     ::buffa::types::put_string_field(3u32, &self.environment, buf);
+                }
+                for v in &self.sdks {
+                    ::buffa::types::put_len_delimited_header(
+                        4u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -2902,6 +3163,9 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.environment) {
                     __map.serialize_entry("environment", self.environment)?;
+                }
+                if !self.sdks.is_empty() {
+                    __map.serialize_entry("sdks", &*self.sdks)?;
                 }
                 __map.end()
             }
@@ -3026,6 +3290,20 @@ pub mod __buffa {
             pub fn environment(&self) -> &'_ str {
                 self.0.reborrow().environment
             }
+            /// Official SDKs this environment checks, one entry per language, in
+            /// ascending order of `language`. Empty when the environment checks none,
+            /// or when it cannot read them at the moment.
+            ///
+            /// Field 4: `sdks`
+            #[must_use]
+            pub fn sdks(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::__buffa::view::SDKVersionView<'_>,
+            > {
+                &self.0.reborrow().sdks
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<GetVersionResponseView<'static>>>
         for GetVersionResponseOwnedView {
@@ -3050,6 +3328,333 @@ pub mod __buffa {
             type ViewHandle = GetVersionResponseOwnedView;
         }
         impl ::serde::Serialize for GetVersionResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// SDKVersion is how this environment treats the versions of one official
+        /// SDK. An SDK sends its language and version in the Polyester-SDK request
+        /// header. A request from a version below `minimum` is refused with
+        /// SDK_VERSION_UNSUPPORTED. An answer to a version below `latest` carries
+        /// `latest` in the Polyester-SDK-Latest response header.
+        #[derive(Clone, Debug, Default)]
+        pub struct SDKVersionView<'a> {
+            /// SDK language, as the SDK names it in the Polyester-SDK header, such as
+            /// "go", "python" or "rust".
+            ///
+            /// Field 1: `language`
+            pub language: &'a str,
+            /// Oldest version this environment accepts, in the version scheme of the
+            /// language. Empty when every version is accepted.
+            ///
+            /// Field 2: `minimum`
+            pub minimum: &'a str,
+            /// Version SDK users should be on, in the version scheme of the language.
+            /// Empty when not known.
+            ///
+            /// Field 3: `latest`
+            pub latest: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for SDKVersionView<'a> {
+            type Owned = super::super::SDKVersion;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.language = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.minimum = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.latest = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::SDKVersion, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::SDKVersion, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::SDKVersion {
+                    language: self.language.to_string(),
+                    minimum: self.minimum.to_string(),
+                    latest: self.latest.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for SDKVersionView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.language.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.language) as u32;
+                }
+                if !self.minimum.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.minimum) as u32;
+                }
+                if !self.latest.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.latest) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.language.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.language, buf);
+                }
+                if !self.minimum.is_empty() {
+                    ::buffa::types::put_string_field(2u32, &self.minimum, buf);
+                }
+                if !self.latest.is_empty() {
+                    ::buffa::types::put_string_field(3u32, &self.latest, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for SDKVersionView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.language) {
+                    __map.serialize_entry("language", self.language)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.minimum) {
+                    __map.serialize_entry("minimum", self.minimum)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.latest) {
+                    __map.serialize_entry("latest", self.latest)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for SDKVersionView<'a> {
+            const PACKAGE: &'static str = "system.v1";
+            const NAME: &'static str = "SDKVersion";
+            const FULL_NAME: &'static str = "system.v1.SDKVersion";
+            const TYPE_URL: &'static str = "type.googleapis.com/system.v1.SDKVersion";
+        }
+        ::buffa::impl_default_view_instance!(SDKVersionView);
+        ::buffa::impl_view_reborrow!(SDKVersionView);
+        /** Self-contained, `'static` owned view of a `SDKVersion` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`SDKVersionView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`SDKVersionView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct SDKVersionOwnedView(::buffa::OwnedView<SDKVersionView<'static>>);
+        impl SDKVersionOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SDKVersionOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SDKVersionOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::SDKVersion,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    SDKVersionOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`SDKVersionView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &SDKVersionView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::SDKVersion, ::buffa::DecodeError> {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// SDK language, as the SDK names it in the Polyester-SDK header, such as
+            /// "go", "python" or "rust".
+            ///
+            /// Field 1: `language`
+            #[must_use]
+            pub fn language(&self) -> &'_ str {
+                self.0.reborrow().language
+            }
+            /// Oldest version this environment accepts, in the version scheme of the
+            /// language. Empty when every version is accepted.
+            ///
+            /// Field 2: `minimum`
+            #[must_use]
+            pub fn minimum(&self) -> &'_ str {
+                self.0.reborrow().minimum
+            }
+            /// Version SDK users should be on, in the version scheme of the language.
+            /// Empty when not known.
+            ///
+            /// Field 3: `latest`
+            #[must_use]
+            pub fn latest(&self) -> &'_ str {
+                self.0.reborrow().latest
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<SDKVersionView<'static>>>
+        for SDKVersionOwnedView {
+            fn from(inner: ::buffa::OwnedView<SDKVersionView<'static>>) -> Self {
+                SDKVersionOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<SDKVersionOwnedView>
+        for ::buffa::OwnedView<SDKVersionView<'static>> {
+            fn from(wrapper: SDKVersionOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<SDKVersionView<'static>>>
+        for SDKVersionOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<SDKVersionView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::SDKVersion {
+            type View<'a> = SDKVersionView<'a>;
+            type ViewHandle = SDKVersionOwnedView;
+        }
+        impl ::serde::Serialize for SDKVersionOwnedView {
             fn serialize<__S: ::serde::Serializer>(
                 &self,
                 __s: __S,
@@ -5745,6 +6350,7 @@ pub mod __buffa {
     pub fn register_types(reg: &mut ::buffa::type_registry::TypeRegistry) {
         reg.register_json_any(super::__GET_VERSION_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_VERSION_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__SDK_VERSION_JSON_ANY);
         reg.register_json_any(super::__GET_TIME_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_TIME_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__STATUS_EVENT_UPDATE_JSON_ANY);
@@ -5761,6 +6367,10 @@ pub use self::__buffa::view::GetVersionRequestOwnedView;
 pub use self::__buffa::view::GetVersionResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetVersionResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::SDKVersionView;
+#[doc(inline)]
+pub use self::__buffa::view::SDKVersionOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::GetTimeRequestView;
 #[doc(inline)]

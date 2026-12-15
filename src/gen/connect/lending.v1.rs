@@ -3076,7 +3076,10 @@ pub trait LendingService: Send + Sync + 'static {
     /// Errors: as Supply, and POSITION_CHANGED when expected_position_revision
     /// is not the position's revision (ErrorDetail carries the current one);
     /// INSUFFICIENT_FUNDS when the position's free part does not cover the
-    /// amount, or a withdrawal of everything finds nothing free.
+    /// amount, or a withdrawal of everything finds nothing free;
+    /// POOL_STATE_BEHIND when a withdrawal by amount cannot be priced yet
+    /// because the pool's state is older than the position: send the same
+    /// request again.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///

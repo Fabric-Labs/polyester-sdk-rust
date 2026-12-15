@@ -272,6 +272,12 @@ pub enum ErrorCode {
     /// retry it: contact support. Never answered to a change that only
     /// switches margin off, which is still taken. FailedPrecondition.
     SETTINGS_FROZEN = 32i32,
+    /// The pool's state the account is priced on is older than the account's
+    /// own position, so a withdrawal by amount cannot be priced yet. Nothing
+    /// was taken; the request stays alive until its not_after, and the same
+    /// request may be sent again. It clears once the pool publishes its next
+    /// state, usually within one accrual interval. Unavailable.
+    POOL_STATE_BEHIND = 33i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -364,6 +370,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::SETTINGS_FROZEN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SettingsFrozen: Self = Self::SETTINGS_FROZEN;
+    ///Idiomatic alias for [`Self::POOL_STATE_BEHIND`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PoolStateBehind: Self = Self::POOL_STATE_BEHIND;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -489,6 +498,7 @@ impl ::buffa::Enumeration for ErrorCode {
             30i32 => ::core::option::Option::Some(Self::SYSTEM_RATE_LIMITED),
             31i32 => ::core::option::Option::Some(Self::RATE_LIMIT_POLICY_UNAVAILABLE),
             32i32 => ::core::option::Option::Some(Self::SETTINGS_FROZEN),
+            33i32 => ::core::option::Option::Some(Self::POOL_STATE_BEHIND),
             _ => ::core::option::Option::None,
         }
     }
@@ -527,6 +537,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SYSTEM_RATE_LIMITED => "SYSTEM_RATE_LIMITED",
             Self::RATE_LIMIT_POLICY_UNAVAILABLE => "RATE_LIMIT_POLICY_UNAVAILABLE",
             Self::SETTINGS_FROZEN => "SETTINGS_FROZEN",
+            Self::POOL_STATE_BEHIND => "POOL_STATE_BEHIND",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -589,6 +600,7 @@ impl ::buffa::Enumeration for ErrorCode {
                 ::core::option::Option::Some(Self::RATE_LIMIT_POLICY_UNAVAILABLE)
             }
             "SETTINGS_FROZEN" => ::core::option::Option::Some(Self::SETTINGS_FROZEN),
+            "POOL_STATE_BEHIND" => ::core::option::Option::Some(Self::POOL_STATE_BEHIND),
             _ => ::core::option::Option::None,
         }
     }
@@ -624,6 +636,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::SYSTEM_RATE_LIMITED,
             Self::RATE_LIMIT_POLICY_UNAVAILABLE,
             Self::SETTINGS_FROZEN,
+            Self::POOL_STATE_BEHIND,
         ]
     }
 }
@@ -4136,6 +4149,20 @@ pub struct RatePoint {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub borrowed_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
+    /// Lender APR fixed at the end of the interval, in force for the next one,
+    /// in percent: the borrow APR for that interval after the protocol spread,
+    /// times the share of the lenders' total that is borrowed. A simple annual
+    /// rate, not compounded, unlike Pool.lender_apy_percent. An empty string
+    /// means no lender APR is recorded for the interval.
+    ///
+    /// Field 6: `lender_apr_percent`
+    #[serde(
+        rename = "lenderAprPercent",
+        alias = "lender_apr_percent",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub lender_apr_percent: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -4148,6 +4175,7 @@ impl ::core::fmt::Debug for RatePoint {
             .field("utilization_percent", &self.utilization_percent)
             .field("supplied_e18", &self.supplied_e18)
             .field("borrowed_e18", &self.borrowed_e18)
+            .field("lender_apr_percent", &self.lender_apr_percent)
             .finish()
     }
 }
@@ -4212,6 +4240,12 @@ impl ::buffa::Message for RatePoint {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.lender_apr_percent.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(&self.lender_apr_percent)
+                        as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -4239,6 +4273,9 @@ impl ::buffa::Message for RatePoint {
         if self.borrowed_e18.is_set() {
             ::buffa::types::put_len_delimited_header(5u32, __cache.consume_next(), buf);
             self.borrowed_e18.write_to(__cache, buf);
+        }
+        if !self.lender_apr_percent.is_empty() {
+            ::buffa::types::put_string_field(6u32, &self.lender_apr_percent, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4300,6 +4337,13 @@ impl ::buffa::Message for RatePoint {
                     ctx,
                 )?;
             }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.lender_apr_percent, buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -4313,6 +4357,7 @@ impl ::buffa::Message for RatePoint {
         self.utilization_percent.clear();
         self.supplied_e18 = ::buffa::MessageField::none();
         self.borrowed_e18 = ::buffa::MessageField::none();
+        self.lender_apr_percent.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -27096,6 +27141,14 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// Lender APR fixed at the end of the interval, in force for the next one,
+            /// in percent: the borrow APR for that interval after the protocol spread,
+            /// times the share of the lenders' total that is borrowed. A simple annual
+            /// rate, not compounded, unlike Pool.lender_apy_percent. An empty string
+            /// means no lender APR is recorded for the interval.
+            ///
+            /// Field 6: `lender_apr_percent`
+            pub lender_apr_percent: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for RatePointView<'a> {
@@ -27218,6 +27271,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.lender_apr_percent = ::buffa::types::borrow_str(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -27267,6 +27327,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    lender_apr_percent: self.lender_apr_percent.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -27319,6 +27380,13 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.lender_apr_percent.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.lender_apr_percent,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -27367,6 +27435,13 @@ pub mod __buffa {
                         buf,
                     );
                     self.borrowed_e18.write_to(__cache, buf);
+                }
+                if !self.lender_apr_percent.is_empty() {
+                    ::buffa::types::put_string_field(
+                        6u32,
+                        &self.lender_apr_percent,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -27426,6 +27501,11 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("borrowedE18", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.lender_apr_percent,
+                ) {
+                    __map.serialize_entry("lenderAprPercent", self.lender_apr_percent)?;
                 }
                 __map.end()
             }
@@ -27571,6 +27651,17 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().borrowed_e18
+            }
+            /// Lender APR fixed at the end of the interval, in force for the next one,
+            /// in percent: the borrow APR for that interval after the protocol spread,
+            /// times the share of the lenders' total that is borrowed. A simple annual
+            /// rate, not compounded, unlike Pool.lender_apy_percent. An empty string
+            /// means no lender APR is recorded for the interval.
+            ///
+            /// Field 6: `lender_apr_percent`
+            #[must_use]
+            pub fn lender_apr_percent(&self) -> &'_ str {
+                self.0.reborrow().lender_apr_percent
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<RatePointView<'static>>>

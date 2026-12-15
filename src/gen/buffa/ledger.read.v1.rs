@@ -7262,6 +7262,8 @@ pub enum StatementExportFormat {
     /// PDF, a printable account statement of at most 20,000 rows, for
     /// ACCOUNT_STATEMENT only; see StatementExport.
     PDF = 2i32,
+    /// One worksheet for any type, with every CSV field stored as text.
+    XLSX = 3i32,
 }
 impl StatementExportFormat {
     ///Idiomatic alias for [`Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -7273,6 +7275,9 @@ impl StatementExportFormat {
     ///Idiomatic alias for [`Self::PDF`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Pdf: Self = Self::PDF;
+    ///Idiomatic alias for [`Self::XLSX`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Xlsx: Self = Self::XLSX;
 }
 impl ::core::default::Default for StatementExportFormat {
     fn default() -> Self {
@@ -7376,6 +7381,7 @@ impl ::buffa::Enumeration for StatementExportFormat {
             }
             1i32 => ::core::option::Option::Some(Self::CSV),
             2i32 => ::core::option::Option::Some(Self::PDF),
+            3i32 => ::core::option::Option::Some(Self::XLSX),
             _ => ::core::option::Option::None,
         }
     }
@@ -7389,6 +7395,7 @@ impl ::buffa::Enumeration for StatementExportFormat {
             }
             Self::CSV => "CSV",
             Self::PDF => "PDF",
+            Self::XLSX => "XLSX",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -7398,11 +7405,12 @@ impl ::buffa::Enumeration for StatementExportFormat {
             }
             "CSV" => ::core::option::Option::Some(Self::CSV),
             "PDF" => ::core::option::Option::Some(Self::PDF),
+            "XLSX" => ::core::option::Option::Some(Self::XLSX),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED, Self::CSV, Self::PDF]
+        &[Self::STATEMENT_EXPORT_FORMAT_UNSPECIFIED, Self::CSV, Self::PDF, Self::XLSX]
     }
 }
 /// StatementExportStatus is where a statement export is.
@@ -7628,7 +7636,8 @@ pub enum StatementExportFailureReason {
     /// operation's movements before the asset's rows are selected. Split the
     /// period into shorter exports. A PDF export also fails so when its file
     /// would hold more than 20,000 rows, or more than a PDF can print: create
-    /// a CSV export, or split the period.
+    /// a CSV export, or split the period. XLSX permits 1,048,575 data rows
+    /// plus the header.
     STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE = 1i32,
     /// The file could not be produced in time. Create a new export.
     STATEMENT_EXPORT_FAILURE_REASON_UNAVAILABLE = 2i32,
@@ -7828,10 +7837,14 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
     }
 }
 /// StatementExport is a whole-period account statement, ledger or balances
-/// file produced in the background as one CSV file, or an account statement
-/// as one PDF file (format).
+/// file produced in the background as CSV or XLSX, or as PDF for an account
+/// statement.
 ///
-/// The file is RFC 4180 CSV in UTF-8 with CRLF line endings: the header row,
+/// CSV uses RFC 4180 in UTF-8 with CRLF line endings. XLSX has one worksheet
+/// with the same fields in the same order, all stored as text to preserve
+/// identifiers, decimal precision and timestamps. Its bold header is frozen
+/// and filterable. The worksheet holds at most 1,048,575 data rows.
+/// Both formats contain the header row,
 /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
 /// LEDGER rows come oldest first, and a period without movements yields the
 /// header row alone. Every type reads the same ledger movements of the
@@ -7964,12 +7977,14 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 ///   for 60 seconds from signing that needs no credentials, so a browser can
 ///   save the file straight to disk.
 /// - An authenticated `GET /v1/statements/exports/{exportId}/file` returns the
-///   file as `text/csv`, or `application/pdf` for a PDF, and supports HTTP
+///   file as `text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+///   for XLSX, or `application/pdf` for PDF, and supports HTTP
 ///   `Range` requests.
 ///
 /// Both save the file as `account-statement-<exportId>.csv`,
-/// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type, or
-/// `account-statement-<exportId>.pdf` for a PDF. Before the file is READY
+/// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. XLSX uses
+/// the same names ending in `.xlsx`. PDF uses `account-statement-<exportId>.pdf`.
+/// Before the file is READY
 /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
 /// `409 Conflict`; a FAILED export answers STATEMENT_EXPORT_FAILED, REST `409`;
 /// an EXPIRED export, or a file already deleted, answers
@@ -7982,22 +7997,27 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
 /// `Retry-After`, when the request can be retried.
 ///
-/// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement.
-/// Its movements are the rows of the CSV file of the same export, in the same
-/// order: each row's time to the second, type, account bucket, asset, amount,
-/// fee and balance, with `entry_id` as its reference, and with the row's price
-/// and value when the export has a reporting_currency. A balance summary comes
+/// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement,
+/// on landscape A4 pages. Its activity is the rows of the CSV file of the same
+/// export, entry by entry in the same order. An entry, the rows that share an
+/// `entry_id`, is one line of the activity: its time to the second, its type,
+/// one sentence saying what it did, and `entry_id` as its reference. Under it,
+/// each of its rows shows its product, which the row's type and account bucket
+/// name, its asset, amount, fee and balance, every figure as the CSV file
+/// holds it. A trade's rows come base asset first, then quote. The activity
+/// shows no price or value. A portfolio summary and the opening balances come
 /// first: the BALANCES rows of the same period, each account bucket and asset
-/// with its opening balance, its closing balance and the change between them,
+/// with its closing balance, its opening balance and the change between them,
 /// and with their prices and values when the export has a reporting_currency.
 /// The summary's totals are empty when an asset has no price, never a sum of
 /// the priced assets only. The statement names the account by its public
-/// account ID, and its subaccount by its public subaccount ID. A PDF period
-/// must start inside the account history, as a BALANCES period must. A PDF
-/// file holds at most 20,000 rows: an export with more fails with
+/// account ID, by its smart account address and its root account's username
+/// when it has them, and its subaccount by its public subaccount ID. A PDF
+/// period must start inside the account history, as a BALANCES period must. A
+/// PDF file holds at most 20,000 rows: an export with more fails with
 /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE, and a CSV export, or a shorter
-/// period, gets its rows. An export's PDF file is the same bytes whenever it is
-/// produced.
+/// period, gets its rows. An export's PDF file is the same bytes for the same
+/// records and account names.
 ///
 /// An export belongs to the root account whose session or API key created it.
 /// Any session or API key of that root that may read the export's account can
@@ -8150,7 +8170,7 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub failure_reason: ::buffa::EnumValue<StatementExportFailureReason>,
-    /// File format the export produces, as requested: CSV or PDF; CSV for an
+    /// File format the export produces, as requested: CSV, XLSX or PDF. CSV for an
     /// export created without one.
     ///
     /// Field 18: `format`
@@ -8743,7 +8763,8 @@ pub struct CreateStatementExportRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub idempotency_key: ::buffa::alloc::string::String,
-    /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+    /// CSV (the default) and XLSX are available for every type. XLSX holds
+    /// up to 1,048,575 data rows. PDF is available only for ACCOUNT_STATEMENT.
     /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
     /// 20,000 rows, and an export with more fails with
     /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
@@ -9611,7 +9632,8 @@ pub struct GetStatementExportDownloadUrlResponse {
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Name the download saves the file as, `account-statement-<exportId>.csv`,
     /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-    /// type, or `account-statement-<exportId>.pdf` for a PDF.
+    /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
+    /// `account-statement-<exportId>.pdf`.
     ///
     /// Field 3: `filename`
     #[serde(
@@ -10567,7 +10589,7 @@ pub struct GetStatementHistoryResponse {
     /// same instant CreateStatementExport refuses an earlier start with, as
     /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
     /// balance history is available yet; such an export is then accepted and
-    /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+    /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV or XLSX exports may start earlier.
     ///
     /// This is the value at the time of the read. CreateStatementExport checks
     /// the period again, and stays the authority: if the start moves later
@@ -21598,10 +21620,14 @@ pub mod __buffa {
             }
         }
         /// StatementExport is a whole-period account statement, ledger or balances
-        /// file produced in the background as one CSV file, or an account statement
-        /// as one PDF file (format).
+        /// file produced in the background as CSV or XLSX, or as PDF for an account
+        /// statement.
         ///
-        /// The file is RFC 4180 CSV in UTF-8 with CRLF line endings: the header row,
+        /// CSV uses RFC 4180 in UTF-8 with CRLF line endings. XLSX has one worksheet
+        /// with the same fields in the same order, all stored as text to preserve
+        /// identifiers, decimal precision and timestamps. Its bold header is frozen
+        /// and filterable. The worksheet holds at most 1,048,575 data rows.
+        /// Both formats contain the header row,
         /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
         /// LEDGER rows come oldest first, and a period without movements yields the
         /// header row alone. Every type reads the same ledger movements of the
@@ -21734,12 +21760,14 @@ pub mod __buffa {
         ///   for 60 seconds from signing that needs no credentials, so a browser can
         ///   save the file straight to disk.
         /// - An authenticated `GET /v1/statements/exports/{exportId}/file` returns the
-        ///   file as `text/csv`, or `application/pdf` for a PDF, and supports HTTP
+        ///   file as `text/csv`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+        ///   for XLSX, or `application/pdf` for PDF, and supports HTTP
         ///   `Range` requests.
         ///
         /// Both save the file as `account-statement-<exportId>.csv`,
-        /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type, or
-        /// `account-statement-<exportId>.pdf` for a PDF. Before the file is READY
+        /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. XLSX uses
+        /// the same names ending in `.xlsx`. PDF uses `account-statement-<exportId>.pdf`.
+        /// Before the file is READY
         /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
         /// `409 Conflict`; a FAILED export answers STATEMENT_EXPORT_FAILED, REST `409`;
         /// an EXPIRED export, or a file already deleted, answers
@@ -21752,22 +21780,27 @@ pub mod __buffa {
         /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
         /// `Retry-After`, when the request can be retried.
         ///
-        /// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement.
-        /// Its movements are the rows of the CSV file of the same export, in the same
-        /// order: each row's time to the second, type, account bucket, asset, amount,
-        /// fee and balance, with `entry_id` as its reference, and with the row's price
-        /// and value when the export has a reporting_currency. A balance summary comes
+        /// A PDF file (format PDF) is an ACCOUNT_STATEMENT as a printable statement,
+        /// on landscape A4 pages. Its activity is the rows of the CSV file of the same
+        /// export, entry by entry in the same order. An entry, the rows that share an
+        /// `entry_id`, is one line of the activity: its time to the second, its type,
+        /// one sentence saying what it did, and `entry_id` as its reference. Under it,
+        /// each of its rows shows its product, which the row's type and account bucket
+        /// name, its asset, amount, fee and balance, every figure as the CSV file
+        /// holds it. A trade's rows come base asset first, then quote. The activity
+        /// shows no price or value. A portfolio summary and the opening balances come
         /// first: the BALANCES rows of the same period, each account bucket and asset
-        /// with its opening balance, its closing balance and the change between them,
+        /// with its closing balance, its opening balance and the change between them,
         /// and with their prices and values when the export has a reporting_currency.
         /// The summary's totals are empty when an asset has no price, never a sum of
         /// the priced assets only. The statement names the account by its public
-        /// account ID, and its subaccount by its public subaccount ID. A PDF period
-        /// must start inside the account history, as a BALANCES period must. A PDF
-        /// file holds at most 20,000 rows: an export with more fails with
+        /// account ID, by its smart account address and its root account's username
+        /// when it has them, and its subaccount by its public subaccount ID. A PDF
+        /// period must start inside the account history, as a BALANCES period must. A
+        /// PDF file holds at most 20,000 rows: an export with more fails with
         /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE, and a CSV export, or a shorter
-        /// period, gets its rows. An export's PDF file is the same bytes whenever it is
-        /// produced.
+        /// period, gets its rows. An export's PDF file is the same bytes for the same
+        /// records and account names.
         ///
         /// An export belongs to the root account whose session or API key created it.
         /// Any session or API key of that root that may read the export's account can
@@ -21855,7 +21888,7 @@ pub mod __buffa {
             pub failure_reason: ::buffa::EnumValue<
                 super::super::StatementExportFailureReason,
             >,
-            /// File format the export produces, as requested: CSV or PDF; CSV for an
+            /// File format the export produces, as requested: CSV, XLSX or PDF. CSV for an
             /// export created without one.
             ///
             /// Field 18: `format`
@@ -22863,7 +22896,7 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::StatementExportFailureReason> {
                 self.0.reborrow().failure_reason
             }
-            /// File format the export produces, as requested: CSV or PDF; CSV for an
+            /// File format the export produces, as requested: CSV, XLSX or PDF. CSV for an
             /// export created without one.
             ///
             /// Field 18: `format`
@@ -22972,7 +23005,8 @@ pub mod __buffa {
             ///
             /// Field 5: `idempotency_key`
             pub idempotency_key: &'a str,
-            /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+            /// CSV (the default) and XLSX are available for every type. XLSX holds
+            /// up to 1,048,575 data rows. PDF is available only for ACCOUNT_STATEMENT.
             /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
             /// 20,000 rows, and an export with more fails with
             /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
@@ -23507,7 +23541,8 @@ pub mod __buffa {
             pub fn idempotency_key(&self) -> &'_ str {
                 self.0.reborrow().idempotency_key
             }
-            /// File format to produce: CSV when unset, or PDF for an ACCOUNT_STATEMENT;
+            /// CSV (the default) and XLSX are available for every type. XLSX holds
+            /// up to 1,048,575 data rows. PDF is available only for ACCOUNT_STATEMENT.
             /// PDF with another type is INVALID_ARGUMENT. A PDF file holds at most
             /// 20,000 rows, and an export with more fails with
             /// STATEMENT_EXPORT_FAILURE_REASON_TOO_LARGE; its period must start inside
@@ -24803,7 +24838,8 @@ pub mod __buffa {
             >,
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
             /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-            /// type, or `account-statement-<exportId>.pdf` for a PDF.
+            /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
+            /// `account-statement-<exportId>.pdf`.
             ///
             /// Field 3: `filename`
             pub filename: &'a str,
@@ -25136,7 +25172,8 @@ pub mod __buffa {
             }
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
             /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
-            /// type, or `account-statement-<exportId>.pdf` for a PDF.
+            /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
+            /// `account-statement-<exportId>.pdf`.
             ///
             /// Field 3: `filename`
             #[must_use]
@@ -26827,7 +26864,7 @@ pub mod __buffa {
             /// same instant CreateStatementExport refuses an earlier start with, as
             /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
             /// balance history is available yet; such an export is then accepted and
-            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV or XLSX exports may start earlier.
             ///
             /// This is the value at the time of the read. CreateStatementExport checks
             /// the period again, and stays the authority: if the start moves later
@@ -27108,7 +27145,7 @@ pub mod __buffa {
             /// same instant CreateStatementExport refuses an earlier start with, as
             /// STATEMENT_HISTORY_UNAVAILABLE with history_available_from. Unset while no
             /// balance history is available yet; such an export is then accepted and
-            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV exports may start earlier.
+            /// waits for it. ACCOUNT_STATEMENT and LEDGER CSV or XLSX exports may start earlier.
             ///
             /// This is the value at the time of the read. CreateStatementExport checks
             /// the period again, and stays the authority: if the start moves later

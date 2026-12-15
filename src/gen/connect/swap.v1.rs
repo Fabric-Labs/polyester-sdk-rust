@@ -303,8 +303,8 @@ pub trait SwapService: Send + Sync + 'static {
     /// QuoteSwap prices terms against current order-book depth and the account's
     /// taker fee. Nothing is reserved.
     /// Errors:
-    /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE or
-    /// INVALID_SUBACCOUNT_ID.
+    /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
+    /// SLICE_COUNT_EXCEEDS_DEPTH or INVALID_SUBACCOUNT_ID.
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, DIRECTION_UNSUPPORTED,
     /// PROTECTION_UNACHIEVABLE or SUBACCOUNT_INACTIVE.
     /// - NOT_FOUND: SUBACCOUNT_NOT_FOUND.
@@ -345,7 +345,8 @@ pub trait SwapService: Send + Sync + 'static {
     /// by repeating the request unchanged.
     /// Errors:
     /// - INVALID_ARGUMENT: malformed request, AMOUNT_OUT_OF_RANGE,
-    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM, INVALID_SUBACCOUNT_ID or, for an
+    /// SLICE_COUNT_EXCEEDS_DEPTH, MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM,
+    /// INVALID_SUBACCOUNT_ID or, for an
     /// otherwise valid request, IDEMPOTENCY_KEY_RESERVED (a key starting
     /// "aw:").
     /// - FAILED_PRECONDITION: ROUTE_UNSUPPORTED, DIRECTION_UNSUPPORTED,

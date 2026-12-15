@@ -808,9 +808,11 @@ pub enum ErrorCode {
     /// directly or through USDT or USDC.
     ROUTE_UNSUPPORTED = 1i32,
     /// The amount is outside the market's current limits. The error carries the
-    /// limits (min_amount_e18, max_amount_e18) when known. A min_amount_out_e18
-    /// below the route's minimum output fails with
-    /// MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM instead.
+    /// limits (min_amount_e18, max_amount_e18) when known; min_amount_e18 never
+    /// exceeds max_amount_e18. A min_amount_out_e18 below the route's minimum
+    /// output fails with MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM instead, and a TWAP
+    /// with more slices than current depth takes fails with
+    /// SLICE_COUNT_EXCEEDS_DEPTH.
     AMOUNT_OUT_OF_RANGE = 2i32,
     /// No price is currently available for the route; retry later.
     QUOTE_UNAVAILABLE = 3i32,
@@ -887,6 +889,16 @@ pub enum ErrorCode {
     /// violations instead. Nothing is read or created: use a key with another
     /// prefix.
     IDEMPOTENCY_KEY_RESERVED = 21i32,
+    /// The TWAP has more slices than current order-book depth takes. Every slice
+    /// must be a valid order of at least min_slice_amount_e18, so the schedule
+    /// needs its slice count times that amount, more than the largest amount
+    /// current depth absorbs (max_amount_e18): no amount quotes on this
+    /// schedule. The error carries max_slices, a slice count to try for the
+    /// amount, capped at max_amount_e18: quote again with at most that many
+    /// slices, and with at most max_amount_e18. Below two, quote a market Swap
+    /// instead, which is priced against the market's own minimum and answers
+    /// AMOUNT_OUT_OF_RANGE with limits when the amount is outside them.
+    SLICE_COUNT_EXCEEDS_DEPTH = 22i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -955,6 +967,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::IDEMPOTENCY_KEY_RESERVED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const IdempotencyKeyReserved: Self = Self::IDEMPOTENCY_KEY_RESERVED;
+    ///Idiomatic alias for [`Self::SLICE_COUNT_EXCEEDS_DEPTH`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SliceCountExceedsDepth: Self = Self::SLICE_COUNT_EXCEEDS_DEPTH;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -1078,6 +1093,7 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             20i32 => ::core::option::Option::Some(Self::INTERNAL_ERROR),
             21i32 => ::core::option::Option::Some(Self::IDEMPOTENCY_KEY_RESERVED),
+            22i32 => ::core::option::Option::Some(Self::SLICE_COUNT_EXCEEDS_DEPTH),
             _ => ::core::option::Option::None,
         }
     }
@@ -1114,6 +1130,7 @@ impl ::buffa::Enumeration for ErrorCode {
             }
             Self::INTERNAL_ERROR => "INTERNAL_ERROR",
             Self::IDEMPOTENCY_KEY_RESERVED => "IDEMPOTENCY_KEY_RESERVED",
+            Self::SLICE_COUNT_EXCEEDS_DEPTH => "SLICE_COUNT_EXCEEDS_DEPTH",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1170,6 +1187,9 @@ impl ::buffa::Enumeration for ErrorCode {
             "IDEMPOTENCY_KEY_RESERVED" => {
                 ::core::option::Option::Some(Self::IDEMPOTENCY_KEY_RESERVED)
             }
+            "SLICE_COUNT_EXCEEDS_DEPTH" => {
+                ::core::option::Option::Some(Self::SLICE_COUNT_EXCEEDS_DEPTH)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1197,6 +1217,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::MIN_AMOUNT_OUT_BELOW_ROUTE_MINIMUM,
             Self::INTERNAL_ERROR,
             Self::IDEMPOTENCY_KEY_RESERVED,
+            Self::SLICE_COUNT_EXCEEDS_DEPTH,
         ]
     }
 }
@@ -7790,10 +7811,11 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub min_amount_e18: ::buffa::MessageField<super::super::polyester::r#type::v1::U128>,
-    /// AMOUNT_OUT_OF_RANGE only: the largest amount current depth absorbs in one
-    /// order within the market's maximum order quantity, in 18-decimal units of
-    /// the source asset. A buy above it would buy more than the maximum order
-    /// quantity, so it is refused rather than partly executed.
+    /// AMOUNT_OUT_OF_RANGE and SLICE_COUNT_EXCEEDS_DEPTH only: the largest
+    /// amount current depth absorbs in one order within the market's maximum
+    /// order quantity, in 18-decimal units of the source asset. A buy above it
+    /// would buy more than the maximum order quantity, so it is refused rather
+    /// than partly executed.
     ///
     /// Field 4: `max_amount_e18`
     #[serde(
@@ -7812,14 +7834,17 @@ pub struct ErrorDetail {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub max_open_swaps: u32,
-    /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
-    /// amount each slice takes on the route that set min_amount_e18, under this
-    /// request's terms, in 18-decimal units of the source asset. Set only when
-    /// the amount is below min_amount_e18 and that route's slices set that
-    /// minimum: min_amount_e18 is then the slice count times this amount, more
-    /// than a Swap of the whole amount at market needs on that route. Unset for
-    /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
-    /// amount needs at market, or the amount is above max_amount_e18.
+    /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices, and
+    /// SLICE_COUNT_EXCEEDS_DEPTH, only: the smallest amount each slice takes on
+    /// the route that set min_amount_e18 (SLICE_COUNT_EXCEEDS_DEPTH: on the
+    /// route that set max_slices), under this request's terms, in 18-decimal
+    /// units of the source asset. Always set with SLICE_COUNT_EXCEEDS_DEPTH. With
+    /// AMOUNT_OUT_OF_RANGE, set only when the amount is below min_amount_e18 and
+    /// that route's slices set that minimum: min_amount_e18 is then the slice
+    /// count times this amount, more than a Swap of the whole amount at market
+    /// needs on that route. Unset for every other AMOUNT_OUT_OF_RANGE: when
+    /// min_amount_e18 is what the whole amount needs at market, or the amount
+    /// is above max_amount_e18.
     ///
     /// The amount divided by this amount, rounded down, is a slice count to try
     /// in a new quote, not a ceiling. It describes the route that set
@@ -7864,6 +7889,27 @@ pub struct ErrorDetail {
     pub route_minimum_amount_out_e18: ::buffa::MessageField<
         super::super::polyester::r#type::v1::U128,
     >,
+    /// SLICE_COUNT_EXCEEDS_DEPTH only: a slice count to try in a new quote, not
+    /// a guarantee. It depends on the amount: the requested amount, capped at
+    /// max_amount_e18, divided by min_slice_amount_e18, rounded down, so another
+    /// amount gives another count. It is fewer than the requested schedule's
+    /// slices. A new quote in that many slices can still be refused, for example
+    /// PROTECTION_UNACHIEVABLE, since every slice is held to the whole amount's
+    /// rate. 0 means the amount is below one slice's minimum, and 1 that it
+    /// fills one slice only: quote a market Swap instead, which answers
+    /// AMOUNT_OUT_OF_RANGE with limits when the amount is below the market's
+    /// minimum. Like min_slice_amount_e18, it describes one route and this
+    /// request's terms only: quote again after changing the amount, the
+    /// schedule or the protection.
+    ///
+    /// Field 8: `max_slices`
+    #[serde(
+        rename = "maxSlices",
+        alias = "max_slices",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub max_slices: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7878,6 +7924,7 @@ impl ::core::fmt::Debug for ErrorDetail {
             .field("max_open_swaps", &self.max_open_swaps)
             .field("min_slice_amount_e18", &self.min_slice_amount_e18)
             .field("route_minimum_amount_out_e18", &self.route_minimum_amount_out_e18)
+            .field("max_slices", &self.max_slices)
             .finish()
     }
 }
@@ -7951,6 +7998,9 @@ impl ::buffa::Message for ErrorDetail {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.max_slices != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.max_slices) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7988,6 +8038,9 @@ impl ::buffa::Message for ErrorDetail {
         if self.route_minimum_amount_out_e18.is_set() {
             ::buffa::types::put_len_delimited_header(7u32, __cache.consume_next(), buf);
             self.route_minimum_amount_out_e18.write_to(__cache, buf);
+        }
+        if self.max_slices != 0u32 {
+            ::buffa::types::put_uint32_field(8u32, self.max_slices, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -8067,6 +8120,13 @@ impl ::buffa::Message for ErrorDetail {
                     ctx,
                 )?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.max_slices = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -8082,6 +8142,7 @@ impl ::buffa::Message for ErrorDetail {
         self.max_open_swaps = 0u32;
         self.min_slice_amount_e18 = ::buffa::MessageField::none();
         self.route_minimum_amount_out_e18 = ::buffa::MessageField::none();
+        self.max_slices = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19532,10 +19593,11 @@ pub mod __buffa {
                     'a,
                 >,
             >,
-            /// AMOUNT_OUT_OF_RANGE only: the largest amount current depth absorbs in one
-            /// order within the market's maximum order quantity, in 18-decimal units of
-            /// the source asset. A buy above it would buy more than the maximum order
-            /// quantity, so it is refused rather than partly executed.
+            /// AMOUNT_OUT_OF_RANGE and SLICE_COUNT_EXCEEDS_DEPTH only: the largest
+            /// amount current depth absorbs in one order within the market's maximum
+            /// order quantity, in 18-decimal units of the source asset. A buy above it
+            /// would buy more than the maximum order quantity, so it is refused rather
+            /// than partly executed.
             ///
             /// Field 4: `max_amount_e18`
             pub max_amount_e18: ::buffa::MessageFieldView<
@@ -19547,14 +19609,17 @@ pub mod __buffa {
             ///
             /// Field 5: `max_open_swaps`
             pub max_open_swaps: u32,
-            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
-            /// amount each slice takes on the route that set min_amount_e18, under this
-            /// request's terms, in 18-decimal units of the source asset. Set only when
-            /// the amount is below min_amount_e18 and that route's slices set that
-            /// minimum: min_amount_e18 is then the slice count times this amount, more
-            /// than a Swap of the whole amount at market needs on that route. Unset for
-            /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
-            /// amount needs at market, or the amount is above max_amount_e18.
+            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices, and
+            /// SLICE_COUNT_EXCEEDS_DEPTH, only: the smallest amount each slice takes on
+            /// the route that set min_amount_e18 (SLICE_COUNT_EXCEEDS_DEPTH: on the
+            /// route that set max_slices), under this request's terms, in 18-decimal
+            /// units of the source asset. Always set with SLICE_COUNT_EXCEEDS_DEPTH. With
+            /// AMOUNT_OUT_OF_RANGE, set only when the amount is below min_amount_e18 and
+            /// that route's slices set that minimum: min_amount_e18 is then the slice
+            /// count times this amount, more than a Swap of the whole amount at market
+            /// needs on that route. Unset for every other AMOUNT_OUT_OF_RANGE: when
+            /// min_amount_e18 is what the whole amount needs at market, or the amount
+            /// is above max_amount_e18.
             ///
             /// The amount divided by this amount, rounded down, is a slice count to try
             /// in a new quote, not a ceiling. It describes the route that set
@@ -19593,6 +19658,21 @@ pub mod __buffa {
                     'a,
                 >,
             >,
+            /// SLICE_COUNT_EXCEEDS_DEPTH only: a slice count to try in a new quote, not
+            /// a guarantee. It depends on the amount: the requested amount, capped at
+            /// max_amount_e18, divided by min_slice_amount_e18, rounded down, so another
+            /// amount gives another count. It is fewer than the requested schedule's
+            /// slices. A new quote in that many slices can still be refused, for example
+            /// PROTECTION_UNACHIEVABLE, since every slice is held to the whole amount's
+            /// rate. 0 means the amount is below one slice's minimum, and 1 that it
+            /// fills one slice only: quote a market Swap instead, which answers
+            /// AMOUNT_OUT_OF_RANGE with limits when the amount is below the market's
+            /// minimum. Like min_slice_amount_e18, it describes one route and this
+            /// request's terms only: quote again after changing the amount, the
+            /// schedule or the protection.
+            ///
+            /// Field 8: `max_slices`
+            pub max_slices: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ErrorDetailView<'a> {
@@ -19749,6 +19829,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.max_slices = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -19816,6 +19903,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    max_slices: self.max_slices,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -19879,6 +19967,11 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.max_slices != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.max_slices) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -19933,6 +20026,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.route_minimum_amount_out_e18.write_to(__cache, buf);
+                }
+                if self.max_slices != 0u32 {
+                    ::buffa::types::put_uint32_field(8u32, self.max_slices, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -20003,6 +20099,13 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("routeMinimumAmountOutE18", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.max_slices) {
+                    __map
+                        .serialize_entry(
+                            "maxSlices",
+                            &::buffa::json_helpers::ProtoJson(&self.max_slices),
+                        )?;
                 }
                 __map.end()
             }
@@ -20127,10 +20230,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().min_amount_e18
             }
-            /// AMOUNT_OUT_OF_RANGE only: the largest amount current depth absorbs in one
-            /// order within the market's maximum order quantity, in 18-decimal units of
-            /// the source asset. A buy above it would buy more than the maximum order
-            /// quantity, so it is refused rather than partly executed.
+            /// AMOUNT_OUT_OF_RANGE and SLICE_COUNT_EXCEEDS_DEPTH only: the largest
+            /// amount current depth absorbs in one order within the market's maximum
+            /// order quantity, in 18-decimal units of the source asset. A buy above it
+            /// would buy more than the maximum order quantity, so it is refused rather
+            /// than partly executed.
             ///
             /// Field 4: `max_amount_e18`
             #[must_use]
@@ -20150,14 +20254,17 @@ pub mod __buffa {
             pub fn max_open_swaps(&self) -> u32 {
                 self.0.reborrow().max_open_swaps
             }
-            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices only: the smallest
-            /// amount each slice takes on the route that set min_amount_e18, under this
-            /// request's terms, in 18-decimal units of the source asset. Set only when
-            /// the amount is below min_amount_e18 and that route's slices set that
-            /// minimum: min_amount_e18 is then the slice count times this amount, more
-            /// than a Swap of the whole amount at market needs on that route. Unset for
-            /// every other AMOUNT_OUT_OF_RANGE: when min_amount_e18 is what the whole
-            /// amount needs at market, or the amount is above max_amount_e18.
+            /// AMOUNT_OUT_OF_RANGE for a TWAP of two or more slices, and
+            /// SLICE_COUNT_EXCEEDS_DEPTH, only: the smallest amount each slice takes on
+            /// the route that set min_amount_e18 (SLICE_COUNT_EXCEEDS_DEPTH: on the
+            /// route that set max_slices), under this request's terms, in 18-decimal
+            /// units of the source asset. Always set with SLICE_COUNT_EXCEEDS_DEPTH. With
+            /// AMOUNT_OUT_OF_RANGE, set only when the amount is below min_amount_e18 and
+            /// that route's slices set that minimum: min_amount_e18 is then the slice
+            /// count times this amount, more than a Swap of the whole amount at market
+            /// needs on that route. Unset for every other AMOUNT_OUT_OF_RANGE: when
+            /// min_amount_e18 is what the whole amount needs at market, or the amount
+            /// is above max_amount_e18.
             ///
             /// The amount divided by this amount, rounded down, is a slice count to try
             /// in a new quote, not a ceiling. It describes the route that set
@@ -20205,6 +20312,24 @@ pub mod __buffa {
                 >,
             > {
                 &self.0.reborrow().route_minimum_amount_out_e18
+            }
+            /// SLICE_COUNT_EXCEEDS_DEPTH only: a slice count to try in a new quote, not
+            /// a guarantee. It depends on the amount: the requested amount, capped at
+            /// max_amount_e18, divided by min_slice_amount_e18, rounded down, so another
+            /// amount gives another count. It is fewer than the requested schedule's
+            /// slices. A new quote in that many slices can still be refused, for example
+            /// PROTECTION_UNACHIEVABLE, since every slice is held to the whole amount's
+            /// rate. 0 means the amount is below one slice's minimum, and 1 that it
+            /// fills one slice only: quote a market Swap instead, which answers
+            /// AMOUNT_OUT_OF_RANGE with limits when the amount is below the market's
+            /// minimum. Like min_slice_amount_e18, it describes one route and this
+            /// request's terms only: quote again after changing the amount, the
+            /// schedule or the protection.
+            ///
+            /// Field 8: `max_slices`
+            #[must_use]
+            pub fn max_slices(&self) -> u32 {
+                self.0.reborrow().max_slices
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ErrorDetailView<'static>>>

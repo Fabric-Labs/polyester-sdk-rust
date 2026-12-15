@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: 2ac129b1925f5612745cec82f87f598d3252cef1e9c4e29a281328494e69f30b
+# descriptor-sha256: 122209410d5eeadcb51f2dc6813c3518628d2622d20396512bc0e7187223ff25
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
