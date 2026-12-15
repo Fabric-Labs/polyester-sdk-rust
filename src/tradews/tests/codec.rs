@@ -123,6 +123,165 @@ fn acks_rejects_pongs_and_subscription_acks_decode() {
     );
 }
 
+/// A version 53 CommandAck, as the server's encoder writes it.
+#[allow(clippy::too_many_arguments)]
+fn order_ack_frame(
+    kind: command_type::CommandType,
+    order_id: u64,
+    action: Option<replace_action::ReplaceAction>,
+    old_order_id: u64,
+    take_profit: u64,
+    stop_loss: u64,
+    trailing_stop: u64,
+) -> Vec<u8> {
+    let mut buf = vec![0u8; HEADER + command_ack_codec::SBE_BLOCK_LENGTH as usize + 4];
+    let mut e = command_ack_codec::CommandAckEncoder::default()
+        .wrap(WriteBuf::new(&mut buf), HEADER)
+        .header(0)
+        .parent()
+        .unwrap();
+    e.seq(1);
+    e.correlation_id(9001);
+    e.command_type(kind);
+    e.order_id(order_id);
+    e.symbol_id(PAIR);
+    e.ts_ns(ACK_NS);
+    if let Some(action) = action {
+        e.modify_action(action);
+    }
+    e.old_order_id(old_order_id);
+    e.take_profit_trigger_id(take_profit);
+    e.stop_loss_trigger_id(stop_loss);
+    e.trailing_stop_trigger_id(trailing_stop);
+    e.cancelled_orders_encoder(0, Default::default());
+    buf
+}
+
+fn order_ack(frame: &[u8]) -> crate::tradews::OrderAck {
+    match answer(codec::decode(frame).expect("decodes")) {
+        (_, Answer::Order { ack, .. }) => ack,
+        (_, other) => panic!("not an order ack: {other:?}"),
+    }
+}
+
+/// Version 53's CommandAck says what a modify did and which order it
+/// targeted, and names the order's attached triggers after a create or a
+/// modify. Zero, the null, reads as none.
+#[test]
+fn order_acks_name_the_modify_action_the_old_order_and_the_attached_triggers() {
+    use command_type::CommandType as Kind;
+    use replace_action::ReplaceAction as Wire;
+    let ack = |a: &crate::tradews::OrderAck| {
+        (
+            a.order_id,
+            a.modify_action,
+            a.old_order_id,
+            a.take_profit_trigger_id,
+            a.stop_loss_trigger_id,
+            a.trailing_stop_trigger_id,
+        )
+    };
+    // An amend keeps the order: order_id repeats old_order_id.
+    let amended = order_ack(&order_ack_frame(
+        Kind::MODIFY_ORDER,
+        ORDER,
+        Some(Wire::AMENDED),
+        ORDER,
+        11,
+        0,
+        13,
+    ));
+    assert_eq!(
+        ack(&amended),
+        (
+            Some(ORDER),
+            Some(ReplaceAction::Amended),
+            Some(ORDER),
+            Some(11),
+            None,
+            Some(13)
+        )
+    );
+    assert_eq!(
+        (amended.correlation_id, amended.symbol_id, amended.acked_at),
+        (9001, Some(PAIR), at(ACK_NS))
+    );
+    // A replace ends old_order_id: order_id names its successor.
+    let replaced = order_ack(&order_ack_frame(
+        Kind::MODIFY_ORDER,
+        OTHER,
+        Some(Wire::REPLACED),
+        ORDER,
+        21,
+        22,
+        0,
+    ));
+    assert_eq!(
+        ack(&replaced),
+        (
+            Some(OTHER),
+            Some(ReplaceAction::Replaced),
+            Some(ORDER),
+            Some(21),
+            Some(22),
+            None
+        )
+    );
+    // A create names no action and no old order, and its attached triggers.
+    let created = order_ack(&order_ack_frame(
+        Kind::CREATE_ORDER,
+        ORDER,
+        None,
+        0,
+        31,
+        32,
+        33,
+    ));
+    assert_eq!(
+        ack(&created),
+        (Some(ORDER), None, None, Some(31), Some(32), Some(33))
+    );
+    // Without triggers, and for a cancel, every new field is none.
+    let plain = order_ack(&order_ack_frame(
+        Kind::CREATE_ORDER,
+        ORDER,
+        None,
+        0,
+        0,
+        0,
+        0,
+    ));
+    assert_eq!(ack(&plain), (Some(ORDER), None, None, None, None, None));
+    let cancel = order_ack(&order_ack_frame(
+        Kind::CANCEL_ORDER,
+        ORDER,
+        None,
+        0,
+        0,
+        0,
+        0,
+    ));
+    assert_eq!(ack(&cancel), (Some(ORDER), None, None, None, None, None));
+    // The recorded CREATE_ORDER ack carries the nulls.
+    let (_, recorded) = answer(decoded(0));
+    let Answer::Order { ack: recorded, .. } = recorded else {
+        panic!("not an order ack")
+    };
+    assert_eq!(ack(&recorded), (Some(ORDER), None, None, None, None, None));
+    // An action this client does not name keeps its number.
+    let mut frame = order_ack_frame(Kind::MODIFY_ORDER, ORDER, None, ORDER, 0, 0, 0);
+    frame[HEADER + codec::ACK_MODIFY_ACTION] = 9;
+    assert_eq!(
+        order_ack(&frame).modify_action,
+        Some(ReplaceAction::Unknown(9))
+    );
+    // A version 52 server's shorter block under this version's header is
+    // refused, never read as nulls.
+    let mut short_block = v52_command_ack();
+    short_block[6..8].copy_from_slice(&53u16.to_le_bytes());
+    assert!(frame_error(codec::decode(&short_block)));
+}
+
 #[test]
 fn executions_and_order_events_decode_with_their_reasons() {
     let Msg::Execution(e) = decoded(4) else {
@@ -268,29 +427,40 @@ fn stp_decrement_reductions_decode_with_the_reduced_quantity() {
 }
 
 #[test]
-fn version_51_frames_are_refused_with_the_version_error() {
-    let v51 = |mut frame: Vec<u8>| {
-        frame[6..8].copy_from_slice(&51u16.to_le_bytes());
+fn version_52_frames_are_refused_with_the_version_error() {
+    let v52 = |mut frame: Vec<u8>| {
+        frame[6..8].copy_from_slice(&52u16.to_le_bytes());
         frame
     };
-    // Every server frame, as the version 51 server sent it: version 52
-    // changed no server message, only its header's version.
+    // Every server frame under a version 52 header: the version is checked
+    // before the layout, so a version 52 server's shorter CommandAck is
+    // refused for its version too.
     let mut frames = server();
     frames.push(unknown(33));
+    frames.push(v52_command_ack());
     for frame in frames {
-        let got = codec::decode(&v51(frame));
+        let got = codec::decode(&v52(frame));
         assert!(
             matches!(
                 got,
                 Err(Error::TradeSession(TradeError::Schema {
                     schema_id: 7,
-                    version: 51
+                    version: 52
                 }))
             ),
             "{got:?}"
         );
     }
-    assert_eq!(codec::SCHEMA_VERSION, 52);
+    assert_eq!(codec::SCHEMA_VERSION, 53);
+}
+
+/// The first recorded CommandAck as a version 52 server sent it: its fixed
+/// block ends before version 53's five fields.
+fn v52_command_ack() -> Vec<u8> {
+    let mut frame = server()[0].clone();
+    frame.drain(HEADER + 71..HEADER + 104);
+    frame[..2].copy_from_slice(&71u16.to_le_bytes());
+    frame
 }
 
 #[test]
@@ -976,6 +1146,10 @@ fn raw_offsets_are_the_generated_codecs() {
         );
     });
     assert_eq!(f[HEADER + codec::ACK_LISTING], 2);
+    let f = generated!(command_ack_codec::CommandAckEncoder, |e| {
+        e.modify_action(replace_action::ReplaceAction::REPLACED);
+    });
+    assert_eq!(f[HEADER + codec::ACK_MODIFY_ACTION], 2);
     let f = generated!(order_event_codec::OrderEventEncoder, |e| {
         e.status(order_status::OrderStatus::FILLED);
         e.reject_reason(reject_code::RejectCode::REQUEST_DEADLINE_EXCEEDED);
@@ -1449,12 +1623,12 @@ fn correlation_ids_are_fresh_and_nonzero() {
     assert!(!ids.contains(&0));
 }
 
-/// Version 52 ends a CreateOrder's fixed block, and each BatchCreateOrders
-/// item's, with integratorId (uint64) and integratorFeeRateTenthBps
-/// (uint16). The SDK names no integrator: both are 0, their null, and the
-/// client order ID follows them.
+/// Version 53, as version 52 did, ends a CreateOrder's fixed block, and each
+/// BatchCreateOrders item's, with integratorId (uint64) and
+/// integratorFeeRateTenthBps (uint16). The SDK names no integrator: both are
+/// 0, their null, and the client order ID follows them.
 #[test]
-fn order_entry_names_no_integrator_at_version_52s_offsets() {
+fn order_entry_names_no_integrator_at_version_53s_offsets() {
     let u16_at = |f: &[u8], at: usize| u16::from_le_bytes([f[at], f[at + 1]]);
     let u32_at = |f: &[u8], at: usize| u32::from_le_bytes(f[at..at + 4].try_into().unwrap());
 
@@ -1465,7 +1639,7 @@ fn order_entry_names_no_integrator_at_version_52s_offsets() {
         &*super::pairs(),
     )
     .unwrap();
-    assert_eq!(u16_at(&create, 6), 52, "header version");
+    assert_eq!(u16_at(&create, 6), 53, "header version");
     assert_eq!(u16_at(&create, 0), 121, "CreateOrder block length");
     // pegOffsetTicks, version 47's last field, still ends at 111.
     assert_eq!(&create[HEADER + 103..HEADER + 111], &0i64.to_le_bytes());
@@ -1484,7 +1658,7 @@ fn order_entry_names_no_integrator_at_version_52s_offsets() {
     ]);
     batch.correlation_id = 3;
     let frame = codec::encode_batch_create(&batch, &deadline(500), &*super::pairs()).unwrap();
-    assert_eq!(u16_at(&frame, 6), 52, "header version");
+    assert_eq!(u16_at(&frame, 6), 53, "header version");
     let group = HEADER + usize::from(u16_at(&frame, 0));
     assert_eq!(u16_at(&frame, group), 93, "item block length");
     assert_eq!(u16_at(&frame, group + 2), 2, "items");
@@ -1575,7 +1749,7 @@ fn cell_book_full_is_named() {
 /// Semantic version 3.8.0 names 332 and 333, a request not admitted because
 /// the engine is busy with earlier requests from accounts served with the
 /// caller's, and 335, a market listed but not open for trading. Each is a
-/// definite refusal that changed nothing. The schema is still version 52.
+/// definite refusal that changed nothing. Later versions keep them.
 #[test]
 fn backlog_and_not_in_service_refusals_are_named() {
     for (raw, code, name) in [
@@ -1595,8 +1769,8 @@ fn backlog_and_not_in_service_refusals_are_named() {
 
 /// Semantic version 3.9.0 names 337, an OCO whose leg placed an exit order
 /// that is still working: neither leg can be edited, paused or resumed
-/// until it completes. A definite refusal that changed nothing. The schema
-/// is still version 52.
+/// until it completes. A definite refusal that changed nothing. Later
+/// versions keep it.
 #[test]
 fn oco_exit_working_is_named() {
     let reject = RejectCode::from_raw(337);
@@ -1610,8 +1784,15 @@ fn oco_exit_working_is_named() {
         337,
         "the generated code round-trips"
     );
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "3.9.0");
-    assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 52);
+}
+
+/// Version 53, semantic version 4.0.0: a breaking version, since the server
+/// reads exactly one.
+#[test]
+fn the_schema_is_version_53() {
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "4.0.0");
+    assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 53);
+    assert_eq!(codec::SCHEMA_VERSION, 53);
 }
 
 /// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order

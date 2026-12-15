@@ -950,11 +950,36 @@ pub enum Event {
 #[non_exhaustive]
 pub struct OrderAck {
     pub correlation_id: u64,
-    /// The order the command created, cancelled or modified; for a modify
-    /// that replaced the order, its successor.
+    /// The order the command created, cancelled or modified. For a
+    /// [`ModifyOrder`], the order that is current after the modification:
+    /// the successor when [`Self::modify_action`] is
+    /// [`ReplaceAction::Replaced`], the order [`Self::old_order_id`] names
+    /// when it is [`ReplaceAction::Amended`].
     pub order_id: Option<u64>,
     pub symbol_id: Option<u32>,
     pub acked_at: SystemTime,
+    /// For a [`ModifyOrder`], what the modification did:
+    /// [`ReplaceAction::Amended`] kept the order under
+    /// [`Self::old_order_id`], which [`Self::order_id`] repeats;
+    /// [`ReplaceAction::Replaced`] ended it, and [`Self::order_id`] names its
+    /// successor. `None` for other commands.
+    pub modify_action: Option<ReplaceAction>,
+    /// For a [`ModifyOrder`], the order the modification targeted: the order
+    /// ID sent, or the order its client order ID names. `None` for other
+    /// commands.
+    pub old_order_id: Option<u64>,
+    /// For a create or a [`ModifyOrder`], the order's attached take-profit
+    /// trigger after the command. `None` when the order has none, and for
+    /// other commands.
+    pub take_profit_trigger_id: Option<u64>,
+    /// For a create or a [`ModifyOrder`], the order's attached stop-loss
+    /// trigger after the command. `None` when the order has none, and for
+    /// other commands.
+    pub stop_loss_trigger_id: Option<u64>,
+    /// For a create or a [`ModifyOrder`], the order's attached trailing-stop
+    /// trigger after the command. `None` when the order has none, and for
+    /// other commands.
+    pub trailing_stop_trigger_id: Option<u64>,
 }
 
 /// Whether a [`CancelAllAck`] lists the orders it cancelled.
@@ -1053,13 +1078,17 @@ pub struct BatchCancelAck {
     pub acked_at: SystemTime,
 }
 
-/// What an admitted replace item did.
+/// What an admitted modification did to its order: a [`BatchReplaceOrders`]
+/// item ([`ReplaceItemResult::action`]) or a [`ModifyOrder`]
+/// ([`OrderAck::modify_action`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ReplaceAction {
     /// Changed in place, under the same order ID.
     Amended,
-    /// Replaced by a successor under `replacement_order_id`.
+    /// The order ended and a successor took its place, with its queue
+    /// priority reset: [`ReplaceItemResult::replacement_order_id`] of a batch
+    /// replace item, [`OrderAck::order_id`] of a modify.
     Replaced,
     Unknown(u8),
 }

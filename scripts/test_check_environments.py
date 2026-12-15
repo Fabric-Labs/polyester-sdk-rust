@@ -35,10 +35,13 @@ class Released:
 
 
 class CommittedFile(unittest.TestCase):
-    def test_the_committed_file_is_valid_without_a_lookup(self) -> None:
+    def test_the_committed_file_is_well_formed(self) -> None:
+        # Whether a minimum is released is the registry's answer, which the
+        # entry point below asks. Here every version counts as released, so
+        # the test keeps passing once the file sets a minimum.
         text = (ce.ROOT / ce.FILE_NAME).read_text()
         ecosystem = ce.detect_ecosystem(ce.ROOT)
-        self.assertEqual(ce.check(text, ecosystem, _never), [])
+        self.assertEqual(ce.check(text, ecosystem, lambda version: True), [])
 
     def test_the_main_entry_point_accepts_the_committed_file(self) -> None:
         self.assertEqual(ce.main(["--root", str(ce.ROOT)]), 0)

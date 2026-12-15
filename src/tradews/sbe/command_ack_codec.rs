@@ -7,7 +7,7 @@ pub use super::SBE_SCHEMA_ID;
 pub use super::SBE_SCHEMA_VERSION;
 pub use super::SBE_SEMANTIC_VERSION;
 
-pub const SBE_BLOCK_LENGTH: u16 = 71;
+pub const SBE_BLOCK_LENGTH: u16 = 104;
 pub const SBE_TEMPLATE_ID: u16 = 20;
 
 pub mod encoder {
@@ -257,6 +257,73 @@ pub mod encoder {
         pub fn matched_triggers(&mut self, value: u32) {
             let offset = self.offset + 67;
             self.get_buf_mut().put_u32_at(offset, value);
+        }
+
+        /// REQUIRED enum
+        #[inline]
+        pub fn modify_action(&mut self, value: replace_action::ReplaceAction) {
+            let offset = self.offset + 71;
+            self.get_buf_mut().put_u8_at(offset, value as u8)
+        }
+
+        /// primitive field 'oldOrderId'
+        /// - min value: 1
+        /// - max value: -2
+        /// - null value: 0x0_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 72
+        /// - encodedLength: 8
+        /// - version: 53
+        #[inline]
+        pub fn old_order_id(&mut self, value: u64) {
+            let offset = self.offset + 72;
+            self.get_buf_mut().put_u64_at(offset, value);
+        }
+
+        /// primitive field 'takeProfitTriggerId'
+        /// - min value: 1
+        /// - max value: -2
+        /// - null value: 0x0_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 80
+        /// - encodedLength: 8
+        /// - version: 53
+        #[inline]
+        pub fn take_profit_trigger_id(&mut self, value: u64) {
+            let offset = self.offset + 80;
+            self.get_buf_mut().put_u64_at(offset, value);
+        }
+
+        /// primitive field 'stopLossTriggerId'
+        /// - min value: 1
+        /// - max value: -2
+        /// - null value: 0x0_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 88
+        /// - encodedLength: 8
+        /// - version: 53
+        #[inline]
+        pub fn stop_loss_trigger_id(&mut self, value: u64) {
+            let offset = self.offset + 88;
+            self.get_buf_mut().put_u64_at(offset, value);
+        }
+
+        /// primitive field 'trailingStopTriggerId'
+        /// - min value: 1
+        /// - max value: -2
+        /// - null value: 0x0_u64
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 96
+        /// - encodedLength: 8
+        /// - version: 53
+        #[inline]
+        pub fn trailing_stop_trigger_id(&mut self, value: u64) {
+            let offset = self.offset + 96;
+            self.get_buf_mut().put_u64_at(offset, value);
         }
 
         /// GROUP ENCODER (id=13, description='For non-dry-run CANCEL_ALL_ORDERS, the orders whose cancellation was requested, at most 200, oldest first (the order in which they were created); when more were cancelled, the 200 oldest. Each order reports its final state in order events; empty for other commands and for a dry run. Resending the same correlationId and criteria within 120 seconds returns the original counts and timestamp without a listing, with listingStatus NOT_RETAINED_READ_OPEN_ORDERS, and requests no new cancellations. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is listed the same way, empty')
@@ -581,6 +648,60 @@ pub mod decoder {
             if value == 0x0_u32 { None } else { Some(value) }
         }
 
+        /// REQUIRED enum
+        #[inline]
+        pub fn modify_action(&self) -> replace_action::ReplaceAction {
+            if self.acting_version() < 53 {
+                return replace_action::ReplaceAction::default();
+            }
+
+            self.get_buf().get_u8_at(self.offset + 71).into()
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u64' }
+        #[inline]
+        pub fn old_order_id(&self) -> Option<u64> {
+            if self.acting_version() < 53 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u64_at(self.offset + 72);
+            if value == 0x0_u64 { None } else { Some(value) }
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u64' }
+        #[inline]
+        pub fn take_profit_trigger_id(&self) -> Option<u64> {
+            if self.acting_version() < 53 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u64_at(self.offset + 80);
+            if value == 0x0_u64 { None } else { Some(value) }
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u64' }
+        #[inline]
+        pub fn stop_loss_trigger_id(&self) -> Option<u64> {
+            if self.acting_version() < 53 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u64_at(self.offset + 88);
+            if value == 0x0_u64 { None } else { Some(value) }
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0x0_u64' }
+        #[inline]
+        pub fn trailing_stop_trigger_id(&self) -> Option<u64> {
+            if self.acting_version() < 53 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u64_at(self.offset + 96);
+            if value == 0x0_u64 { None } else { Some(value) }
+        }
+
         /// GROUP DECODER (id=13, description='For non-dry-run CANCEL_ALL_ORDERS, the orders whose cancellation was requested, at most 200, oldest first (the order in which they were created); when more were cancelled, the 200 oldest. Each order reports its final state in order events; empty for other commands and for a dry run. Resending the same correlationId and criteria within 120 seconds returns the original counts and timestamp without a listing, with listingStatus NOT_RETAINED_READ_OPEN_ORDERS, and requests no new cancellations. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is listed the same way, empty')
         #[inline]
         pub fn cancelled_orders_decoder(self) -> Option<CancelledOrdersDecoder<Self>> {
@@ -656,7 +777,7 @@ pub mod decoder {
             self
         }
 
-        /// group token - Token{signal=BEGIN_GROUP, name='cancelledOrders', referencedName='null', description='For non-dry-run CANCEL_ALL_ORDERS, the orders whose cancellation was requested, at most 200, oldest first (the order in which they were created); when more were cancelled, the 200 oldest. Each order reports its final state in order events; empty for other commands and for a dry run. Resending the same correlationId and criteria within 120 seconds returns the original counts and timestamp without a listing, with listingStatus NOT_RETAINED_READ_OPEN_ORDERS, and requests no new cancellations. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is listed the same way, empty', packageName='null', id=13, version=27, deprecated=0, encodedLength=8, offset=71, componentTokenCount=15, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
+        /// group token - Token{signal=BEGIN_GROUP, name='cancelledOrders', referencedName='null', description='For non-dry-run CANCEL_ALL_ORDERS, the orders whose cancellation was requested, at most 200, oldest first (the order in which they were created); when more were cancelled, the 200 oldest. Each order reports its final state in order events; empty for other commands and for a dry run. Resending the same correlationId and criteria within 120 seconds returns the original counts and timestamp without a listing, with listingStatus NOT_RETAINED_READ_OPEN_ORDERS, and requests no new cancellations. An initial response that matched more than 200 orders and could not submit one of the 200 oldest is listed the same way, empty', packageName='null', id=13, version=27, deprecated=0, encodedLength=8, offset=104, componentTokenCount=15, encoding=Encoding{presence=REQUIRED, primitiveType=null, byteOrder=LITTLE_ENDIAN, minValue=null, maxValue=null, nullValue=null, constValue=null, characterEncoding='null', epoch='null', timeUnit=null, semanticType='null'}}
         #[inline]
         pub fn parent(&mut self) -> SbeResult<P> {
             self.parent.take().ok_or(SbeErr::ParentNotSet)

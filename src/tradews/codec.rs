@@ -59,6 +59,7 @@ pub(crate) const CANCEL_ALL_SIDE: usize = 16;
 pub(crate) const CANCEL_ALL_AFTER_SIDE: usize = 24;
 pub(crate) const REJECT_CODE: usize = 16;
 pub(crate) const ACK_LISTING: usize = 66;
+pub(crate) const ACK_MODIFY_ACTION: usize = 71;
 pub(crate) const ORDER_STATUS: usize = 16;
 pub(crate) const ORDER_REJECT_REASON: usize = 58;
 pub(crate) const ORDER_CANCEL_REASON: usize = 60;
@@ -621,6 +622,17 @@ fn code(raw: u16) -> Option<RejectCode> {
     (raw != 0).then_some(RejectCode::from_raw(raw))
 }
 
+/// A `ReplaceAction`, whose 0 is its null; a value this client does not
+/// name keeps its number.
+fn replace_action(raw: u8) -> Option<ReplaceAction> {
+    match raw {
+        0 => None,
+        1 => Some(ReplaceAction::Amended),
+        2 => Some(ReplaceAction::Replaced),
+        other => Some(ReplaceAction::Unknown(other)),
+    }
+}
+
 fn qty(template_id: u16, scaled: i64, symbol_id: u32) -> Result<Quantity> {
     Quantity::from_scaled(
         scaled,
@@ -674,6 +686,7 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                 0,
             )?;
             let listing = raw_u8(ACK_LISTING);
+            let modify_action = replace_action(raw_u8(ACK_MODIFY_ACTION));
             let d =
                 command_ack_codec::CommandAckDecoder::default().header(header_decoder(frame), 0);
             let seq = d.seq();
@@ -687,6 +700,10 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
             let submitted_cancels = d.submitted_cancels().unwrap_or(0);
             let failed_cancels = d.failed_cancels().unwrap_or(0);
             let truncated = d.cancelled_orders_truncated() != 0;
+            let old_order_id = d.old_order_id();
+            let take_profit_trigger_id = d.take_profit_trigger_id();
+            let stop_loss_trigger_id = d.stop_loss_trigger_id();
+            let trailing_stop_trigger_id = d.trailing_stop_trigger_id();
             let mut cancelled = Vec::new();
             if let Some(mut g) = d.cancelled_orders_decoder() {
                 while let Ok(Some(_)) = g.advance() {
@@ -725,6 +742,11 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                             order_id,
                             symbol_id,
                             acked_at,
+                            modify_action,
+                            old_order_id,
+                            take_profit_trigger_id,
+                            stop_loss_trigger_id,
+                            trailing_stop_trigger_id,
                         },
                     }
                 };
@@ -889,12 +911,7 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                 items.push(ReplaceItemResult {
                     accepted: accepted(g.status()),
                     code: code(codes[i]),
-                    action: match actions[i] {
-                        0 => None,
-                        1 => Some(ReplaceAction::Amended),
-                        2 => Some(ReplaceAction::Replaced),
-                        other => Some(ReplaceAction::Unknown(other)),
-                    },
+                    action: replace_action(actions[i]),
                     order_id: g.old_order_id(),
                     replacement_order_id: g.replacement_order_id(),
                 });
