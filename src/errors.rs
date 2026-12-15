@@ -1646,7 +1646,7 @@ pub(crate) fn carries_contract_code(detail: &ErrorDetail) -> bool {
 }
 
 /// Contract REST codes that no generated error enum names.
-const REST_ONLY_CODES: [&str; 18] = [
+const REST_ONLY_CODES: [&str; 19] = [
     "API_KEY_POLICY_NOT_FOUND",
     "INVALID_BEFORE_TS_NS",
     "INVALID_DEPTH",
@@ -1662,6 +1662,9 @@ const REST_ONLY_CODES: [&str; 18] = [
     "ORDER_ID_REQUIRED",
     "REQUEST_TOO_LARGE",
     "ROLE_SPOT_TRADE_DENY",
+    // The server refuses an SDK version below the environment's minimum with
+    // its upgrade message.
+    "SDK_VERSION_UNSUPPORTED",
     "SERVER_ERROR",
     "TRAILING_STOP_ORDER_TYPE_UNSUPPORTED",
     "TRIGGER_ID_REQUIRED",
@@ -5620,6 +5623,12 @@ mod tests {
             assert!(!is_recognised_rest_code(retired), "{retired}");
         }
         assert!(is_recognised_rest_code("PERMISSION_DENIED"));
+    }
+
+    /// The server's refusal of an SDK version below the environment's minimum.
+    #[test]
+    fn sdk_version_unsupported_is_a_contract_code() {
+        assert!(is_recognised_rest_code("SDK_VERSION_UNSUPPORTED"));
     }
 
     #[test]

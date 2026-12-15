@@ -150,6 +150,8 @@ mod reserved_client_order_id;
 #[cfg(feature = "test-util")]
 #[path = "retry_after_http_date/mod.rs"]
 mod retry_after_http_date;
+#[path = "sdk_version_header/mod.rs"]
+mod sdk_version_header;
 #[path = "send_calls_outcome/mod.rs"]
 mod send_calls_outcome;
 #[path = "session_only_refusal/mod.rs"]

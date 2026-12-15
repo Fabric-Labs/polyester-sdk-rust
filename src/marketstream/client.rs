@@ -159,6 +159,14 @@ pub struct Config {
     /// ([`MarketStream::err`]), which requests still in flight return too;
     /// [`MarketStream::recv`] returns the queued events, then `None`.
     pub auto_reconnect: bool,
+    /// Whether an upgrade answer naming a newer release of this SDK
+    /// ([`crate::update_warning::LATEST_HEADER`]) may log the process's one
+    /// update warning. `true`, the default; [`crate::Client::market_stream`]
+    /// sets it from [`crate::Config::update_warning`]. `false` neither warns
+    /// nor uses up the warning, and
+    /// [`crate::update_warning::NO_UPDATE_WARNING_ENV`] turns it off for every
+    /// stream.
+    pub update_warning: bool,
     pub(crate) pacing: Pacing,
     /// How long an upgrade may take before it fails and is retried.
     #[cfg(test)]
@@ -181,6 +189,7 @@ impl Config {
             allow_insecure_http: false,
             reconnect_limiter: None,
             auto_reconnect: true,
+            update_warning: true,
             pacing: Pacing::default(),
             #[cfg(test)]
             connect_timeout: CONNECT_TIMEOUT,
@@ -211,6 +220,7 @@ impl std::fmt::Debug for Config {
             .field("pong_timeout", &self.pong_timeout)
             .field("reconnect_limiter", &self.reconnect_limiter)
             .field("auto_reconnect", &self.auto_reconnect)
+            .field("update_warning", &self.update_warning)
             .finish_non_exhaustive()
     }
 }
@@ -689,11 +699,12 @@ impl Shared {
         if let Ok(agent) = HeaderValue::from_str(&crate::user_agent::user_agent()) {
             request.headers_mut().insert(USER_AGENT, agent);
         }
+        crate::user_agent::insert_sdk_header(request.headers_mut());
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_MESSAGE_BYTES));
         let connector = crate::tls::websocket_connector(request.uri())?;
-        let (ws, _) = tokio::time::timeout(
+        let (ws, response) = tokio::time::timeout(
             self.cfg.connect_timeout(),
             connect_async_tls_with_config(request, Some(config), false, Some(connector)),
         )
@@ -702,18 +713,22 @@ impl Shared {
         .map_err(|e| match e {
             // A refused upgrade's answer: its status and the delay it asks
             // for, which the next connection waits at least, up to a day.
-            tokio_tungstenite::tungstenite::Error::Http(response) => Error::Realtime {
-                message: format!(
-                    "market stream connect: the upgrade was refused (HTTP {})",
-                    response.status().as_u16()
-                ),
-                answer: Some(Box::new(crate::errors::answer_from_headers(
-                    response.status().as_u16(),
-                    response.headers(),
-                ))),
-            },
+            tokio_tungstenite::tungstenite::Error::Http(response) => {
+                crate::update_warning::note(response.headers(), self.cfg.update_warning);
+                Error::Realtime {
+                    message: format!(
+                        "market stream connect: the upgrade was refused (HTTP {})",
+                        response.status().as_u16()
+                    ),
+                    answer: Some(Box::new(crate::errors::answer_from_headers(
+                        response.status().as_u16(),
+                        response.headers(),
+                    ))),
+                }
+            }
             other => Error::realtime(format!("market stream connect: {other}")),
         })?;
+        crate::update_warning::note(response.headers(), self.cfg.update_warning);
         Ok(ws)
     }
 

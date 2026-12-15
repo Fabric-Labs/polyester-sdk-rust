@@ -27,8 +27,13 @@ pub struct Centrifugo {
     refuse: Refusals,
     streams: Streams,
     requests: Arc<Mutex<Vec<SubscribeRequest>>>,
+    /// The headers of each WebSocket upgrade request, in arrival order.
+    pub handshakes: Handshakes,
     task: tokio::task::JoinHandle<()>,
 }
+
+/// The headers of each WebSocket upgrade request, in arrival order.
+pub type Handshakes = Arc<Mutex<Vec<Vec<(String, String)>>>>;
 
 /// Picks the Centrifugo error code a subscribe to a channel is refused with.
 type Refusals = Arc<Mutex<Option<Box<dyn Fn(&str) -> Option<u32> + Send + Sync>>>>;
@@ -111,6 +116,8 @@ impl Centrifugo {
         let accept_streams = streams.clone();
         let requests: Arc<Mutex<Vec<SubscribeRequest>>> = Arc::default();
         let accept_requests = requests.clone();
+        let handshakes: Handshakes = Arc::default();
+        let accept_handshakes = handshakes.clone();
         let task = tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let conns = accept_conns.clone();
@@ -121,11 +128,21 @@ impl Centrifugo {
                 let refuse = accept_refuse.clone();
                 let streams = accept_streams.clone();
                 let requests = accept_requests.clone();
+                let handshakes = accept_handshakes.clone();
                 tokio::spawn(async move {
                     let accepted = tokio_tungstenite::accept_hdr_async(
                         socket,
-                        |_: &_,
+                        |request: &tokio_tungstenite::tungstenite::handshake::server::Request,
                          mut response: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                            handshakes.lock().unwrap().push(
+                                request
+                                    .headers()
+                                    .iter()
+                                    .map(|(k, v)| {
+                                        (k.as_str().to_owned(), v.to_str().unwrap_or("").to_owned())
+                                    })
+                                    .collect(),
+                            );
                             response.headers_mut().insert(
                                 "sec-websocket-protocol",
                                 "centrifuge-protobuf".parse().unwrap(),
@@ -211,6 +228,7 @@ impl Centrifugo {
             refuse,
             streams,
             requests,
+            handshakes,
             task,
         }
     }
