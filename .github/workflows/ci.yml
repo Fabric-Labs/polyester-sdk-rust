@@ -40,8 +40,8 @@ jobs:
         run: cargo audit --file fuzz/Cargo.lock --deny unsound --deny yanked
 
   # The library builds with only the always-on core, with a narrow service
-  # set (the one the strategy runtime uses), and with the default. Every
-  # other job builds with all features.
+  # set (the one the strategy runtime uses), with the default, and with each
+  # feature on its own. Every other job builds with all features.
   features:
     name: Feature sets
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -67,6 +67,17 @@ jobs:
 
       - name: Default features
         run: cargo clippy --lib -- -D warnings
+
+      - name: Install cargo-hack 0.6.48
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-hack@0.6.48
+          fallback: none
+
+      # Each feature alone, default features off: a feature whose code uses
+      # another feature's types must turn that feature on.
+      - name: Each feature on its own
+        run: cargo hack check --lib --each-feature --no-dev-deps
 
   rust:
     name: Rust checks
