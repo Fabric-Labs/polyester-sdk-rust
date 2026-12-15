@@ -1668,7 +1668,10 @@ pub enum ErrorCode {
     /// changed.
     ERROR_CODE_INTEGRATOR_FEE_INVALID = 327i32,
     /// An order that names an integrator can't carry take-profit or stop legs.
-    /// Nothing changed.
+    /// The request tried to place such an order with attached risk, or to add
+    /// legs to one with a modify. Nothing changed. A refused modify leaves the
+    /// order as it was. Send the order without attached risk, or the modify
+    /// without legs.
     ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED = 328i32,
     /// The request's deadline lies too far ahead of the exchange clock. The
     /// rule: the exchange records a request for processing only while its
@@ -6971,8 +6974,9 @@ pub struct OrderIntent {
     /// its own fee on each of the order's fills, on top of the trading fee.
     /// Requires the account's approval of the integrator
     /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
-    /// rate. Not allowed with attached_risk. Kept by a replacement and never
-    /// changed by a modify.
+    /// rate. Not allowed with attached_risk, and a modify can't add attached
+    /// risk to the order later. Kept by a replacement and never changed by a
+    /// modify.
     ///
     /// Field 32: `integrator_fee`
     #[serde(
@@ -16084,7 +16088,8 @@ pub struct ModifyOrderRequest {
     /// Replacement attached-risk policy for the order. The order's change and its
     /// take-profit, stop-loss and trailing legs apply together: either all of
     /// them change, or the whole modify is refused and the order and its legs
-    /// stay as they were.
+    /// stay as they were. On an order that names an integrator, a policy with a
+    /// leg is refused with ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED.
     ///
     /// Field 7: `new_attached_risk`
     #[serde(
@@ -25802,10 +25807,12 @@ pub struct GetOrderHistoryRequest {
     )]
     pub status: ::buffa::EnumValue<OrderStatus>,
     /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-    /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
-    /// the end. The range from start to end is at most 31 days; a longer one is
-    /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
-    /// trigger_id and lineage_id, reads within this range.
+    /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower
+    /// bound: the list then covers the whole order history up to the end, and
+    /// page_token leads through all of it. When set, the range from start to
+    /// end is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including trigger_id and
+    /// lineage_id, reads within the range.
     ///
     /// Field 10: `start_ts_ns`
     #[serde(
@@ -25839,9 +25846,10 @@ pub struct GetOrderHistoryRequest {
     pub limit: ::core::option::Option<u32>,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, time range,
-    /// and sort order. It keeps the time range of the first page, so its pages
-    /// stay in that range even when the range was omitted. Cursors page within
-    /// the range; to read further back, call again with an older range.
+    /// and sort order. Send each next_page_token back until it comes back empty:
+    /// with start_ts_ns omitted the pages lead through the whole history, and
+    /// with start_ts_ns set they stay inside the range. The end is the first
+    /// page's, so an omitted end_ts_ns stays the time of the first page.
     /// At most 512 characters. A token that cannot continue this request fails
     /// with invalid_argument (PAGE_TOKEN_INVALID).
     ///
@@ -26319,7 +26327,7 @@ pub struct GetOrderHistoryResponse {
     pub orders: ::buffa::alloc::vec::Vec<Order>,
     /// Opaque cursor for the next page. A page may hold fewer orders than
     /// requested, or none; continue while this token is non-empty. Empty when no
-    /// more results exist.
+    /// more results exist: only an empty token ends the list.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -26504,10 +26512,11 @@ pub struct GetUserTradesRequest {
     )]
     pub side: ::buffa::EnumValue<Side>,
     /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
-    /// Omit or 0 for 7 days before the end. The range from start to end is at
-    /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
-    /// Every filter, including order_id, lineage_id and after_match_id, reads
-    /// within this range: a catch-up after more than 7 days must pass a start.
+    /// Omit or 0 for no lower bound: the list then covers the whole trade
+    /// history up to the end, and page_token leads through all of it. When set,
+    /// the range from start to end is at most 31 days; a longer one is refused
+    /// with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including order_id,
+    /// lineage_id and after_match_id, reads within the range.
     ///
     /// Field 10: `start_ts_ns`
     #[serde(
@@ -26541,9 +26550,10 @@ pub struct GetUserTradesRequest {
     pub limit: ::core::option::Option<u32>,
     /// Opaque keyset cursor from a previous response. The cursor is exclusive and
     /// bound to the authenticated account, sub-account scope, filters, time range,
-    /// and sort order. It keeps the time range of the first page, so its pages
-    /// stay in that range even when the range was omitted. Cursors page within
-    /// the range; to read further back, call again with an older range.
+    /// and sort order. Send each next_page_token back until it comes back empty:
+    /// with start_ts_ns omitted the pages lead through the whole history, and
+    /// with start_ts_ns set they stay inside the range. The end is the first
+    /// page's, so an omitted end_ts_ns stays the time of the first page.
     /// At most 512 characters. A token that cannot continue this request fails
     /// with invalid_argument (PAGE_TOKEN_INVALID).
     ///
@@ -27295,7 +27305,9 @@ pub struct GetUserTradesResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub trades: ::buffa::alloc::vec::Vec<UserTrade>,
-    /// Opaque cursor for the next page. Empty when no more results exist.
+    /// Opaque cursor for the next page. Empty when no more results exist: only
+    /// an empty token ends the list. A page can hold fewer trades than limit,
+    /// or none, and still be followed by another.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -31570,8 +31582,9 @@ pub mod __buffa {
             /// its own fee on each of the order's fills, on top of the trading fee.
             /// Requires the account's approval of the integrator
             /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
-            /// rate. Not allowed with attached_risk. Kept by a replacement and never
-            /// changed by a modify.
+            /// rate. Not allowed with attached_risk, and a modify can't add attached
+            /// risk to the order later. Kept by a replacement and never changed by a
+            /// modify.
             ///
             /// Field 32: `integrator_fee`
             pub integrator_fee: ::buffa::MessageFieldView<
@@ -32633,8 +32646,9 @@ pub mod __buffa {
             /// its own fee on each of the order's fills, on top of the trading fee.
             /// Requires the account's approval of the integrator
             /// (integrators.v1.IntegratorApprovalService) with a maximum at or above the
-            /// rate. Not allowed with attached_risk. Kept by a replacement and never
-            /// changed by a modify.
+            /// rate. Not allowed with attached_risk, and a modify can't add attached
+            /// risk to the order later. Kept by a replacement and never changed by a
+            /// modify.
             ///
             /// Field 32: `integrator_fee`
             #[must_use]
@@ -45216,7 +45230,8 @@ pub mod __buffa {
             /// Replacement attached-risk policy for the order. The order's change and its
             /// take-profit, stop-loss and trailing legs apply together: either all of
             /// them change, or the whole modify is refused and the order and its legs
-            /// stay as they were.
+            /// stay as they were. On an order that names an integrator, a policy with a
+            /// leg is refused with ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED.
             ///
             /// Field 7: `new_attached_risk`
             pub new_attached_risk: ::buffa::MessageFieldView<
@@ -45807,7 +45822,8 @@ pub mod __buffa {
             /// Replacement attached-risk policy for the order. The order's change and its
             /// take-profit, stop-loss and trailing legs apply together: either all of
             /// them change, or the whole modify is refused and the order and its legs
-            /// stay as they were.
+            /// stay as they were. On an order that names an integrator, a policy with a
+            /// leg is refused with ERROR_CODE_INTEGRATOR_ATTACHED_RISK_NOT_ALLOWED.
             ///
             /// Field 7: `new_attached_risk`
             #[must_use]
@@ -58509,10 +58525,12 @@ pub mod __buffa {
             /// Field 4: `status`
             pub status: ::buffa::EnumValue<super::super::OrderStatus>,
             /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
-            /// the end. The range from start to end is at most 31 days; a longer one is
-            /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
-            /// trigger_id and lineage_id, reads within this range.
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower
+            /// bound: the list then covers the whole order history up to the end, and
+            /// page_token leads through all of it. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including trigger_id and
+            /// lineage_id, reads within the range.
             ///
             /// Field 10: `start_ts_ns`
             pub start_ts_ns: ::core::option::Option<u64>,
@@ -58529,9 +58547,10 @@ pub mod __buffa {
             pub limit: ::core::option::Option<u32>,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. It keeps the time range of the first page, so its pages
-            /// stay in that range even when the range was omitted. Cursors page within
-            /// the range; to read further back, call again with an older range.
+            /// and sort order. Send each next_page_token back until it comes back empty:
+            /// with start_ts_ns omitted the pages lead through the whole history, and
+            /// with start_ts_ns set they stay inside the range. The end is the first
+            /// page's, so an omitted end_ts_ns stays the time of the first page.
             /// At most 512 characters. A token that cannot continue this request fails
             /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
@@ -59094,10 +59113,12 @@ pub mod __buffa {
                 self.0.reborrow().status
             }
             /// Inclusive lower bound on the order's terminal time (terminal_ts_ns, when
-            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for 7 days before
-            /// the end. The range from start to end is at most 31 days; a longer one is
-            /// refused with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including
-            /// trigger_id and lineage_id, reads within this range.
+            /// it ended), in nanoseconds since epoch (UTC). Omit or 0 for no lower
+            /// bound: the list then covers the whole order history up to the end, and
+            /// page_token leads through all of it. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including trigger_id and
+            /// lineage_id, reads within the range.
             ///
             /// Field 10: `start_ts_ns`
             #[must_use]
@@ -59123,9 +59144,10 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. It keeps the time range of the first page, so its pages
-            /// stay in that range even when the range was omitted. Cursors page within
-            /// the range; to read further back, call again with an older range.
+            /// and sort order. Send each next_page_token back until it comes back empty:
+            /// with start_ts_ns omitted the pages lead through the whole history, and
+            /// with start_ts_ns set they stay inside the range. The end is the first
+            /// page's, so an omitted end_ts_ns stays the time of the first page.
             /// At most 512 characters. A token that cannot continue this request fails
             /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
@@ -59219,7 +59241,7 @@ pub mod __buffa {
             >,
             /// Opaque cursor for the next page. A page may hold fewer orders than
             /// requested, or none; continue while this token is non-empty. Empty when no
-            /// more results exist.
+            /// more results exist: only an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -59500,7 +59522,7 @@ pub mod __buffa {
             }
             /// Opaque cursor for the next page. A page may hold fewer orders than
             /// requested, or none; continue while this token is non-empty. Empty when no
-            /// more results exist.
+            /// more results exist: only an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             #[must_use]
@@ -59562,10 +59584,11 @@ pub mod __buffa {
             /// Field 3: `side`
             pub side: ::buffa::EnumValue<super::super::Side>,
             /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
-            /// Omit or 0 for 7 days before the end. The range from start to end is at
-            /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
-            /// Every filter, including order_id, lineage_id and after_match_id, reads
-            /// within this range: a catch-up after more than 7 days must pass a start.
+            /// Omit or 0 for no lower bound: the list then covers the whole trade
+            /// history up to the end, and page_token leads through all of it. When set,
+            /// the range from start to end is at most 31 days; a longer one is refused
+            /// with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including order_id,
+            /// lineage_id and after_match_id, reads within the range.
             ///
             /// Field 10: `start_ts_ns`
             pub start_ts_ns: ::core::option::Option<u64>,
@@ -59582,9 +59605,10 @@ pub mod __buffa {
             pub limit: ::core::option::Option<u32>,
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. It keeps the time range of the first page, so its pages
-            /// stay in that range even when the range was omitted. Cursors page within
-            /// the range; to read further back, call again with an older range.
+            /// and sort order. Send each next_page_token back until it comes back empty:
+            /// with start_ts_ns omitted the pages lead through the whole history, and
+            /// with start_ts_ns set they stay inside the range. The end is the first
+            /// page's, so an omitted end_ts_ns stays the time of the first page.
             /// At most 512 characters. A token that cannot continue this request fails
             /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
@@ -60149,10 +60173,11 @@ pub mod __buffa {
                 self.0.reborrow().side
             }
             /// Inclusive start of the time range, in nanoseconds since epoch (UTC).
-            /// Omit or 0 for 7 days before the end. The range from start to end is at
-            /// most 31 days; a longer one is refused with ERROR_CODE_TIME_RANGE_TOO_LONG.
-            /// Every filter, including order_id, lineage_id and after_match_id, reads
-            /// within this range: a catch-up after more than 7 days must pass a start.
+            /// Omit or 0 for no lower bound: the list then covers the whole trade
+            /// history up to the end, and page_token leads through all of it. When set,
+            /// the range from start to end is at most 31 days; a longer one is refused
+            /// with ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter, including order_id,
+            /// lineage_id and after_match_id, reads within the range.
             ///
             /// Field 10: `start_ts_ns`
             #[must_use]
@@ -60178,9 +60203,10 @@ pub mod __buffa {
             }
             /// Opaque keyset cursor from a previous response. The cursor is exclusive and
             /// bound to the authenticated account, sub-account scope, filters, time range,
-            /// and sort order. It keeps the time range of the first page, so its pages
-            /// stay in that range even when the range was omitted. Cursors page within
-            /// the range; to read further back, call again with an older range.
+            /// and sort order. Send each next_page_token back until it comes back empty:
+            /// with start_ts_ns omitted the pages lead through the whole history, and
+            /// with start_ts_ns set they stay inside the range. The end is the first
+            /// page's, so an omitted end_ts_ns stays the time of the first page.
             /// At most 512 characters. A token that cannot continue this request fails
             /// with invalid_argument (PAGE_TOKEN_INVALID).
             ///
@@ -60270,7 +60296,9 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::UserTradeView<'a>,
             >,
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list. A page can hold fewer trades than limit,
+            /// or none, and still be followed by another.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -60596,7 +60624,9 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().trades
             }
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list. A page can hold fewer trades than limit,
+            /// or none, and still be followed by another.
             ///
             /// Field 2: `next_page_token`
             #[must_use]

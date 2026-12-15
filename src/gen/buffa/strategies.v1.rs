@@ -6744,10 +6744,10 @@ pub struct SeriesHistory {
     )]
     pub bars_needed: u32,
     /// Closed candles of the series in the history the live bot will see,
-    /// counted up to bars_needed. On a market whose own candles start at its
-    /// listing, an estimate from the listing time, counted from the first whole
-    /// minute after it: the actual history can be shorter when the market had
-    /// no trades for a while after its listing.
+    /// counted up to bars_needed: the candles of the market's published series,
+    /// reference candles before its listing and its own from it on, that
+    /// exist. It counts history, not freshness: a quiet market can still
+    /// withhold a value until its next trade.
     ///
     /// Field 4: `bars_available`
     #[serde(
@@ -6757,9 +6757,9 @@ pub struct SeriesHistory {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub bars_available: u32,
-    /// When the series' bars_needed-th closed candle closes. Unset when
-    /// bars_available is bars_needed. An estimate, as bars_available is: later
-    /// when the market had no trades for a while after its listing.
+    /// When the series' bars_needed-th closed candle closes, if a candle closes
+    /// in every bucket from now on, or from its listing while that is ahead.
+    /// Unset when bars_available is bars_needed.
     ///
     /// Field 5: `ready_at`
     #[serde(
@@ -63077,16 +63077,16 @@ pub mod __buffa {
             /// Field 3: `bars_needed`
             pub bars_needed: u32,
             /// Closed candles of the series in the history the live bot will see,
-            /// counted up to bars_needed. On a market whose own candles start at its
-            /// listing, an estimate from the listing time, counted from the first whole
-            /// minute after it: the actual history can be shorter when the market had
-            /// no trades for a while after its listing.
+            /// counted up to bars_needed: the candles of the market's published series,
+            /// reference candles before its listing and its own from it on, that
+            /// exist. It counts history, not freshness: a quiet market can still
+            /// withhold a value until its next trade.
             ///
             /// Field 4: `bars_available`
             pub bars_available: u32,
-            /// When the series' bars_needed-th closed candle closes. Unset when
-            /// bars_available is bars_needed. An estimate, as bars_available is: later
-            /// when the market had no trades for a while after its listing.
+            /// When the series' bars_needed-th closed candle closes, if a candle closes
+            /// in every bucket from now on, or from its listing while that is ahead.
+            /// Unset when bars_available is bars_needed.
             ///
             /// Field 5: `ready_at`
             pub ready_at: ::buffa::MessageFieldView<
@@ -63461,19 +63461,19 @@ pub mod __buffa {
                 self.0.reborrow().bars_needed
             }
             /// Closed candles of the series in the history the live bot will see,
-            /// counted up to bars_needed. On a market whose own candles start at its
-            /// listing, an estimate from the listing time, counted from the first whole
-            /// minute after it: the actual history can be shorter when the market had
-            /// no trades for a while after its listing.
+            /// counted up to bars_needed: the candles of the market's published series,
+            /// reference candles before its listing and its own from it on, that
+            /// exist. It counts history, not freshness: a quiet market can still
+            /// withhold a value until its next trade.
             ///
             /// Field 4: `bars_available`
             #[must_use]
             pub fn bars_available(&self) -> u32 {
                 self.0.reborrow().bars_available
             }
-            /// When the series' bars_needed-th closed candle closes. Unset when
-            /// bars_available is bars_needed. An estimate, as bars_available is: later
-            /// when the market had no trades for a while after its listing.
+            /// When the series' bars_needed-th closed candle closes, if a candle closes
+            /// in every bucket from now on, or from its listing while that is ahead.
+            /// Unset when bars_available is bars_needed.
             ///
             /// Field 5: `ready_at`
             #[must_use]

@@ -2119,8 +2119,9 @@ pub trait OrdersReadService: Send + Sync + 'static {
     > + Send;
     /// Retrieve terminal order history for an account.
     /// Supports optional subaccount, trigger, logical-order, symbol, side, status, and time-range filters with cursor pagination.
-    /// Each call reads a time range of at most 31 days, the last 7 days when the
-    /// start is omitted; cursors page within it.
+    /// Without a start the list covers the whole order history, newest creation
+    /// time first, and its page tokens lead through all of it. With one, the
+    /// range is at most 31 days and its page tokens stay inside it.
     /// While the current state of an order on the page is temporarily unavailable, the call
     /// fails with a retryable UNAVAILABLE rather than returning a stale state; retry the
     /// same request.
@@ -2151,8 +2152,9 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// Retrieve per-user trade fills for an account.
     /// Supports exact physical-order or logical-lineage scope, an inclusive generation
     /// cutoff, and subaccount, symbol, side and time filters with cursor pagination.
-    /// Each call reads a time range of at most 31 days, the last 7 days when the
-    /// start is omitted; cursors page within it.
+    /// Without a start the list covers the whole trade history, and its page
+    /// tokens lead through all of it. With one, the range is at most 31 days and
+    /// its page tokens stay inside it.
     /// Costs two units of the account's trading read limit per 100 rows the
     /// limit asks for, rounded up.
     ///
@@ -2180,8 +2182,8 @@ pub trait OrdersReadService: Send + Sync + 'static {
     /// Retrieve order state and a bounded page of its lineage executions by order or client order ID.
     /// Use GetUserTrades for paginated execution history and optional settlement
     /// legs: start a fresh listing there with lineage_id = order.lineage.id,
-    /// through_generation = order.lineage.generation and a time range of at
-    /// most 31 days; a GetOrder execution cursor does not continue it.
+    /// through_generation = order.lineage.generation, and no start or a time
+    /// range of at most 31 days; a GetOrder execution cursor does not continue it.
     /// Recent accepted orders may wait briefly for read availability; retry UNAVAILABLE with the same lookup key.
     /// The successor of a BatchReplaceOrders item refused when it applied reads
     /// REJECTED with the refusal's code, at version 1, for 90 seconds from the

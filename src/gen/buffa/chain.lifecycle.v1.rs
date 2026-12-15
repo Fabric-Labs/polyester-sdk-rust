@@ -2419,8 +2419,8 @@ pub enum ErrorCode {
     /// Error code was not provided.
     ERROR_CODE_UNSPECIFIED = 0i32,
     /// The time range of a list request is longer than 31 days. Nothing was
-    /// read. Ask for at most 31 days per call, and step the range back to read
-    /// older history.
+    /// read. Ask for at most 31 days per call, or omit the start in
+    /// last-activity order to page through the whole history.
     ERROR_CODE_TIME_RANGE_TOO_LONG = 1i32,
     /// The page_token cannot continue this request: it is malformed, was issued
     /// for another request, or carries another time range than the request's.
@@ -3726,10 +3726,12 @@ pub struct ListFlowsRequest {
     /// selector, participation, every filter including scope, sort direction,
     /// and ordering timestamp. The order and repetition of kinds or states do
     /// not affect the cursor. The page limit may change between requests.
-    /// The cursor keeps the time range of the first page, so its pages stay in
-    /// that range even when the range was omitted. Cursors page within the
-    /// range; to read further back, call again with an older range. Omit it, or
-    /// send it empty, for the first page. A token that cannot continue this
+    /// Send each next_page_token back until it comes back empty. In last-activity
+    /// order with start_ms omitted the pages lead through the whole flow
+    /// history; otherwise they stay inside the time range of the first page,
+    /// and to read further back you call again with an older range. The end is
+    /// the first page's, so an omitted end_ms stays the time of the first page.
+    /// Omit it, or send it empty, for the first page. A token that cannot continue this
     /// request, a blank one or one longer than 512 characters included, or one
     /// sent with another time range, fails with invalid_argument
     /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -3766,9 +3768,12 @@ pub struct ListFlowsRequest {
     )]
     pub participation: ::buffa::EnumValue<FlowParticipation>,
     /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-    /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-    /// range from start to end is at most 31 days; a longer one is refused with
-    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+    /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+    /// last-activity order: the list then covers the whole flow history up to
+    /// the end, and page_token leads through all of it. In started-at order,
+    /// omit or 0 for 7 days before the end. When set, the range from start to
+    /// end is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
     ///
     /// Field 15: `start_ms`
     #[serde(
@@ -4803,7 +4808,8 @@ pub struct ListFlowsResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub flows: ::buffa::alloc::vec::Vec<FlowSummaryView>,
-    /// Opaque cursor for the next page. Empty when no more results exist.
+    /// Opaque cursor for the next page. Empty when no more results exist: only
+    /// an empty token ends the list.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -5064,10 +5070,12 @@ pub struct ListAccountFlowsRequest {
     /// scope, sort direction, and ordering timestamp. The order and repetition
     /// of kinds or states do not affect the cursor. The page limit may change
     /// between requests. Another account cannot use the cursor.
-    /// The cursor keeps the time range of the first page, so its pages stay in
-    /// that range even when the range was omitted. Cursors page within the
-    /// range; to read further back, call again with an older range. Omit it, or
-    /// send it empty, for the first page. A token that cannot continue this
+    /// Send each next_page_token back until it comes back empty. In last-activity
+    /// order with start_ms omitted the pages lead through the whole flow
+    /// history; otherwise they stay inside the time range of the first page,
+    /// and to read further back you call again with an older range. The end is
+    /// the first page's, so an omitted end_ms stays the time of the first page.
+    /// Omit it, or send it empty, for the first page. A token that cannot continue this
     /// request, a blank one or one longer than 512 characters included, or one
     /// sent with another time range, fails with invalid_argument
     /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -5103,9 +5111,12 @@ pub struct ListAccountFlowsRequest {
     )]
     pub participation: ::buffa::EnumValue<FlowParticipation>,
     /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-    /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-    /// range from start to end is at most 31 days; a longer one is refused with
-    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+    /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+    /// last-activity order: the list then covers the whole flow history up to
+    /// the end, and page_token leads through all of it. In started-at order,
+    /// omit or 0 for 7 days before the end. When set, the range from start to
+    /// end is at most 31 days; a longer one is refused with
+    /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
     ///
     /// Field 14: `start_ms`
     #[serde(
@@ -5729,7 +5740,8 @@ pub struct ListAccountFlowsResponse {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub flows: ::buffa::alloc::vec::Vec<FlowSummaryView>,
-    /// Opaque cursor for the next page. Empty when no more results exist.
+    /// Opaque cursor for the next page. Empty when no more results exist: only
+    /// an empty token ends the list.
     ///
     /// Field 2: `next_page_token`
     #[serde(
@@ -12240,10 +12252,12 @@ pub mod __buffa {
             /// selector, participation, every filter including scope, sort direction,
             /// and ordering timestamp. The order and repetition of kinds or states do
             /// not affect the cursor. The page limit may change between requests.
-            /// The cursor keeps the time range of the first page, so its pages stay in
-            /// that range even when the range was omitted. Cursors page within the
-            /// range; to read further back, call again with an older range. Omit it, or
-            /// send it empty, for the first page. A token that cannot continue this
+            /// Send each next_page_token back until it comes back empty. In last-activity
+            /// order with start_ms omitted the pages lead through the whole flow
+            /// history; otherwise they stay inside the time range of the first page,
+            /// and to read further back you call again with an older range. The end is
+            /// the first page's, so an omitted end_ms stays the time of the first page.
+            /// Omit it, or send it empty, for the first page. A token that cannot continue this
             /// request, a blank one or one longer than 512 characters included, or one
             /// sent with another time range, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -12263,9 +12277,12 @@ pub mod __buffa {
             /// Field 14: `participation`
             pub participation: ::buffa::EnumValue<super::super::FlowParticipation>,
             /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-            /// range from start to end is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+            /// last-activity order: the list then covers the whole flow history up to
+            /// the end, and page_token leads through all of it. In started-at order,
+            /// omit or 0 for 7 days before the end. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
             ///
             /// Field 15: `start_ms`
             pub start_ms: ::core::option::Option<u64>,
@@ -13106,10 +13123,12 @@ pub mod __buffa {
             /// selector, participation, every filter including scope, sort direction,
             /// and ordering timestamp. The order and repetition of kinds or states do
             /// not affect the cursor. The page limit may change between requests.
-            /// The cursor keeps the time range of the first page, so its pages stay in
-            /// that range even when the range was omitted. Cursors page within the
-            /// range; to read further back, call again with an older range. Omit it, or
-            /// send it empty, for the first page. A token that cannot continue this
+            /// Send each next_page_token back until it comes back empty. In last-activity
+            /// order with start_ms omitted the pages lead through the whole flow
+            /// history; otherwise they stay inside the time range of the first page,
+            /// and to read further back you call again with an older range. The end is
+            /// the first page's, so an omitted end_ms stays the time of the first page.
+            /// Omit it, or send it empty, for the first page. A token that cannot continue this
             /// request, a blank one or one longer than 512 characters included, or one
             /// sent with another time range, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -13140,9 +13159,12 @@ pub mod __buffa {
                 self.0.reborrow().participation
             }
             /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-            /// range from start to end is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+            /// last-activity order: the list then covers the whole flow history up to
+            /// the end, and page_token leads through all of it. In started-at order,
+            /// omit or 0 for 7 days before the end. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
             ///
             /// Field 15: `start_ms`
             #[must_use]
@@ -13212,7 +13234,8 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::FlowSummaryViewView<'a>,
             >,
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -13492,7 +13515,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().flows
             }
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             #[must_use]
@@ -13590,10 +13614,12 @@ pub mod __buffa {
             /// scope, sort direction, and ordering timestamp. The order and repetition
             /// of kinds or states do not affect the cursor. The page limit may change
             /// between requests. Another account cannot use the cursor.
-            /// The cursor keeps the time range of the first page, so its pages stay in
-            /// that range even when the range was omitted. Cursors page within the
-            /// range; to read further back, call again with an older range. Omit it, or
-            /// send it empty, for the first page. A token that cannot continue this
+            /// Send each next_page_token back until it comes back empty. In last-activity
+            /// order with start_ms omitted the pages lead through the whole flow
+            /// history; otherwise they stay inside the time range of the first page,
+            /// and to read further back you call again with an older range. The end is
+            /// the first page's, so an omitted end_ms stays the time of the first page.
+            /// Omit it, or send it empty, for the first page. A token that cannot continue this
             /// request, a blank one or one longer than 512 characters included, or one
             /// sent with another time range, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -13612,9 +13638,12 @@ pub mod __buffa {
             /// Field 13: `participation`
             pub participation: ::buffa::EnumValue<super::super::FlowParticipation>,
             /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-            /// range from start to end is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+            /// last-activity order: the list then covers the whole flow history up to
+            /// the end, and page_token leads through all of it. In started-at order,
+            /// omit or 0 for 7 days before the end. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
             ///
             /// Field 14: `start_ms`
             pub start_ms: ::core::option::Option<u64>,
@@ -14435,10 +14464,12 @@ pub mod __buffa {
             /// scope, sort direction, and ordering timestamp. The order and repetition
             /// of kinds or states do not affect the cursor. The page limit may change
             /// between requests. Another account cannot use the cursor.
-            /// The cursor keeps the time range of the first page, so its pages stay in
-            /// that range even when the range was omitted. Cursors page within the
-            /// range; to read further back, call again with an older range. Omit it, or
-            /// send it empty, for the first page. A token that cannot continue this
+            /// Send each next_page_token back until it comes back empty. In last-activity
+            /// order with start_ms omitted the pages lead through the whole flow
+            /// history; otherwise they stay inside the time range of the first page,
+            /// and to read further back you call again with an older range. The end is
+            /// the first page's, so an omitted end_ms stays the time of the first page.
+            /// Omit it, or send it empty, for the first page. A token that cannot continue this
             /// request, a blank one or one longer than 512 characters included, or one
             /// sent with another time range, fails with invalid_argument
             /// (ERROR_CODE_PAGE_TOKEN_INVALID).
@@ -14468,9 +14499,12 @@ pub mod __buffa {
                 self.0.reborrow().participation
             }
             /// Inclusive lower bound on the ordering timestamp (`order_by`), in
-            /// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The
-            /// range from start to end is at most 31 days; a longer one is refused with
-            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within this range.
+            /// milliseconds since epoch (UTC). Omit or 0 for no lower bound in
+            /// last-activity order: the list then covers the whole flow history up to
+            /// the end, and page_token leads through all of it. In started-at order,
+            /// omit or 0 for 7 days before the end. When set, the range from start to
+            /// end is at most 31 days; a longer one is refused with
+            /// ERROR_CODE_TIME_RANGE_TOO_LONG. Every filter reads within the range.
             ///
             /// Field 14: `start_ms`
             #[must_use]
@@ -14535,7 +14569,8 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::FlowSummaryViewView<'a>,
             >,
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             pub next_page_token: &'a str,
@@ -14817,7 +14852,8 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().flows
             }
-            /// Opaque cursor for the next page. Empty when no more results exist.
+            /// Opaque cursor for the next page. Empty when no more results exist: only
+            /// an empty token ends the list.
             ///
             /// Field 2: `next_page_token`
             #[must_use]

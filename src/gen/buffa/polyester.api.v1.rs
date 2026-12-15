@@ -11,6 +11,10 @@ pub enum RequestErrorCode {
     /// decompressed. Nothing was done. The same request is refused again, so do
     /// not retry it unchanged: send a smaller one.
     REQUEST_TOO_LARGE = 1i32,
+    /// The official SDK that sent the request is older than the oldest version
+    /// this environment supports. Nothing was done. The message names that
+    /// version: upgrade the SDK to it or later, then retry.
+    SDK_VERSION_UNSUPPORTED = 2i32,
 }
 impl RequestErrorCode {
     ///Idiomatic alias for [`Self::CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19,6 +23,9 @@ impl RequestErrorCode {
     ///Idiomatic alias for [`Self::REQUEST_TOO_LARGE`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const RequestTooLarge: Self = Self::REQUEST_TOO_LARGE;
+    ///Idiomatic alias for [`Self::SDK_VERSION_UNSUPPORTED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const SdkVersionUnsupported: Self = Self::SDK_VERSION_UNSUPPORTED;
 }
 impl ::core::default::Default for RequestErrorCode {
     fn default() -> Self {
@@ -118,6 +125,7 @@ impl ::buffa::Enumeration for RequestErrorCode {
         match value {
             0i32 => ::core::option::Option::Some(Self::CODE_UNSPECIFIED),
             1i32 => ::core::option::Option::Some(Self::REQUEST_TOO_LARGE),
+            2i32 => ::core::option::Option::Some(Self::SDK_VERSION_UNSUPPORTED),
             _ => ::core::option::Option::None,
         }
     }
@@ -128,24 +136,29 @@ impl ::buffa::Enumeration for RequestErrorCode {
         match self {
             Self::CODE_UNSPECIFIED => "CODE_UNSPECIFIED",
             Self::REQUEST_TOO_LARGE => "REQUEST_TOO_LARGE",
+            Self::SDK_VERSION_UNSUPPORTED => "SDK_VERSION_UNSUPPORTED",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
         match name {
             "CODE_UNSPECIFIED" => ::core::option::Option::Some(Self::CODE_UNSPECIFIED),
             "REQUEST_TOO_LARGE" => ::core::option::Option::Some(Self::REQUEST_TOO_LARGE),
+            "SDK_VERSION_UNSUPPORTED" => {
+                ::core::option::Option::Some(Self::SDK_VERSION_UNSUPPORTED)
+            }
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
-        &[Self::CODE_UNSPECIFIED, Self::REQUEST_TOO_LARGE]
+        &[Self::CODE_UNSPECIFIED, Self::REQUEST_TOO_LARGE, Self::SDK_VERSION_UNSUPPORTED]
     }
 }
 /// RequestErrorDetail is the error detail of a request every API refuses the
 /// same way, before any procedure-specific handling. A ConnectRPC, gRPC or
 /// gRPC-web error carries it with the code resource_exhausted for
-/// REQUEST_TOO_LARGE; a REST request gets HTTP 413 with the problem code
-/// REQUEST_TOO_LARGE instead.
+/// REQUEST_TOO_LARGE and failed_precondition for SDK_VERSION_UNSUPPORTED. A
+/// REST request gets HTTP 413 with the problem code REQUEST_TOO_LARGE, or HTTP
+/// 400 with the problem code SDK_VERSION_UNSUPPORTED, instead.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -323,8 +336,9 @@ pub mod __buffa {
         /// RequestErrorDetail is the error detail of a request every API refuses the
         /// same way, before any procedure-specific handling. A ConnectRPC, gRPC or
         /// gRPC-web error carries it with the code resource_exhausted for
-        /// REQUEST_TOO_LARGE; a REST request gets HTTP 413 with the problem code
-        /// REQUEST_TOO_LARGE instead.
+        /// REQUEST_TOO_LARGE and failed_precondition for SDK_VERSION_UNSUPPORTED. A
+        /// REST request gets HTTP 413 with the problem code REQUEST_TOO_LARGE, or HTTP
+        /// 400 with the problem code SDK_VERSION_UNSUPPORTED, instead.
         #[derive(Clone, Debug, Default)]
         pub struct RequestErrorDetailView<'a> {
             /// Machine-readable reason for the refusal.

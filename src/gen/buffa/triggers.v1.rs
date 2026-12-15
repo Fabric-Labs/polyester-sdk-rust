@@ -1289,6 +1289,14 @@ pub enum TriggerFailureReason {
     /// trigger is armed, or for a trailing stop created, fires or activates the
     /// trigger normally.
     TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY = 244i32,
+    /// The market accepted cancellations only when the trigger fired, so the
+    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
+    /// stays active and fires again once the market trades.
+    TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY = 246i32,
+    /// The market accepted no new spot orders when the trigger fired, so the
+    /// fire placed no order. An attached take-profit, stop-loss or trailing stop
+    /// stays active and fires again once the market trades.
+    TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY = 247i32,
     /// Self-trade prevention expired the order of an attached take-profit,
     /// stop-loss or trailing stop because it would have traded with another of
     /// the account's resting orders. Reported only as a fire refusal reason
@@ -1601,6 +1609,12 @@ impl TriggerFailureReason {
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const TriggerWouldTriggerImmediately: Self = Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairCancelOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY;
+    ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const PairReduceOnly: Self = Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY;
     ///Idiomatic alias for [`Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SelfTradePrevented: Self = Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED;
@@ -2147,6 +2161,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
                 )
             }
+            246i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
+                )
+            }
+            247i32 => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
+                )
+            }
             249i32 => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
@@ -2468,6 +2492,12 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             }
             Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY => {
                 "TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY => {
+                "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY"
+            }
+            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY => {
+                "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY"
             }
             Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED => {
                 "TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED"
@@ -2927,6 +2957,16 @@ impl ::buffa::Enumeration for TriggerFailureReason {
                     Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
                 )
             }
+            "TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
+                )
+            }
+            "TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY" => {
+                ::core::option::Option::Some(
+                    Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
+                )
+            }
             "TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED" => {
                 ::core::option::Option::Some(
                     Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
@@ -3062,6 +3102,8 @@ impl ::buffa::Enumeration for TriggerFailureReason {
             Self::TRIGGER_FAILURE_REASON_ACCOUNT_REPAIRING,
             Self::TRIGGER_FAILURE_REASON_INDEX_PRICE_UNAVAILABLE,
             Self::TRIGGER_FAILURE_REASON_TRIGGER_WOULD_TRIGGER_IMMEDIATELY,
+            Self::TRIGGER_FAILURE_REASON_PAIR_CANCEL_ONLY,
+            Self::TRIGGER_FAILURE_REASON_PAIR_REDUCE_ONLY,
             Self::TRIGGER_FAILURE_REASON_SELF_TRADE_PREVENTED,
             Self::TRIGGER_FAILURE_REASON_TRIGGER_STOPPING,
             Self::TRIGGER_FAILURE_REASON_POV_RATE_INVALID,
@@ -16922,12 +16964,19 @@ pub struct Trigger {
     pub order_list_id: ::core::option::Option<u64>,
     /// Child quantity scaled by the pair's base_quantity_scale from GetSpotConfig.
     /// An attached leg shows its parent order's quantity until a parent fill
-    /// arms it, then the filled position it protects, rounded down to the
-    /// pair's quantity step. A leg that ends with
+    /// arms it. An armed attached leg and an OCO leg show the remaining
+    /// position: the filled position they protect minus what the legs' earlier
+    /// orders executed, rounded down to the pair's quantity step. It is not a
+    /// total of what the leg's orders executed. A leg that has ended keeps the
+    /// remaining position it was last sized to. That can be the quantity of its
+    /// last order, a remainder under the pair's minimums, or 0. A paused leg
+    /// keeps the quantity it had when it was paused until it resumes. For the
+    /// total a leg executed, add up the filled quantities of the orders
+    /// GetOrderHistory returns for its trigger_id. A leg that ends with
     /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
     /// when its parent order ends shows that rounded filled quantity, the one
     /// it was checked at. While a leg's order is working, an OCO leg and an
-    /// attached leg still show the whole position they protect, the working
+    /// attached leg still show the whole remaining position, the working
     /// order's part included. Amending or replacing that order with ModifyOrder
     /// does not change it: quantity taken off the order stays protected
     /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
@@ -39547,12 +39596,19 @@ pub mod __buffa {
             pub order_list_id: ::core::option::Option<u64>,
             /// Child quantity scaled by the pair's base_quantity_scale from GetSpotConfig.
             /// An attached leg shows its parent order's quantity until a parent fill
-            /// arms it, then the filled position it protects, rounded down to the
-            /// pair's quantity step. A leg that ends with
+            /// arms it. An armed attached leg and an OCO leg show the remaining
+            /// position: the filled position they protect minus what the legs' earlier
+            /// orders executed, rounded down to the pair's quantity step. It is not a
+            /// total of what the leg's orders executed. A leg that has ended keeps the
+            /// remaining position it was last sized to. That can be the quantity of its
+            /// last order, a remainder under the pair's minimums, or 0. A paused leg
+            /// keeps the quantity it had when it was paused until it resumes. For the
+            /// total a leg executed, add up the filled quantities of the orders
+            /// GetOrderHistory returns for its trigger_id. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
             /// it was checked at. While a leg's order is working, an OCO leg and an
-            /// attached leg still show the whole position they protect, the working
+            /// attached leg still show the whole remaining position, the working
             /// order's part included. Amending or replacing that order with ModifyOrder
             /// does not change it: quantity taken off the order stays protected
             /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining
@@ -41229,12 +41285,19 @@ pub mod __buffa {
             }
             /// Child quantity scaled by the pair's base_quantity_scale from GetSpotConfig.
             /// An attached leg shows its parent order's quantity until a parent fill
-            /// arms it, then the filled position it protects, rounded down to the
-            /// pair's quantity step. A leg that ends with
+            /// arms it. An armed attached leg and an OCO leg show the remaining
+            /// position: the filled position they protect minus what the legs' earlier
+            /// orders executed, rounded down to the pair's quantity step. It is not a
+            /// total of what the leg's orders executed. A leg that has ended keeps the
+            /// remaining position it was last sized to. That can be the quantity of its
+            /// last order, a remainder under the pair's minimums, or 0. A paused leg
+            /// keeps the quantity it had when it was paused until it resumes. For the
+            /// total a leg executed, add up the filled quantities of the orders
+            /// GetOrderHistory returns for its trigger_id. A leg that ends with
             /// TRIGGER_FAILURE_REASON_MIN_NOTIONAL or TRIGGER_FAILURE_REASON_MIN_QUANTITY
             /// when its parent order ends shows that rounded filled quantity, the one
             /// it was checked at. While a leg's order is working, an OCO leg and an
-            /// attached leg still show the whole position they protect, the working
+            /// attached leg still show the whole remaining position, the working
             /// order's part included. Amending or replacing that order with ModifyOrder
             /// does not change it: quantity taken off the order stays protected
             /// (EVENT_EXIT_MODIFIED). The working order's own price and remaining

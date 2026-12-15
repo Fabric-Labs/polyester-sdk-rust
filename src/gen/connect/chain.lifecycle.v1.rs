@@ -286,9 +286,11 @@ pub trait LifecycleReadService: Send + Sync + 'static {
     /// ListFlows lists lifecycle flows with optional filters and keyset
     /// pagination. It lists only flows that carry a chain transaction,
     /// `source_tx_hash`, and identifies accounts by smart account address. An
-    /// account lists all of its own flows with ListAccountFlows. Each call reads
-    /// a time range of at most 31 days, the last 7 days when the start is
-    /// omitted; cursors page within it.
+    /// account lists all of its own flows with ListAccountFlows. In
+    /// last-activity order without a start the list covers the whole flow
+    /// history, and its page tokens lead through all of it. With a start the
+    /// range is at most 31 days and its page tokens stay inside it; started-at
+    /// order without a start reads the last 7 days.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -338,9 +340,11 @@ pub trait LifecycleReadService: Send + Sync + 'static {
     /// ListAccountFlows lists the authenticated account's lifecycle flows with
     /// optional filters and keyset pagination: the flows it owns and the
     /// transfers it receives, including those without a chain transaction. API
-    /// keys need the READ_FUNDING_FLOWS policy action. Each call reads a time
-    /// range of at most 31 days, the last 7 days when the start is omitted;
-    /// cursors page within it.
+    /// keys need the READ_FUNDING_FLOWS policy action. In last-activity order
+    /// without a start the list covers the whole flow history, and its page
+    /// tokens lead through all of it. With a start the range is at most 31 days
+    /// and its page tokens stay inside it; started-at order without a start
+    /// reads the last 7 days.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
