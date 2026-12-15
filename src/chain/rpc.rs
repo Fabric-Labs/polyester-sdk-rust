@@ -84,12 +84,13 @@ impl JsonRpcClient {
             .url
             .parse()
             .map_err(|e| Error::transport(format!("jsonrpc invalid url: {e}")))?;
-        let req = Request::builder()
+        let mut req = Request::builder()
             .method(Method::POST)
             .uri(uri)
             .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
             .body(Full::new(Bytes::from(body)))
             .map_err(|e| Error::transport(format!("jsonrpc request build: {e}")))?;
+        crate::user_agent::insert_sdk_header(req.headers_mut());
 
         let allow_http = self.url.starts_with("http://");
         let client = http_client(allow_http).await?;
@@ -106,6 +107,7 @@ impl JsonRpcClient {
                 .await
                 .map_err(|e| Error::transport(format!("jsonrpc HTTP request failed: {e}")))?;
             let status = resp.status();
+            crate::update_warning::note(resp.headers(), true);
             let answer = crate::errors::answer_from_headers(status.as_u16(), resp.headers());
             if !status.is_success() {
                 failed_answer = Some(answer.clone());

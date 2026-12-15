@@ -774,6 +774,25 @@ async fn arm(session: &TradeSession) {
 }
 
 #[tokio::test]
+async fn the_upgrade_names_the_sdk_beside_its_user_agent() {
+    let (url, record) = stand_in(vec![serve()]).await;
+    let session = start(url).await;
+    ready(&session).await;
+    let seen = record.lock().unwrap()[0].clone();
+    let get = |name: &str| {
+        seen.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(
+        get("polyester-sdk"),
+        Some(crate::user_agent::sdk_header_value())
+    );
+    assert_eq!(get("user-agent"), Some(crate::user_agent::user_agent()));
+}
+
+#[tokio::test]
 async fn the_upgrade_is_signed_and_opts_into_cancel_on_disconnect() {
     let (url, record) = stand_in(vec![serve()]).await;
     let session = start(url).await;

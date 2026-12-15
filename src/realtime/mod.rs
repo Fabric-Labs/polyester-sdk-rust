@@ -77,6 +77,7 @@ pub(crate) async fn fetch_subaccount_list(
     api_url: String,
     timeout: Duration,
     allow_insecure_http: bool,
+    update_warning: bool,
 ) -> Result<bytes::Bytes> {
     crate::transport::validate_http_url(&api_url, allow_insecure_http)?;
     let url = format!("{}/v1/auth/subaccounts", api_url.trim_end_matches('/'));
@@ -87,6 +88,7 @@ pub(crate) async fn fetch_subaccount_list(
         resubscribe::MAX_SUBACCOUNT_LIST_BYTES,
         timeout,
         allow_insecure_http,
+        update_warning,
     )
     .await
 }
@@ -100,6 +102,8 @@ struct CentrifugoTransport {
     credentials: Option<Credentials>,
     timeout: Duration,
     allow_insecure_http: bool,
+    /// Whether answers may log the update warning.
+    update_warning: bool,
 }
 
 impl CentrifugoTransport {
@@ -115,8 +119,9 @@ impl Transport for CentrifugoTransport {
         let credentials = self.credentials();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        let warn = self.update_warning;
         Box::pin(async move {
-            auth::fetch_connection_token(&credentials?, &api_url, timeout, insecure).await
+            auth::fetch_connection_token(&credentials?, &api_url, timeout, insecure, warn).await
         })
     }
 
@@ -124,9 +129,17 @@ impl Transport for CentrifugoTransport {
         let credentials = self.credentials();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
+        let warn = self.update_warning;
         Box::pin(async move {
-            auth::fetch_subscription_token(&credentials?, &api_url, &channel, timeout, insecure)
-                .await
+            auth::fetch_subscription_token(
+                &credentials?,
+                &api_url,
+                &channel,
+                timeout,
+                insecure,
+                warn,
+            )
+            .await
         })
     }
 
@@ -134,14 +147,16 @@ impl Transport for CentrifugoTransport {
         let credentials = self.credentials();
         let api_url = self.api_url.clone();
         let (timeout, insecure) = (self.timeout, self.allow_insecure_http);
-        Box::pin(
-            async move { fetch_subaccount_list(credentials?, api_url, timeout, insecure).await },
-        )
+        let warn = self.update_warning;
+        Box::pin(async move {
+            fetch_subaccount_list(credentials?, api_url, timeout, insecure, warn).await
+        })
     }
 
     fn open(&self) -> BoxFuture<Result<(WsSink, WsStream)>> {
         let (ws_url, url) = (self.ws_url.clone(), self.url.clone());
         let insecure = self.allow_insecure_http;
+        let warn = self.update_warning;
         Box::pin(async move {
             crate::transport::validate_ws_url(&ws_url, insecure)?;
             let mut request = url
@@ -151,6 +166,7 @@ impl Transport for CentrifugoTransport {
                 SEC_WEBSOCKET_PROTOCOL,
                 HeaderValue::from_static(CENTRIFUGO_PROTOBUF_SUBPROTOCOL),
             );
+            crate::user_agent::insert_sdk_header(request.headers_mut());
             let websocket_config = WebSocketConfig::default()
                 .max_message_size(Some(MAX_REALTIME_MESSAGE_BYTES))
                 .max_frame_size(Some(MAX_REALTIME_MESSAGE_BYTES));
@@ -166,7 +182,11 @@ impl Transport for CentrifugoTransport {
             )
             .await
             .map_err(|_| Error::realtime("websocket connect timed out".to_owned()))?
-            .map_err(|e| upgrade_error(format!("ws connect: {e}"), &e))?;
+            .map_err(|e| {
+                note_refused_upgrade(&e, warn);
+                upgrade_error(format!("ws connect: {e}"), &e)
+            })?;
+            crate::update_warning::note(response.headers(), warn);
             if response
                 .headers()
                 .get(SEC_WEBSOCKET_PROTOCOL)
@@ -367,6 +387,8 @@ pub struct Client {
     /// Deadline for private-channel HTTP token exchange (request + body).
     timeout: Duration,
     allow_insecure_http: bool,
+    /// Whether answers may log the update warning.
+    update_warning: bool,
     #[cfg(feature = "privatews")]
     /// Account order streams, shared by every clone of this client.
     private_orders: private_orders::PrivateOrderStreams,
@@ -419,6 +441,7 @@ impl Client {
             // A configured HTTP timeout covers each of the two token requests.
             setup_deadline: CENTRIFUGO_SETUP_DEADLINE.max(timeout.saturating_mul(2)),
             allow_insecure_http: false,
+            update_warning: true,
             #[cfg(feature = "privatews")]
             private_orders: private_orders::PrivateOrderStreams::new(max_queue),
             access: Arc::new(resubscribe::SubaccountAccess::new(
@@ -432,6 +455,13 @@ impl Client {
     /// Permit remote `http://` / `ws://` endpoints for this realtime client.
     pub fn allow_insecure_http(mut self, allow: bool) -> Self {
         self.allow_insecure_http = allow;
+        self
+    }
+
+    /// Whether this client's answers may log the update warning
+    /// ([`crate::update_warning`]); `true` by default.
+    pub fn update_warning(mut self, enabled: bool) -> Self {
+        self.update_warning = enabled;
         self
     }
 
@@ -449,6 +479,7 @@ impl Client {
                 credentials: self.credentials.clone(),
                 timeout: self.timeout,
                 allow_insecure_http: self.allow_insecure_http,
+                update_warning: self.update_warning,
             })
         })
     }
@@ -519,6 +550,7 @@ impl Client {
             credentials,
             timeout: self.timeout,
             allow_insecure_http: self.allow_insecure_http,
+            update_warning: self.update_warning,
         };
         Ok(self.private_orders.connect(account, || Arc::new(transport)))
     }
@@ -1484,6 +1516,14 @@ where
 /// A WebSocket connect failure as [`Error::Realtime`]; a refused upgrade is an
 /// answer, so its error carries the answer's status and delay. A connect that
 /// got no answer, such as a refused connection, carries none.
+/// Reads a refused upgrade's answer for the update warning, as an accepted
+/// upgrade's is: the answer may name a newer release of this SDK.
+pub(crate) fn note_refused_upgrade(err: &tokio_tungstenite::tungstenite::Error, warn: bool) {
+    if let tokio_tungstenite::tungstenite::Error::Http(response) = err {
+        crate::update_warning::note(response.headers(), warn);
+    }
+}
+
 pub(crate) fn upgrade_error(message: String, err: &tokio_tungstenite::tungstenite::Error) -> Error {
     let error = Error::realtime(message);
     match err {

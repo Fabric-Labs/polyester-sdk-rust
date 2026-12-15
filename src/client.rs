@@ -106,6 +106,17 @@ pub struct Config {
     /// the default, means twice [`Self::timeout`]; [`Client::new`] refuses a
     /// zero duration with [`crate::Error::Validation`].
     pub catalog_timeout: Option<Duration>,
+    /// Whether this client logs the update warning: when the server answers
+    /// that a newer release of this SDK is available
+    /// ([`crate::update_warning::LATEST_HEADER`]), the first such answer in
+    /// the process logs one `tracing` warning naming it and how to update.
+    /// `true`, the default; `false` turns it off for this client, and
+    /// [`crate::update_warning::NO_UPDATE_WARNING_ENV`] for every client. It
+    /// also holds for the market streams [`Client::market_stream`] opens; a
+    /// standalone [`crate::tradews`] session follows the environment variable
+    /// only, and a standalone [`crate::marketstream`] stream its own
+    /// [`crate::marketstream::Config::update_warning`].
+    pub update_warning: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -142,6 +153,7 @@ impl std::fmt::Debug for Config {
             .field("allow_insecure_http", &self.allow_insecure_http)
             .field("recv_window_ms", &self.recv_window_ms)
             .field("catalog_timeout", &self.catalog_timeout)
+            .field("update_warning", &self.update_warning)
             .finish()
     }
 }
@@ -162,6 +174,7 @@ impl Default for Config {
             allow_insecure_http: false,
             recv_window_ms: None,
             catalog_timeout: None,
+            update_warning: true,
         }
     }
 }
@@ -279,6 +292,8 @@ pub struct Client {
     funding_last_error: Arc<std::sync::Mutex<Option<Error>>>,
     hydrate_catalogs_enabled: bool,
     catalog_timeout: Duration,
+    /// [`Config::update_warning`], for the market streams it opens.
+    update_warning: bool,
     factory: Factory,
 }
 
@@ -367,7 +382,8 @@ impl Client {
             allow_insecure_http,
             recv_window_ms: config.recv_window_ms,
         };
-        let factory = Factory::new(transport_cfg, credentials.clone())?;
+        let factory = Factory::new(transport_cfg, credentials.clone())?
+            .with_update_warning(config.update_warning);
         let catalogs = Arc::new(CatalogManager::new());
 
         let realtime = RealtimeClient::with_timeout(
@@ -377,7 +393,8 @@ impl Client {
             None,
             config.timeout,
         )
-        .allow_insecure_http(allow_insecure_http);
+        .allow_insecure_http(allow_insecure_http)
+        .update_warning(config.update_warning);
 
         let catalog_ready = Arc::new(OnceCell::new());
         let catalog_hydrate_lock = Arc::new(tokio::sync::Mutex::new(()));
@@ -469,6 +486,7 @@ impl Client {
             funding_last_error,
             hydrate_catalogs_enabled,
             catalog_timeout,
+            update_warning: config.update_warning,
         };
 
         client.start_catalog_hydration();
@@ -515,7 +533,8 @@ impl Client {
             allow_insecure_http,
             recv_window_ms: config.recv_window_ms,
         };
-        let factory = Factory::new(transport_cfg, credentials.clone())?;
+        let factory = Factory::new(transport_cfg, credentials.clone())?
+            .with_update_warning(config.update_warning);
         let catalogs = Arc::new(CatalogManager::new());
         let realtime = RealtimeClient::with_timeout(
             ws_url.clone(),
@@ -524,7 +543,8 @@ impl Client {
             None,
             config.timeout,
         )
-        .allow_insecure_http(allow_insecure_http);
+        .allow_insecure_http(allow_insecure_http)
+        .update_warning(config.update_warning);
         let catalog_ready = Arc::new(OnceCell::new());
         let catalog_hydrate_lock = Arc::new(tokio::sync::Mutex::new(()));
         let catalog_last_error = Arc::new(std::sync::Mutex::new(None));
@@ -615,6 +635,7 @@ impl Client {
             funding_last_error,
             hydrate_catalogs_enabled,
             catalog_timeout,
+            update_warning: config.update_warning,
         };
         client.start_catalog_hydration();
         Ok(client)
@@ -769,6 +790,7 @@ impl Client {
             }));
         }
         config.history = Some(Arc::new(self.market_data.clone()));
+        config.update_warning = self.update_warning;
         configure(&mut config);
         crate::marketstream::connect(config).await
     }

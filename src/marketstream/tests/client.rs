@@ -1196,6 +1196,10 @@ async fn the_client_connects_to_its_environment_without_credentials() {
                 let _ = seen_tx.send((
                     req.uri().path().to_owned(),
                     req.headers().contains_key("authorization"),
+                    req.headers()
+                        .get("polyester-sdk")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned),
                 ));
                 Ok(resp)
             };
@@ -1212,12 +1216,13 @@ async fn the_client_connects_to_its_environment_without_credentials() {
     })
     .unwrap();
     let stream = client.market_stream().await.expect("connects");
-    let (path, authorization) = tokio::time::timeout(Duration::from_secs(5), seen.recv())
+    let (path, authorization, sdk) = tokio::time::timeout(Duration::from_secs(5), seen.recv())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(path, PATH);
     assert!(!authorization, "credentials sent to a public stream");
+    assert_eq!(sdk, Some(crate::user_agent::sdk_header_value()));
     stream.close();
 }
 
