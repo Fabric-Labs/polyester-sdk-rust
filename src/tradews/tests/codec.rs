@@ -1623,12 +1623,12 @@ fn correlation_ids_are_fresh_and_nonzero() {
     assert!(!ids.contains(&0));
 }
 
-/// Version 52 ends a CreateOrder's fixed block, and each BatchCreateOrders
-/// item's, with integratorId (uint64) and integratorFeeRateTenthBps
-/// (uint16). The SDK names no integrator: both are 0, their null, and the
-/// client order ID follows them.
+/// Version 53, as version 52 did, ends a CreateOrder's fixed block, and each
+/// BatchCreateOrders item's, with integratorId (uint64) and
+/// integratorFeeRateTenthBps (uint16). The SDK names no integrator: both are
+/// 0, their null, and the client order ID follows them.
 #[test]
-fn order_entry_names_no_integrator_at_version_52s_offsets() {
+fn order_entry_names_no_integrator_at_version_53s_offsets() {
     let u16_at = |f: &[u8], at: usize| u16::from_le_bytes([f[at], f[at + 1]]);
     let u32_at = |f: &[u8], at: usize| u32::from_le_bytes(f[at..at + 4].try_into().unwrap());
 
@@ -1749,7 +1749,7 @@ fn cell_book_full_is_named() {
 /// Semantic version 3.8.0 names 332 and 333, a request not admitted because
 /// the engine is busy with earlier requests from accounts served with the
 /// caller's, and 335, a market listed but not open for trading. Each is a
-/// definite refusal that changed nothing. The schema is still version 52.
+/// definite refusal that changed nothing. Later versions keep them.
 #[test]
 fn backlog_and_not_in_service_refusals_are_named() {
     for (raw, code, name) in [
