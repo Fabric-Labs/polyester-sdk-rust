@@ -228,7 +228,7 @@ claims.v1.ClaimDailyRewardResponse.claim_id	required
 claims.v1.ClaimDailyRewardResponse.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 claims.v1.DailyClaimReward.asset_id	not_required	reference to an asset
 claims.v1.DailyClaimTransfer.asset_id	not_required	reference to an asset
-claims.v1.DailyClaimTransfer.transfer_id	not_required	reference to another object; 0 or empty when none
+claims.v1.DailyClaimTransfer.transfer_id	required	
 claims.v1.GetDailyClaimStatusResponse.claim_id	not_required	empty until a claim has been created
 claims.v1.GetDailyClaimStatusResponse.subaccount_id	not_required	reference to an account; 0 or empty where the contract allows
 fees.v1.SpotFeeRate.symbol_id	not_required	reference to a market

@@ -600,7 +600,10 @@ pub(crate) fn attach_trigger_scale(trigger: &mut Trigger, base_scale: Option<u32
 }
 
 /// A read trigger, refused with `Error::ResponseContract` without its ID.
-fn required_trigger(operation: &str, msg: &ProtoTrigger) -> crate::errors::Result<Trigger> {
+pub(crate) fn required_trigger(
+    operation: &str,
+    msg: &ProtoTrigger,
+) -> crate::errors::Result<Trigger> {
     require_id(operation, "trigger_id", msg.trigger_id)?;
     trigger_from_proto(msg)
 }

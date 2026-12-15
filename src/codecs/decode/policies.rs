@@ -98,7 +98,7 @@ pub fn subaccount_policy_from_proto(msg: &SubaccountPolicyView) -> Result<Subacc
 
 /// A sub-account policy read or written, refused with `Error::ResponseContract`
 /// when the reply has none or it has no ID.
-fn required_subaccount_policy(
+pub(crate) fn required_subaccount_policy(
     operation: &str,
     policy: Option<&SubaccountPolicyView>,
 ) -> Result<SubaccountPolicy> {
@@ -166,7 +166,10 @@ pub fn api_policy_from_proto(msg: &ApiPolicyView) -> Result<ApiPolicy> {
 
 /// An API policy read or written, refused with `Error::ResponseContract` when
 /// the reply has none or it has no ID.
-fn required_api_policy(operation: &str, policy: Option<&ApiPolicyView>) -> Result<ApiPolicy> {
+pub(crate) fn required_api_policy(
+    operation: &str,
+    policy: Option<&ApiPolicyView>,
+) -> Result<ApiPolicy> {
     let policy = policy.ok_or_else(|| Error::response_contract(operation, "missing policy"))?;
     require_id(operation, "policy id", policy.id)?;
     api_policy_from_proto(policy)

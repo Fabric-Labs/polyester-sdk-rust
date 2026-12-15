@@ -8,16 +8,15 @@ use super::enums::order_error_code_label;
 use super::flow_summary_message_from_proto;
 #[cfg(feature = "marketoverview")]
 use super::market_overview_batch_from_proto;
+#[cfg(feature = "triggers")]
+use super::trigger_event_from_proto;
 use super::{
     account_identity_from_proto, address_book_invalidation_from_proto, api_key_from_proto,
-    api_policy_from_proto, balance_update_from_proto, candle_point_from_proto,
-    market_trade_from_proto, order_from_proto, subaccount_from_proto, subaccount_policy_from_proto,
-    user_trade_from_proto, zipped_asset_supply_batch_from_proto,
+    balance_update_from_proto, candle_point_from_proto, market_trade_from_proto, order_from_proto,
+    zipped_asset_supply_batch_from_proto,
 };
 #[cfg(feature = "privatews")]
 use super::{decode_price_ticks, decode_qty_scaled, order_cancel_reason, order_reject_reason};
-#[cfg(feature = "triggers")]
-use super::{trigger_event_from_proto, trigger_from_proto};
 use crate::errors::{Error, Result};
 use crate::models::{
     AccountIdentity, AddressBookViewInvalidation, ApiData, ApiKeySummary, ApiPolicy, BalanceUpdate,
@@ -74,10 +73,7 @@ pub fn user_trade_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<UserTrad
     Ok(msg
         .events
         .iter()
-        .map(|trade| {
-            super::common::require_id("UserTradeBatch", "order_id", trade.order_id)?;
-            user_trade_from_proto(trade)
-        })
+        .map(|trade| super::orders::required_trade("UserTradeBatch", trade))
         .collect())
 }
 
@@ -86,7 +82,17 @@ pub fn user_trade_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<UserTrad
 /// [`crate::services::BalancesService::subscribe`]).
 pub fn balance_update_from_bytes(payload: &[u8]) -> Result<BalanceUpdate> {
     let msg = decode_proto::<ProtoBalanceUpdate>(payload)?;
-    Ok(balance_update_from_proto(&msg))
+    let update = balance_update_from_proto(&msg);
+    // Each transfer names its transfer: the decimal "0" is written as
+    // nothing, and is none either.
+    for transfer in &update.transfers {
+        super::common::require_str_id(
+            "BalanceUpdate",
+            "transfers.transfer_id",
+            &transfer.transfer_id,
+        )?;
+    }
+    Ok(update)
 }
 
 /// Decode a `TransferRowBatch` publication: every transfer leg in order.
@@ -103,7 +109,7 @@ pub fn ledger_transfer_batch_from_bytes(payload: &[u8]) -> Result<Vec<Result<Led
 #[cfg_attr(docsrs, doc(cfg(feature = "triggers")))]
 pub fn trigger_from_bytes(payload: &[u8]) -> Result<Trigger> {
     let msg = decode_proto::<ProtoTrigger>(payload)?;
-    trigger_from_proto(&msg)
+    super::triggers::required_trigger("Trigger", &msg)
 }
 
 #[cfg(feature = "triggers")]
@@ -195,6 +201,7 @@ pub fn flow_detail_from_bytes(payload: &[u8]) -> Result<LifecycleFlowDetail> {
 
 pub fn account_identity_from_bytes(payload: &[u8]) -> Result<AccountIdentity> {
     let msg = decode_proto::<ProtoAccountIdentity>(payload)?;
+    super::common::require_id("AccountIdentity", "account_id", msg.account_id)?;
     Ok(account_identity_from_proto(&msg))
 }
 
@@ -236,17 +243,17 @@ pub fn api_key_from_bytes(payload: &[u8]) -> Result<ApiKeySummary> {
 
 pub fn subaccount_from_bytes(payload: &[u8]) -> Result<SubAccount> {
     let msg = decode_proto::<Subaccount>(payload)?;
-    Ok(subaccount_from_proto(&msg))
+    super::sub_accounts::required_subaccount("Subaccount", &msg)
 }
 
 pub fn subaccount_policy_from_bytes(payload: &[u8]) -> Result<SubaccountPolicy> {
     let msg = decode_proto::<SubaccountPolicyView>(payload)?;
-    subaccount_policy_from_proto(&msg)
+    super::policies::required_subaccount_policy("SubaccountPolicyView", Some(&msg))
 }
 
 pub fn api_policy_from_bytes(payload: &[u8]) -> Result<ApiPolicy> {
     let msg = decode_proto::<ApiPolicyView>(payload)?;
-    api_policy_from_proto(&msg)
+    super::policies::required_api_policy("ApiPolicyView", Some(&msg))
 }
 
 pub fn address_book_invalidation_from_bytes(payload: &[u8]) -> Result<AddressBookViewInvalidation> {

@@ -110,7 +110,7 @@ pub fn subaccount_from_proto(msg: &Subaccount) -> SubAccount {
 }
 
 /// A read sub-account, refused with `Error::ResponseContract` without its ID.
-fn required_subaccount(operation: &str, msg: &Subaccount) -> SdkResult<SubAccount> {
+pub(crate) fn required_subaccount(operation: &str, msg: &Subaccount) -> SdkResult<SubAccount> {
     require_id(operation, "id", msg.id)?;
     Ok(subaccount_from_proto(msg))
 }

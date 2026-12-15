@@ -452,7 +452,7 @@ fn required_order(operation: &str, msg: &ProtoOrder) -> Result<Order> {
 
 /// A read trade, refused with `Error::ResponseContract` without its match ID,
 /// order ID or market, or with a lineage without its ID.
-fn required_trade(operation: &str, msg: &ProtoUserTrade) -> Result<UserTrade> {
+pub(crate) fn required_trade(operation: &str, msg: &ProtoUserTrade) -> Result<UserTrade> {
     require_id(operation, "match_id", msg.match_id)?;
     require_id(operation, "order_id", msg.order_id)?;
     require_id(operation, "symbol_id", u64::from(msg.symbol_id))?;
@@ -1075,6 +1075,11 @@ pub fn batch_cancel_from_proto(msg: &BatchCancelOrdersResponse) -> Result<BatchC
             "rejected" => rejected += 1,
             _ => unreachable!("known batch cancel status"),
         }
+        // An accepted cancel names the order it canceled; only a rejection
+        // the server could not resolve to an order has none.
+        if status == "accepted" {
+            require_id("BatchCancelOrders", "order_id", item.order_id)?;
+        }
         results.push(BatchCancelResultItem {
             status: status.to_owned(),
             // Zero is no order: an unresolved item stays empty.
@@ -1141,6 +1146,13 @@ pub fn batch_replace_from_proto(
             "admitted" => accepted += 1,
             "rejected" => rejected += 1,
             _ => unreachable!("known item admission status"),
+        }
+        if item_status == "admitted" {
+            require_successor(
+                "BatchReplaceOrders",
+                item.action_taken,
+                item.replacement_order_id,
+            )?;
         }
         results.push(BatchReplaceAdmissionItem {
             item_index: item.item_index,
@@ -1235,6 +1247,13 @@ pub fn batch_replace_status_from_proto(
             "admitted" | "working" | "terminal" => admitted += 1,
             _ => unreachable!("known batch replace phase"),
         }
+        if matches!(phase, "admitted" | "working") {
+            require_successor(
+                "GetBatchReplaceStatus",
+                item.action_taken,
+                item.replacement_order_id,
+            )?;
+        }
         let updated_ts_ns =
             TsNs::from_wire(item.updated_ts_ns, "BatchReplaceStatusItem.updated_ts_ns")?.get();
         // A rejected item has no successor; 0 means none.
@@ -1296,6 +1315,19 @@ pub fn batch_replace_status_from_proto(
         accepted_ts_ns,
         updated_ts_ns,
     })
+}
+
+/// A replacement that replaced its order names the successor; an amended
+/// order keeps its own ID and has none.
+fn require_successor(
+    operation: &str,
+    action: buffa::EnumValue<crate::proto::orders::v1::ModifyActionTaken>,
+    replacement_order_id: u64,
+) -> Result<()> {
+    if action.as_known() == Some(crate::proto::orders::v1::ModifyActionTaken::Replaced) {
+        require_id(operation, "replacement_order_id", replacement_order_id)?;
+    }
+    Ok(())
 }
 
 fn batch_replace_admission_status_name(

@@ -68,11 +68,15 @@ fn rewards(operation: &str, msgs: &[ProtoReward]) -> Result<Vec<DailyClaimReward
     msgs.iter().map(|r| reward(operation, r)).collect()
 }
 
-fn transfer(msg: &ProtoTransfer) -> DailyClaimTransfer {
-    DailyClaimTransfer {
+/// A transfer the claim created, refused without its transfer ID: the
+/// decimal "0" is written as nothing, and is none either.
+fn transfer(msg: &ProtoTransfer) -> Result<DailyClaimTransfer> {
+    let transfer_id = pid::decimal_text(f::daily_claim_transfer::TRANSFER_ID, &msg.transfer_id);
+    require_str_id(CLAIM, "transfers.transfer_id", &transfer_id)?;
+    Ok(DailyClaimTransfer {
         asset_id: msg.asset_id,
-        transfer_id: pid::decimal_text(f::daily_claim_transfer::TRANSFER_ID, &msg.transfer_id),
-    }
+        transfer_id,
+    })
 }
 
 /// 0 means the main account.
@@ -113,7 +117,7 @@ pub fn daily_claim_from_proto(msg: &ClaimDailyRewardResponse) -> Result<DailyCla
         state: claim_state(&msg.state),
         claimed_at: msg.claimed_at.as_option().cloned(),
         rewards: rewards(CLAIM, &msg.rewards)?,
-        transfers: msg.transfers.iter().map(transfer).collect(),
+        transfers: msg.transfers.iter().map(transfer).collect::<Result<_>>()?,
         reset_at: msg.reset_at.as_option().cloned(),
         campaign: campaign(CLAIM, msg.campaign.as_option())?,
         subaccount_id: destination(

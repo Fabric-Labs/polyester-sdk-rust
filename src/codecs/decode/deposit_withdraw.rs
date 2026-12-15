@@ -173,11 +173,13 @@ pub fn internal_transfer_from_proto(
         f::create_internal_transfer_response::TRANSFER_ID,
         &msg.transfer_id,
     );
-    if msg.request_id.trim().is_empty() || transfer_id.trim().is_empty() {
+    if msg.request_id.trim().is_empty() || msg.transfer_id.trim().is_empty() {
         return Err(Error::transport(
             "invalid CreateInternalTransfer response: missing request_id or transfer_id",
         ));
     }
+    // The decimal "0" names no transfer: the reply breaks the contract.
+    super::common::require_str_id("CreateInternalTransfer", "transfer_id", &transfer_id)?;
     let asset_id = msg.asset_id;
     let quantity = msg.amount_e18.as_option().and_then(|u| {
         decode_asset_amount_u128(

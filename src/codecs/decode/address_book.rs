@@ -336,6 +336,7 @@ fn external_entry_view_from_proto(
         msg.address_book_entry_id,
     )?;
     use f::external_address_book_entry as entry;
+    require_tag_ids(&msg.tag_ids)?;
     Ok(ExternalAddressBookEntryView {
         address_book_entry_id: pid::text(entry::ADDRESS_BOOK_ENTRY_ID, msg.address_book_entry_id),
         scope: scope_from_proto(&msg.scope),
@@ -366,6 +367,7 @@ fn internal_entry_view_from_proto(
     use f::internal_address_book_entry::{
         self as entry, ROOT_ACCOUNT_ID as ROOT, TARGET_ACCOUNT_ID as TARGET,
     };
+    require_tag_ids(&msg.tag_ids)?;
     Ok(InternalAddressBookEntryView {
         address_book_entry_id: pid::text(entry::ADDRESS_BOOK_ENTRY_ID, msg.address_book_entry_id),
         scope: scope_from_proto(&msg.scope),
@@ -390,6 +392,17 @@ fn internal_entry_view_from_proto(
 }
 
 /// The composed address-book view, with the public IDs the other reads use.
+/// An entry's tags, each naming a tag: an element of 0 names none.
+fn require_tag_ids(tag_ids: &[u64]) -> Result<()> {
+    if tag_ids.contains(&0) {
+        return Err(Error::response_contract(
+            "GetAddressBookView",
+            "tag_ids names tag 0",
+        ));
+    }
+    Ok(())
+}
+
 pub fn address_book_view_from_proto(msg: &GetAddressBookViewResponse) -> Result<AddressBookView> {
     Ok(AddressBookView {
         books: msg.books.iter().map(summary_from_proto).collect(),
