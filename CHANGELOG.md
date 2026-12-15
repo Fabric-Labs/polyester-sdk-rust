@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: the README said a blank `new_client_order_id` on a modify or a batch replace item is sent as none. The crate refuses it locally with `Error::Validation` and sends nothing, and the README now says so. It also no longer lists `realtime` and `chain` as compatibility features: neither exists, and the realtime module is always compiled.
 - Fixed: the `tradews` and `notifications` features compile with default features off. Their generated messages carry `lending.v1` types, so each now turns on `lending`. Without it, a build such as `default-features = false, features = ["tradews"]` failed with "could not find `lending` in `super`". CI now checks every feature on its own.
 - **Breaking: the trading WebSocket speaks SBE schema 7 version 53 (semantic version 4.0.0), and only that version.** A server on version 53 refuses version 52 frames (`BAD_SBE`), so this release is required to trade over the WebSocket once the backend runs it. Frames of version 52, or of any other version, stop the session with `TradeError::Schema`. The codecs and the schema lock are regenerated from `sbe/tradews-v53.xml`, which replaces `sbe/tradews-v52.xml` (`tradews::sbe::SBE_SCHEMA_VERSION` 53, `SBE_SEMANTIC_VERSION` "4.0.0").
   - Only `CommandAck` changes. `tradews::OrderAck`, the acknowledgement of `create_order`, `cancel_order` and `modify_order`, gains five fields:
