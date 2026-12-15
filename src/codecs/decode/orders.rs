@@ -1153,6 +1153,8 @@ pub fn batch_replace_from_proto(
             _ => unreachable!("known item admission status"),
         }
         if item_status == "admitted" {
+            // An admitted item names the order it modifies.
+            require_id("BatchReplaceOrders", "old_order_id", item.old_order_id)?;
             require_successor(
                 "BatchReplaceOrders",
                 item.action_taken,
@@ -1252,7 +1254,10 @@ pub fn batch_replace_status_from_proto(
             "admitted" | "working" | "terminal" => admitted += 1,
             _ => unreachable!("known batch replace phase"),
         }
-        if matches!(phase, "admitted" | "working") {
+        // Past admission an item names the order it modifies, and a replaced
+        // one its successor until and after it ends.
+        if matches!(phase, "admitted" | "working" | "terminal") {
+            require_id("GetBatchReplaceStatus", "old_order_id", item.old_order_id)?;
             require_successor(
                 "GetBatchReplaceStatus",
                 item.action_taken,
@@ -4267,6 +4272,7 @@ mod tests {
                 ProtoStatusItem {
                     item_index: 0,
                     phase: BatchReplacePhase::Admitted.into(),
+                    old_order_id: 1,
                     ..Default::default()
                 },
                 ProtoStatusItem {

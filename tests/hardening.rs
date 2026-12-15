@@ -3330,6 +3330,7 @@ async fn l2_batch_replace_rejects_inconsistent_server_counts_through_public_serv
         status: BatchReplaceAdmissionStatus::Admitted.into(),
         results: vec![ProtoItem {
             status: BatchReplaceItemAdmissionStatus::Admitted.into(),
+            old_order_id: 8,
             replacement_order_id: 9,
             ..Default::default()
         }],
