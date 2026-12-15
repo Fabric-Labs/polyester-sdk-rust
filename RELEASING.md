@@ -50,6 +50,12 @@ Every push to `main` runs the devnet path. When `## Unreleased` has no entries
   trusted publisher and `crates-io` environment as stable releases, then the
   workflow waits for the crates.io index to list it and checks that
   `cargo add polyester-sdk` still picks a stable release.
+- **Build tag.** Once crates.io serves the build, it gets its own lightweight
+  tag, `v<version>` (for example `v0.34.0-devnet.20261214173911`), at the commit
+  it was built from, so its `manifest.json` can be read at the version it
+  published. This tag never moves: a re-run of the same commit keeps it, and a
+  tag of that name at another commit fails the run. It has no GitHub release of
+  its own.
 - **GitHub release.** One pre-release per target version, tagged
   `v<next>-devnet`, is moved to each new build, with the `## Unreleased` entries
   as its notes,
@@ -66,8 +72,9 @@ Every push to `main` runs the devnet path. When `## Unreleased` has no entries
   pre-release is never moved back to an older build: a run older than any
   devnet pre-release, of any target, changes nothing.
 
-Tags containing `-devnet` never take the stable path: the tag filter excludes
-`v*-devnet*`, and the `route` job sends them nowhere.
+Tags containing `-devnet`, build tags included, never take the stable path: the
+tag filter excludes `v*-devnet*` (and `v*.dev*`, the form of a Python build
+tag), and the `route` job sends them nowhere.
 
 The `crates-io` environment must allow deployments from the `main` branch as
 well as `v*` tags, so the devnet job can use it.

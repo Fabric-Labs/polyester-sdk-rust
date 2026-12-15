@@ -26,6 +26,7 @@ version and the artefacts can be tested and dry-run without publishing:
     exists   whether the registry already has the version
     check-registry  after publishing: the version resolves, default stays stable
     release  move the rolling GitHub pre-release to this snapshot
+    build-tag  after publishing: tag the build v<version> (Python and Rust)
     stable-notes  the body of a stable GitHub release, which a maintainer creates
 
 Every release body opens with the backend release whose public contract the
@@ -63,6 +64,10 @@ STABLE_TAG = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 # A tag carrying "-devnet" belongs to the devnet channel, never to the stable
 # path. The workflow's tag filter excludes the same pattern ("!v*-devnet*").
 DEVNET_MARK = "-devnet"
+# A Python devnet build's own tag, v<next>.dev<YYYYMMDDHHmmss>, carries no
+# "-devnet": its ".dev" release segment marks it. The Python and Rust
+# workflows' tag filters exclude it too ("!v*.dev*").
+PYTHON_DEVNET_BUILD = re.compile(r"\.dev\d+$")
 BREAKING = re.compile(r"\*\*Breaking\b")
 ENTRY = re.compile(r"^\s*[-*+]\s+\S")
 UNRELEASED_HEADING = re.compile(r"^##\s+Unreleased\s*$", re.IGNORECASE)
@@ -79,6 +84,10 @@ RELEASE_TAG = {
     "python": re.compile(r"^v(\d+\.\d+\.\d+)-devnet$"),
     "rust": re.compile(r"^v(\d+\.\d+\.\d+)-devnet$"),
 }
+# Python and Rust also tag every published build v<version>, immutably, so the
+# manifest.json of each build can be read at the version it published (see
+# tag_build). Go needs none: its release tag already is the version.
+BUILD_TAG_ECOSYSTEMS = ("python", "rust")
 
 # GitHub refuses a release body longer than this many characters (HTTP 422,
 # "body is too long"). Notes are built to stay under RELEASE_NOTES_BUDGET, a
@@ -124,7 +133,7 @@ class Route:
 
 
 def is_devnet_tag(name: str) -> bool:
-    return DEVNET_MARK in name
+    return DEVNET_MARK in name or PYTHON_DEVNET_BUILD.search(name) is not None
 
 
 def parse_bool(value: str | None) -> bool:
@@ -1018,6 +1027,66 @@ def sync_release(
     return log
 
 
+def build_tag(version: str) -> str:
+    """The immutable tag of one published devnet build: v<version>."""
+    return f"v{version}"
+
+
+def tag_commit(repository: str, tag: str, gh: Runner) -> str | None:
+    """The commit ``tag`` names on GitHub, or None when there is no such tag.
+    An annotated tag is read through to the commit it names."""
+    refs = json.loads(gh(["gh", "api", f"repos/{repository}/git/matching-refs/tags/{tag}"]))
+    for ref in refs:
+        # matching-refs lists every tag starting with the name: take it alone.
+        if ref.get("ref") != f"refs/tags/{tag}":
+            continue
+        target = ref["object"]
+        if target.get("type") == "tag":
+            annotated = json.loads(
+                gh(["gh", "api", f"repos/{repository}/git/tags/{target['sha']}"])
+            )
+            return str(annotated["object"]["sha"])
+        return str(target["sha"])
+    return None
+
+
+def tag_build(
+    ecosystem: str,
+    p: Plan,
+    repository: str,
+    gh: Runner,
+    dry_run: bool,
+) -> list[str]:
+    """Tag this published build v<version>, a lightweight tag at its commit.
+
+    The backend reads each build's manifest.json at that tag. A tag is never
+    moved or overwritten: one already naming this commit is kept (a re-run),
+    and one naming another commit fails the run. Run it only once the registry
+    serves the version, so a build tag never names an unpublished version. The
+    rolling v<target>-devnet tag and its pre-release are ``release``'s.
+    """
+    if ecosystem not in BUILD_TAG_ECOSYSTEMS:
+        raise ReleaseError(f"{ecosystem} builds need no build tag: the release tag is the version")
+    tag = build_tag(p.version)
+    held = tag_commit(repository, tag, gh)
+    if held == p.sha:
+        return [f"{tag} already names {p.sha}; nothing to do"]
+    if held is not None:
+        raise ReleaseError(f"{tag} already names {held}, not {p.sha}; a build tag never moves")
+    create = ["gh", "api", "--method", "POST", f"repos/{repository}/git/refs"]
+    create += ["-f", f"ref=refs/tags/{tag}", "-f", f"sha={p.sha}"]
+    if dry_run:
+        return ["would run: " + " ".join(create)]
+    try:
+        gh(create)
+    except ReleaseError:
+        # Created meanwhile, by a run of the same commit: then it is this one.
+        if tag_commit(repository, tag, gh) != p.sha:
+            raise
+        return [f"{tag} already names {p.sha}; nothing to do"]
+    return [f"created {tag} at {p.sha}"]
+
+
 # --------------------------------------------------------------------------- cli
 
 
@@ -1092,6 +1161,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_release.add_argument("--notes", type=Path, required=True)
     p_release.add_argument("--dry-run", default="")
 
+    p_build_tag = sub.add_parser("build-tag")
+    p_build_tag.add_argument("--version", required=True, help="the version just published")
+    p_build_tag.add_argument("--rev", default="HEAD")
+    p_build_tag.add_argument("--dry-run", default="")
+
     args = parser.parse_args(argv)
     root: Path = args.root.resolve()
     try:
@@ -1165,6 +1239,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ecosystem, result, args.notes, stable, gh_runner, parse_bool(args.dry_run)
             )
             print("\n".join(f"release: {line}" for line in lines))
+            return 0
+        if args.command == "build-tag":
+            if ecosystem not in BUILD_TAG_ECOSYSTEMS:
+                raise ReleaseError(
+                    f"{ecosystem} builds need no build tag: the release tag is the version"
+                )
+            result = plan(root, ecosystem, args.rev)
+            if result.skip or result.version != args.version:
+                found = "nothing to release" if result.skip else result.version
+                raise ReleaseError(
+                    f"{args.rev} plans {found}, not {args.version}: the tag names its build"
+                )
+            dry_run = parse_bool(args.dry_run)
+            if not dry_run and not exists(root, ecosystem, result.version, result.sha):
+                raise ReleaseError(
+                    f"{result.version} is not in the registry: tag only a published build"
+                )
+            lines = tag_build(ecosystem, result, github_repository(root), gh_runner, dry_run)
+            print("\n".join(f"build-tag: {line}" for line in lines))
             return 0
     except ReleaseError as error:
         print(f"error: {error}", file=sys.stderr)

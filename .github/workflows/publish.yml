@@ -21,8 +21,11 @@ on:
       - main
     tags:
       - "v*"
-      # Devnet tags never take the stable path.
+      # Devnet tags never take the stable path: the rolling v<next>-devnet tag,
+      # each build's own v<next>-devnet.<timestamp>, and any v*.dev* tag, the
+      # form of a PEP 440 development build.
       - "!v*-devnet*"
+      - "!v*.dev*"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -264,6 +267,17 @@ jobs:
         env:
           VERSION: ${{ needs.devnet-build.outputs.version }}
         run: python3 scripts/devnet_release.py check-registry --version "$VERSION"
+
+      # This build's own immutable tag, v<version> (lightweight, at the built
+      # commit), which the backend reads manifest.json at. Only once crates.io
+      # serves the version; an existing tag is never moved: at this commit a
+      # re-run keeps it, at another the run fails. The rolling v<next>-devnet
+      # tag and its pre-release are the next step's.
+      - name: Tag this build v<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.devnet-build.outputs.version }}
+        run: python3 scripts/devnet_release.py build-tag --version "$VERSION"
 
       - name: Move the GitHub pre-release to this snapshot
         env:
