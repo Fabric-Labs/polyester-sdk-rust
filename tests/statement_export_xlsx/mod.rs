@@ -3,7 +3,7 @@
 //! as text, for every export type: a create asks for it, valued or not, and
 //! every read of such an export names its format `xlsx`.
 
-use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok};
+use super::hardening_support::{HttpScript, MockHttpServer, connect_proto_ok, pid};
 use buffa::Message as _;
 use polyester::models::{StatementExportFormat, StatementExportType, SubAccountScope};
 use polyester::proto::ledger::read::v1::{
@@ -11,6 +11,7 @@ use polyester::proto::ledger::read::v1::{
     GetStatementExportResponse, ListStatementExportsResponse, StatementExport,
     StatementExportFormat as ProtoFormat, StatementExportStatus, StatementExportType as ProtoType,
 };
+use polyester::public_id::IdKind;
 use polyester::services::CreateStatementExportOptions;
 use polyester::{Client, Config};
 use std::sync::{Arc, Mutex};
@@ -132,7 +133,8 @@ async fn an_xlsx_export_of_every_type_is_sent_and_read_back() {
 #[tokio::test]
 async fn every_read_of_an_xlsx_export_names_its_format() {
     let (client, _) = server(ProtoType::BALANCES).await;
-    let id = polyester::codecs::scalars::format_id(EXPORT_ID);
+    // The export's public ID, as REST and the SDK's reads write it.
+    let id = pid(IdKind::StatementExport, EXPORT_ID);
     let got = client.statements.get_export(&id).await.unwrap();
     assert_eq!(
         (got.format.as_str(), got.export_type.as_str()),
