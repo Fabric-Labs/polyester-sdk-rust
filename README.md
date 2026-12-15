@@ -2644,7 +2644,8 @@ order it arrives rather than by revision.
 ## Account statements
 
 `client.statements` produces an account's balance movements for a period as one
-CSV file in the background (`ledger.read.v1.StatementExportService`), for
+file in the background, CSV unless `format` asks for XLSX or PDF
+(`ledger.read.v1.StatementExportService`), for
 reconciliation and tax reporting: one account (the main account or one
 sub-account), optionally one asset, for a period of at most 366 days. It is
 signed like the other ledger reads: `subaccount_id` is a `SubAccountScope`, and
@@ -2757,9 +2758,15 @@ are `None`, never zero, and so are a balances row's `opening_value`,
 amount or fee still values at `"0"`, so an unpriced account statement row with a
 zero fee has `fee_value` `"0"`. A valued export stays `queued` until the prices
 of its whole period are final.
+`format: Some(StatementExportFormat::Xlsx)` produces an Excel (XLSX) file of
+any type: one worksheet with the CSV file's fields in the same order, each
+stored as text so identifiers, decimals and times stay exact. It holds at most
+1,048,575 data rows, and an export with more ends `failed` with
+`failure_reason` `too_large`; the `parse_*_csv` functions read CSV files only.
 `format: Some(StatementExportFormat::Pdf)` produces an account statement as a
-PDF (another type with `Pdf` is refused before sending); save the download
-under its `filename`, which ends `.csv` or `.pdf`.
+PDF (another type with `Pdf` is refused before sending). The export's `format`
+echoes it (`csv`, `xlsx` or `pdf`); save the download under its `filename`,
+which ends `.csv`, `.xlsx` or `.pdf`.
 
 ## Errors, retries, and withdrawal identity
 
