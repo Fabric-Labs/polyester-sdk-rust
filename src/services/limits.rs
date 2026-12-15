@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(
             lifecycle
                 .matches(
-                    "/// milliseconds since epoch (UTC). Omit or 0 for 7 days before the end. The\n    /// range from start to end is at most 31 days; a longer one is refused with\n"
+                    "/// milliseconds since epoch (UTC). Omit or 0 for no lower bound in\n    /// last-activity order: the list then covers the whole flow history up to\n    /// the end, and page_token leads through all of it. In started-at order,\n    /// omit or 0 for 7 days before the end. When set, the range from start to\n    /// end is at most 31 days; a longer one is refused with\n"
                 )
                 .count(),
             2,

@@ -2267,9 +2267,11 @@ impl LifecycleService {
     ///
     /// `start_ms` and `end_ms` bound the list's ordering time (inclusive,
     /// milliseconds since the epoch, UTC), and every filter reads within
-    /// them. Without a start the list reads the 7 days before the end; without
-    /// an end, up to now on the server's clock. A range reads at most 31
-    /// days: a start and an end further apart are refused with
+    /// them. Without a start, a list in last-activity order reads the whole
+    /// flow history up to the end, and its page tokens lead through all of
+    /// it; one in started-at order reads the 7 days before the end. Without
+    /// an end, it reads up to now on the server's clock. A start and an end
+    /// read at most 31 days: further apart they are refused with
     /// [`crate::errors::Error::Validation`] before sending, and the server
     /// refuses a longer range it resolves with `ERROR_CODE_TIME_RANGE_TOO_LONG`.
     /// Read older history by stepping the range back. A page token carries the
@@ -2350,8 +2352,9 @@ impl LifecycleService {
     /// that [`Self::list_flows`] refuses. A `page_token` is bound to the
     /// account and the request it was returned for: only `limit` may change
     /// between pages. `start_ms` and `end_ms` bound the list as on
-    /// [`Self::list_flows`]: the 7 days before the end without a start, at
-    /// most 31 days.
+    /// [`Self::list_flows`]: without a start, the whole history in
+    /// last-activity order and the 7 days before the end in started-at order,
+    /// and at most 31 days when both are set.
     pub async fn list_account_flows(
         &self,
         mut req: crate::proto::chain::lifecycle::v1::ListAccountFlowsRequest,
