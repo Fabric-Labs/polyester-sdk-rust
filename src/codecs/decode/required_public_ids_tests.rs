@@ -375,3 +375,124 @@ fn an_order_settlement_leg_names_its_transfer() {
     let got = user_trades_list_from_proto(&trades("77001")).unwrap();
     assert_eq!(got.transfers[0].tx_id, "xfr_Ptc");
 }
+
+/// An admitted batch replace item names the order it modifies in every
+/// phase after admission, and a replaced one its successor, a terminal one
+/// included: only a rejected item, or an amended order's successor, has
+/// none.
+#[test]
+fn an_admitted_batch_replace_item_names_its_orders_in_every_phase() {
+    use crate::proto::orders::v1::{
+        BatchReplaceAdmissionItem, BatchReplaceAdmissionStatus, BatchReplaceItemAdmissionStatus,
+        BatchReplaceOrdersResponse, BatchReplacePhase, BatchReplaceStatusItem,
+        GetBatchReplaceStatusResponse, ModifyActionTaken,
+    };
+    use ModifyActionTaken::{AMENDED, REPLACED};
+    let status = |phase: BatchReplacePhase, action: ModifyActionTaken, old, replacement| {
+        let rejected = phase == BatchReplacePhase::BATCH_REPLACE_PHASE_REJECTED;
+        GetBatchReplaceStatusResponse {
+            batch_request_id: 4,
+            admission_status: BatchReplaceAdmissionStatus::BATCH_REPLACE_ADMISSION_STATUS_ADMITTED
+                .into(),
+            items: vec![BatchReplaceStatusItem {
+                phase: phase.into(),
+                old_order_id: old,
+                replacement_order_id: replacement,
+                action_taken: action.into(),
+                ..Default::default()
+            }],
+            accepted_count: u32::from(!rejected),
+            rejected_count: u32::from(rejected),
+            ..Default::default()
+        }
+    };
+    for phase in [
+        BatchReplacePhase::BATCH_REPLACE_PHASE_ADMITTED,
+        BatchReplacePhase::BATCH_REPLACE_PHASE_WORKING,
+        BatchReplacePhase::BATCH_REPLACE_PHASE_TERMINAL,
+    ] {
+        assert_missing(
+            &format!("{phase:?} replaced without successor"),
+            "replacement_order_id",
+            batch_replace_status_from_proto(&status(phase, REPLACED, 7, 0)),
+        );
+        for (action, replacement) in [(AMENDED, 0), (REPLACED, 9)] {
+            assert_missing(
+                &format!("{phase:?} {action:?} without its order"),
+                "old_order_id",
+                batch_replace_status_from_proto(&status(phase, action, 0, replacement)),
+            );
+        }
+    }
+    // The reviewed controls: a terminal amendment keeps its order, and a
+    // terminal replacement names its successor.
+    let amended = batch_replace_status_from_proto(&status(
+        BatchReplacePhase::BATCH_REPLACE_PHASE_TERMINAL,
+        AMENDED,
+        7,
+        0,
+    ))
+    .unwrap();
+    assert_eq!(
+        (
+            amended.items[0].old_order_id.as_str(),
+            amended.items[0].replacement_order_id.as_str()
+        ),
+        ("ord_8", "")
+    );
+    let replaced = batch_replace_status_from_proto(&status(
+        BatchReplacePhase::BATCH_REPLACE_PHASE_TERMINAL,
+        REPLACED,
+        7,
+        9,
+    ))
+    .unwrap();
+    assert_eq!(
+        (
+            replaced.items[0].old_order_id.as_str(),
+            replaced.items[0].replacement_order_id.as_str()
+        ),
+        ("ord_8", "ord_A")
+    );
+    // A rejected item may name neither.
+    let rejected = batch_replace_status_from_proto(&status(
+        BatchReplacePhase::BATCH_REPLACE_PHASE_REJECTED,
+        ModifyActionTaken::MODIFY_ACTION_UNSPECIFIED,
+        0,
+        0,
+    ))
+    .unwrap();
+    assert_eq!(rejected.items[0].old_order_id, "");
+
+    let admission = |item_status: BatchReplaceItemAdmissionStatus, old| {
+        let rejected = item_status
+            == BatchReplaceItemAdmissionStatus::BATCH_REPLACE_ITEM_ADMISSION_STATUS_REJECTED;
+        BatchReplaceOrdersResponse {
+            batch_request_id: 4,
+            status: BatchReplaceAdmissionStatus::BATCH_REPLACE_ADMISSION_STATUS_ADMITTED.into(),
+            results: vec![BatchReplaceAdmissionItem {
+                status: item_status.into(),
+                old_order_id: old,
+                action_taken: AMENDED.into(),
+                ..Default::default()
+            }],
+            accepted_count: u32::from(!rejected),
+            rejected_count: u32::from(rejected),
+            ..Default::default()
+        }
+    };
+    assert_missing(
+        "admitted without its order",
+        "old_order_id",
+        batch_replace_from_proto(&admission(
+            BatchReplaceItemAdmissionStatus::BATCH_REPLACE_ITEM_ADMISSION_STATUS_ADMITTED,
+            0,
+        )),
+    );
+    let rejected = batch_replace_from_proto(&admission(
+        BatchReplaceItemAdmissionStatus::BATCH_REPLACE_ITEM_ADMISSION_STATUS_REJECTED,
+        0,
+    ))
+    .unwrap();
+    assert_eq!(rejected.results[0].old_order_id, "");
+}
