@@ -1646,9 +1646,10 @@ requests are rate-limited per client address. Responses are newest post first.
   For a release post, `updated_at` is independent of `published_at`. To follow
   edits, read a post again when its `revision` differs from the one you hold,
   and drop a post that is no longer listed.
-- `get_post(slug)` returns one post with its sections and changes. A slug is the
-  post's coverage cutoff date, `YYYY-MM-DD`; a later post on the same day gets
-  `-2`, `-3`. An unknown slug is `Error::Api` with code `NotFound`.
+- `get_post(slug)` returns one post with its sections and changes. A release
+  post's slug (`release_version` set) is `v<version>`, such as `v0.94.9`.
+  Another post's slug is its coverage cutoff date, `YYYY-MM-DD`, and a later
+  post on the same day gets `-2`, `-3`. An unknown slug is `Error::Api` with code `NotFound`.
 - `list_changes(opts)` returns one page of individual changes across posts,
   filtered by category, surface, audience, `action_required`, `published_at`
   (`start_time` inclusive, `end_time` exclusive) or post; `changes(opts)`
@@ -2727,7 +2728,9 @@ the file, so never log or store it (its `Debug` redacts it). A main account
 has at most 5 exports queued or processing (`list_exports` reports
 `in_progress_exports` of `max_in_progress_exports`;
 `ERROR_CODE_STATEMENT_EXPORT_LIMIT_REACHED` is not retryable), and a period
-with more than 4,000,000 movements fails with `failure_reason` `too_large`.
+with more than 4,000,000 movements fails with `failure_reason` `too_large`. For
+an order or trade history export the limit is 4,000,000 matching orders or
+fills.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
@@ -2790,8 +2793,9 @@ println!("{} {}", trades.export_id, trades.symbol_id);
 ```
 
 The file is RFC 4180 CSV, UTF-8, with CRLF line endings, saved as
-`account-statement-<export_id>.csv`, `ledger-<export_id>.csv` or
-`balances-<export_id>.csv` by type. `codecs::decode::parse_statement_csv` reads
+`account-statement-<export_id>.csv`, `ledger-<export_id>.csv`,
+`balances-<export_id>.csv`, `order-history-<export_id>.csv` or
+`trade-history-<export_id>.csv` by type. `codecs::decode::parse_statement_csv` reads
 an account statement, `codecs::decode::parse_ledger_csv` a ledger and
 `codecs::decode::parse_balances_csv` balances. All three read the columns by
 header name, so columns a later release appends are ignored, and keep every
@@ -2840,12 +2844,15 @@ amount or fee still values at `"0"`, so an unpriced account statement row with a
 zero fee has `fee_value` `"0"`. A valued export stays `queued` until the prices
 of its whole period are final.
 `format: Some(StatementExportFormat::Xlsx)` produces an Excel (XLSX) file of
-any type: one worksheet with the CSV file's fields in the same order, each
-stored as text so identifiers, decimals and times stay exact. It holds at most
-1,048,575 data rows, and an export with more ends `failed` with
-`failure_reason` `too_large`; the `parse_*_csv` functions read CSV files only.
-`format: Some(StatementExportFormat::Pdf)` produces an account statement as a
-PDF (another type with `Pdf` is refused before sending). The export's `format`
+any type: one worksheet with the CSV file's fields in the same order. Amounts
+are numbers with up to 15 significant digits, times are UTC date-times
+truncated to milliseconds, and IDs are text, so use CSV for exact amounts and
+times. It holds at most 1,048,575 data rows, and an export with more ends
+`failed` with `failure_reason` `too_large`. The `parse_*_csv` functions read
+CSV files only. `format: Some(StatementExportFormat::Pdf)` produces an account
+statement as a PDF (another type with `Pdf` is refused before sending). A PDF
+holds at most 20,000 rows, and an export with more ends `failed` with
+`failure_reason` `too_large`. The export's `format`
 echoes it (`csv`, `xlsx` or `pdf`); save the download under its `filename`,
 which ends `.csv`, `.xlsx` or `.pdf`.
 

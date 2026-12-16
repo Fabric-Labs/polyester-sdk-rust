@@ -92,7 +92,10 @@ pub struct CreateStatementExportOptions {
     pub reporting_currency: Option<String>,
     /// The file's format: CSV or XLSX for every type, or PDF for an account
     /// statement only; another type with PDF is refused with
-    /// [`Error::Validation`] before sending. `None` is CSV.
+    /// [`Error::Validation`] before sending. `None` is CSV. An XLSX file holds
+    /// at most 1,048,575 data rows and a PDF file at most 20,000 rows. An
+    /// export with more fails with `too_large`. See [`StatementExportFormat`]
+    /// for how XLSX stores amounts, times and IDs.
     pub format: Option<StatementExportFormat>,
     /// Only this market of an order or trade history export, such as
     /// `BTC-USDT`, resolved through the loaded catalogs and sent as
@@ -318,7 +321,10 @@ impl StatementsService {
 
     /// A URL that downloads a `ready` export's file without credentials, for
     /// a browser to save it as `filename` (`account-statement-<export_id>.csv`,
-    /// `ledger-<export_id>.csv` or `balances-<export_id>.csv`, by type). It
+    /// `ledger-<export_id>.csv`, `balances-<export_id>.csv`,
+    /// `order-history-<export_id>.csv` or `trade-history-<export_id>.csv`, by
+    /// type, with `.xlsx` for an XLSX file, and
+    /// `account-statement-<export_id>.pdf` for a PDF). It
     /// works until `expires_at`, at most 60 seconds after the call; each call
     /// returns a new URL. Anyone holding it can download the file until
     /// then: never log, store or share it (the result's `Debug` redacts it).

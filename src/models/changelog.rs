@@ -126,9 +126,10 @@ pub struct ChangelogSection {
 /// when its `revision` differs from the one you hold.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChangelogPostSummary {
-    /// The post's coverage cutoff date, `YYYY-MM-DD`, with a `-2` or `-3`
-    /// suffix for a later post on the same day. It never changes when the
-    /// post is republished.
+    /// A release post's `v<version>`, such as `v0.94.9`, when
+    /// `release_version` is set. Another post's slug is its coverage cutoff
+    /// date, `YYYY-MM-DD`, with a `-2` or `-3` suffix for a later post on the
+    /// same day. It never changes when the post is republished.
     pub slug: String,
     pub title: String,
     pub introduction: String,
