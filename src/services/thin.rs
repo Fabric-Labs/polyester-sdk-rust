@@ -2031,14 +2031,15 @@ impl TransfersService {
     /// `transfer_code`, time bounds and `reversed`. An empty
     /// `next_page_token` ends paging.
     ///
-    /// One call reads at most 31 days, `ts_min_us` to `ts_max_us`, both
-    /// inclusive microseconds. Without `ts_min_us` (or with 0) it reads the
-    /// 7 days before `ts_max_us`, and without `ts_max_us` it ends at the
-    /// server's clock; an explicit `ts_max_us` of 0 answers an empty page.
-    /// Bounds further apart than 31 days are refused before sending with
-    /// `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server refuses a
-    /// `ts_min_us` alone more than 31 days back with the same code. Read
-    /// older transfers by stepping the range back.
+    /// `ts_min_us` and `ts_max_us` are inclusive bounds in UTC epoch
+    /// microseconds. Without `ts_min_us` (or with 0) the pages lead through
+    /// the whole transfer history up to `ts_max_us`, so follow
+    /// `next_page_token` until it is empty. A set `ts_min_us` limits the
+    /// range to at most 31 days: without `ts_max_us` it ends at the server's
+    /// clock, which refuses a `ts_min_us` alone more than 31 days back with
+    /// `ERROR_CODE_TIME_RANGE_TOO_LONG`, and bounds further apart than 31
+    /// days are refused before sending with that code. An explicit
+    /// `ts_max_us` of 0 answers an empty page.
     pub async fn list(
         &self,
         mut req: crate::proto::ledger::read::v1::ListTransfersRequest,

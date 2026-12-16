@@ -1417,18 +1417,27 @@ pass a start, and older history is read by stepping 31-day windows back. Bounds
 further apart than 31 days are refused before sending with
 `ERROR_CODE_TIME_RANGE_TOO_LONG`, an explicit `end_ts_ns: Some(0)` returns an
 empty page, and a start after any other end is `Error::Validation` before
-sending. `balances.list_transfers` and `transfers.list` read their
-`ts_min_us` / `ts_max_us` the same way.
+sending.
 
-They also filter by side and market: `side` (`"buy"` or `"sell"`) on
-`ListOpenOrdersOpts`, `ListOrderHistoryOpts` and `ListUserTradesOpts`,
-`symbols` or `symbol_ids` (several markets, at most 100) on the two order
-reads, and `status` (`"filled"`, `"canceled"` or `"rejected"`) on the history.
-A page token is bound to its filters, so pass the same ones with each
-`next_page_token`. Another side (`ERROR_CODE_INVALID_SIDE`) or status, a blank
-or unknown market name, a market of 0, a 101st market, or the history's single
-`symbol` or `symbol_id` together with a list is refused before sending. An
-empty list sends no filter.
+`balances.list_transfers` and `transfers.list` take `ts_min_us` / `ts_max_us`
+(inclusive, UTC epoch microseconds) under another rule: without `ts_min_us` (or
+with 0) their pages lead through the whole transfer history up to `ts_max_us`
+(the server's clock without one), so follow `next_page_token` until it is empty.
+A set `ts_min_us` limits one call to at most 31 days: bounds further apart are
+refused before sending with `ERROR_CODE_TIME_RANGE_TOO_LONG`, and the server
+refuses a `ts_min_us` alone more than 31 days back with the same code. Send the
+same bounds with every page token. An explicit `ts_max_us` of 0 returns an
+empty page.
+
+The order and trade options also filter by side and market: `side` (`"buy"` or
+`"sell"`) on `ListOpenOrdersOpts`, `ListOrderHistoryOpts` and
+`ListUserTradesOpts`, `symbols` or `symbol_ids` (several markets, at most 100)
+on the two order reads, and `status` (`"filled"`, `"canceled"` or `"rejected"`)
+on the history. A page token is bound to its filters, so pass the same ones with
+each `next_page_token`. Another side (`ERROR_CODE_INVALID_SIDE`) or status, a
+blank or unknown market name, a market of 0, a 101st market, or the history's
+single `symbol` or `symbol_id` together with a list is refused before sending.
+An empty list sends no filter.
 
 ```rust,no_run
 use polyester::models::ListOrderHistoryOpts;
