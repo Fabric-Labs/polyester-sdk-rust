@@ -1208,8 +1208,8 @@ pub trait AssistantService: Send + Sync + 'static {
             > + Send + use<'a, Self>,
         >,
     > + Send;
-    /// SetTelegramApprovalLimits replaces the caller's optional limits on what
-    /// they may approve from Telegram. A limit left unset is turned off. Only a
+    /// SetTelegramApprovalLimits changes only the limits named in update_mask.
+    /// Select a limit and omit its value to turn it off. Only a
     /// signed-in session sets them, never Telegram; they apply to the next
     /// approval from Telegram. Raising a limit, or turning one off, allows more
     /// from Telegram, so it needs an MFA-elevated session: one that completed an
@@ -1219,8 +1219,9 @@ pub trait AssistantService: Send + Sync + 'static {
     /// - INVALID_ARGUMENT: malformed request.
     /// - PERMISSION_DENIED: auth.v1 AuthErrorDetail AUTH_MFA_ELEVATION_REQUIRED;
     /// complete an MFA challenge and retry with the elevated session it returns.
-    /// - ABORTED: the limits changed at the same time; read them and retry.
-    /// - UNAVAILABLE: SERVICE_UNAVAILABLE; retry the same request.
+    /// - ABORTED: TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT. Read the current
+    /// limits and review the change again, even if the values look the same.
+    /// - UNAVAILABLE: SERVICE_UNAVAILABLE. Read the limits to check the outcome.
     /// - UNAUTHENTICATED: missing or invalid credentials.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).

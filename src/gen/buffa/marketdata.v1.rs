@@ -3405,6 +3405,8 @@ pub struct MarketTrade {
     )]
     pub symbol_id: u32,
     /// Stable trade id within the symbol, suitable for pagination and de-duplication.
+    /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
+    /// The epoch is (match_id \>\> 47) + 1.
     ///
     /// Field 2: `match_id`
     #[serde(
@@ -3785,8 +3787,8 @@ pub const __MARKET_TRADE_BATCH_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = 
     is_wkt: false,
 };
 /// TradeEpochEnd reports where one epoch of a symbol's trade identifiers
-/// ended. Trade identifiers of epoch e are greater than (e-1) * 2^40 and less
-/// than e * 2^40; a later epoch's identifiers are greater than every earlier
+/// ended. Trade identifiers of epoch e are greater than (e-1) * 2^47 and less
+/// than e * 2^47; a later epoch's identifiers are greater than every earlier
 /// epoch's.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -3801,7 +3803,7 @@ pub struct TradeEpochEnd {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub epoch: u64,
-    /// match_id of the epoch's last trade; (epoch-1) * 2^40 when the epoch
+    /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
     /// ended without trades.
     ///
     /// Field 2: `last_trade_id`
@@ -17620,6 +17622,8 @@ pub mod __buffa {
             /// Field 1: `symbol_id`
             pub symbol_id: u32,
             /// Stable trade id within the symbol, suitable for pagination and de-duplication.
+            /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
+            /// The epoch is (match_id \>\> 47) + 1.
             ///
             /// Field 2: `match_id`
             pub match_id: u64,
@@ -17981,6 +17985,8 @@ pub mod __buffa {
                 self.0.reborrow().symbol_id
             }
             /// Stable trade id within the symbol, suitable for pagination and de-duplication.
+            /// Trades in epoch e have contiguous ids starting at (e-1) * 2^47 + 1.
+            /// The epoch is (match_id \>\> 47) + 1.
             ///
             /// Field 2: `match_id`
             #[must_use]
@@ -18352,8 +18358,8 @@ pub mod __buffa {
             }
         }
         /// TradeEpochEnd reports where one epoch of a symbol's trade identifiers
-        /// ended. Trade identifiers of epoch e are greater than (e-1) * 2^40 and less
-        /// than e * 2^40; a later epoch's identifiers are greater than every earlier
+        /// ended. Trade identifiers of epoch e are greater than (e-1) * 2^47 and less
+        /// than e * 2^47; a later epoch's identifiers are greater than every earlier
         /// epoch's.
         #[derive(Clone, Debug, Default)]
         pub struct TradeEpochEndView<'a> {
@@ -18361,7 +18367,7 @@ pub mod __buffa {
             ///
             /// Field 1: `epoch`
             pub epoch: u64,
-            /// match_id of the epoch's last trade; (epoch-1) * 2^40 when the epoch
+            /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
             /// ended without trades.
             ///
             /// Field 2: `last_trade_id`
@@ -18622,7 +18628,7 @@ pub mod __buffa {
             pub fn epoch(&self) -> u64 {
                 self.0.reborrow().epoch
             }
-            /// match_id of the epoch's last trade; (epoch-1) * 2^40 when the epoch
+            /// match_id of the epoch's last trade; (epoch-1) * 2^47 when the epoch
             /// ended without trades.
             ///
             /// Field 2: `last_trade_id`

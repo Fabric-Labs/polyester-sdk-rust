@@ -373,7 +373,8 @@ pub trait LendingReadService: Send + Sync + 'static {
     /// names no request of the account read yet answers UNRESOLVED with
     /// EVIDENCE_PENDING: a request appears once its admission has reached the
     /// read side, usually within seconds of its answer.
-    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Needs the READ_LENDING_POSITIONS action, which every role has, viewers
+    /// included.
     /// Errors: PERMISSION_DENIED when the caller may not read the account;
     /// INVALID_ARGUMENT for a missing target or a malformed field.
     ///
@@ -400,7 +401,8 @@ pub trait LendingReadService: Send + Sync + 'static {
     > + Send;
     /// List the account's lending requests, newest first, each with its terms
     /// and where it stands.
-    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Needs the READ_LENDING_POSITIONS action, which every role has, viewers
+    /// included.
     /// Errors: PAGE_TOKEN_INVALID for a well-formed page_token that is not a
     /// token of this request; PERMISSION_DENIED when the caller may not read
     /// the account; INVALID_ARGUMENT for a malformed field.
@@ -430,7 +432,8 @@ pub trait LendingReadService: Send + Sync + 'static {
     /// value, the principal and the interest, as of each pool's last
     /// checkpoint. A request in progress is not netted out: see
     /// ListLendingRequests.
-    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Needs the READ_LENDING_POSITIONS action, which every role has, viewers
+    /// included.
     /// Errors: PERMISSION_DENIED when the caller may not read the account;
     /// INVALID_ARGUMENT for a malformed field.
     ///
@@ -3790,7 +3793,8 @@ pub const LENDING_SETTINGS_SERVICE_SET_AUTO_LEND_SPEC: ::connectrpc::Spec = ::co
 pub trait LendingSettingsService: Send + Sync + 'static {
     /// Read the account's lending settings as saved and as in force, with the
     /// fields not in force yet, and its auto-lend setting per pool.
-    /// Needs the READ_LENDING action, which every role has, viewers included.
+    /// Needs the READ_LENDING_SETTINGS action, which every role has, viewers
+    /// included.
     /// Errors: PERMISSION_DENIED when the caller may not read the account.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).

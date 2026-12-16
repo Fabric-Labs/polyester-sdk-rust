@@ -1576,7 +1576,13 @@ pub const STATEMENT_EXPORT_SERVICE_GET_STATEMENT_HISTORY_SPEC: ::connectrpc::Spe
 /// an account statement. Create an
 /// export, poll it with
 /// GetStatementExport until it is READY, then download its file (see
-/// StatementExport). API keys need the READ_STATEMENTS policy action. A root
+/// StatementExport). ORDER_HISTORY requires EXPORT_ORDER_HISTORY and
+/// TRADE_HISTORY requires EXPORT_TRADE_HISTORY. Both also require READ_SPOT
+/// on the same account. A main-account key can export only its main account's
+/// spot history. A subaccount key can export only its bound subaccount's.
+/// These checks apply to creation, listing, status, cancellation, file
+/// downloads and download URLs. Lists only
+/// include authorized files. Other types require READ_STATEMENTS. A root
 /// account has at most 5 exports QUEUED or PROCESSING at a time, one account
 /// produces one export at a time, and a READY file can be downloaded for 7
 /// days. CancelStatementExport stops a QUEUED or PROCESSING export, which

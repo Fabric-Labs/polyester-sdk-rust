@@ -1575,8 +1575,10 @@ pub enum ErrorCode {
     /// page_token. Only paged reads answer it.
     ERROR_CODE_PAGE_TOKEN_INVALID = 97i32,
     /// The time range of a list request is longer than 31 days. Nothing was
-    /// read. Ask for at most 31 days per call, and step the range back to read
-    /// older history.
+    /// read. Ask for at most 31 days per call. A request with no start, its
+    /// start_ts_ns omitted or 0, is never refused with it: GetOrderHistory and
+    /// GetUserTrades, the lists that answer it, then cover the whole history,
+    /// and page_token leads through all of it.
     ERROR_CODE_TIME_RANGE_TOO_LONG = 98i32,
     /// The request's deadline passed before it was recorded for processing: the
     /// request was not processed and changed nothing. The deadline is the
@@ -6717,7 +6719,9 @@ pub const __LIMIT_FOK_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::
 /// Derives a limit price once at entry. Available only with base quantity and
 /// limit execution, without attached risk. The limit execution's price_ticks is
 /// required: a BUY maximum price or SELL minimum price. A derived price beyond
-/// that bound is rejected. The order never follows later book changes.
+/// that bound is rejected. A pegged order's minimum notional is checked at this
+/// bound, not at the price its peg sets. The order never follows later book
+/// changes.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -6962,7 +6966,9 @@ pub struct OrderIntent {
     )]
     pub attached_risk: ::buffa::MessageField<RiskPolicy>,
     /// Optional static peg. The selected limit execution still requires its price
-    /// bound. Quote sizing, market execution and attached risk are invalid.
+    /// bound. A pegged order's minimum notional is checked at this bound, not at
+    /// the price its peg sets. Quote sizing, market execution and attached risk
+    /// are invalid.
     ///
     /// Field 31: `peg`
     #[serde(
@@ -13865,7 +13871,11 @@ pub struct CancelAllAfterRequest {
     )]
     pub timeout_sec: u32,
     /// Optional symbol ID filter. When set, only orders on this symbol are
-    /// canceled on expiry. When zero, all symbols are canceled.
+    /// canceled on expiry. When zero, the switch covers every symbol the arming
+    /// API key or session may trade: all symbols, or only the allowed symbols
+    /// of an API key whose policy limits its markets. Such a key is refused
+    /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
+    /// and when it refreshes, replaces or disables a switch that covers one.
     ///
     /// Field 3: `symbol_id`
     #[serde(
@@ -14139,7 +14149,10 @@ pub struct DeadManSwitchScope {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub account_id: u64,
-    /// Symbol ID whose orders are canceled. Zero or omitted means all symbols.
+    /// Symbol ID whose orders are canceled. When the switch covers exactly one
+    /// symbol, this names that symbol, also when the request named none and the
+    /// arming API key may trade only that one. Zero or omitted means every
+    /// symbol the arming API key or session may trade.
     ///
     /// Field 2: `symbol_id`
     #[serde(
@@ -24859,6 +24872,7 @@ pub struct OrderTransfer {
     )]
     pub is_debit: bool,
     /// Product reason for this transfer leg.
+    /// Example value: `TRADE_BASE`.
     ///
     /// Field 6: `transfer_code`
     #[serde(
@@ -24869,6 +24883,7 @@ pub struct OrderTransfer {
     )]
     pub transfer_code: ::buffa::EnumValue<super::super::ledger::v1::TransferCode>,
     /// Account bucket affected by this transfer leg.
+    /// Example value: `TRADING`.
     ///
     /// Field 7: `account_code`
     #[serde(
@@ -31217,7 +31232,9 @@ pub mod __buffa {
         /// Derives a limit price once at entry. Available only with base quantity and
         /// limit execution, without attached risk. The limit execution's price_ticks is
         /// required: a BUY maximum price or SELL minimum price. A derived price beyond
-        /// that bound is rejected. The order never follows later book changes.
+        /// that bound is rejected. A pegged order's minimum notional is checked at this
+        /// bound, not at the price its peg sets. The order never follows later book
+        /// changes.
         #[derive(Clone, Debug, Default)]
         pub struct StaticPegView<'a> {
             /// Required public book side. An empty selected side rejects the order.
@@ -31572,7 +31589,9 @@ pub mod __buffa {
                 super::super::__buffa::view::RiskPolicyView<'a>,
             >,
             /// Optional static peg. The selected limit execution still requires its price
-            /// bound. Quote sizing, market execution and attached risk are invalid.
+            /// bound. A pegged order's minimum notional is checked at this bound, not at
+            /// the price its peg sets. Quote sizing, market execution and attached risk
+            /// are invalid.
             ///
             /// Field 31: `peg`
             pub peg: ::buffa::MessageFieldView<
@@ -32631,7 +32650,9 @@ pub mod __buffa {
                 &self.0.reborrow().attached_risk
             }
             /// Optional static peg. The selected limit execution still requires its price
-            /// bound. Quote sizing, market execution and attached risk are invalid.
+            /// bound. A pegged order's minimum notional is checked at this bound, not at
+            /// the price its peg sets. Quote sizing, market execution and attached risk
+            /// are invalid.
             ///
             /// Field 31: `peg`
             #[must_use]
@@ -41678,7 +41699,11 @@ pub mod __buffa {
             /// Field 2: `timeout_sec`
             pub timeout_sec: u32,
             /// Optional symbol ID filter. When set, only orders on this symbol are
-            /// canceled on expiry. When zero, all symbols are canceled.
+            /// canceled on expiry. When zero, the switch covers every symbol the arming
+            /// API key or session may trade: all symbols, or only the allowed symbols
+            /// of an API key whose policy limits its markets. Such a key is refused
+            /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
+            /// and when it refreshes, replaces or disables a switch that covers one.
             ///
             /// Field 3: `symbol_id`
             pub symbol_id: u32,
@@ -42058,7 +42083,11 @@ pub mod __buffa {
                 self.0.reborrow().timeout_sec
             }
             /// Optional symbol ID filter. When set, only orders on this symbol are
-            /// canceled on expiry. When zero, all symbols are canceled.
+            /// canceled on expiry. When zero, the switch covers every symbol the arming
+            /// API key or session may trade: all symbols, or only the allowed symbols
+            /// of an API key whose policy limits its markets. Such a key is refused
+            /// API_KEY_MARKET_DENY when it arms a symbol outside its allowed markets,
+            /// and when it refreshes, replaces or disables a switch that covers one.
             ///
             /// Field 3: `symbol_id`
             #[must_use]
@@ -42143,7 +42172,10 @@ pub mod __buffa {
             ///
             /// Field 1: `account_id`
             pub account_id: u64,
-            /// Symbol ID whose orders are canceled. Zero or omitted means all symbols.
+            /// Symbol ID whose orders are canceled. When the switch covers exactly one
+            /// symbol, this names that symbol, also when the request named none and the
+            /// arming API key may trade only that one. Zero or omitted means every
+            /// symbol the arming API key or session may trade.
             ///
             /// Field 2: `symbol_id`
             pub symbol_id: u32,
@@ -42432,7 +42464,10 @@ pub mod __buffa {
             pub fn account_id(&self) -> u64 {
                 self.0.reborrow().account_id
             }
-            /// Symbol ID whose orders are canceled. Zero or omitted means all symbols.
+            /// Symbol ID whose orders are canceled. When the switch covers exactly one
+            /// symbol, this names that symbol, also when the request named none and the
+            /// arming API key may trade only that one. Zero or omitted means every
+            /// symbol the arming API key or session may trade.
             ///
             /// Field 2: `symbol_id`
             #[must_use]
@@ -57004,12 +57039,14 @@ pub mod __buffa {
             /// Field 5: `is_debit`
             pub is_debit: bool,
             /// Product reason for this transfer leg.
+            /// Example value: `TRADE_BASE`.
             ///
             /// Field 6: `transfer_code`
             pub transfer_code: ::buffa::EnumValue<
                 super::super::super::super::ledger::v1::TransferCode,
             >,
             /// Account bucket affected by this transfer leg.
+            /// Example value: `TRADING`.
             ///
             /// Field 7: `account_code`
             pub account_code: ::buffa::EnumValue<
@@ -57507,6 +57544,7 @@ pub mod __buffa {
                 self.0.reborrow().is_debit
             }
             /// Product reason for this transfer leg.
+            /// Example value: `TRADE_BASE`.
             ///
             /// Field 6: `transfer_code`
             #[must_use]
@@ -57518,6 +57556,7 @@ pub mod __buffa {
                 self.0.reborrow().transfer_code
             }
             /// Account bucket affected by this transfer leg.
+            /// Example value: `TRADING`.
             ///
             /// Field 7: `account_code`
             #[must_use]

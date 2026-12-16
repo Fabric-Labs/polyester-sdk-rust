@@ -245,6 +245,7 @@ ledger.read.v1.PortfolioAssetEquity.asset_id	not_required	reference to an asset
 ledger.read.v1.StatementExport.asset_id	not_required	reference to an asset; 0 for every asset
 ledger.read.v1.StatementExport.export_id	required	
 ledger.read.v1.StatementExport.subaccount_id	not_required	optional reference to an account; unset for a root account, refused as 0 when set
+ledger.read.v1.StatementExport.symbol_id	not_required	reference to a market; 0 for every market and for exports that are not order or trade history
 ledger.read.v1.TransferRow.asset_id	not_required	reference to an asset
 ledger.read.v1.TransferRow.flow_id	not_required	reference to another object; 0 or empty when none
 ledger.read.v1.TransferRow.link_id	not_required	reference to another object; 0 or empty when none

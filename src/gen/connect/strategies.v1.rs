@@ -2840,8 +2840,8 @@ pub trait StrategiesService: Send + Sync + 'static {
     /// update covering the credit, or keeps the one it had if it can no
     /// longer take it. Delivery describes the balance update only: DELIVERED
     /// doesn't confirm the budget, and NOT_DELIVERED leaves it as it was.
-    /// GetBot's settings show the budget the bot runs; the change's
-    /// total_budget_before and total_budget_requested record the request. Its
+    /// Read total_budget_applied and budget_decline_reason on the change for
+    /// the recorded decision. GetBot shows only the current settings. Its
     /// other settings don't change. validate_only runs every check, recording
     /// and moving nothing: it answers required_funding when the funding covers
     /// the raise, and fails with FUNDING_BELOW_SPEND, whose ErrorDetail

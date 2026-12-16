@@ -7099,6 +7099,10 @@ pub enum StatementExportType {
     /// Its period must start inside the account history; see
     /// StatementExport.history_available_from.
     BALANCES = 3i32,
+    /// One row per terminal spot order, selected by terminal time.
+    ORDER_HISTORY = 4i32,
+    /// One row per settled spot fill, selected by execution time.
+    TRADE_HISTORY = 5i32,
 }
 impl StatementExportType {
     ///Idiomatic alias for [`Self::STATEMENT_EXPORT_TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -7113,6 +7117,12 @@ impl StatementExportType {
     ///Idiomatic alias for [`Self::BALANCES`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const Balances: Self = Self::BALANCES;
+    ///Idiomatic alias for [`Self::ORDER_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderHistory: Self = Self::ORDER_HISTORY;
+    ///Idiomatic alias for [`Self::TRADE_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TradeHistory: Self = Self::TRADE_HISTORY;
 }
 impl ::core::default::Default for StatementExportType {
     fn default() -> Self {
@@ -7215,6 +7225,8 @@ impl ::buffa::Enumeration for StatementExportType {
             1i32 => ::core::option::Option::Some(Self::ACCOUNT_STATEMENT),
             2i32 => ::core::option::Option::Some(Self::LEDGER),
             3i32 => ::core::option::Option::Some(Self::BALANCES),
+            4i32 => ::core::option::Option::Some(Self::ORDER_HISTORY),
+            5i32 => ::core::option::Option::Some(Self::TRADE_HISTORY),
             _ => ::core::option::Option::None,
         }
     }
@@ -7229,6 +7241,8 @@ impl ::buffa::Enumeration for StatementExportType {
             Self::ACCOUNT_STATEMENT => "ACCOUNT_STATEMENT",
             Self::LEDGER => "LEDGER",
             Self::BALANCES => "BALANCES",
+            Self::ORDER_HISTORY => "ORDER_HISTORY",
+            Self::TRADE_HISTORY => "TRADE_HISTORY",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -7239,6 +7253,8 @@ impl ::buffa::Enumeration for StatementExportType {
             "ACCOUNT_STATEMENT" => ::core::option::Option::Some(Self::ACCOUNT_STATEMENT),
             "LEDGER" => ::core::option::Option::Some(Self::LEDGER),
             "BALANCES" => ::core::option::Option::Some(Self::BALANCES),
+            "ORDER_HISTORY" => ::core::option::Option::Some(Self::ORDER_HISTORY),
+            "TRADE_HISTORY" => ::core::option::Option::Some(Self::TRADE_HISTORY),
             _ => ::core::option::Option::None,
         }
     }
@@ -7248,6 +7264,8 @@ impl ::buffa::Enumeration for StatementExportType {
             Self::ACCOUNT_STATEMENT,
             Self::LEDGER,
             Self::BALANCES,
+            Self::ORDER_HISTORY,
+            Self::TRADE_HISTORY,
         ]
     }
 }
@@ -7262,7 +7280,9 @@ pub enum StatementExportFormat {
     /// PDF, a printable account statement of at most 20,000 rows, for
     /// ACCOUNT_STATEMENT only; see StatementExport.
     PDF = 2i32,
-    /// One worksheet for any type, with every CSV field stored as text.
+    /// One worksheet for any type. Amounts are numbers with up to 15 significant
+    /// digits. Times are UTC date-times truncated to milliseconds. IDs are text.
+    /// Use CSV for exact amounts and timestamps.
     XLSX = 3i32,
 }
 impl StatementExportFormat {
@@ -7634,7 +7654,8 @@ pub enum StatementExportFailureReason {
     /// the most one export reads. Every asset's movements count, even for an
     /// export limited to one asset: an entry is built from all of its ledger
     /// operation's movements before the asset's rows are selected. Split the
-    /// period into shorter exports. A PDF export also fails so when its file
+    /// period into shorter exports. For order and trade history the limit is
+    /// 4,000,000 matching orders or fills. A PDF export also fails so when its file
     /// would hold more than 20,000 rows, or more than a PDF can print: create
     /// a CSV export, or split the period. XLSX permits 1,048,575 data rows
     /// plus the header.
@@ -7836,26 +7857,52 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
         ]
     }
 }
-/// StatementExport is a whole-period account statement, ledger or balances
+/// StatementExport is an account statement, ledger, balances or spot history
 /// file produced in the background as CSV or XLSX, or as PDF for an account
 /// statement.
 ///
 /// CSV uses RFC 4180 in UTF-8 with CRLF line endings. XLSX has one worksheet
-/// with the same fields in the same order, all stored as text to preserve
-/// identifiers, decimal precision and timestamps. Its bold header is frozen
+/// with the same fields in the same order. Amounts, prices and values are
+/// numbers with up to 15 significant digits. Time columns have " (UTC)" appended
+/// to their headers and contain UTC date-times truncated to milliseconds.
+/// All other fields, including IDs, are text. The worksheet's bold header is frozen
 /// and filterable. The worksheet holds at most 1,048,575 data rows.
 /// Both formats contain the header row,
 /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
 /// LEDGER rows come oldest first, and a period without movements yields the
-/// header row alone. Every type reads the same ledger movements of the
-/// account; type sets the file's rows and columns.
+/// header row alone. The following two history files also start with a
+/// header even when there are no rows. Both come oldest first, using
+/// nanosecond time bounds. CSV times are RFC 3339 UTC with microseconds.
+/// Prices and quantities are exact decimals in quote and base units,
+/// respectively. Fees are magnitudes in fee_asset, with fee_is_rebate
+/// true for a credit. The order and lineage IDs are public order IDs.
+/// Spot exports wait for complete history, including settlement and order
+/// fees. If history remains incomplete for 24 hours, the export fails with
+/// UNAVAILABLE. Create a new export after the history has caught up.
+///
+/// ORDER_HISTORY columns in order:
+/// terminal_time, created_time, symbol_id, symbol, order_id, lineage_id,
+/// generation, status, side, type, time_in_force, price, quantity,
+/// filled_quantity, average_price, fee, fee_asset, fee_is_rebate,
+/// fee_covered_quantity. Each row is a terminal order as in GetOrderHistory,
+/// selected by terminal_time. Filled quantity, average price and net fee
+/// include earlier generations through this order. The fee covers the
+/// indicated quantity. A missing limit or average price is empty.
+///
+/// TRADE_HISTORY columns in order:
+/// time, symbol_id, symbol, trade_id, order_id, lineage_id, generation,
+/// side, price, quantity, fee, fee_asset, fee_is_rebate, integrator_fee,
+/// liquidity. Each row is a settled fill as in GetUserTrades, selected
+/// by execution time. trade_id is match_id within the symbol. Identify a
+/// fill across files by (symbol_id, trade_id, order_id). Liquidity is
+/// maker or taker. The integrator fee is separate from the trading fee.
 ///
 /// An ACCOUNT_STATEMENT row is the effect of one entry on one account bucket
 /// in one asset. An entry is one ledger operation, such as a trade with its
 /// fees, a deposit, a withdrawal step or an internal transfer.
 ///
 /// ACCOUNT_STATEMENT columns, in order:
-/// - `time`: entry time, RFC 3339 in UTC with microseconds, for example
+/// - `time`: entry time. CSV uses RFC 3339 in UTC with microseconds, for example
 ///   `2026-11-12T19:52:07.734123Z`.
 /// - `entry_id`: entry identifier in the xfr_ format. It is the `transfer_id` of the entry's first transfer leg on the
 ///   account within the export's period and is the same whichever asset the export is limited to. A
@@ -7888,7 +7935,7 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// several rows, such as its base and quote legs and each fee.
 ///
 /// LEDGER columns, in order:
-/// - `time`: transfer time, RFC 3339 in UTC with microseconds.
+/// - `time`: transfer time. CSV uses RFC 3339 in UTC with microseconds.
 /// - `transfer_id`: transfer identifier in the xfr_ format. With
 ///   `account` and `side` it identifies the row.
 /// - `account`: account bucket, `funding` or `trading`.
@@ -7937,7 +7984,7 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// - `movements`: number of the period's ledger movements on the bucket in
 ///   the asset.
 ///
-/// Amounts are exact decimal strings with up to 18 fractional digits and no
+/// CSV amounts are exact decimal strings with up to 18 fractional digits and no
 /// trailing zeros.
 ///
 /// An export created with reporting_currency also values every row in that
@@ -7962,9 +8009,10 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// `reporting_currency` is the currency, `USD`, on every row. A price is the
 /// latest available close of the asset's index price in that currency for a
 /// minute ending at or before the instant and at most 24 hours before the start
-/// of the UTC minute containing the instant, as an exact decimal. Its time, in
+/// of the UTC minute containing the instant. CSV gives the exact decimal price.
+/// Its time, in
 /// `price_time`, `opening_price_time` or `closing_price_time`, is the end of the
-/// priced minute, RFC 3339 in UTC with microseconds; for a price made of two
+/// priced minute. CSV uses RFC 3339 in UTC with microseconds. For a price made of two
 /// index prices, such as an asset's USDT price times the USDT price in USD, it
 /// is the older one's minute end. A value is the amount times the price rounded
 /// once to 18 fractional digits: down, or away from zero for a negative amount.
@@ -7982,7 +8030,7 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 ///   `Range` requests.
 ///
 /// Both save the file as `account-statement-<exportId>.csv`,
-/// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. XLSX uses
+/// `ledger-<exportId>.csv`, `balances-<exportId>.csv`, `order-history-<exportId>.csv` or `trade-history-<exportId>.csv`, by type. XLSX uses
 /// the same names ending in `.xlsx`. PDF uses `account-statement-<exportId>.pdf`.
 /// Before the file is READY
 /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
@@ -7993,7 +8041,7 @@ impl ::buffa::Enumeration for StatementExportFailureReason {
 /// answers STATEMENT_EXPORT_CANCELED, REST `409`. REST errors are
 /// `application/problem+json` whose `code` is the ErrorCode name, such as
 /// `STATEMENT_EXPORT_NOT_READY`: `401` without valid credentials, `403
-/// PERMISSION_DENIED` for an API key without READ_STATEMENTS, `404 NOT_FOUND`
+/// PERMISSION_DENIED` for an API key without the required action, `404 NOT_FOUND`
 /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
 /// `Retry-After`, when the request can be retried.
 ///
@@ -8111,7 +8159,7 @@ pub struct StatementExport {
     pub complete_through: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
-    /// Ledger movements written to the file so far; the file's total when
+    /// Ledger movements, orders or fills written so far; the file's total when
     /// READY.
     ///
     /// Field 9: `movements`
@@ -8213,6 +8261,16 @@ pub struct StatementExport {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub reporting_currency: ::buffa::alloc::string::String,
+    /// Trading symbol ID for a filtered history file, otherwise zero.
+    ///
+    /// Field 19: `symbol_id`
+    #[serde(
+        rename = "symbolId",
+        alias = "symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub symbol_id: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -8238,6 +8296,7 @@ impl ::core::fmt::Debug for StatementExport {
             .field("type", &self.r#type)
             .field("history_available_from", &self.history_available_from)
             .field("reporting_currency", &self.reporting_currency)
+            .field("symbol_id", &self.symbol_id)
             .finish()
     }
 }
@@ -8381,6 +8440,9 @@ impl ::buffa::Message for StatementExport {
                 size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.symbol_id != 0u32 {
+            size += 2u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -8463,6 +8525,9 @@ impl ::buffa::Message for StatementExport {
             if val != 0 {
                 ::buffa::types::put_int32_field(18u32, val, buf);
             }
+        }
+        if self.symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(19u32, self.symbol_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -8641,6 +8706,13 @@ impl ::buffa::Message for StatementExport {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            19u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -8667,6 +8739,7 @@ impl ::buffa::Message for StatementExport {
         self.history_available_from = ::buffa::MessageField::none();
         self.reporting_currency.clear();
         self.format = ::buffa::EnumValue::from(0);
+        self.symbol_id = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -8700,7 +8773,7 @@ pub const __STATEMENT_EXPORT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::
     is_wkt: false,
 };
 /// CreateStatementExportRequest asks for a whole-period account statement,
-/// ledger or balances file of one account. The period is at most 366 days long; a longer or empty
+/// ledger, balances or spot history file of one account. The period is at most 366 days long; a longer or empty
 /// period is INVALID_ARGUMENT.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -8778,7 +8851,7 @@ pub struct CreateStatementExportRequest {
     )]
     pub format: ::buffa::EnumValue<StatementExportFormat>,
     /// Kind of file to produce; required. Every type has the same period,
-    /// asset filter, limits and lifecycle; a BALANCES period must also start
+    /// limits and lifecycle; a BALANCES period must also start
     /// inside the account history.
     ///
     /// Field 6: `type`
@@ -8788,6 +8861,18 @@ pub struct CreateStatementExportRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub r#type: ::buffa::EnumValue<StatementExportType>,
+    /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
+    /// selects all symbols. An unknown ID is refused. Leave asset_id and
+    /// reporting_currency unset for these two types.
+    ///
+    /// Field 9: `symbol_id`
+    #[serde(
+        rename = "symbolId",
+        alias = "symbol_id",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub symbol_id: u32,
     /// Optional reporting currency to value every row in: `USD`, or empty for
     /// none. With it, the file also shows each row's prices and values in that
     /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.
@@ -8814,6 +8899,7 @@ impl ::core::fmt::Debug for CreateStatementExportRequest {
             .field("idempotency_key", &self.idempotency_key)
             .field("format", &self.format)
             .field("type", &self.r#type)
+            .field("symbol_id", &self.symbol_id)
             .field("reporting_currency", &self.reporting_currency)
             .finish()
     }
@@ -8897,6 +8983,9 @@ impl ::buffa::Message for CreateStatementExportRequest {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.symbol_id != 0u32 {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -8938,6 +9027,9 @@ impl ::buffa::Message for CreateStatementExportRequest {
             if val != 0 {
                 ::buffa::types::put_int32_field(8u32, val, buf);
             }
+        }
+        if self.symbol_id != 0u32 {
+            ::buffa::types::put_uint32_field(9u32, self.symbol_id, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -9022,6 +9114,13 @@ impl ::buffa::Message for CreateStatementExportRequest {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.symbol_id = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -9038,6 +9137,7 @@ impl ::buffa::Message for CreateStatementExportRequest {
         self.r#type = ::buffa::EnumValue::from(0);
         self.reporting_currency.clear();
         self.format = ::buffa::EnumValue::from(0);
+        self.symbol_id = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -9631,7 +9731,7 @@ pub struct GetStatementExportDownloadUrlResponse {
     )]
     pub expires_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// Name the download saves the file as, `account-statement-<exportId>.csv`,
-    /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
+    /// `ledger-<exportId>.csv`, `balances-<exportId>.csv`, `order-history-<exportId>.csv` or `trade-history-<exportId>.csv`, by the export's
     /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
     /// `account-statement-<exportId>.pdf`.
     ///
@@ -21619,26 +21719,52 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// StatementExport is a whole-period account statement, ledger or balances
+        /// StatementExport is an account statement, ledger, balances or spot history
         /// file produced in the background as CSV or XLSX, or as PDF for an account
         /// statement.
         ///
         /// CSV uses RFC 4180 in UTF-8 with CRLF line endings. XLSX has one worksheet
-        /// with the same fields in the same order, all stored as text to preserve
-        /// identifiers, decimal precision and timestamps. Its bold header is frozen
+        /// with the same fields in the same order. Amounts, prices and values are
+        /// numbers with up to 15 significant digits. Time columns have " (UTC)" appended
+        /// to their headers and contain UTC date-times truncated to milliseconds.
+        /// All other fields, including IDs, are text. The worksheet's bold header is frozen
         /// and filterable. The worksheet holds at most 1,048,575 data rows.
         /// Both formats contain the header row,
         /// then the rows of the period up to complete_through. ACCOUNT_STATEMENT and
         /// LEDGER rows come oldest first, and a period without movements yields the
-        /// header row alone. Every type reads the same ledger movements of the
-        /// account; type sets the file's rows and columns.
+        /// header row alone. The following two history files also start with a
+        /// header even when there are no rows. Both come oldest first, using
+        /// nanosecond time bounds. CSV times are RFC 3339 UTC with microseconds.
+        /// Prices and quantities are exact decimals in quote and base units,
+        /// respectively. Fees are magnitudes in fee_asset, with fee_is_rebate
+        /// true for a credit. The order and lineage IDs are public order IDs.
+        /// Spot exports wait for complete history, including settlement and order
+        /// fees. If history remains incomplete for 24 hours, the export fails with
+        /// UNAVAILABLE. Create a new export after the history has caught up.
+        ///
+        /// ORDER_HISTORY columns in order:
+        /// terminal_time, created_time, symbol_id, symbol, order_id, lineage_id,
+        /// generation, status, side, type, time_in_force, price, quantity,
+        /// filled_quantity, average_price, fee, fee_asset, fee_is_rebate,
+        /// fee_covered_quantity. Each row is a terminal order as in GetOrderHistory,
+        /// selected by terminal_time. Filled quantity, average price and net fee
+        /// include earlier generations through this order. The fee covers the
+        /// indicated quantity. A missing limit or average price is empty.
+        ///
+        /// TRADE_HISTORY columns in order:
+        /// time, symbol_id, symbol, trade_id, order_id, lineage_id, generation,
+        /// side, price, quantity, fee, fee_asset, fee_is_rebate, integrator_fee,
+        /// liquidity. Each row is a settled fill as in GetUserTrades, selected
+        /// by execution time. trade_id is match_id within the symbol. Identify a
+        /// fill across files by (symbol_id, trade_id, order_id). Liquidity is
+        /// maker or taker. The integrator fee is separate from the trading fee.
         ///
         /// An ACCOUNT_STATEMENT row is the effect of one entry on one account bucket
         /// in one asset. An entry is one ledger operation, such as a trade with its
         /// fees, a deposit, a withdrawal step or an internal transfer.
         ///
         /// ACCOUNT_STATEMENT columns, in order:
-        /// - `time`: entry time, RFC 3339 in UTC with microseconds, for example
+        /// - `time`: entry time. CSV uses RFC 3339 in UTC with microseconds, for example
         ///   `2026-11-12T19:52:07.734123Z`.
         /// - `entry_id`: entry identifier in the xfr_ format. It is the `transfer_id` of the entry's first transfer leg on the
         ///   account within the export's period and is the same whichever asset the export is limited to. A
@@ -21671,7 +21797,7 @@ pub mod __buffa {
         /// several rows, such as its base and quote legs and each fee.
         ///
         /// LEDGER columns, in order:
-        /// - `time`: transfer time, RFC 3339 in UTC with microseconds.
+        /// - `time`: transfer time. CSV uses RFC 3339 in UTC with microseconds.
         /// - `transfer_id`: transfer identifier in the xfr_ format. With
         ///   `account` and `side` it identifies the row.
         /// - `account`: account bucket, `funding` or `trading`.
@@ -21720,7 +21846,7 @@ pub mod __buffa {
         /// - `movements`: number of the period's ledger movements on the bucket in
         ///   the asset.
         ///
-        /// Amounts are exact decimal strings with up to 18 fractional digits and no
+        /// CSV amounts are exact decimal strings with up to 18 fractional digits and no
         /// trailing zeros.
         ///
         /// An export created with reporting_currency also values every row in that
@@ -21745,9 +21871,10 @@ pub mod __buffa {
         /// `reporting_currency` is the currency, `USD`, on every row. A price is the
         /// latest available close of the asset's index price in that currency for a
         /// minute ending at or before the instant and at most 24 hours before the start
-        /// of the UTC minute containing the instant, as an exact decimal. Its time, in
+        /// of the UTC minute containing the instant. CSV gives the exact decimal price.
+        /// Its time, in
         /// `price_time`, `opening_price_time` or `closing_price_time`, is the end of the
-        /// priced minute, RFC 3339 in UTC with microseconds; for a price made of two
+        /// priced minute. CSV uses RFC 3339 in UTC with microseconds. For a price made of two
         /// index prices, such as an asset's USDT price times the USDT price in USD, it
         /// is the older one's minute end. A value is the amount times the price rounded
         /// once to 18 fractional digits: down, or away from zero for a negative amount.
@@ -21765,7 +21892,7 @@ pub mod __buffa {
         ///   `Range` requests.
         ///
         /// Both save the file as `account-statement-<exportId>.csv`,
-        /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by type. XLSX uses
+        /// `ledger-<exportId>.csv`, `balances-<exportId>.csv`, `order-history-<exportId>.csv` or `trade-history-<exportId>.csv`, by type. XLSX uses
         /// the same names ending in `.xlsx`. PDF uses `account-statement-<exportId>.pdf`.
         /// Before the file is READY
         /// both answer FAILED_PRECONDITION with STATEMENT_EXPORT_NOT_READY, REST
@@ -21776,7 +21903,7 @@ pub mod __buffa {
         /// answers STATEMENT_EXPORT_CANCELED, REST `409`. REST errors are
         /// `application/problem+json` whose `code` is the ErrorCode name, such as
         /// `STATEMENT_EXPORT_NOT_READY`: `401` without valid credentials, `403
-        /// PERMISSION_DENIED` for an API key without READ_STATEMENTS, `404 NOT_FOUND`
+        /// PERMISSION_DENIED` for an API key without the required action, `404 NOT_FOUND`
         /// for an export the caller cannot read, and `503 UPSTREAM_ERROR`, with
         /// `Retry-After`, when the request can be retried.
         ///
@@ -21852,7 +21979,7 @@ pub mod __buffa {
             pub complete_through: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// Ledger movements written to the file so far; the file's total when
+            /// Ledger movements, orders or fills written so far; the file's total when
             /// READY.
             ///
             /// Field 9: `movements`
@@ -21910,6 +22037,10 @@ pub mod __buffa {
             ///
             /// Field 17: `reporting_currency`
             pub reporting_currency: &'a str,
+            /// Trading symbol ID for a filtered history file, otherwise zero.
+            ///
+            /// Field 19: `symbol_id`
+            pub symbol_id: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for StatementExportView<'a> {
@@ -22205,6 +22336,13 @@ pub mod __buffa {
                         )?;
                         view.reporting_currency = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    19u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -22302,6 +22440,7 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     reporting_currency: self.reporting_currency.to_string(),
+                    symbol_id: self.symbol_id,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -22428,6 +22567,11 @@ pub mod __buffa {
                         size += 2u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.symbol_id != 0u32 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -22543,6 +22687,9 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(18u32, val, buf);
                     }
+                }
+                if self.symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(19u32, self.symbol_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -22673,6 +22820,13 @@ pub mod __buffa {
                     self.reporting_currency,
                 ) {
                     __map.serialize_entry("reportingCurrency", self.reporting_currency)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "symbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.symbol_id),
+                        )?;
                 }
                 __map.end()
             }
@@ -22843,7 +22997,7 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().complete_through
             }
-            /// Ledger movements written to the file so far; the file's total when
+            /// Ledger movements, orders or fills written so far; the file's total when
             /// READY.
             ///
             /// Field 9: `movements`
@@ -22936,6 +23090,13 @@ pub mod __buffa {
             pub fn reporting_currency(&self) -> &'_ str {
                 self.0.reborrow().reporting_currency
             }
+            /// Trading symbol ID for a filtered history file, otherwise zero.
+            ///
+            /// Field 19: `symbol_id`
+            #[must_use]
+            pub fn symbol_id(&self) -> u32 {
+                self.0.reborrow().symbol_id
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<StatementExportView<'static>>>
         for StatementExportOwnedView {
@@ -22968,7 +23129,7 @@ pub mod __buffa {
             }
         }
         /// CreateStatementExportRequest asks for a whole-period account statement,
-        /// ledger or balances file of one account. The period is at most 366 days long; a longer or empty
+        /// ledger, balances or spot history file of one account. The period is at most 366 days long; a longer or empty
         /// period is INVALID_ARGUMENT.
         #[derive(Clone, Debug, Default)]
         pub struct CreateStatementExportRequestView<'a> {
@@ -23015,11 +23176,17 @@ pub mod __buffa {
             /// Field 8: `format`
             pub format: ::buffa::EnumValue<super::super::StatementExportFormat>,
             /// Kind of file to produce; required. Every type has the same period,
-            /// asset filter, limits and lifecycle; a BALANCES period must also start
+            /// limits and lifecycle; a BALANCES period must also start
             /// inside the account history.
             ///
             /// Field 6: `type`
             pub r#type: ::buffa::EnumValue<super::super::StatementExportType>,
+            /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
+            /// selects all symbols. An unknown ID is refused. Leave asset_id and
+            /// reporting_currency unset for these two types.
+            ///
+            /// Field 9: `symbol_id`
+            pub symbol_id: u32,
             /// Optional reporting currency to value every row in: `USD`, or empty for
             /// none. With it, the file also shows each row's prices and values in that
             /// currency; see StatementExport. Any other currency is INVALID_ARGUMENT.
@@ -23150,6 +23317,13 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.symbol_id = ::buffa::types::decode_uint32(&mut cur)?;
+                    }
                     7u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -23207,6 +23381,7 @@ pub mod __buffa {
                     idempotency_key: self.idempotency_key.to_string(),
                     format: self.format,
                     r#type: self.r#type,
+                    symbol_id: self.symbol_id,
                     reporting_currency: self.reporting_currency.to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
@@ -23271,6 +23446,11 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.symbol_id != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.symbol_id) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -23325,6 +23505,9 @@ pub mod __buffa {
                     if val != 0 {
                         ::buffa::types::put_int32_field(8u32, val, buf);
                     }
+                }
+                if self.symbol_id != 0u32 {
+                    ::buffa::types::put_uint32_field(9u32, self.symbol_id, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -23383,6 +23566,13 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.r#type) {
                     __map.serialize_entry("type", &self.r#type)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(&self.symbol_id) {
+                    __map
+                        .serialize_entry(
+                            "symbolId",
+                            &::buffa::json_helpers::ProtoJson(&self.symbol_id),
+                        )?;
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(
                     self.reporting_currency,
@@ -23556,7 +23746,7 @@ pub mod __buffa {
                 self.0.reborrow().format
             }
             /// Kind of file to produce; required. Every type has the same period,
-            /// asset filter, limits and lifecycle; a BALANCES period must also start
+            /// limits and lifecycle; a BALANCES period must also start
             /// inside the account history.
             ///
             /// Field 6: `type`
@@ -23565,6 +23755,15 @@ pub mod __buffa {
                 &self,
             ) -> ::buffa::EnumValue<super::super::StatementExportType> {
                 self.0.reborrow().r#type
+            }
+            /// Trading symbol ID for ORDER_HISTORY or TRADE_HISTORY. Zero or omitted
+            /// selects all symbols. An unknown ID is refused. Leave asset_id and
+            /// reporting_currency unset for these two types.
+            ///
+            /// Field 9: `symbol_id`
+            #[must_use]
+            pub fn symbol_id(&self) -> u32 {
+                self.0.reborrow().symbol_id
             }
             /// Optional reporting currency to value every row in: `USD`, or empty for
             /// none. With it, the file also shows each row's prices and values in that
@@ -24837,7 +25036,7 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
-            /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
+            /// `ledger-<exportId>.csv`, `balances-<exportId>.csv`, `order-history-<exportId>.csv` or `trade-history-<exportId>.csv`, by the export's
             /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
             /// `account-statement-<exportId>.pdf`.
             ///
@@ -25171,7 +25370,7 @@ pub mod __buffa {
                 &self.0.reborrow().expires_at
             }
             /// Name the download saves the file as, `account-statement-<exportId>.csv`,
-            /// `ledger-<exportId>.csv` or `balances-<exportId>.csv`, by the export's
+            /// `ledger-<exportId>.csv`, `balances-<exportId>.csv`, `order-history-<exportId>.csv` or `trade-history-<exportId>.csv`, by the export's
             /// type. XLSX uses the same names ending in `.xlsx`. PDF uses
             /// `account-statement-<exportId>.pdf`.
             ///
