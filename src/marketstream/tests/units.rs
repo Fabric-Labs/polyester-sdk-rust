@@ -45,7 +45,7 @@ fn decodes_every_server_template() {
         m => panic!("{m:?}"),
     }
     assert!(
-        matches!(decode(&trades_through(7, 2, 1 << 40)), Msg::TradesThrough { symbol_id: 7, epoch: 2, last, .. } if last == 1 << 40)
+        matches!(decode(&trades_through(7, 2, 1 << 47)), Msg::TradesThrough { symbol_id: 7, epoch: 2, last, .. } if last == 1 << 47)
     );
     assert!(matches!(
         decode(&trades_skipped(7, 1, 5, 0)),
@@ -189,7 +189,7 @@ fn a_newer_version_is_read_by_its_block_lengths() {
         ),
         (depth_update(7, 1, 10, 12, &[lv(100, 0)], &[lv(101, 5)]), 2),
         (subscribe_response(5, &[(7, Stream::Trades, Wire::OK)]), 1),
-        (trades_through(7, 2, 1 << 40), 0),
+        (trades_through(7, 2, 1 << 47), 0),
     ];
     for (frame, groups) in cases {
         let want = decode(&frame);
@@ -368,8 +368,8 @@ fn stream_urls() {
 
 // Trade accounting.
 
-const E2: u64 = 1 << 40;
-const E3: u64 = 2 << 40;
+const E2: u64 = 1 << 47;
+const E3: u64 = 2 << 47;
 
 fn gap(after: u64, through: u64, tail: u64, cause: GapCause) -> TradesGap {
     TradesGap {
@@ -452,8 +452,8 @@ fn trades_across_epochs() {
     assert_eq!(gaps, vec![gap(E2 + 1, E3, 0, Detected)]);
     // A reported tail, then an epoch skipped entirely.
     t.skipped(3, E3 + 2, None).unwrap();
-    let e5 = 4u64 << 40;
-    let e4 = 3u64 << 40;
+    let e5 = 4u64 << 47;
+    let e4 = 3u64 << 47;
     assert_eq!(
         t.through(5, e5 + 5).unwrap(),
         vec![gap(e4, e5, 0, Detected), gap(e5, e5 + 5, 0, Detected)]
@@ -499,7 +499,8 @@ fn epoch_arithmetic() {
     assert_eq!(epoch_base(1), Some(0));
     assert_eq!(epoch_base(3), Some(E3));
     assert_eq!(epoch_base(0), None);
-    assert_eq!(epoch_base((1 << 24) + 1), None);
+    assert_eq!(epoch_base(1 << 17), Some(((1 << 17) - 1) << 47));
+    assert_eq!(epoch_base((1 << 17) + 1), None);
     assert_eq!(
         (
             epoch_of(E2),
@@ -510,6 +511,19 @@ fn epoch_arithmetic() {
         (2, 1, 2, 1)
     );
     assert!(!in_epoch(E2, 2) && in_epoch(E2 + 1, 2) && !in_epoch(E3, 2) && in_epoch(E3 - 1, 2));
+}
+
+/// Each epoch spans 2^47 trade IDs: the ID at `base(2) = 1 << 47` belongs to
+/// epoch 2 (as its base, not a trade), and `1 << 40`, epoch 2's base in the
+/// earlier layout, is an epoch 1 trade.
+#[test]
+fn an_id_at_epoch_2s_base_belongs_to_epoch_2() {
+    let base2 = 1u64 << 47;
+    assert_eq!(epoch_base(2), Some(base2));
+    assert_eq!((epoch_of(base2), epoch_of(base2 - 1)), (2, 1));
+    assert!(!in_epoch(base2, 2) && in_epoch(base2 + 1, 2) && in_epoch(base2 - 1, 1));
+    assert_eq!(epoch_of(1 << 40), 1);
+    assert!(in_epoch(1 << 40, 1) && !in_epoch(1 << 40, 2));
 }
 
 // The depth book.
@@ -751,7 +765,7 @@ fn bounded(after: u64, through: u64) -> TradesGap {
 
 #[tokio::test]
 async fn backfill_termination_cases() {
-    let e4 = 3u64 << 40;
+    let e4 = 3u64 << 47;
     let cases: Vec<(&str, FakeHistory, TradesGap, Vec<u64>, usize)> = vec![
         (
             "same epoch",

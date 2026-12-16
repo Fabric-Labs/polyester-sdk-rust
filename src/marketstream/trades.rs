@@ -5,10 +5,10 @@ use super::codec::Fill;
 use super::{GapCause, TradesGap};
 
 /// Trade IDs encode their book epoch: epoch `e` numbers its trades from
-/// `epoch_base(e) + 1`, where `epoch_base(e) = (e - 1) << 40`, so IDs ascend
+/// `epoch_base(e) + 1`, where `epoch_base(e) = (e - 1) << 47`, so IDs ascend
 /// across epochs and `epoch_base(e)` itself means "epoch `e`, before its first
 /// trade".
-const EPOCH_BITS: u32 = 40;
+const EPOCH_BITS: u32 = 47;
 
 pub(crate) fn epoch_base(epoch: u64) -> Option<u64> {
     if epoch == 0 || (epoch - 1) >> (64 - EPOCH_BITS) != 0 {

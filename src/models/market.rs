@@ -294,11 +294,11 @@ pub struct MarketTradesResult {
 }
 
 /// Where one epoch of a symbol's trade IDs ended. Trade IDs of epoch `e` are
-/// greater than `(e-1) * 2^40` and less than `e * 2^40`.
+/// greater than `(e-1) * 2^47` and less than `e * 2^47`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TradeEpochEnd {
     pub epoch: u64,
-    /// `match_id` of the epoch's last trade; `(epoch-1) * 2^40` when the epoch
+    /// `match_id` of the epoch's last trade; `(epoch-1) * 2^47` when the epoch
     /// ended without trades.
     pub last_trade_id: u64,
 }

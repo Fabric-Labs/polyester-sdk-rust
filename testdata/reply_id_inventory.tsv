@@ -305,7 +305,7 @@ marketdata.v1.LivePriceBand.update_id	not_required	update sequence within the ba
 marketdata.v1.MarketTrade.match_id	not_required	trade sequence number, read as absent when 0
 marketdata.v1.MarketTrade.symbol_id	not_required	reference to a market
 marketdata.v1.PairConfig.symbol_id	not_required	reference to a market
-marketdata.v1.TradeEpochEnd.last_trade_id	not_required	sequence position; (epoch-1) * 2^40 when the epoch had no trades
+marketdata.v1.TradeEpochEnd.last_trade_id	not_required	sequence position; (epoch-1) * 2^47 when the epoch had no trades
 marketoverview.v1.MarketOverview.symbol_id	required	
 marketoverview.v1.SpotPairVolumeSeries.symbol_id	not_required	reference to a market
 notifications.v1.AdminKeyActionNotice.admin_key_id	required	
