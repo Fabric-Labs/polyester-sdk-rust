@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documentation: the crate page's price and quantity example passes the market symbol to each constructor, `Price::from_ticks(1_500_000_000, None)` and `Price::from_decimal_str("1.5", None)`, where it showed calls without it that do not compile. It is now a doctest, so `cargo test --doc` builds it. The `CreateTriggerParams` doc writes `Price::from_ticks(0, None)` the same way.
 - Documentation: `transfers.list` and `balances.list_transfers` without `ts_min_us` (or with 0) page through the whole transfer history up to `ts_max_us`, as the ledger read contract says, so follow `next_page_token` until it is empty. A set `ts_min_us` limits one call to at most 31 days. The README and their rustdoc said they read only the 7 days before `ts_max_us`, the rule of order history, user trades and the flow lists, which is unchanged. The SDK already sent such requests as given.
 - **Breaking:** trade IDs now give each book epoch 2^47 identifiers (epoch base (e-1) * 2^47). Earlier SDK versions refuse trades from the new layout, so upgrade before the backend that serves it.
 - **Breaking: public IDs carry their kind prefix, as REST, the app and AI tools write them** (`ord_XpsZERAyJ1Z`, `trg_`, `ol_`, `bat_`, `acc_`, `pol_`, `exp_`, `alr_`, `xfr_`, `cnv_`, ...). Each prefix is the contract's `(polyester.api.id_prefix)` of the field's `(polyester.api.id_kind)`, read from the contract's descriptor when the crate is generated (`scripts/gen_public_ids.py`). The ConnectRPC wire is unchanged.

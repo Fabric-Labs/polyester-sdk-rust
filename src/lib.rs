@@ -25,11 +25,28 @@
 //!
 //! # Qty / price
 //!
-//! Order write APIs take [`types::Price`] / [`types::Quantity`] only:
-//! - Humans: `Price::from_decimal_str("1.5")` / `Quantity::from_decimal_str("0.01", scale, …)`
-//! - Bots: `Price::from_ticks(1_500_000_000)` (1.5 at 1e-9 per tick) / `Quantity::from_scaled(…)`
+//! Order write APIs take [`types::Price`] / [`types::Quantity`] only, built
+//! from decimal text or from the integer units the protocol carries. Floats
+//! and bare integers are rejected. Each constructor takes the market symbol
+//! the value is bound to, or `None`.
 //!
-//! Floats and bare integers are rejected.
+//! ```rust
+//! use polyester::types::{Price, Quantity, QuantityDomain};
+//!
+//! # fn main() -> polyester::Result<()> {
+//! // Humans: decimal text. A quantity names its scale (decimal places).
+//! let price = Price::from_decimal_str("1.5", None)?;
+//! let qty = Quantity::from_decimal_str("0.01", 8, None, None)?;
+//!
+//! // Bots: price ticks (1.5 at 1e-9 per tick) and scaled quantities.
+//! assert_eq!(Price::from_ticks(1_500_000_000, None)?, price);
+//! assert_eq!(
+//!     Quantity::from_scaled(1_000_000, Some(8), QuantityDomain::OrderBase, None, None)?,
+//!     qty,
+//! );
+//! # Ok(())
+//! # }
+//! ```
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Without every service feature, helpers that only the left-out services use

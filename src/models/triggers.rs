@@ -96,8 +96,8 @@ pub struct CreateTriggerParams {
 /// Typed modify-trigger params.
 ///
 /// Omitted `activation_price` / `max_slippage_*` preserve the current values.
-/// Send an explicit zero (`Price::from_ticks(0)` or `Some(0)`) to clear an
-/// existing activation price or maximum-slippage cap.
+/// Send an explicit zero (`Price::from_ticks(0, None)` or `Some(0)`) to clear
+/// an existing activation price or maximum-slippage cap.
 impl CreateTriggerParams {
     /// Params with only the required fields set; assign the type's optional
     /// fields (`trigger_price`, `limit_price`, trailing distance, TWAP,
