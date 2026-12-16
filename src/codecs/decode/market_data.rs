@@ -778,30 +778,30 @@ mod tests {
         let msg = GetTradesResponse {
             trades: vec![ProtoMarketTrade {
                 symbol_id: 1,
-                match_id: 1_099_511_627_777,
+                match_id: 140_737_488_355_329,
                 price_ticks: 83_589_000_000_000,
                 qty_scaled: 1_000_000,
                 ..Default::default()
             }],
-            complete_through_trade_id: 1_099_511_627_790,
-            next_after_trade_id: 1_099_511_627_777,
+            complete_through_trade_id: 140_737_488_355_342,
+            next_after_trade_id: 140_737_488_355_329,
             epoch_ends: vec![ProtoTradeEpochEnd {
                 epoch: 1,
-                last_trade_id: 1_099_511_627_000,
+                last_trade_id: 140_737_488_354_552,
                 ..Default::default()
             }],
             ..Default::default()
         };
         let result = market_trades_from_proto(&msg, 8).unwrap();
-        assert_eq!(result.trades[0].match_id, "1099511627777");
+        assert_eq!(result.trades[0].match_id, "140737488355329");
         assert_eq!(result.trades[0].price.as_ref().unwrap().format(), "83589");
-        assert_eq!(result.complete_through_trade_id, 1_099_511_627_790);
-        assert_eq!(result.next_after_trade_id, 1_099_511_627_777);
+        assert_eq!(result.complete_through_trade_id, 140_737_488_355_342);
+        assert_eq!(result.next_after_trade_id, 140_737_488_355_329);
         assert_eq!(
             result.epoch_ends,
             vec![TradeEpochEnd {
                 epoch: 1,
-                last_trade_id: 1_099_511_627_000,
+                last_trade_id: 140_737_488_354_552,
             }]
         );
         assert!(result.next_page_token.is_empty());
@@ -814,24 +814,24 @@ mod tests {
         // No trades yet past the cursor, but the walk still moves across an
         // empty epoch: all three fields must survive an empty page.
         let msg = GetTradesResponse {
-            complete_through_trade_id: 2_199_023_255_552,
-            next_after_trade_id: 2_199_023_255_552,
+            complete_through_trade_id: 281_474_976_710_656,
+            next_after_trade_id: 281_474_976_710_656,
             epoch_ends: vec![ProtoTradeEpochEnd {
                 epoch: 2,
-                last_trade_id: 1_099_511_627_776,
+                last_trade_id: 140_737_488_355_328,
                 ..Default::default()
             }],
             ..Default::default()
         };
         let result = market_trades_from_proto(&msg, 8).unwrap();
         assert!(result.trades.is_empty());
-        assert_eq!(result.complete_through_trade_id, 2_199_023_255_552);
-        assert_eq!(result.next_after_trade_id, 2_199_023_255_552);
+        assert_eq!(result.complete_through_trade_id, 281_474_976_710_656);
+        assert_eq!(result.next_after_trade_id, 281_474_976_710_656);
         assert_eq!(
             result.epoch_ends,
             vec![TradeEpochEnd {
                 epoch: 2,
-                last_trade_id: 1_099_511_627_776,
+                last_trade_id: 140_737_488_355_328,
             }]
         );
     }
