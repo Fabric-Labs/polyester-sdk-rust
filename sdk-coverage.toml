@@ -152,20 +152,20 @@ reason = "Deleting an auto-withdraw rule requires an interactive session; API ke
 
 [[allowlist]]
 service = "ai.v1.AssistantService"
-reason = "The Polyester assistant accepts only interactive session tokens; API keys are not accepted. Devnet only."
+reason = "The Polyester assistant accepts only interactive session tokens; API keys are not accepted."
 
 
 [[allowlist]]
 procedure = "/auth.v1.ApiKeyService/SetAssistantKeys"
-reason = "Assistant key setup requires an interactive session with a fresh MFA step-up; API keys are not accepted. Devnet only."
+reason = "Assistant key setup requires an interactive session with a fresh MFA step-up; API keys are not accepted."
 
 [[allowlist]]
 procedure = "/auth.v1.ApiKeyService/ListAssistantKeys"
-reason = "Assistant key listing requires an interactive session; API keys are not accepted. Devnet only."
+reason = "Assistant key listing requires an interactive session; API keys are not accepted."
 
 [[allowlist]]
 procedure = "/auth.v1.ApiKeyService/DeleteAssistantKeys"
-reason = "Assistant key revocation requires an interactive session; API keys are not accepted. Devnet only."
+reason = "Assistant key revocation requires an interactive session; API keys are not accepted."
 
 [[allowlist]]
 procedure = "/auth.v1.SocialVerificationService/ConfirmSocialVerification"
