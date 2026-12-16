@@ -14,7 +14,8 @@ use buffa::Message as _;
 use polyester::models::{
     CancelAllAfterOpts, CancelAllTriggersOpts, CancelOrderParams, GetCandlesOpts,
     GetIndexPriceCandlesOpts, ListAlertsOptions, ListTriggersOpts, ListUserTradesOpts,
-    ModifyTriggerParams, OrderKey, ProfitAndLossWindow, ResumeTriggerParams, SubAccountScope,
+    ModifyTriggerParams, OrderKey, ProfitAndLossWindow, ResumeTriggerParams, StatementExportType,
+    SubAccountScope,
 };
 use polyester::proto::orders::v1::{
     CancelAllAfterRequest, CancelAllAfterResponse, cancel_all_after_response,
@@ -22,14 +23,14 @@ use polyester::proto::orders::v1::{
 use polyester::proto::triggers::v1::{
     CancelAllTriggersRequest, CancelAllTriggersResponse, cancel_all_triggers_response,
 };
-use polyester::services::ProfitAndLossOptions;
+use polyester::services::{CreateStatementExportOptions, ProfitAndLossOptions};
 use polyester::transport::WireFormat;
 use polyester::{Client, Config, Error, Result};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 const TEST_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const SPOT_CONFIG: &str = "/marketdata.v1.MarketDataService/GetSpotConfig";
@@ -186,6 +187,22 @@ fn optional_market_calls() -> Vec<(&'static str, Call)> {
                 let mut opts = ListAlertsOptions::default();
                 opts.symbol = Some(s);
                 c.alerts.list(opts).await.map(drop)
+            })
+        }),
+        ("statements.create_export", |c, s| {
+            Box::pin(async move {
+                let start = UNIX_EPOCH + Duration::from_secs(1_793_491_200);
+                c.statements
+                    .create_export(CreateStatementExportOptions {
+                        export_type: Some(StatementExportType::TradeHistory),
+                        start_time: Some(start),
+                        end_time: Some(start + Duration::from_secs(86_400)),
+                        idempotency_key: "history".into(),
+                        symbol: Some(s),
+                        ..Default::default()
+                    })
+                    .await
+                    .map(drop)
             })
         }),
         ("triggers.list_with", |c, s| {

@@ -259,7 +259,7 @@ ledger.read.v1.CreateStatementExportRequest.idempotency_key	covered	CreateStatem
 ledger.read.v1.CreateStatementExportRequest.reporting_currency	covered	CreateStatementExportOptions.reporting_currency
 ledger.read.v1.CreateStatementExportRequest.start_time	covered	CreateStatementExportOptions.start_time
 ledger.read.v1.CreateStatementExportRequest.subaccount_id	covered	CreateStatementExportOptions.subaccount_id
-ledger.read.v1.CreateStatementExportRequest.symbol_id	omitted	the market filter of an ORDER_HISTORY or TRADE_HISTORY export, not exposed by the SDK yet, so it sends 0, which means every market
+ledger.read.v1.CreateStatementExportRequest.symbol_id	covered	CreateStatementExportOptions.symbol, CreateStatementExportOptions.symbol_id
 ledger.read.v1.CreateStatementExportRequest.type	covered	CreateStatementExportOptions.export_type
 ledger.read.v1.CreateStatementExportResponse.export	covered	StatementExport (create_export result)
 ledger.read.v1.GetBalanceHistoryResponse.bucket	covered	BalanceHistory.bucket
@@ -296,7 +296,7 @@ ledger.read.v1.StatementExport.ready_at	covered	StatementExport.ready_at
 ledger.read.v1.StatementExport.start_time	covered	StatementExport.start_time
 ledger.read.v1.StatementExport.status	covered	StatementExport.status
 ledger.read.v1.StatementExport.subaccount_id	covered	StatementExport.subaccount_id
-ledger.read.v1.StatementExport.symbol_id	omitted	the export's market filter, not decoded yet
+ledger.read.v1.StatementExport.symbol_id	covered	StatementExport.symbol_id
 ledger.read.v1.StatementExport.type	covered	StatementExport.export_type
 ledger.read.v1.StatementExport.history_available_from	covered	StatementExport.history_available_from
 ledger.read.v1.StatementExport.reporting_currency	covered	StatementExport.reporting_currency

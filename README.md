@@ -2755,6 +2755,40 @@ if current.status == "ready" {
 # }
 ```
 
+The same calls export the account's spot order history
+(`StatementExportType::OrderHistory`, one row per terminal order, selected by
+terminal time) or trade history (`StatementExportType::TradeHistory`, one row
+per settled fill, selected by execution time). Both come oldest first. `symbol`
+or `symbol_id` keeps one market, sent as `symbol_id`. Set at most one of them.
+Neither keeps every market. A `symbol` is resolved through the loaded catalogs,
+and a `symbol_id` is sent as given. The export's `symbol_id` reads the market
+back, 0 for every market and for the other types. The contract keeps the market
+filter to these two types, and `asset_id` and `reporting_currency` to the
+others. The SDK refuses another mix before sending, with `Error::Validation`.
+This SDK has no parser for these two files.
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::models::StatementExportType;
+use polyester::services::CreateStatementExportOptions;
+use std::time::{Duration, UNIX_EPOCH};
+
+let trades = client
+    .statements
+    .create_export(CreateStatementExportOptions {
+        export_type: Some(StatementExportType::TradeHistory), // or OrderHistory
+        start_time: Some(UNIX_EPOCH + Duration::from_secs(1_793_491_200)),
+        end_time: Some(UNIX_EPOCH + Duration::from_secs(1_796_083_200)),
+        idempotency_key: "trades-btc-2026-11".into(),
+        symbol: Some("BTC-USDT".into()), // or symbol_id. Neither keeps every market.
+        ..Default::default()
+    })
+    .await?;
+println!("{} {}", trades.export_id, trades.symbol_id);
+# Ok(())
+# }
+```
+
 The file is RFC 4180 CSV, UTF-8, with CRLF line endings, saved as
 `account-statement-<export_id>.csv`, `ledger-<export_id>.csv` or
 `balances-<export_id>.csv` by type. `codecs::decode::parse_statement_csv` reads
