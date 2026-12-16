@@ -134,8 +134,9 @@ impl ChangelogService {
         Ok(changelog_posts_page_from_proto(&resp))
     }
 
-    /// One full post by slug (`YYYY-MM-DD`, or `YYYY-MM-DD-2` for a later post
-    /// that day). An unknown slug is an [`Error::Api`] with code `NotFound`.
+    /// One full post by slug: `v<version>` for a release post, such as
+    /// `v0.94.9`, or `YYYY-MM-DD` (`YYYY-MM-DD-2` for a later post that day)
+    /// for another post. An unknown slug is an [`Error::Api`] with code `NotFound`.
     pub async fn get_post(&self, slug: &str) -> Result<ChangelogPost> {
         let req = GetPostRequest {
             slug: slug.to_owned(),

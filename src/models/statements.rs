@@ -65,12 +65,16 @@ impl StatementExportType {
 pub enum StatementExportFormat {
     /// RFC 4180 CSV text; read it with the `parse_*_csv` functions.
     Csv,
-    /// A PDF document, for [`StatementExportType::AccountStatement`] only.
+    /// A PDF document, for [`StatementExportType::AccountStatement`] only. It
+    /// holds at most 20,000 rows, and an export with more fails with
+    /// `too_large`.
     Pdf,
     /// An Excel (XLSX) workbook, for every type: one worksheet with the CSV
-    /// file's fields in the same order, each stored as text, of at most
-    /// 1,048,575 data rows. An export with more fails with `too_large`. The
-    /// `parse_*_csv` functions do not read it.
+    /// file's fields in the same order, of at most 1,048,575 data rows. An
+    /// export with more fails with `too_large`. Amounts are numbers with up
+    /// to 15 significant digits, times are UTC date-times truncated to
+    /// milliseconds, and IDs are text. Use CSV for exact amounts and times.
+    /// The `parse_*_csv` functions do not read it.
     Xlsx,
 }
 
@@ -356,8 +360,11 @@ pub struct StatementExport {
     pub expires_at: Option<Timestamp>,
     /// Why a `failed` export failed: `too_large` (the period holds more than
     /// 4,000,000 ledger movements of the account, counting every asset's even
-    /// when the export keeps one; split the period, or its XLSX file would
-    /// hold more than 1,048,575 data rows) or `unavailable` (create
+    /// when the export keeps one. For an order or trade history the limit is
+    /// 4,000,000 matching orders or fills. A PDF also fails so above 20,000
+    /// rows, or more than a PDF can print, and an XLSX file above 1,048,575
+    /// data rows. Split the period, or create a CSV export instead of a PDF)
+    /// or `unavailable` (create
     /// a new export), or `history_unavailable` (a balances export whose
     /// period starts before the account history, which moved later after
     /// the export was created: create a new export from
@@ -424,9 +431,10 @@ pub struct StatementExportDownloadUrl {
     /// [`crate::Error::ResponseContract`].
     pub expires_at: Timestamp,
     /// Name the download saves the file as, by the export's type:
-    /// `account-statement-<export_id>.csv`, `ledger-<export_id>.csv` or
-    /// `balances-<export_id>.csv`; an XLSX export's names end in `.xlsx`, and
-    /// a PDF is `account-statement-<export_id>.pdf`. Never empty.
+    /// `account-statement-<export_id>.csv`, `ledger-<export_id>.csv`,
+    /// `balances-<export_id>.csv`, `order-history-<export_id>.csv` or
+    /// `trade-history-<export_id>.csv`. An XLSX export's names end in
+    /// `.xlsx`, and a PDF is `account-statement-<export_id>.pdf`. Never empty.
     pub filename: String,
 }
 
