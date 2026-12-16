@@ -1,7 +1,8 @@
 //! Account statements (`ledger.read.v1.StatementExportService`): a
 //! whole-period statement of one account, produced in the background as one
 //! CSV, XLSX or PDF file: an account statement, a ledger or the account's
-//! balances.
+//! balances. It also exports the account's spot order history or trade
+//! history, of every market or of one.
 
 use super::changelog::timestamp_field;
 use super::limits::{
@@ -43,13 +44,15 @@ const LIST_STATEMENT_EXPORTS: &str = "/ledger.read.v1.StatementExportService/Lis
 const GET_STATEMENT_HISTORY: &str = "/ledger.read.v1.StatementExportService/GetStatementHistory";
 
 /// What [`StatementsService::create_export`] asks for: a whole-period
-/// statement, ledger or balances file of one account, optionally one asset.
+/// statement, ledger or balances file of one account, optionally one asset,
+/// or its order history or trade history, optionally one market.
 #[derive(Debug, Clone, Default)]
 pub struct CreateStatementExportOptions {
     /// The kind of file to produce. Required, with no default, since the
     /// server refuses a create without one: `None` is refused before
-    /// sending. Every type has the same period, asset filter, limits and
-    /// lifecycle; a balances period must also start inside the account
+    /// sending. Every type has the same period, limits and lifecycle. Order
+    /// and trade history take a market filter (`symbol` or `symbol_id`), and
+    /// the other types take an asset filter (`asset_id`). A balances period must also start inside the account
     /// history, or the create is refused
     /// ([`crate::Error::is_statement_history_unavailable`],
     /// [`crate::Error::statement_history_available_from`]). Repeating an
@@ -67,7 +70,9 @@ pub struct CreateStatementExportOptions {
     /// at most 366 days after it. A period still open when the export is
     /// created ends then; see [`StatementExport::complete_through`].
     pub end_time: Option<SystemTime>,
-    /// Numeric asset ID; `None` or `Some(0)` covers every asset.
+    /// Numeric asset ID. `None` or `Some(0)` covers every asset. An order or
+    /// trade history export takes no asset, so a non-zero one with either
+    /// type is refused with [`Error::Validation`] before sending.
     pub asset_id: Option<u32>,
     /// Required key, 1 to 64 letters, digits, `.`, `_`, `:` or `-`, unique per
     /// main account. Repeating a create with the same key returns the same
@@ -81,12 +86,26 @@ pub struct CreateStatementExportOptions {
     /// sending. It is part of the request, so the same
     /// idempotency key with another currency is refused
     /// (`ERROR_CODE_IDEMPOTENCY_KEY_REUSED`). A valued export stays queued
-    /// until the prices of its whole period are final.
+    /// until the prices of its whole period are final. An order or trade
+    /// history export takes no reporting currency, so a non-empty one with
+    /// either type is refused with [`Error::Validation`] before sending.
     pub reporting_currency: Option<String>,
     /// The file's format: CSV or XLSX for every type, or PDF for an account
     /// statement only; another type with PDF is refused with
     /// [`Error::Validation`] before sending. `None` is CSV.
     pub format: Option<StatementExportFormat>,
+    /// Only this market of an order or trade history export, such as
+    /// `BTC-USDT`, resolved through the loaded catalogs and sent as
+    /// `symbol_id`. Set at most one of `symbol` and `symbol_id`. Neither keeps
+    /// every market. A blank name, or one the loaded catalogs don't list, is
+    /// refused with [`Error::Validation`] before sending. The contract keeps
+    /// the market filter to these two types, so a market with any other type
+    /// is refused before sending too. It is part of the request, as `format`
+    /// is.
+    pub symbol: Option<String>,
+    /// Only this market of an order or trade history export, by symbol ID,
+    /// sent as given. Non-zero. The API refuses an unknown one.
+    pub symbol_id: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -106,8 +125,8 @@ impl StatementsService {
         )
     }
 
-    /// Create a whole-period statement, ledger or balances file of one
-    /// account, as
+    /// Create a whole-period statement, ledger, balances, order history or
+    /// trade history file of one account, as
     /// `opts.export_type` says, produced in the background, or return the export already created under the same
     /// idempotency key. Poll [`Self::get_export`] until its status is
     /// `ready`, or ends `failed`, `expired` or `canceled`; then download the
@@ -133,9 +152,11 @@ impl StatementsService {
             }
             Some(StatementExportType::Ledger) => ProtoStatementExportType::LEDGER,
             Some(StatementExportType::Balances) => ProtoStatementExportType::BALANCES,
+            Some(StatementExportType::OrderHistory) => ProtoStatementExportType::ORDER_HISTORY,
+            Some(StatementExportType::TradeHistory) => ProtoStatementExportType::TRADE_HISTORY,
             None => {
                 return Err(Error::validation(format!(
-                    "{OP} export_type is required: AccountStatement, Ledger or Balances"
+                    "{OP} export_type is required: AccountStatement, Ledger, Balances, OrderHistory or TradeHistory"
                 )));
             }
         };
@@ -199,6 +220,7 @@ impl StatementsService {
                 Some(ProtoStatementExportFormat::PDF)
             }
         };
+        let symbol_id = self.history_symbol_id(OP, export_type, &opts).await?;
         let req = CreateStatementExportRequest {
             subaccount_id: scope::resolve_subaccount(&self.ctx, opts.subaccount_id)?,
             start_time: timestamp_field(Some(start)),
@@ -208,6 +230,7 @@ impl StatementsService {
             r#type: export_type.into(),
             reporting_currency: opts.reporting_currency.unwrap_or_default(),
             format: format.map(Into::into).unwrap_or_default(),
+            symbol_id,
             ..Default::default()
         };
         let client = self.export_client();
@@ -220,6 +243,50 @@ impl StatementsService {
         .await?
         .into_owned();
         statement_export_from_create_response(&resp)
+    }
+
+    /// The market an order or trade history export keeps, 0 for every
+    /// market. The contract's `create_statement_export.history_filters` rule
+    /// keeps `symbol_id` to these two types, and `asset_id` and
+    /// `reporting_currency` to the others, so a mix it refuses is refused
+    /// here, before any catalog wait.
+    async fn history_symbol_id(
+        &self,
+        op: &str,
+        export_type: ProtoStatementExportType,
+        opts: &CreateStatementExportOptions,
+    ) -> Result<u32> {
+        let history = matches!(
+            export_type,
+            ProtoStatementExportType::ORDER_HISTORY | ProtoStatementExportType::TRADE_HISTORY
+        );
+        if !history {
+            if opts.symbol.is_some() || opts.symbol_id.is_some() {
+                return Err(Error::validation(format!(
+                    "{op} symbol and symbol_id are for export_type OrderHistory or TradeHistory only"
+                )));
+            }
+            return Ok(0);
+        }
+        if opts.asset_id.unwrap_or(0) != 0
+            || opts
+                .reporting_currency
+                .as_deref()
+                .is_some_and(|c| !c.is_empty())
+        {
+            return Err(Error::validation(format!(
+                "{op} export_type {} takes no asset_id or reporting_currency",
+                opts.export_type
+                    .map(StatementExportType::as_str)
+                    .unwrap_or_default()
+            )));
+        }
+        let symbol = opts.symbol.as_deref();
+        crate::catalogs::Manager::check_optional_symbol(symbol)?;
+        if symbol.is_some() {
+            self.ctx.wait_for_catalogs().await?;
+        }
+        self.ctx.catalogs.optional_symbol_id(symbol, opts.symbol_id)
     }
 
     /// One statement export by its public ID: its status, progress and

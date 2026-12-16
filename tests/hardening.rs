@@ -162,6 +162,8 @@ mod send_calls_outcome;
 mod session_only_refusal;
 #[path = "signed_redirects/mod.rs"]
 mod signed_redirects;
+#[path = "statement_export_market_filter/mod.rs"]
+mod statement_export_market_filter;
 #[path = "statement_export_xlsx/mod.rs"]
 mod statement_export_xlsx;
 #[path = "statement_history/mod.rs"]

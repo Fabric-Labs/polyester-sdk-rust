@@ -2,8 +2,8 @@
 //!
 //! A statement file is RFC 4180 CSV text in UTF-8 with CRLF line endings
 //! unless the export asked for XLSX or PDF ([`StatementExportFormat`]):
-//! an account statement, a ledger or balances, by
-//! [`StatementExport::export_type`]. Read its columns by header name, with
+//! an account statement, a ledger, balances, an order history or a trade
+//! history, by [`StatementExport::export_type`]. Read its columns by header name, with
 //! [`crate::codecs::decode::parse_statement_csv`],
 //! [`crate::codecs::decode::parse_ledger_csv`] or
 //! [`crate::codecs::decode::parse_balances_csv`]: later releases may append
@@ -30,16 +30,30 @@ pub enum StatementExportType {
     /// Its period must start inside the account history, or the create is
     /// refused ([`crate::Error::is_statement_history_unavailable`]).
     Balances,
+    /// Order history: one row per terminal spot order, selected by terminal
+    /// time, oldest first. It keeps one market with
+    /// [`crate::services::CreateStatementExportOptions::symbol`] or
+    /// [`crate::services::CreateStatementExportOptions::symbol_id`]. This SDK
+    /// has no parser for it.
+    OrderHistory,
+    /// Trade history: one row per settled spot fill, selected by execution
+    /// time, oldest first. It keeps one market with
+    /// [`crate::services::CreateStatementExportOptions::symbol`] or
+    /// [`crate::services::CreateStatementExportOptions::symbol_id`]. This SDK
+    /// has no parser for it.
+    TradeHistory,
 }
 
 impl StatementExportType {
-    /// `"account_statement"`, `"ledger"` or `"balances"`, as
-    /// [`StatementExport::export_type`] reads it.
+    /// `"account_statement"`, `"ledger"`, `"balances"`, `"order_history"`
+    /// or `"trade_history"`, as [`StatementExport::export_type`] reads it.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::AccountStatement => "account_statement",
             Self::Ledger => "ledger",
             Self::Balances => "balances",
+            Self::OrderHistory => "order_history",
+            Self::TradeHistory => "trade_history",
         }
     }
 }
@@ -309,8 +323,8 @@ pub struct StatementExport {
     /// Idempotency key of the request that created the export.
     pub idempotency_key: String,
     /// The kind of file the export produces, as requested:
-    /// `account_statement`, `ledger` or `balances`
-    /// ([`StatementExportType::as_str`]);
+    /// `account_statement`, `ledger`, `balances`, `order_history` or
+    /// `trade_history` ([`StatementExportType::as_str`]);
     /// `UNKNOWN(<n>)` for a type this SDK does not know, which never fails
     /// the read. Exports created before types existed are account
     /// statements.
@@ -353,6 +367,9 @@ pub struct StatementExport {
     /// The earliest instant whose balances the account history holds; set
     /// only when `failure_reason` is `history_unavailable`.
     pub history_available_from: Option<Timestamp>,
+    /// The one market an order or trade history file keeps, as requested.
+    /// It is 0 for every market, and for every other type.
+    pub symbol_id: u32,
 }
 
 /// One page of an account's statement exports, newest first.

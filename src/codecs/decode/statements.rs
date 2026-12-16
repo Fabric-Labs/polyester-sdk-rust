@@ -165,6 +165,7 @@ fn statement_export(operation: &str, msg: &ProtoStatementExport) -> Result<State
         expires_at: msg.expires_at.as_option().cloned(),
         failure_reason: (!failure_reason.is_empty()).then_some(failure_reason),
         history_available_from: msg.history_available_from.as_option().cloned(),
+        symbol_id: msg.symbol_id,
     })
 }
 
@@ -838,6 +839,8 @@ mod tests {
             ),
             (StatementExportType::LEDGER as i32, "ledger"),
             (StatementExportType::BALANCES as i32, "balances"),
+            (StatementExportType::ORDER_HISTORY as i32, "order_history"),
+            (StatementExportType::TRADE_HISTORY as i32, "trade_history"),
             (0, ""),
             (7, "UNKNOWN(7)"),
         ] {
