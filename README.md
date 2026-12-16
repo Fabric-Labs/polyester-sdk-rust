@@ -4493,11 +4493,14 @@ received it. `ListFlowsRequest::participation` narrows the list to one side; the
 without a smart account address.
 
 Both flow lists read one time range of the flows' ordering time, `start_ms` to `end_ms`
-(inclusive, milliseconds since the epoch, UTC). Without a start they read only the 7 days before
-the end, and without an end up to now on the server's clock. A range is at most 31 days: a start
-and an end further apart are refused before sending, and a longer range the server resolves is
-refused with `ERROR_CODE_TIME_RANGE_TOO_LONG`. Read older flows by stepping the range back, and
-pass the same range with every page token.
+(inclusive, milliseconds since the epoch, UTC). Without an end they read up to now on the
+server's clock. Without a start, a list in last-activity order (the default) covers the whole flow
+history up to the end, so follow `next_page_token` until it is empty. In started-at order
+(`ORDER_BY_STARTED_AT`) a list without a start reads only the 7 days before the end. A set start
+limits the range to at most 31 days in either order: a start and an end further apart are refused
+before sending, and a longer range the server resolves is refused with
+`ERROR_CODE_TIME_RANGE_TOO_LONG`. Read older flows in started-at order by stepping the range back,
+and pass the same range with every page token.
 
 ```rust,no_run
 # async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
