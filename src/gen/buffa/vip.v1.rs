@@ -1294,8 +1294,18 @@ pub struct GetVIPStatusResponse {
     pub policy_effective_from: ::buffa::MessageField<
         ::buffa_types::google::protobuf::Timestamp,
     >,
-    /// UTC time from which the explicit VIP assignment is effective. Omitted
-    /// while a new account is using the default VIP0 tier.
+    /// UTC effective time recorded with the explicit VIP assignment. An hourly
+    /// VIP evaluation that writes the assignment records the later of its
+    /// top-of-hour cutoff and the previously recorded effective time, so it
+    /// never moves backward. Applying an operator override change records the
+    /// time it was applied. This is not the time fee rates change: a fill is
+    /// priced with the assignment that is current when it is priced, and a new
+    /// assignment reaches pricing only after it is written. That is normally
+    /// shortly after the hourly evaluation completes, and typically within
+    /// about two minutes of an operator override change taking effect. Fills
+    /// priced before the update use the previous tier's rates, also after
+    /// effective_from. Omitted while a new account is using the default VIP0
+    /// tier.
     ///
     /// Field 8: `effective_from`
     #[serde(
@@ -3871,8 +3881,18 @@ pub mod __buffa {
             pub policy_effective_from: ::buffa::MessageFieldView<
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
-            /// UTC time from which the explicit VIP assignment is effective. Omitted
-            /// while a new account is using the default VIP0 tier.
+            /// UTC effective time recorded with the explicit VIP assignment. An hourly
+            /// VIP evaluation that writes the assignment records the later of its
+            /// top-of-hour cutoff and the previously recorded effective time, so it
+            /// never moves backward. Applying an operator override change records the
+            /// time it was applied. This is not the time fee rates change: a fill is
+            /// priced with the assignment that is current when it is priced, and a new
+            /// assignment reaches pricing only after it is written. That is normally
+            /// shortly after the hourly evaluation completes, and typically within
+            /// about two minutes of an operator override change taking effect. Fills
+            /// priced before the update use the previous tier's rates, also after
+            /// effective_from. Omitted while a new account is using the default VIP0
+            /// tier.
             ///
             /// Field 8: `effective_from`
             pub effective_from: ::buffa::MessageFieldView<
@@ -4722,8 +4742,18 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().policy_effective_from
             }
-            /// UTC time from which the explicit VIP assignment is effective. Omitted
-            /// while a new account is using the default VIP0 tier.
+            /// UTC effective time recorded with the explicit VIP assignment. An hourly
+            /// VIP evaluation that writes the assignment records the later of its
+            /// top-of-hour cutoff and the previously recorded effective time, so it
+            /// never moves backward. Applying an operator override change records the
+            /// time it was applied. This is not the time fee rates change: a fill is
+            /// priced with the assignment that is current when it is priced, and a new
+            /// assignment reaches pricing only after it is written. That is normally
+            /// shortly after the hourly evaluation completes, and typically within
+            /// about two minutes of an operator override change taking effect. Fills
+            /// priced before the update use the previous tier's rates, also after
+            /// effective_from. Omitted while a new account is using the default VIP0
+            /// tier.
             ///
             /// Field 8: `effective_from`
             #[must_use]

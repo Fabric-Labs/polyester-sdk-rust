@@ -358,9 +358,11 @@ pub enum PolicyAction {
     /// revokes an integrator. Main-account permission.
     READ_INTEGRATOR_FEE_APPROVALS = 54i32,
     /// Allow reading the account's margin and lending settings and its
-    /// auto-lend setting per pool. It grants no balance read. Like READ_PNL, it
-    /// is part of every sub-account's read floor.
-    READ_LENDING = 55i32,
+    /// auto-lend setting per pool, and nothing else: it grants no balance read
+    /// and no read of lending positions or requests, which need
+    /// READ_LENDING_POSITIONS. Like READ_PNL, it is part of every sub-account's
+    /// read floor.
+    READ_LENDING_SETTINGS = 55i32,
     /// Allow changing the account's lending settings: auto-lend and its floor
     /// per pool, the default maximum borrow APR, the open-order priority, the
     /// asset ranking, and switching margin off. It never switches margin on,
@@ -379,6 +381,16 @@ pub enum PolicyAction {
     /// CancelWithdrawal). It moves funds within the account, never off the
     /// platform, and needs no step-up.
     LENDING_WITHDRAW = 59i32,
+    /// Create, list, download and cancel terminal spot order history exports with READ_SPOT.
+    EXPORT_ORDER_HISTORY = 60i32,
+    /// Create, list, download and cancel spot fill history exports with READ_SPOT.
+    EXPORT_TRADE_HISTORY = 61i32,
+    /// Allow reading the account's lending positions and its lending requests,
+    /// and subscribing to the account's private lending channel. It grants no
+    /// balance read and no read of the lending settings, which need
+    /// READ_LENDING_SETTINGS; no other action grants it. Like READ_PNL, it is
+    /// part of every sub-account's read floor.
+    READ_LENDING_POSITIONS = 62i32,
 }
 impl PolicyAction {
     ///Idiomatic alias for [`Self::UNSPECIFIED`]; `Debug` prints the variant name.
@@ -534,9 +546,9 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::READ_INTEGRATOR_FEE_APPROVALS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ReadIntegratorFeeApprovals: Self = Self::READ_INTEGRATOR_FEE_APPROVALS;
-    ///Idiomatic alias for [`Self::READ_LENDING`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::READ_LENDING_SETTINGS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const ReadLending: Self = Self::READ_LENDING;
+    pub const ReadLendingSettings: Self = Self::READ_LENDING_SETTINGS;
     ///Idiomatic alias for [`Self::MANAGE_LENDING_SETTINGS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ManageLendingSettings: Self = Self::MANAGE_LENDING_SETTINGS;
@@ -549,6 +561,15 @@ impl PolicyAction {
     ///Idiomatic alias for [`Self::LENDING_WITHDRAW`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LendingWithdraw: Self = Self::LENDING_WITHDRAW;
+    ///Idiomatic alias for [`Self::EXPORT_ORDER_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExportOrderHistory: Self = Self::EXPORT_ORDER_HISTORY;
+    ///Idiomatic alias for [`Self::EXPORT_TRADE_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExportTradeHistory: Self = Self::EXPORT_TRADE_HISTORY;
+    ///Idiomatic alias for [`Self::READ_LENDING_POSITIONS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReadLendingPositions: Self = Self::READ_LENDING_POSITIONS;
 }
 impl ::core::default::Default for PolicyAction {
     fn default() -> Self {
@@ -695,11 +716,14 @@ impl ::buffa::Enumeration for PolicyAction {
             52i32 => ::core::option::Option::Some(Self::RETURN_STRATEGY_BOT_FUNDS),
             53i32 => ::core::option::Option::Some(Self::RESUME_STRATEGY_BOTS),
             54i32 => ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS),
-            55i32 => ::core::option::Option::Some(Self::READ_LENDING),
+            55i32 => ::core::option::Option::Some(Self::READ_LENDING_SETTINGS),
             56i32 => ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS),
             57i32 => ::core::option::Option::Some(Self::ENABLE_MARGIN),
             58i32 => ::core::option::Option::Some(Self::LENDING_SUPPLY),
             59i32 => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
+            60i32 => ::core::option::Option::Some(Self::EXPORT_ORDER_HISTORY),
+            61i32 => ::core::option::Option::Some(Self::EXPORT_TRADE_HISTORY),
+            62i32 => ::core::option::Option::Some(Self::READ_LENDING_POSITIONS),
             _ => ::core::option::Option::None,
         }
     }
@@ -759,11 +783,14 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::RETURN_STRATEGY_BOT_FUNDS => "RETURN_STRATEGY_BOT_FUNDS",
             Self::RESUME_STRATEGY_BOTS => "RESUME_STRATEGY_BOTS",
             Self::READ_INTEGRATOR_FEE_APPROVALS => "READ_INTEGRATOR_FEE_APPROVALS",
-            Self::READ_LENDING => "READ_LENDING",
+            Self::READ_LENDING_SETTINGS => "READ_LENDING_SETTINGS",
             Self::MANAGE_LENDING_SETTINGS => "MANAGE_LENDING_SETTINGS",
             Self::ENABLE_MARGIN => "ENABLE_MARGIN",
             Self::LENDING_SUPPLY => "LENDING_SUPPLY",
             Self::LENDING_WITHDRAW => "LENDING_WITHDRAW",
+            Self::EXPORT_ORDER_HISTORY => "EXPORT_ORDER_HISTORY",
+            Self::EXPORT_TRADE_HISTORY => "EXPORT_TRADE_HISTORY",
+            Self::READ_LENDING_POSITIONS => "READ_LENDING_POSITIONS",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -871,13 +898,24 @@ impl ::buffa::Enumeration for PolicyAction {
             "READ_INTEGRATOR_FEE_APPROVALS" => {
                 ::core::option::Option::Some(Self::READ_INTEGRATOR_FEE_APPROVALS)
             }
-            "READ_LENDING" => ::core::option::Option::Some(Self::READ_LENDING),
+            "READ_LENDING_SETTINGS" => {
+                ::core::option::Option::Some(Self::READ_LENDING_SETTINGS)
+            }
             "MANAGE_LENDING_SETTINGS" => {
                 ::core::option::Option::Some(Self::MANAGE_LENDING_SETTINGS)
             }
             "ENABLE_MARGIN" => ::core::option::Option::Some(Self::ENABLE_MARGIN),
             "LENDING_SUPPLY" => ::core::option::Option::Some(Self::LENDING_SUPPLY),
             "LENDING_WITHDRAW" => ::core::option::Option::Some(Self::LENDING_WITHDRAW),
+            "EXPORT_ORDER_HISTORY" => {
+                ::core::option::Option::Some(Self::EXPORT_ORDER_HISTORY)
+            }
+            "EXPORT_TRADE_HISTORY" => {
+                ::core::option::Option::Some(Self::EXPORT_TRADE_HISTORY)
+            }
+            "READ_LENDING_POSITIONS" => {
+                ::core::option::Option::Some(Self::READ_LENDING_POSITIONS)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -934,11 +972,14 @@ impl ::buffa::Enumeration for PolicyAction {
             Self::RETURN_STRATEGY_BOT_FUNDS,
             Self::RESUME_STRATEGY_BOTS,
             Self::READ_INTEGRATOR_FEE_APPROVALS,
-            Self::READ_LENDING,
+            Self::READ_LENDING_SETTINGS,
             Self::MANAGE_LENDING_SETTINGS,
             Self::ENABLE_MARGIN,
             Self::LENDING_SUPPLY,
             Self::LENDING_WITHDRAW,
+            Self::EXPORT_ORDER_HISTORY,
+            Self::EXPORT_TRADE_HISTORY,
+            Self::READ_LENDING_POSITIONS,
         ]
     }
 }
@@ -17983,8 +18024,8 @@ pub enum SubaccountPermission {
     /// orders.
     SUBACCOUNT_PERMISSION_STOP_STRATEGIES = 33i32,
     /// View the sub-account's margin and lending settings and its auto-lend
-    /// setting per pool.
-    SUBACCOUNT_PERMISSION_READ_LENDING = 34i32,
+    /// setting per pool. It shows no lending positions or requests.
+    SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS = 34i32,
     /// Change the sub-account's lending settings: auto-lend and its floor per
     /// pool, the default maximum borrow APR, the open-order priority, the asset
     /// ranking, and switching margin off.
@@ -17997,6 +18038,12 @@ pub enum SubaccountPermission {
     /// Withdraw from a lending pool to the sub-account's free balance, and
     /// cancel a queued withdrawal.
     SUBACCOUNT_PERMISSION_LENDING_WITHDRAW = 38i32,
+    /// Export the sub-account's terminal spot orders.
+    SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY = 39i32,
+    /// Export the sub-account's spot fills.
+    SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY = 40i32,
+    /// View the sub-account's lending positions and its lending requests.
+    SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS = 41i32,
 }
 impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -18101,9 +18148,9 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const StopStrategies: Self = Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES;
-    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_READ_LENDING`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const ReadLending: Self = Self::SUBACCOUNT_PERMISSION_READ_LENDING;
+    pub const ReadLendingSettings: Self = Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS;
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ManageLendingSettings: Self = Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS;
@@ -18116,6 +18163,15 @@ impl SubaccountPermission {
     ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LendingWithdraw: Self = Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExportOrderHistory: Self = Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ExportTradeHistory: Self = Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY;
+    ///Idiomatic alias for [`Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const ReadLendingPositions: Self = Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS;
 }
 impl ::core::default::Default for SubaccountPermission {
     fn default() -> Self {
@@ -18341,7 +18397,9 @@ impl ::buffa::Enumeration for SubaccountPermission {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES)
             }
             34i32 => {
-                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_READ_LENDING)
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS,
+                )
             }
             35i32 => {
                 ::core::option::Option::Some(
@@ -18357,6 +18415,21 @@ impl ::buffa::Enumeration for SubaccountPermission {
             38i32 => {
                 ::core::option::Option::Some(
                     Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
+                )
+            }
+            39i32 => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY,
+                )
+            }
+            40i32 => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY,
+                )
+            }
+            41i32 => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
                 )
             }
             _ => ::core::option::Option::None,
@@ -18461,8 +18534,8 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES => {
                 "SUBACCOUNT_PERMISSION_STOP_STRATEGIES"
             }
-            Self::SUBACCOUNT_PERMISSION_READ_LENDING => {
-                "SUBACCOUNT_PERMISSION_READ_LENDING"
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS => {
+                "SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS"
             }
             Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS => {
                 "SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS"
@@ -18475,6 +18548,15 @@ impl ::buffa::Enumeration for SubaccountPermission {
             }
             Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW => {
                 "SUBACCOUNT_PERMISSION_LENDING_WITHDRAW"
+            }
+            Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY => {
+                "SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY"
+            }
+            Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY => {
+                "SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY"
+            }
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS => {
+                "SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS"
             }
         }
     }
@@ -18616,8 +18698,10 @@ impl ::buffa::Enumeration for SubaccountPermission {
             "SUBACCOUNT_PERMISSION_STOP_STRATEGIES" => {
                 ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES)
             }
-            "SUBACCOUNT_PERMISSION_READ_LENDING" => {
-                ::core::option::Option::Some(Self::SUBACCOUNT_PERMISSION_READ_LENDING)
+            "SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS,
+                )
             }
             "SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS" => {
                 ::core::option::Option::Some(
@@ -18633,6 +18717,21 @@ impl ::buffa::Enumeration for SubaccountPermission {
             "SUBACCOUNT_PERMISSION_LENDING_WITHDRAW" => {
                 ::core::option::Option::Some(
                     Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
+                )
+            }
+            "SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY,
+                )
+            }
+            "SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY,
+                )
+            }
+            "SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS" => {
+                ::core::option::Option::Some(
+                    Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
                 )
             }
             _ => ::core::option::Option::None,
@@ -18674,11 +18773,14 @@ impl ::buffa::Enumeration for SubaccountPermission {
             Self::SUBACCOUNT_PERMISSION_READ_FUNDING_FLOWS,
             Self::SUBACCOUNT_PERMISSION_READ_PNL,
             Self::SUBACCOUNT_PERMISSION_STOP_STRATEGIES,
-            Self::SUBACCOUNT_PERMISSION_READ_LENDING,
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING_SETTINGS,
             Self::SUBACCOUNT_PERMISSION_MANAGE_LENDING_SETTINGS,
             Self::SUBACCOUNT_PERMISSION_ENABLE_MARGIN,
             Self::SUBACCOUNT_PERMISSION_LENDING_SUPPLY,
             Self::SUBACCOUNT_PERMISSION_LENDING_WITHDRAW,
+            Self::SUBACCOUNT_PERMISSION_EXPORT_ORDER_HISTORY,
+            Self::SUBACCOUNT_PERMISSION_EXPORT_TRADE_HISTORY,
+            Self::SUBACCOUNT_PERMISSION_READ_LENDING_POSITIONS,
         ]
     }
 }
@@ -55337,6 +55439,20 @@ pub struct AppConnectionRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub redirect_loopback: bool,
+    /// Optional lending disclosure offered with "account:read". Empty means no
+    /// offer. For "lending-positions-v1", explain that the app can read supplied
+    /// and borrowed amounts, debt, interest, collateral, margin health, lending
+    /// requests and history, liquidations, margin previews and private lending
+    /// updates. Offer only versions the consent page understands.
+    ///
+    /// Field 7: `lending_positions_consent_version`
+    #[serde(
+        rename = "lendingPositionsConsentVersion",
+        alias = "lending_positions_consent_version",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub lending_positions_consent_version: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -55350,6 +55466,10 @@ impl ::core::fmt::Debug for AppConnectionRequest {
             .field("redirect_host", &self.redirect_host)
             .field("expires_at", &self.expires_at)
             .field("redirect_loopback", &self.redirect_loopback)
+            .field(
+                "lending_positions_consent_version",
+                &self.lending_positions_consent_version,
+            )
             .finish()
     }
 }
@@ -55407,6 +55527,13 @@ impl ::buffa::Message for AppConnectionRequest {
         if self.redirect_loopback {
             size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
         }
+        if !self.lending_positions_consent_version.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(
+                        &self.lending_positions_consent_version,
+                    ) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -55436,6 +55563,13 @@ impl ::buffa::Message for AppConnectionRequest {
         }
         if self.redirect_loopback {
             ::buffa::types::put_bool_field(6u32, self.redirect_loopback, buf);
+        }
+        if !self.lending_positions_consent_version.is_empty() {
+            ::buffa::types::put_string_field(
+                7u32,
+                &self.lending_positions_consent_version,
+                buf,
+            );
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -55500,6 +55634,16 @@ impl ::buffa::Message for AppConnectionRequest {
                 )?;
                 self.redirect_loopback = ::buffa::types::decode_bool(buf)?;
             }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    &mut self.lending_positions_consent_version,
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -55514,6 +55658,7 @@ impl ::buffa::Message for AppConnectionRequest {
         self.redirect_host.clear();
         self.expires_at = ::buffa::MessageField::none();
         self.redirect_loopback = false;
+        self.lending_positions_consent_version.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -55642,6 +55787,17 @@ pub struct ConnectedApp {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub redirect_loopback: bool,
+    /// Whether this connection can currently read private lending positions
+    /// and history. The "account:read" scope alone grants only lending settings.
+    ///
+    /// Field 10: `lending_positions_granted`
+    #[serde(
+        rename = "lendingPositionsGranted",
+        alias = "lending_positions_granted",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub lending_positions_granted: bool,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -55658,6 +55814,7 @@ impl ::core::fmt::Debug for ConnectedApp {
             .field("expires_at", &self.expires_at)
             .field("redirect_host", &self.redirect_host)
             .field("redirect_loopback", &self.redirect_loopback)
+            .field("lending_positions_granted", &self.lending_positions_granted)
             .finish()
     }
 }
@@ -55734,6 +55891,9 @@ impl ::buffa::Message for ConnectedApp {
         if self.redirect_loopback {
             size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
         }
+        if self.lending_positions_granted {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -55774,6 +55934,9 @@ impl ::buffa::Message for ConnectedApp {
         }
         if self.redirect_loopback {
             ::buffa::types::put_bool_field(9u32, self.redirect_loopback, buf);
+        }
+        if self.lending_positions_granted {
+            ::buffa::types::put_bool_field(10u32, self.lending_positions_granted, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -55867,6 +56030,13 @@ impl ::buffa::Message for ConnectedApp {
                 )?;
                 self.redirect_loopback = ::buffa::types::decode_bool(buf)?;
             }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.lending_positions_granted = ::buffa::types::decode_bool(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -55884,6 +56054,7 @@ impl ::buffa::Message for ConnectedApp {
         self.expires_at = ::buffa::MessageField::none();
         self.redirect_host.clear();
         self.redirect_loopback = false;
+        self.lending_positions_granted = false;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -56197,6 +56368,19 @@ pub struct ApproveAppConnectionRequestRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub request_id: ::buffa::alloc::string::String,
+    /// Send the offered version only if the owner explicitly opted in to the
+    /// matching lending disclosure for this request. Never copy it automatically.
+    /// Omit or leave empty for lending settings only. A version that was not
+    /// offered or is no longer supported is rejected as an invalid request.
+    ///
+    /// Field 2: `lending_positions_consent_version`
+    #[serde(
+        rename = "lendingPositionsConsentVersion",
+        alias = "lending_positions_consent_version",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub lending_positions_consent_version: ::buffa::alloc::string::String,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -56205,6 +56389,10 @@ impl ::core::fmt::Debug for ApproveAppConnectionRequestRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("ApproveAppConnectionRequestRequest")
             .field("request_id", &self.request_id)
+            .field(
+                "lending_positions_consent_version",
+                &self.lending_positions_consent_version,
+            )
             .finish()
     }
 }
@@ -56236,6 +56424,13 @@ impl ::buffa::Message for ApproveAppConnectionRequestRequest {
         if !self.request_id.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.request_id) as u32;
         }
+        if !self.lending_positions_consent_version.is_empty() {
+            size
+                += 1u32
+                    + ::buffa::types::string_encoded_len(
+                        &self.lending_positions_consent_version,
+                    ) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -56248,6 +56443,13 @@ impl ::buffa::Message for ApproveAppConnectionRequestRequest {
         use ::buffa::Enumeration as _;
         if !self.request_id.is_empty() {
             ::buffa::types::put_string_field(1u32, &self.request_id, buf);
+        }
+        if !self.lending_positions_consent_version.is_empty() {
+            ::buffa::types::put_string_field(
+                2u32,
+                &self.lending_positions_consent_version,
+                buf,
+            );
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -56269,6 +56471,16 @@ impl ::buffa::Message for ApproveAppConnectionRequestRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.request_id, buf)?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(
+                    &mut self.lending_positions_consent_version,
+                    buf,
+                )?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -56278,6 +56490,7 @@ impl ::buffa::Message for ApproveAppConnectionRequestRequest {
     }
     fn clear(&mut self) {
         self.request_id.clear();
+        self.lending_positions_consent_version.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -151941,6 +152154,14 @@ pub mod __buffa {
             ///
             /// Field 6: `redirect_loopback`
             pub redirect_loopback: bool,
+            /// Optional lending disclosure offered with "account:read". Empty means no
+            /// offer. For "lending-positions-v1", explain that the app can read supplied
+            /// and borrowed amounts, debt, interest, collateral, margin health, lending
+            /// requests and history, liquidations, margin previews and private lending
+            /// updates. Offer only versions the consent page understands.
+            ///
+            /// Field 7: `lending_positions_consent_version`
+            pub lending_positions_consent_version: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for AppConnectionRequestView<'a> {
@@ -152045,6 +152266,15 @@ pub mod __buffa {
                         )?;
                         view.redirect_loopback = ::buffa::types::decode_bool(&mut cur)?;
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.lending_positions_consent_version = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
                     2u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -152101,6 +152331,9 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     redirect_loopback: self.redirect_loopback,
+                    lending_positions_consent_version: self
+                        .lending_positions_consent_version
+                        .to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -152148,6 +152381,13 @@ pub mod __buffa {
                 if self.redirect_loopback {
                     size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
                 }
+                if !self.lending_positions_consent_version.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.lending_positions_consent_version,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -152186,6 +152426,13 @@ pub mod __buffa {
                 }
                 if self.redirect_loopback {
                     ::buffa::types::put_bool_field(6u32, self.redirect_loopback, buf);
+                }
+                if !self.lending_positions_consent_version.is_empty() {
+                    ::buffa::types::put_string_field(
+                        7u32,
+                        &self.lending_positions_consent_version,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -152232,6 +152479,15 @@ pub mod __buffa {
                 }
                 if self.redirect_loopback {
                     __map.serialize_entry("redirectLoopback", &self.redirect_loopback)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.lending_positions_consent_version,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingPositionsConsentVersion",
+                            self.lending_positions_consent_version,
+                        )?;
                 }
                 __map.end()
             }
@@ -152392,6 +152648,17 @@ pub mod __buffa {
             pub fn redirect_loopback(&self) -> bool {
                 self.0.reborrow().redirect_loopback
             }
+            /// Optional lending disclosure offered with "account:read". Empty means no
+            /// offer. For "lending-positions-v1", explain that the app can read supplied
+            /// and borrowed amounts, debt, interest, collateral, margin health, lending
+            /// requests and history, liquidations, margin previews and private lending
+            /// updates. Offer only versions the consent page understands.
+            ///
+            /// Field 7: `lending_positions_consent_version`
+            #[must_use]
+            pub fn lending_positions_consent_version(&self) -> &'_ str {
+                self.0.reborrow().lending_positions_consent_version
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<AppConnectionRequestView<'static>>>
         for AppConnectionRequestOwnedView {
@@ -152481,6 +152748,11 @@ pub mod __buffa {
             ///
             /// Field 9: `redirect_loopback`
             pub redirect_loopback: bool,
+            /// Whether this connection can currently read private lending positions
+            /// and history. The "account:read" scope alone grants only lending settings.
+            ///
+            /// Field 10: `lending_positions_granted`
+            pub lending_positions_granted: bool,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ConnectedAppView<'a> {
@@ -152644,6 +152916,15 @@ pub mod __buffa {
                         )?;
                         view.redirect_loopback = ::buffa::types::decode_bool(&mut cur)?;
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.lending_positions_granted = ::buffa::types::decode_bool(
+                            &mut cur,
+                        )?;
+                    }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -152717,6 +152998,7 @@ pub mod __buffa {
                     },
                     redirect_host: self.redirect_host.to_string(),
                     redirect_loopback: self.redirect_loopback,
+                    lending_positions_granted: self.lending_positions_granted,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -152783,6 +153065,9 @@ pub mod __buffa {
                 if self.redirect_loopback {
                     size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
                 }
+                if self.lending_positions_granted {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -152840,6 +153125,13 @@ pub mod __buffa {
                 }
                 if self.redirect_loopback {
                     ::buffa::types::put_bool_field(9u32, self.redirect_loopback, buf);
+                }
+                if self.lending_positions_granted {
+                    ::buffa::types::put_bool_field(
+                        10u32,
+                        self.lending_positions_granted,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -152909,6 +153201,13 @@ pub mod __buffa {
                 }
                 if self.redirect_loopback {
                     __map.serialize_entry("redirectLoopback", &self.redirect_loopback)?;
+                }
+                if self.lending_positions_granted {
+                    __map
+                        .serialize_entry(
+                            "lendingPositionsGranted",
+                            &self.lending_positions_granted,
+                        )?;
                 }
                 __map.end()
             }
@@ -153090,6 +153389,14 @@ pub mod __buffa {
             #[must_use]
             pub fn redirect_loopback(&self) -> bool {
                 self.0.reborrow().redirect_loopback
+            }
+            /// Whether this connection can currently read private lending positions
+            /// and history. The "account:read" scope alone grants only lending settings.
+            ///
+            /// Field 10: `lending_positions_granted`
+            #[must_use]
+            pub fn lending_positions_granted(&self) -> bool {
+                self.0.reborrow().lending_positions_granted
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<ConnectedAppView<'static>>>
@@ -153732,6 +154039,13 @@ pub mod __buffa {
             ///
             /// Field 1: `request_id`
             pub request_id: &'a str,
+            /// Send the offered version only if the owner explicitly opted in to the
+            /// matching lending disclosure for this request. Never copy it automatically.
+            /// Omit or leave empty for lending settings only. A version that was not
+            /// offered or is no longer supported is rejected as an invalid request.
+            ///
+            /// Field 2: `lending_positions_consent_version`
+            pub lending_positions_consent_version: &'a str,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a>
@@ -153773,6 +154087,15 @@ pub mod __buffa {
                         )?;
                         view.request_id = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.lending_positions_consent_version = ::buffa::types::borrow_str(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -153803,6 +154126,9 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::ApproveAppConnectionRequestRequest {
                     request_id: self.request_id.to_string(),
+                    lending_positions_consent_version: self
+                        .lending_positions_consent_version
+                        .to_string(),
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -153823,6 +154149,13 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.request_id)
                                 as u32;
                 }
+                if !self.lending_positions_consent_version.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(
+                                &self.lending_positions_consent_version,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -153836,6 +154169,13 @@ pub mod __buffa {
                 use ::buffa::Enumeration as _;
                 if !self.request_id.is_empty() {
                     ::buffa::types::put_string_field(1u32, &self.request_id, buf);
+                }
+                if !self.lending_positions_consent_version.is_empty() {
+                    ::buffa::types::put_string_field(
+                        2u32,
+                        &self.lending_positions_consent_version,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -153860,6 +154200,15 @@ pub mod __buffa {
                 let mut __map = __s.serialize_map(::core::option::Option::None)?;
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.request_id) {
                     __map.serialize_entry("requestId", self.request_id)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(
+                    self.lending_positions_consent_version,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "lendingPositionsConsentVersion",
+                            self.lending_positions_consent_version,
+                        )?;
                 }
                 __map.end()
             }
@@ -153967,6 +154316,16 @@ pub mod __buffa {
             #[must_use]
             pub fn request_id(&self) -> &'_ str {
                 self.0.reborrow().request_id
+            }
+            /// Send the offered version only if the owner explicitly opted in to the
+            /// matching lending disclosure for this request. Never copy it automatically.
+            /// Omit or leave empty for lending settings only. A version that was not
+            /// offered or is no longer supported is rejected as an invalid request.
+            ///
+            /// Field 2: `lending_positions_consent_version`
+            #[must_use]
+            pub fn lending_positions_consent_version(&self) -> &'_ str {
+                self.0.reborrow().lending_positions_consent_version
             }
         }
         impl ::core::convert::From<

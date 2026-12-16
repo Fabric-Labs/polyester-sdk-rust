@@ -7393,6 +7393,9 @@ pub struct BotNotice {
     )]
     pub resumed_at: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+    /// The number is preserved even if the notification service does not yet
+    /// recognize it. In that case, Notification.text reads "Bot paused. Open
+    /// the bot for details."
     ///
     /// Field 7: `pause_reason`
     #[serde(
@@ -19539,6 +19542,9 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+            /// The number is preserved even if the notification service does not yet
+            /// recognize it. In that case, Notification.text reads "Bot paused. Open
+            /// the bot for details."
             ///
             /// Field 7: `pause_reason`
             pub pause_reason: ::buffa::EnumValue<
@@ -20136,6 +20142,9 @@ pub mod __buffa {
                 &self.0.reborrow().resumed_at
             }
             /// BOT_PAUSED only: why the bot paused, as Bot.pause_reason read then.
+            /// The number is preserved even if the notification service does not yet
+            /// recognize it. In that case, Notification.text reads "Bot paused. Open
+            /// the bot for details."
             ///
             /// Field 7: `pause_reason`
             #[must_use]

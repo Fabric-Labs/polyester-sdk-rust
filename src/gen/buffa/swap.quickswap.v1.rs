@@ -784,7 +784,8 @@ pub enum QuickSwapReason {
     /// swap_id.
     WRONG_ASSET = 13i32,
     /// The funding window ended without an eligible deposit.
-    /// A devnet reset can end the window early.
+    /// A reset can end the window early. Resets apply to Devnet only.
+    /// Mainnet is never reset.
     FUNDING_WINDOW_ENDED = 15i32,
     /// A withdrawal cannot be completed and is held for review. The broker
     /// contacts Polyester broker support with the swap_id.
@@ -816,7 +817,10 @@ pub enum QuickSwapReason {
     /// RETURN_ONLY: it never executes and is returned directly to
     /// return_address when it can be; direct_return reports the return.
     DEPOSIT_ADDRESS_RETIRED = 24i32,
-    /// The address had not been issued when this deposit was observed; it never executes.
+    /// The address had not been issued when this deposit was observed. The
+    /// deposit never executes and normally appears on no QuickSwap. There is
+    /// no automatic return because the address has no return_address. The
+    /// sender should report the transaction to Polyester broker support.
     DEPOSIT_ADDRESS_NOT_ISSUED = 25i32,
     /// On a two-leg route, intermediate funds were below the smallest order the
     /// second leg's market accepts, so they could not be converted to the
@@ -851,8 +855,12 @@ pub enum QuickSwapReason {
     /// withdrawal minimum at the end of execution. Its withdrawal is NOT_SENT.
     /// Payable refunds and returns continue independently.
     DESTINATION_BELOW_MINIMUM = 31i32,
-    /// The swap was ended by a scheduled environment reset before it settled;
-    /// any funds received stay on the account for recovery.
+    /// Devnet only. Mainnet is never reset.
+    /// A scheduled reset ended the QuickSwap before settlement.
+    /// For an uncredited deposit marked RETURN_ONLY, only RETURN_COMPLETED
+    /// in direct_return confirms a return to return_address. Polyester holds
+    /// funds already credited. To recover them, contact Polyester broker
+    /// support with the swap_id.
     ENVIRONMENT_RESET = 32i32,
 }
 impl QuickSwapReason {
@@ -1557,8 +1565,9 @@ pub enum WithdrawalState {
     FAILED = 4i32,
     /// Final: no transaction was or will be made for this withdrawal, because
     /// its amount was below the withdrawal minimum of its asset and network
-    /// (DESTINATION_BELOW_MINIMUM or REFUND_BELOW_MINIMUM); unsent_amount is
-    /// that amount in whole token units.
+    /// (DESTINATION_BELOW_MINIMUM or REFUND_BELOW_MINIMUM). unsent_amount is
+    /// a TokenAmount in base units with decimals, rounded down to the token's
+    /// smallest unit.
     NOT_SENT = 5i32,
 }
 impl WithdrawalState {
@@ -1740,10 +1749,9 @@ impl ::buffa::Enumeration for WithdrawalState {
 /// that deposit. HELD can be
 /// entered from any non-terminal status and is not terminal; a QuickSwap HELD
 /// with SOURCE_SCREENING_BLOCKED can end CLOSED. The terminal statuses are
-/// REJECTED, COMPLETED, REFUNDED, RETURNED, EXPIRED and CLOSED; a terminal status never
-/// changes, except that EXPIRED becomes HELD when a dropped or replaced
-/// deposit confirms after all (see EXPIRED). Accept status values added
-/// later; is_terminal is authoritative.
+/// REJECTED, COMPLETED, REFUNDED, RETURNED, EXPIRED and CLOSED. Only EXPIRED
+/// can change, to HELD when a dropped or replaced deposit confirms after all.
+/// Accept status values added later. Use is_terminal to identify terminal statuses.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
 pub enum QuickSwapStatus {
@@ -1800,18 +1808,23 @@ pub enum QuickSwapStatus {
     /// (FUNDING_WINDOW_ENDED), or the QuickSwap never got a deposit address
     /// (DEPOSIT_ADDRESS_CONFLICT). With FUNDING_WINDOW_ENDED, terminal_at is
     /// funding_expires_at, including after a dropped or replaced deposit.
-    /// If a devnet reset ends an unfunded QuickSwap early, terminal_at is the
-    /// reset time and the address is RETIRED. If a dropped or replaced
-    /// deposit confirms after all, its funds are held for review: the QuickSwap
-    /// becomes HELD, with that deposit ON_HOLD, the one change of a terminal
-    /// status.
+    /// If that deposit confirms after all, the QuickSwap becomes HELD with
+    /// the deposit ON_HOLD for review. This is the only terminal status change.
+    /// If a reset ends an unfunded QuickSwap early, terminal_at is the reset
+    /// time and the address is RETIRED. Resets apply to Devnet only.
+    /// Mainnet is never reset.
     EXPIRED = 16i32,
     /// Terminal: with DESTINATION_BELOW_MINIMUM, destination output was below
     /// the configured withdrawal minimum and no withdrawal was sent. With
     /// SOURCE_SCREENING_BLOCKED, Zipper's compliance team transferred the blocked
     /// deposit to an address of its choosing on the deposit's network. Its one
     /// withdrawal is that COMPLIANCE_TRANSFER, FINALIZED. With ENVIRONMENT_RESET,
-    /// the swap ended before settlement and any funds received stay on the account for recovery.
+    /// a scheduled reset ended the QuickSwap before settlement.
+    /// Resets apply to Devnet only. Mainnet is never reset.
+    /// For an uncredited deposit marked RETURN_ONLY, only RETURN_COMPLETED
+    /// in direct_return confirms a return to return_address. Polyester holds
+    /// funds already credited. To recover them, contact Polyester broker
+    /// support with the swap_id.
     CLOSED = 17i32,
 }
 impl QuickSwapStatus {
@@ -2143,7 +2156,9 @@ pub enum ErrorCode {
     /// of its affiliate vaults. GetVault and SetVaultStatus take affiliate
     /// vaults only, so they also return it for the default vault.
     VAULT_NOT_FOUND = 24i32,
-    /// The broker has no API key with this ID, or it no longer works.
+    /// The broker has no API key with this ID, or the key was already revoked.
+    /// RotateKey also returns this for an expired key. RevokeKey still accepts
+    /// an expired key that has not been revoked.
     KEY_NOT_FOUND = 25i32,
     /// The broker would have more than two working API keys. Revoke one first.
     KEY_LIMIT = 26i32,
@@ -2155,8 +2170,9 @@ pub enum ErrorCode {
     MEMBER_NOT_FOUND = 28i32,
     /// The person is already a member of the broker.
     ALREADY_MEMBER = 29i32,
-    /// The Owner cannot be removed or given another role; transfer ownership
-    /// instead.
+    /// The Owner tried to leave, remove themselves or change their own role.
+    /// Anyone else trying to remove the Owner or change the Owner's role gets
+    /// ACTION_DENIED. Transfer ownership first.
     OWNER_IMMUTABLE = 30i32,
     /// No pending invite with this ID is addressed to the caller.
     INVITE_NOT_FOUND = 31i32,
@@ -5522,8 +5538,9 @@ pub struct DepositInstructions {
     /// after this time never executes; it is RETURN_ONLY, and so is a deposit
     /// observed after the address retired. For an unfunded address,
     /// address_retires_at equals this time, so there is no separate scheduled
-    /// return period. Send deposits well before this time. A devnet reset can
-    /// end an unfunded QuickSwap early. This timestamp stays unchanged.
+    /// return period. Send deposits well before this time. A reset can end an
+    /// unfunded QuickSwap early without changing this timestamp.
+    /// Resets apply to Devnet only. Mainnet is never reset.
     ///
     /// Field 5: `funding_expires_at`
     #[serde(
@@ -5542,8 +5559,9 @@ pub struct DepositInstructions {
     /// records it is not listed in deposits, and nothing on any QuickSwap
     /// reports it or its return; report its transaction to Polyester broker
     /// support with the swap_id. For an unfunded address it equals
-    /// funding_expires_at. If a devnet reset retires the address early,
+    /// funding_expires_at. If a reset retires the address early,
     /// this field keeps its scheduled time and address_state is RETIRED.
+    /// Resets apply to Devnet only. Mainnet is never reset.
     /// After a deposit is accepted it is provisional, a lower bound, until
     /// Polyester releases the deposit address, which can be shortly after the
     /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -6724,8 +6742,9 @@ pub struct ExecutionProgress {
     )]
     pub executed_input: ::buffa::MessageField<TokenAmount>,
     /// Destination amount acquired so far after service, broker and affiliate
-    /// fees and before withdrawal network fees, in destination token units. Zero for a
-    /// bridge: its destination withdrawal pays the credit less its fees.
+    /// fees and before withdrawal network fees, in destination token units.
+    /// The broker fee includes any referral commission (REFERRAL). Zero for
+    /// a bridge, whose destination withdrawal pays the credit less its fees.
     ///
     /// Field 3: `output_amount`
     #[serde(
@@ -9119,18 +9138,25 @@ pub struct QuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub reason: ::buffa::EnumValue<QuickSwapReason>,
-    /// True when status is terminal; authoritative, including for status values
-    /// added later. Polling can stop at a terminal status. A terminal status
-    /// never changes. Shortly after it, address_retires_at can still move later,
-    /// and withdrawal details can be corrected as documented on Withdrawal;
-    /// another deposit reaching the address, before or after it retired, also
-    /// shows as RETURN_ONLY. Such a deposit is returned directly, not through
-    /// withdrawals: its direct_return reports the return, and RETURN_ONLY alone
-    /// does not confirm a completed return.
-    /// An EXPIRED QuickSwap whose dropped or replaced deposit confirms after all
-    /// becomes HELD (see QuickSwapStatus.EXPIRED). Read again if the end user
-    /// reports such a deposit or needs the final retirement time.
     /// True when `status` is terminal.
+    /// Authoritative even for status values added later. The only terminal
+    /// status change is EXPIRED to HELD if a dropped or replaced deposit
+    /// confirms after all. Then is_terminal becomes false.
+    ///
+    /// If the QuickSwap has a deposit address, keep reading it until
+    /// address_retires_at has passed. Compare version and updated_at to detect
+    /// the following changes.
+    /// - address_retires_at can move later.
+    /// - address_state can change to RETIRED.
+    /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
+    ///   hours after completion is recorded, at least 24 hours after terminal_at.
+    ///   For the RETURN of a non-consuming deposit, corrections are possible
+    ///   until that return settles instead.
+    /// - New RETURN_ONLY deposits can appear even after address retirement.
+    ///   Follow direct_return for each one. Only RETURN_COMPLETED confirms
+    ///   the return, which is separate from withdrawals.
+    /// - Confirmations on non-consuming deposits can rise even after 24 hours.
+    /// - delivered_value_usd may first appear minutes after completion.
     ///
     /// Field 5: `is_terminal`
     #[serde(
@@ -9416,8 +9442,9 @@ pub struct QuickSwap {
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
     /// USD value of the destination payout before its withdrawal network fee,
-    /// after service, broker and affiliate fees, at the payout amount when the
-    /// value was recorded: usually the DESTINATION withdrawal's
+    /// after service, broker and affiliate fees. The broker fee includes any
+    /// referral commission (REFERRAL). The amount valued is the payout amount
+    /// when the value was recorded, usually the DESTINATION withdrawal's
     /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
     /// token's smallest unit. A payout that did not pay and was sent again for
     /// another amount after the value was recorded keeps the value of the
@@ -10609,8 +10636,11 @@ pub struct QuoteQuickSwapRequest {
         deserialize_with = "::buffa::json_helpers::null_as_default"
     )]
     pub affiliates: ::buffa::alloc::vec::Vec<AffiliateShare>,
-    /// Optional referral partner code, as CreateQuickSwapRequest.referral_code:
-    /// at most 64 bytes.
+    /// Optional referral partner code, as CreateQuickSwapRequest.referral_code.
+    /// Input is case-insensitive and limited to 64 bytes. After trimming
+    /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+    /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+    /// with a letter or digit.
     ///
     /// Field 4: `referral_code`
     #[serde(
@@ -11316,9 +11346,13 @@ pub struct CreateQuickSwapRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub broker_bps: u32,
-    /// Optional referral partner code from a referral link, case-insensitive,
-    /// at most 64 bytes; empty for none. Only a broker with a referral program may send one
-    /// (REFERRAL_NOT_SUPPORTED otherwise), never with affiliates.
+    /// Optional referral partner code from a referral link, empty for none.
+    /// Input is case-insensitive and limited to 64 bytes. After trimming
+    /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+    /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+    /// with a letter or digit.
+    /// Only a broker with a referral program may send one (REFERRAL_NOT_SUPPORTED
+    /// otherwise), never with affiliates.
     /// It must be a valid code (REFERRAL_CODE_INVALID) that is a partner's
     /// code (REFERRAL_CODE_UNKNOWN), and the partner must be active
     /// (REFERRAL_PARTNER_INACTIVE). A code the partner has since replaced with
@@ -12184,10 +12218,11 @@ pub const __GET_QUICK_SWAP_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEnt
 /// ErrorDetail is attached to QuickSwap errors. ConnectRPC clients receive it
 /// as an error detail of type swap.quickswap.v1.ErrorDetail. REST clients
 /// receive an application/problem+json body {type, title, status, detail,
-/// code, swapId, minDepositAmount, maxDepositAmount, field,
-/// routeMinimumAmountOut, destinationZippedAssetId} whose code is the
-/// ErrorCode name, or the status name (for example INVALID_ARGUMENT) when no
-/// ErrorCode applies; the members after code appear only when set.
+/// code, swapId, minDepositAmount, maxDepositAmount, fieldPath, maxLimit,
+/// field, routeMinimumAmountOut, destinationZippedAssetId}
+/// whose code is the ErrorCode name, or the status name (for example
+/// INVALID_ARGUMENT) when no ErrorCode applies. The members after code
+/// appear only when set.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -12908,6 +12943,146 @@ impl ::buffa::Enumeration for VaultStatus {
         &[Self::VAULT_STATUS_UNSPECIFIED, Self::VAULT_ACTIVE, Self::VAULT_DISABLED]
     }
 }
+/// QuickSwapOrder selects how the broker's QuickSwaps are paged.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum QuickSwapOrder {
+    /// Newest creation first.
+    ORDER_UNSPECIFIED = 0i32,
+    /// Oldest update first, subject to the same delay as `updated_after`.
+    OLDEST_UPDATED_FIRST = 1i32,
+}
+impl QuickSwapOrder {
+    ///Idiomatic alias for [`Self::ORDER_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OrderUnspecified: Self = Self::ORDER_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::OLDEST_UPDATED_FIRST`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const OldestUpdatedFirst: Self = Self::OLDEST_UPDATED_FIRST;
+}
+impl ::core::default::Default for QuickSwapOrder {
+    fn default() -> Self {
+        Self::ORDER_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for QuickSwapOrder {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for QuickSwapOrder {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = QuickSwapOrder;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ", stringify!(QuickSwapOrder)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<QuickSwapOrder, E> {
+                <QuickSwapOrder as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<QuickSwapOrder, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <QuickSwapOrder as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<QuickSwapOrder, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <QuickSwapOrder as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<QuickSwapOrder, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for QuickSwapOrder {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for QuickSwapOrder {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::ORDER_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::OLDEST_UPDATED_FIRST),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::ORDER_UNSPECIFIED => "ORDER_UNSPECIFIED",
+            Self::OLDEST_UPDATED_FIRST => "OLDEST_UPDATED_FIRST",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "ORDER_UNSPECIFIED" => ::core::option::Option::Some(Self::ORDER_UNSPECIFIED),
+            "OLDEST_UPDATED_FIRST" => {
+                ::core::option::Option::Some(Self::OLDEST_UPDATED_FIRST)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::ORDER_UNSPECIFIED, Self::OLDEST_UPDATED_FIRST]
+    }
+}
 /// FeeTotalsGrouping is how GetFeeTotals groups the fees.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
@@ -13409,16 +13584,17 @@ pub enum PayoutStatus {
     /// The run is under way; stage says where.
     PAYOUT_IN_PROGRESS = 3i32,
     /// Nothing was paid, and the balance stays in the vault for the next run.
-    /// reason is nothing_to_pay (no asset reached its minimum), below_minimum
+    /// Reasons include nothing_to_pay (no asset was payable), below_minimum
     /// (an amount was below the least a withdrawal on its network pays),
     /// price_unavailable (the rule has a USD minimum and no current price
     /// valued an asset), destination_cooling_down (the destination was added
     /// to the vault's external withdraw whitelist less than 24 hours ago),
     /// route_suspended (withdrawals to the destination's network were
-    /// suspended) or supply_unavailable (the destination route's zToken supply
-    /// was not known or not current). Each
-    /// step carries the balance evaluated, its value and the minimum it was
-    /// held to.
+    /// suspended), supply_unavailable (the destination route's zToken supply
+    /// was unknown or out of date), insufficient_balance, account_liquidating,
+    /// below_reserve, fee_unavailable, converted_below_minimum,
+    /// balance_no_longer_available and conversion_credit_pending. Each step
+    /// shows its own reason, the balance evaluated, its value and its minimum.
     PAYOUT_ROLLED_OVER = 4i32,
     /// Nothing was paid because the rule stopped paying, and the balance stays
     /// in the vault. reason is rule_superseded (the rule was paused, changed or
@@ -13427,9 +13603,12 @@ pub enum PayoutStatus {
     /// itself (see VaultPayoutRule.pause); an Owner or Finance member resumes
     /// it.
     PAYOUT_HELD = 5i32,
-    /// Nothing was paid, and at least one asset's payout failed; reason is the
-    /// first failure's: withdrawal_refused (refused before any funds left the
-    /// vault), gateway_capacity_insufficient (the funds stay for a later run),
+    /// Nothing was paid. The reason is conversion_failed if a failed conversion
+    /// Swap prevented withdrawal. Otherwise the run reports the first failed
+    /// step whose reason is outside those listed under PAYOUT_HELD. Examples include
+    /// withdrawals_disabled, mandate_format_outdated, fee_changed,
+    /// withdrawal_refused (refused before any funds left the vault),
+    /// gateway_capacity_insufficient (the funds stay for a later run),
     /// withdrawal_released (released before it was sent; nothing left the
     /// vault) or withdrawal_failed (the withdrawal ended without paying, before
     /// or after it reached the destination network). Each step's close
@@ -21581,8 +21760,9 @@ pub const __SET_VAULT_STATUS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyE
     from_json: ::buffa::type_registry::any_from_json::<SetVaultStatusResponse>,
     is_wkt: false,
 };
-/// QuickSwapSummary is one QuickSwap in a list: its state and fees. Get it
-/// with QuickSwapService.GetQuickSwap for its quote, deposit and withdrawals.
+/// QuickSwapSummary shows the state and fees of one listed QuickSwap.
+/// Members can use QuickSwapBrokerService.GetQuickSwap with a session token
+/// to read its quote, deposit and withdrawals.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -21698,10 +21878,11 @@ pub struct QuickSwapSummary {
     )]
     pub deposited_value_usd: ::buffa::MessageField<TokenAmount>,
     /// USD value of the destination payout before its withdrawal network fee,
-    /// after service, broker and affiliate fees, at the payout amount when the
-    /// value was recorded: usually the DESTINATION withdrawal's amount plus its
-    /// network fee, but a payout sent again for another amount after the value
-    /// was recorded keeps the value of the earlier amount. At the
+    /// after service, broker and affiliate fees. The broker fee includes any
+    /// referral commission (REFERRAL). The amount valued is the payout amount
+    /// when the value was recorded, usually the DESTINATION withdrawal's
+    /// amount plus its network fee. A payout sent again for another amount
+    /// after valuation keeps the value of the earlier amount. At the
     /// live destination asset's USD price once the withdrawal is requested,
     /// in base units of 18 decimals, rounded down.
     /// Shown once that withdrawal is FINALIZED; unset for good when no
@@ -21769,6 +21950,16 @@ pub struct QuickSwapSummary {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub deposit_network_fee: ::buffa::MessageField<TokenAmount>,
+    /// Same state version as on QuickSwap. Zero while `ALLOCATING`. A higher
+    /// version means a newer state, even when the status stayed the same.
+    ///
+    /// Field 17: `version`
+    #[serde(
+        rename = "version",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub version: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -21792,6 +21983,7 @@ impl ::core::fmt::Debug for QuickSwapSummary {
             .field("deposited_zipped_asset_id", &self.deposited_zipped_asset_id)
             .field("deposited_amount", &self.deposited_amount)
             .field("deposit_network_fee", &self.deposit_network_fee)
+            .field("version", &self.version)
             .finish()
     }
 }
@@ -21929,6 +22121,9 @@ impl ::buffa::Message for QuickSwapSummary {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.version != 0u64 {
+            size += 2u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -22002,6 +22197,9 @@ impl ::buffa::Message for QuickSwapSummary {
         if self.deposit_network_fee.is_set() {
             ::buffa::types::put_len_delimited_header(16u32, __cache.consume_next(), buf);
             self.deposit_network_fee.write_to(__cache, buf);
+        }
+        if self.version != 0u64 {
+            ::buffa::types::put_uint64_field(17u32, self.version, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -22170,6 +22368,13 @@ impl ::buffa::Message for QuickSwapSummary {
                     ctx,
                 )?;
             }
+            17u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.version = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -22194,6 +22399,7 @@ impl ::buffa::Message for QuickSwapSummary {
         self.deposited_zipped_asset_id = 0u32;
         self.deposited_amount = ::buffa::MessageField::none();
         self.deposit_network_fee = ::buffa::MessageField::none();
+        self.version = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -22525,8 +22731,8 @@ pub const __QUICK_SWAP_BROKER_SERVICE_GET_QUICK_SWAP_RESPONSE_JSON_ANY: ::buffa:
     >,
     is_wkt: false,
 };
-/// ListQuickSwapsRequest lists the broker's QuickSwaps, newest first, with
-/// optional filters. Every filter narrows the list.
+/// ListQuickSwapsRequest lists the broker's QuickSwaps. Every filter narrows
+/// the list. Reuse the same filters and order for all pages of a poll.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -22604,6 +22810,27 @@ pub struct ListQuickSwapsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub page_token: ::buffa::alloc::string::String,
+    /// Only QuickSwaps changed strictly after this time. Omit for no lower
+    /// bound. A future time returns no matches. Setting this filter or choosing
+    /// `OLDEST_UPDATED_FIRST` returns only updates older than 30 seconds.
+    /// Updates can take longer to appear while changes are still being saved.
+    ///
+    /// Field 8: `updated_after`
+    #[serde(
+        rename = "updatedAfter",
+        alias = "updated_after",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub updated_after: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
+    /// Newest creation first by default. Use `OLDEST_UPDATED_FIRST` to sync.
+    ///
+    /// Field 9: `order`
+    #[serde(
+        rename = "order",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub order: ::buffa::EnumValue<QuickSwapOrder>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -22618,6 +22845,8 @@ impl ::core::fmt::Debug for ListQuickSwapsRequest {
             .field("end_time", &self.end_time)
             .field("limit", &self.limit)
             .field("page_token", &self.page_token)
+            .field("updated_after", &self.updated_after)
+            .field("order", &self.order)
             .finish()
     }
 }
@@ -22683,6 +22912,20 @@ impl ::buffa::Message for ListQuickSwapsRequest {
         if !self.page_token.is_empty() {
             size += 1u32 + ::buffa::types::string_encoded_len(&self.page_token) as u32;
         }
+        if self.updated_after.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.updated_after.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        {
+            let val = self.order.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -22723,6 +22966,16 @@ impl ::buffa::Message for ListQuickSwapsRequest {
         }
         if !self.page_token.is_empty() {
             ::buffa::types::put_string_field(7u32, &self.page_token, buf);
+        }
+        if self.updated_after.is_set() {
+            ::buffa::types::put_len_delimited_header(8u32, __cache.consume_next(), buf);
+            self.updated_after.write_to(__cache, buf);
+        }
+        {
+            let val = self.order.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(9u32, val, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -22825,6 +23078,26 @@ impl ::buffa::Message for ListQuickSwapsRequest {
                 )?;
                 ::buffa::types::merge_string(&mut self.page_token, buf)?;
             }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.updated_after.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.order = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -22840,6 +23113,8 @@ impl ::buffa::Message for ListQuickSwapsRequest {
         self.end_time = ::buffa::MessageField::none();
         self.limit = 0u32;
         self.page_token.clear();
+        self.updated_after = ::buffa::MessageField::none();
+        self.order = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -22872,11 +23147,10 @@ pub const __LIST_QUICK_SWAPS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEn
     from_json: ::buffa::type_registry::any_from_json::<ListQuickSwapsRequest>,
     is_wkt: false,
 };
-/// ListQuickSwapsResponse lists QuickSwaps newest first by creation time.
-/// QuickSwaps created at the same time follow a stable server-defined order,
-/// the same on every page; it does not follow swap_id. A QuickSwap created
-/// after the first page was read is not listed by later pages; every earlier
-/// one is listed exactly once.
+/// ListQuickSwapsResponse returns current states in the requested order.
+/// Ties follow a stable order across pages, independent of `swap_id`.
+/// Several updates can appear as one state. A QuickSwap changed during a
+/// poll can appear again on a later page or in a later poll.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -23947,7 +24221,7 @@ pub struct GetBrokerStatsRequest {
     )]
     pub start_time: ::buffa::MessageField<::buffa_types::google::protobuf::Timestamp>,
     /// End of the window, exclusive, after start_time. At most
-    /// 2262-04-11T23:47:16Z.
+    /// 2106-02-07T06:28:15Z.
     ///
     /// Field 4: `end_time`
     #[serde(
@@ -25281,7 +25555,8 @@ pub const __FEE_SPLIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::
 /// what was paid to the destination of the QuickSwaps whose DESTINATION
 /// withdrawal is FINALIZED: after service, broker and affiliate fees, before
 /// the destination network fee, each valued in USD when it was requested, as
-/// QuickSwap.delivered_value_usd. A fee is valued in USD when the charge is
+/// QuickSwap.delivered_value_usd. The broker fee includes any referral
+/// commission (REFERRAL). A fee is valued in USD when the charge is
 /// recorded. Each value is fixed once, within minutes, and never repriced.
 ///
 /// Amounts are exact, in base units of 18 decimals, each list parallel to
@@ -25633,6 +25908,61 @@ pub struct BrokerStatsSeries {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub fees_usd_coverage: ::buffa::MessageField<StatsValuationCoverage>,
+    /// On each GetBrokerStats route, the share of fees credited to the broker's
+    /// default vault, in base units of 18 decimals, parallel to asset_ids.
+    /// Route earnings count fees on swaps created in the window. Totals count
+    /// fees charged in the window, so the sum across routes can differ. Use
+    /// GetFeeTotals or the totals series for earnings during a period.
+    /// The others series omits all four earnings fields. Sum individual routes.
+    ///
+    /// Field 39: `broker_fees`
+    #[serde(
+        rename = "brokerFees",
+        alias = "broker_fees",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub broker_fees: ::buffa::alloc::vec::Vec<
+        super::super::super::polyester::r#type::v1::U128,
+    >,
+    /// On each GetBrokerStats route, the share of fees credited to affiliate
+    /// vaults, excluding referral commissions, in base units of 18 decimals,
+    /// parallel to asset_ids. The same window and grouping rules as broker_fees apply.
+    ///
+    /// Field 40: `affiliate_fees`
+    #[serde(
+        rename = "affiliateFees",
+        alias = "affiliate_fees",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub affiliate_fees: ::buffa::alloc::vec::Vec<
+        super::super::super::polyester::r#type::v1::U128,
+    >,
+    /// USD value of broker_fees for the route over the window, scaled by 1e4.
+    /// Unvalued fees count in broker_fees but add zero USD. Zero USD does
+    /// not mean no fee.
+    ///
+    /// Field 41: `broker_fees_usd_q4`
+    #[serde(
+        rename = "brokerFeesUsdQ4",
+        alias = "broker_fees_usd_q4",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub broker_fees_usd_q4: u64,
+    /// USD value of affiliate_fees for the route over the window, scaled by 1e4.
+    /// Unvalued fees count in affiliate_fees but add zero USD. Zero USD does
+    /// not mean no fee.
+    ///
+    /// Field 42: `affiliate_fees_usd_q4`
+    #[serde(
+        rename = "affiliateFeesUsdQ4",
+        alias = "affiliate_fees_usd_q4",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub affiliate_fees_usd_q4: u64,
     #[serde(flatten)]
     pub grouping: ::core::option::Option<__buffa::oneof::broker_stats_series::Grouping>,
     #[serde(skip)]
@@ -25674,6 +26004,10 @@ impl ::core::fmt::Debug for BrokerStatsSeries {
             .field("deposited_usd_coverage", &self.deposited_usd_coverage)
             .field("delivered_usd_coverage", &self.delivered_usd_coverage)
             .field("fees_usd_coverage", &self.fees_usd_coverage)
+            .field("broker_fees", &self.broker_fees)
+            .field("affiliate_fees", &self.affiliate_fees)
+            .field("broker_fees_usd_q4", &self.broker_fees_usd_q4)
+            .field("affiliate_fees_usd_q4", &self.affiliate_fees_usd_q4)
             .field("grouping", &self.grouping)
             .finish()
     }
@@ -25979,6 +26313,33 @@ impl ::buffa::Message for BrokerStatsSeries {
                 += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        for v in &self.broker_fees {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        for v in &self.affiliate_fees {
+            let __slot = __cache.reserve();
+            let inner_size = v.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if self.broker_fees_usd_q4 != 0u64 {
+            size
+                += 2u32
+                    + ::buffa::types::uint64_encoded_len(self.broker_fees_usd_q4) as u32;
+        }
+        if self.affiliate_fees_usd_q4 != 0u64 {
+            size
+                += 2u32
+                    + ::buffa::types::uint64_encoded_len(self.affiliate_fees_usd_q4)
+                        as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -26239,6 +26600,20 @@ impl ::buffa::Message for BrokerStatsSeries {
         if self.fees_usd_coverage.is_set() {
             ::buffa::types::put_len_delimited_header(38u32, __cache.consume_next(), buf);
             self.fees_usd_coverage.write_to(__cache, buf);
+        }
+        for v in &self.broker_fees {
+            ::buffa::types::put_len_delimited_header(39u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        for v in &self.affiliate_fees {
+            ::buffa::types::put_len_delimited_header(40u32, __cache.consume_next(), buf);
+            v.write_to(__cache, buf);
+        }
+        if self.broker_fees_usd_q4 != 0u64 {
+            ::buffa::types::put_uint64_field(41u32, self.broker_fees_usd_q4, buf);
+        }
+        if self.affiliate_fees_usd_q4 != 0u64 {
+            ::buffa::types::put_uint64_field(42u32, self.affiliate_fees_usd_q4, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -26916,6 +27291,38 @@ impl ::buffa::Message for BrokerStatsSeries {
                     ctx,
                 )?;
             }
+            39u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.broker_fees.push(elem);
+            }
+            40u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                let mut elem = ::core::default::Default::default();
+                ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
+                self.affiliate_fees.push(elem);
+            }
+            41u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.broker_fees_usd_q4 = ::buffa::types::decode_uint64(buf)?;
+            }
+            42u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.affiliate_fees_usd_q4 = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -26957,6 +27364,10 @@ impl ::buffa::Message for BrokerStatsSeries {
         self.deposited_usd_coverage = ::buffa::MessageField::none();
         self.delivered_usd_coverage = ::buffa::MessageField::none();
         self.fees_usd_coverage = ::buffa::MessageField::none();
+        self.broker_fees.clear();
+        self.affiliate_fees.clear();
+        self.broker_fees_usd_q4 = 0u64;
+        self.affiliate_fees_usd_q4 = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -27086,6 +27497,18 @@ impl<'de> serde::Deserialize<'de> for BrokerStatsSeries {
                 let mut __f_fees_usd_coverage: ::core::option::Option<
                     ::buffa::MessageField<StatsValuationCoverage>,
                 > = None;
+                let mut __f_broker_fees: ::core::option::Option<
+                    ::buffa::alloc::vec::Vec<
+                        super::super::super::polyester::r#type::v1::U128,
+                    >,
+                > = None;
+                let mut __f_affiliate_fees: ::core::option::Option<
+                    ::buffa::alloc::vec::Vec<
+                        super::super::super::polyester::r#type::v1::U128,
+                    >,
+                > = None;
+                let mut __f_broker_fees_usd_q4: ::core::option::Option<u64> = None;
+                let mut __f_affiliate_fees_usd_q4: ::core::option::Option<u64> = None;
                 let mut __oneof_grouping: ::core::option::Option<
                     __buffa::oneof::broker_stats_series::Grouping,
                 > = None;
@@ -27655,6 +28078,80 @@ impl<'de> serde::Deserialize<'de> for BrokerStatsSeries {
                                     >()?,
                             );
                         }
+                        "brokerFees" | "broker_fees" => {
+                            __f_broker_fees = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::vec::Vec<
+                                        super::super::super::polyester::r#type::v1::U128,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::vec::Vec<
+                                            super::super::super::polyester::r#type::v1::U128,
+                                        >,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::null_as_default(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "affiliateFees" | "affiliate_fees" => {
+                            __f_affiliate_fees = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::vec::Vec<
+                                        super::super::super::polyester::r#type::v1::U128,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::vec::Vec<
+                                            super::super::super::polyester::r#type::v1::U128,
+                                        >,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::null_as_default(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "brokerFeesUsdQ4" | "broker_fees_usd_q4" => {
+                            __f_broker_fees_usd_q4 = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "affiliateFeesUsdQ4" | "affiliate_fees_usd_q4" => {
+                            __f_affiliate_fees_usd_q4 = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = u64;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<u64, D::Error> {
+                                        ::buffa::json_helpers::uint64::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
                         "totals" => {
                             let v: ::core::option::Option<bool> = map
                                 .next_value_seed(
@@ -27910,6 +28407,18 @@ impl<'de> serde::Deserialize<'de> for BrokerStatsSeries {
                 }
                 if let ::core::option::Option::Some(v) = __f_fees_usd_coverage {
                     __r.fees_usd_coverage = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_broker_fees {
+                    __r.broker_fees = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_affiliate_fees {
+                    __r.affiliate_fees = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_broker_fees_usd_q4 {
+                    __r.broker_fees_usd_q4 = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_affiliate_fees_usd_q4 {
+                    __r.affiliate_fees_usd_q4 = v;
                 }
                 __r.grouping = __oneof_grouping;
                 Ok(__r)
@@ -28266,8 +28775,8 @@ pub struct GetBrokerStatsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub points: u32,
-    /// In GetBrokerStats and HQ's broker stats: when the newest change this
-    /// answer counts was published, in seconds since the epoch. In
+    /// In GetBrokerStats and Polyester's broker statistics, the publication
+    /// time of the newest change counted, in seconds since the epoch. In
     /// GetReferralStatsResponse it is rounded up to the minute instead (see
     /// there). Zero when the answer counts none. Changes reach the statistics
     /// within seconds.
@@ -29354,19 +29863,26 @@ pub struct PayoutStep {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub state: ::buffa::EnumValue<PayoutStepState>,
-    /// Machine-readable reason of a skipped or failed step: below_minimum,
-    /// price_unavailable, rule_superseded, destination_not_whitelisted,
+    /// Machine-readable reason for a skipped or failed step. Examples include
+    /// below_minimum, below_reserve (the balance did not exceed keep_at_least),
+    /// insufficient_balance (the balance could not cover the payout),
+    /// account_liquidating (the account was being liquidated), fee_unavailable,
+    /// price_unavailable, converted_below_minimum, balance_no_longer_available,
+    /// conversion_credit_pending, rule_superseded, destination_not_whitelisted,
     /// destination_cooling_down (the destination was added to the vault's
     /// external withdraw whitelist less than 24 hours ago; the balance stays
     /// for a later run), route_suspended (withdrawals to the destination's
     /// network were suspended; the balance stays for a later run),
     /// supply_unavailable (the destination route's zToken supply was not known
-    /// or not current; the balance stays for a later run), destination_invalid, authority_revoked,
-    /// withdrawal_refused,
+    /// or not current; the balance stays for a later run), destination_invalid,
+    /// authority_revoked, withdrawals_disabled, mandate_format_outdated (the
+    /// rule was authorized in an earlier format), fee_changed, withdrawal_refused,
     /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
     /// released before it was sent; nothing left the vault) or
     /// withdrawal_failed (the withdrawal ended without paying; close says
     /// where its funds went, see PAYOUT_FAILED); empty otherwise.
+    /// New values may be added.
+    /// Clients must treat any unknown value as a generic reason.
     ///
     /// Field 5: `reason`
     #[serde(
@@ -29875,8 +30391,11 @@ pub struct Payout {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub status: ::buffa::EnumValue<PayoutStatus>,
-    /// Machine-readable reason of the status (see PayoutStatus); empty for
-    /// PAYOUT_PAID and PAYOUT_IN_PROGRESS.
+    /// Machine-readable reason for the status (see PayoutStatus). Empty for
+    /// PAYOUT_PAID and PAYOUT_IN_PROGRESS. For PAYOUT_FAILED, conversion_failed
+    /// means the conversion Swap failed, no withdrawal was attempted and the
+    /// balance stays in the vault. The run does not pause the rule.
+    /// New values may be added. Treat any unknown value as a generic reason.
     ///
     /// Field 4: `reason`
     #[serde(
@@ -30453,11 +30972,15 @@ pub struct PayoutConversion {
     pub received_amount: ::buffa::MessageField<TokenAmount>,
     /// Why the asset was not converted: route_unsupported (no route converts
     /// it into the payout asset), below_minimum, above_maximum,
+    /// source_below_reserve (nothing above the source reserve), source_cap_zero
+    /// (the per-run limit is zero), dust (rounding left nothing to sell),
     /// conversion_unavailable (the route's depth cannot meet the conversion's
     /// slippage protection now), price_unavailable (no current price valued
-    /// it), conversion_refused, rule_superseded or policy_denied (the rule's
-    /// author may no longer convert or withdraw from the vault); empty
+    /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
+    /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
+    /// author may no longer convert or withdraw from the vault). Empty
     /// otherwise. Its balance stays in the vault.
+    /// New values may be added. Treat any unknown value as a generic reason.
     ///
     /// Field 12: `skip_reason`
     #[serde(
@@ -32377,7 +32900,10 @@ pub struct UpcomingPayoutAsset {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub held_back: ::buffa::MessageField<TokenAmount>,
-    /// Why held_back stays, or why nothing pays: below_minimum,
+    /// Why held_back stays, or why nothing pays. Examples include below_minimum,
+    /// below_reserve (the balance does not exceed keep_at_least), keep_at_least
+    /// (the rule pays out and retains the reserve), insufficient_balance,
+    /// fee_unavailable, supply_missing, supply_stale, amount_exceeds_supply,
     /// price_unavailable, no_destination (the rule pays no destination for the
     /// asset), destination_cooling_down (the destination was added to the
     /// vault's external withdraw whitelist less than 24 hours ago; see
@@ -32386,6 +32912,8 @@ pub struct UpcomingPayoutAsset {
     /// on a rule with a payout asset, converts (the asset is converted into the
     /// payout asset instead; see conversion) or why it would not be converted
     /// (conversion.skip_reason); empty when the whole balance pays.
+    /// New values may be added.
+    /// Clients must treat any unknown value as a generic reason.
     ///
     /// Field 7: `hold_reason`
     #[serde(
@@ -32957,6 +33485,8 @@ pub struct UpcomingPayoutConversion {
     /// conversion_unavailable (the route's depth cannot meet the conversion's
     /// slippage protection now), price_unavailable (no current price values
     /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+    /// New values may be added.
+    /// Clients must treat any unknown value as a generic reason.
     ///
     /// Field 6: `skip_reason`
     #[serde(
@@ -37403,6 +37933,8 @@ pub struct VaultLedgerPayoutDebit {
     pub state: ::buffa::EnumValue<PayoutStepState>,
     /// Machine-readable reason of a failed step (see PayoutStep.reason); empty
     /// otherwise.
+    /// New values may be added.
+    /// Clients must treat any unknown value as a generic reason.
     ///
     /// Field 7: `reason`
     #[serde(
@@ -41244,7 +41776,8 @@ pub const __LIST_BROKER_ACTIVITY_REQUEST_JSON_ANY: ::buffa::type_registry::JsonA
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct ListBrokerActivityResponse {
-    /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+    /// Recorded events, newest first, including the user agent when available.
+    /// Only Owners and Admins see full actor IP addresses. Other roles see masked addresses.
     ///
     /// Field 1: `events`
     #[serde(
@@ -41743,6 +42276,182 @@ impl ::buffa::Enumeration for QuickSwapStatsBucketSize {
     }
     fn values() -> &'static [Self] {
         &[Self::BUCKET_SIZE_UNSPECIFIED, Self::HOURLY, Self::DAILY, Self::WEEKLY]
+    }
+}
+/// ReferralCodeStatus says whether a referral link can refer a visitor now.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum ReferralCodeStatus {
+    /// No answer. Never returned.
+    CODE_STATUS_UNSPECIFIED = 0i32,
+    /// The code can refer a visitor, even if the partner has replaced it.
+    CODE_STATUS_VALID = 1i32,
+    /// No referral partner has held this code.
+    CODE_STATUS_UNKNOWN = 2i32,
+    /// The code is empty or does not follow the referral code format.
+    CODE_STATUS_INVALID_FORMAT = 3i32,
+    /// The partner cannot currently receive credit for a new referral.
+    CODE_STATUS_PARTNER_NOT_ACTIVE = 4i32,
+}
+impl ReferralCodeStatus {
+    ///Idiomatic alias for [`Self::CODE_STATUS_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CodeStatusUnspecified: Self = Self::CODE_STATUS_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::CODE_STATUS_VALID`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CodeStatusValid: Self = Self::CODE_STATUS_VALID;
+    ///Idiomatic alias for [`Self::CODE_STATUS_UNKNOWN`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CodeStatusUnknown: Self = Self::CODE_STATUS_UNKNOWN;
+    ///Idiomatic alias for [`Self::CODE_STATUS_INVALID_FORMAT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CodeStatusInvalidFormat: Self = Self::CODE_STATUS_INVALID_FORMAT;
+    ///Idiomatic alias for [`Self::CODE_STATUS_PARTNER_NOT_ACTIVE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const CodeStatusPartnerNotActive: Self = Self::CODE_STATUS_PARTNER_NOT_ACTIVE;
+}
+impl ::core::default::Default for ReferralCodeStatus {
+    fn default() -> Self {
+        Self::CODE_STATUS_UNSPECIFIED
+    }
+}
+impl ::serde::Serialize for ReferralCodeStatus {
+    fn serialize<S: ::serde::Serializer>(
+        &self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        s.serialize_str(::buffa::Enumeration::proto_name(self))
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for ReferralCodeStatus {
+    fn deserialize<D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl ::serde::de::Visitor<'_> for _V {
+            type Value = ReferralCodeStatus;
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str(
+                    concat!(
+                        "a string, integer, or null for ", stringify!(ReferralCodeStatus)
+                    ),
+                )
+            }
+            fn visit_str<E: ::serde::de::Error>(
+                self,
+                v: &str,
+            ) -> ::core::result::Result<ReferralCodeStatus, E> {
+                <ReferralCodeStatus as ::buffa::Enumeration>::from_proto_name(v)
+                    .ok_or_else(|| { ::serde::de::Error::unknown_variant(v, &[]) })
+            }
+            fn visit_i64<E: ::serde::de::Error>(
+                self,
+                v: i64,
+            ) -> ::core::result::Result<ReferralCodeStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ReferralCodeStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_u64<E: ::serde::de::Error>(
+                self,
+                v: u64,
+            ) -> ::core::result::Result<ReferralCodeStatus, E> {
+                let v32 = i32::try_from(v)
+                    .map_err(|_| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("enum value {v} out of i32 range"),
+                        )
+                    })?;
+                <ReferralCodeStatus as ::buffa::Enumeration>::from_i32(v32)
+                    .ok_or_else(|| {
+                        ::serde::de::Error::custom(
+                            ::buffa::alloc::format!("unknown enum value {v32}"),
+                        )
+                    })
+            }
+            fn visit_unit<E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<ReferralCodeStatus, E> {
+                ::core::result::Result::Ok(::core::default::Default::default())
+            }
+        }
+        d.deserialize_any(_V)
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for ReferralCodeStatus {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+impl ::buffa::Enumeration for ReferralCodeStatus {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::CODE_STATUS_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::CODE_STATUS_VALID),
+            2i32 => ::core::option::Option::Some(Self::CODE_STATUS_UNKNOWN),
+            3i32 => ::core::option::Option::Some(Self::CODE_STATUS_INVALID_FORMAT),
+            4i32 => ::core::option::Option::Some(Self::CODE_STATUS_PARTNER_NOT_ACTIVE),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::CODE_STATUS_UNSPECIFIED => "CODE_STATUS_UNSPECIFIED",
+            Self::CODE_STATUS_VALID => "CODE_STATUS_VALID",
+            Self::CODE_STATUS_UNKNOWN => "CODE_STATUS_UNKNOWN",
+            Self::CODE_STATUS_INVALID_FORMAT => "CODE_STATUS_INVALID_FORMAT",
+            Self::CODE_STATUS_PARTNER_NOT_ACTIVE => "CODE_STATUS_PARTNER_NOT_ACTIVE",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "CODE_STATUS_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::CODE_STATUS_UNSPECIFIED)
+            }
+            "CODE_STATUS_VALID" => ::core::option::Option::Some(Self::CODE_STATUS_VALID),
+            "CODE_STATUS_UNKNOWN" => {
+                ::core::option::Option::Some(Self::CODE_STATUS_UNKNOWN)
+            }
+            "CODE_STATUS_INVALID_FORMAT" => {
+                ::core::option::Option::Some(Self::CODE_STATUS_INVALID_FORMAT)
+            }
+            "CODE_STATUS_PARTNER_NOT_ACTIVE" => {
+                ::core::option::Option::Some(Self::CODE_STATUS_PARTNER_NOT_ACTIVE)
+            }
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[
+            Self::CODE_STATUS_UNSPECIFIED,
+            Self::CODE_STATUS_VALID,
+            Self::CODE_STATUS_UNKNOWN,
+            Self::CODE_STATUS_INVALID_FORMAT,
+            Self::CODE_STATUS_PARTNER_NOT_ACTIVE,
+        ]
     }
 }
 /// ExplorerRouteLeg is one market a completed QuickSwap traded on, in route
@@ -45713,6 +46422,269 @@ pub const __GET_QUICK_SWAP_STATS_RESPONSE_JSON_ANY: ::buffa::type_registry::Json
     from_json: ::buffa::type_registry::any_from_json::<GetQuickSwapStatsResponse>,
     is_wkt: false,
 };
+/// GetReferralCodeStatusRequest checks one code from a referral link.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetReferralCodeStatusRequest {
+    /// Input is case-insensitive and limited to 64 bytes. After trimming
+    /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+    /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+    /// with a letter or digit.
+    ///
+    /// Field 1: `code`
+    #[serde(
+        rename = "code",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub code: ::buffa::alloc::string::String,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetReferralCodeStatusRequest {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetReferralCodeStatusRequest").field("code", &self.code).finish()
+    }
+}
+impl GetReferralCodeStatusRequest {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusRequest";
+}
+::buffa::impl_default_instance!(GetReferralCodeStatusRequest);
+impl ::buffa::MessageName for GetReferralCodeStatusRequest {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "GetReferralCodeStatusRequest";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.GetReferralCodeStatusRequest";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusRequest";
+}
+impl ::buffa::Message for GetReferralCodeStatusRequest {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.code.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.code) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.code.is_empty() {
+            ::buffa::types::put_string_field(1u32, &self.code, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.code, buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.code.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetReferralCodeStatusRequest {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.GetReferralCodeStatusRequest";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetReferralCodeStatusRequest {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_REFERRAL_CODE_STATUS_REQUEST_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusRequest",
+    to_json: ::buffa::type_registry::any_to_json::<GetReferralCodeStatusRequest>,
+    from_json: ::buffa::type_registry::any_from_json::<GetReferralCodeStatusRequest>,
+    is_wkt: false,
+};
+/// GetReferralCodeStatusResponse reports only the code's current usability.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct GetReferralCodeStatusResponse {
+    /// Only CODE_STATUS_VALID means a visitor can be referred with this code.
+    ///
+    /// Field 1: `status`
+    #[serde(
+        rename = "status",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub status: ::buffa::EnumValue<ReferralCodeStatus>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for GetReferralCodeStatusResponse {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("GetReferralCodeStatusResponse")
+            .field("status", &self.status)
+            .finish()
+    }
+}
+impl GetReferralCodeStatusResponse {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusResponse";
+}
+::buffa::impl_default_instance!(GetReferralCodeStatusResponse);
+impl ::buffa::MessageName for GetReferralCodeStatusResponse {
+    const PACKAGE: &'static str = "swap.quickswap.v1";
+    const NAME: &'static str = "GetReferralCodeStatusResponse";
+    const FULL_NAME: &'static str = "swap.quickswap.v1.GetReferralCodeStatusResponse";
+    const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusResponse";
+}
+impl ::buffa::Message for GetReferralCodeStatusResponse {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        {
+            let val = self.status.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.status.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.status = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.status = ::buffa::EnumValue::from(0);
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for GetReferralCodeStatusResponse {
+    const PROTO_FQN: &'static str = "swap.quickswap.v1.GetReferralCodeStatusResponse";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for GetReferralCodeStatusResponse {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __GET_REFERRAL_CODE_STATUS_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusResponse",
+    to_json: ::buffa::type_registry::any_to_json::<GetReferralCodeStatusResponse>,
+    from_json: ::buffa::type_registry::any_from_json::<GetReferralCodeStatusResponse>,
+    is_wkt: false,
+};
 /// ReferralPartnerStatus is where a referral partner stands. Partners are
 /// invite-only: Polyester reviews every enrollment.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -48478,7 +49450,10 @@ pub const __GET_REFERRAL_PARTNER_RESPONSE_JSON_ANY: ::buffa::type_registry::Json
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CheckReferralCodeRequest {
-    /// The code; letters are compared case-insensitively.
+    /// Input is case-insensitive and limited to 64 characters. After trimming
+    /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+    /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+    /// with a letter or digit.
     ///
     /// Field 1: `code`
     #[serde(
@@ -48763,9 +49738,10 @@ pub const __CHECK_REFERRAL_CODE_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonA
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct SetReferralCodeRequest {
-    /// New code: 4 to 16 letters, digits and hyphens, starting and ending with
-    /// a letter or digit, without two hyphens in a row. Letters are stored in
-    /// lower case.
+    /// Input is case-insensitive and limited to 64 characters. After trimming
+    /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+    /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+    /// with a letter or digit. Letters are stored in lower case.
     ///
     /// Field 1: `code`
     #[serde(
@@ -49381,9 +50357,11 @@ pub const __REFERRAL_CREDIT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::b
     is_wkt: false,
 };
 /// ReferredQuickSwap is a QuickSwap the caller referred, as its referral
-/// partner sees it. It carries no identity of the person who swapped and no
-/// account, address, memo, transaction hash or flow ID. Amounts are exact;
-/// every time is rounded down to the minute.
+/// partner sees it. This message omits the user's identity, account, addresses,
+/// memos, transaction hashes and flow IDs. Amounts are exact and times are
+/// rounded down to the minute. A completed QuickSwap is public on the Explorer.
+/// Anyone can use this swap_id with GetCompletedQuickSwap to see the deposit
+/// and payout addresses and transaction hashes.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -49408,7 +50386,8 @@ pub struct ReferredQuickSwap {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub status: ::buffa::EnumValue<QuickSwapStatus>,
-    /// True when status is terminal; a terminal status never changes.
+    /// True when status is terminal. EXPIRED can become HELD if a dropped or
+    /// replaced deposit confirms after all.
     ///
     /// Field 3: `is_terminal`
     #[serde(
@@ -56967,8 +57946,9 @@ pub mod __buffa {
             /// after this time never executes; it is RETURN_ONLY, and so is a deposit
             /// observed after the address retired. For an unfunded address,
             /// address_retires_at equals this time, so there is no separate scheduled
-            /// return period. Send deposits well before this time. A devnet reset can
-            /// end an unfunded QuickSwap early. This timestamp stays unchanged.
+            /// return period. Send deposits well before this time. A reset can end an
+            /// unfunded QuickSwap early without changing this timestamp.
+            /// Resets apply to Devnet only. Mainnet is never reset.
             ///
             /// Field 5: `funding_expires_at`
             pub funding_expires_at: ::buffa::MessageFieldView<
@@ -56982,8 +57962,9 @@ pub mod __buffa {
             /// records it is not listed in deposits, and nothing on any QuickSwap
             /// reports it or its return; report its transaction to Polyester broker
             /// support with the swap_id. For an unfunded address it equals
-            /// funding_expires_at. If a devnet reset retires the address early,
+            /// funding_expires_at. If a reset retires the address early,
             /// this field keeps its scheduled time and address_state is RETIRED.
+            /// Resets apply to Devnet only. Mainnet is never reset.
             /// After a deposit is accepted it is provisional, a lower bound, until
             /// Polyester releases the deposit address, which can be shortly after the
             /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -57543,8 +58524,9 @@ pub mod __buffa {
             /// after this time never executes; it is RETURN_ONLY, and so is a deposit
             /// observed after the address retired. For an unfunded address,
             /// address_retires_at equals this time, so there is no separate scheduled
-            /// return period. Send deposits well before this time. A devnet reset can
-            /// end an unfunded QuickSwap early. This timestamp stays unchanged.
+            /// return period. Send deposits well before this time. A reset can end an
+            /// unfunded QuickSwap early without changing this timestamp.
+            /// Resets apply to Devnet only. Mainnet is never reset.
             ///
             /// Field 5: `funding_expires_at`
             #[must_use]
@@ -57563,8 +58545,9 @@ pub mod __buffa {
             /// records it is not listed in deposits, and nothing on any QuickSwap
             /// reports it or its return; report its transaction to Polyester broker
             /// support with the swap_id. For an unfunded address it equals
-            /// funding_expires_at. If a devnet reset retires the address early,
+            /// funding_expires_at. If a reset retires the address early,
             /// this field keeps its scheduled time and address_state is RETIRED.
+            /// Resets apply to Devnet only. Mainnet is never reset.
             /// After a deposit is accepted it is provisional, a lower bound, until
             /// Polyester releases the deposit address, which can be shortly after the
             /// QuickSwap becomes terminal; from then on it is at least 7 days after all
@@ -59155,8 +60138,9 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// Destination amount acquired so far after service, broker and affiliate
-            /// fees and before withdrawal network fees, in destination token units. Zero for a
-            /// bridge: its destination withdrawal pays the credit less its fees.
+            /// fees and before withdrawal network fees, in destination token units.
+            /// The broker fee includes any referral commission (REFERRAL). Zero for
+            /// a bridge, whose destination withdrawal pays the credit less its fees.
             ///
             /// Field 3: `output_amount`
             pub output_amount: ::buffa::MessageFieldView<
@@ -59995,8 +60979,9 @@ pub mod __buffa {
                 &self.0.reborrow().executed_input
             }
             /// Destination amount acquired so far after service, broker and affiliate
-            /// fees and before withdrawal network fees, in destination token units. Zero for a
-            /// bridge: its destination withdrawal pays the credit less its fees.
+            /// fees and before withdrawal network fees, in destination token units.
+            /// The broker fee includes any referral commission (REFERRAL). Zero for
+            /// a bridge, whose destination withdrawal pays the credit less its fees.
             ///
             /// Field 3: `output_amount`
             #[must_use]
@@ -62555,18 +63540,25 @@ pub mod __buffa {
             ///
             /// Field 4: `reason`
             pub reason: ::buffa::EnumValue<super::super::QuickSwapReason>,
-            /// True when status is terminal; authoritative, including for status values
-            /// added later. Polling can stop at a terminal status. A terminal status
-            /// never changes. Shortly after it, address_retires_at can still move later,
-            /// and withdrawal details can be corrected as documented on Withdrawal;
-            /// another deposit reaching the address, before or after it retired, also
-            /// shows as RETURN_ONLY. Such a deposit is returned directly, not through
-            /// withdrawals: its direct_return reports the return, and RETURN_ONLY alone
-            /// does not confirm a completed return.
-            /// An EXPIRED QuickSwap whose dropped or replaced deposit confirms after all
-            /// becomes HELD (see QuickSwapStatus.EXPIRED). Read again if the end user
-            /// reports such a deposit or needs the final retirement time.
             /// True when `status` is terminal.
+            /// Authoritative even for status values added later. The only terminal
+            /// status change is EXPIRED to HELD if a dropped or replaced deposit
+            /// confirms after all. Then is_terminal becomes false.
+            ///
+            /// If the QuickSwap has a deposit address, keep reading it until
+            /// address_retires_at has passed. Compare version and updated_at to detect
+            /// the following changes.
+            /// - address_retires_at can move later.
+            /// - address_state can change to RETIRED.
+            /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
+            ///   hours after completion is recorded, at least 24 hours after terminal_at.
+            ///   For the RETURN of a non-consuming deposit, corrections are possible
+            ///   until that return settles instead.
+            /// - New RETURN_ONLY deposits can appear even after address retirement.
+            ///   Follow direct_return for each one. Only RETURN_COMPLETED confirms
+            ///   the return, which is separate from withdrawals.
+            /// - Confirmations on non-consuming deposits can rise even after 24 hours.
+            /// - delivered_value_usd may first appear minutes after completion.
             ///
             /// Field 5: `is_terminal`
             pub is_terminal: bool,
@@ -62749,8 +63741,9 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees, at the payout amount when the
-            /// value was recorded: usually the DESTINATION withdrawal's
+            /// after service, broker and affiliate fees. The broker fee includes any
+            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// when the value was recorded, usually the DESTINATION withdrawal's
             /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
             /// token's smallest unit. A payout that did not pay and was sent again for
             /// another amount after the value was recorded keeps the value of the
@@ -64104,18 +65097,25 @@ pub mod __buffa {
             pub fn reason(&self) -> ::buffa::EnumValue<super::super::QuickSwapReason> {
                 self.0.reborrow().reason
             }
-            /// True when status is terminal; authoritative, including for status values
-            /// added later. Polling can stop at a terminal status. A terminal status
-            /// never changes. Shortly after it, address_retires_at can still move later,
-            /// and withdrawal details can be corrected as documented on Withdrawal;
-            /// another deposit reaching the address, before or after it retired, also
-            /// shows as RETURN_ONLY. Such a deposit is returned directly, not through
-            /// withdrawals: its direct_return reports the return, and RETURN_ONLY alone
-            /// does not confirm a completed return.
-            /// An EXPIRED QuickSwap whose dropped or replaced deposit confirms after all
-            /// becomes HELD (see QuickSwapStatus.EXPIRED). Read again if the end user
-            /// reports such a deposit or needs the final retirement time.
             /// True when `status` is terminal.
+            /// Authoritative even for status values added later. The only terminal
+            /// status change is EXPIRED to HELD if a dropped or replaced deposit
+            /// confirms after all. Then is_terminal becomes false.
+            ///
+            /// If the QuickSwap has a deposit address, keep reading it until
+            /// address_retires_at has passed. Compare version and updated_at to detect
+            /// the following changes.
+            /// - address_retires_at can move later.
+            /// - address_state can change to RETIRED.
+            /// - Withdrawal tx_hash, amount and network_fee can be corrected for 24
+            ///   hours after completion is recorded, at least 24 hours after terminal_at.
+            ///   For the RETURN of a non-consuming deposit, corrections are possible
+            ///   until that return settles instead.
+            /// - New RETURN_ONLY deposits can appear even after address retirement.
+            ///   Follow direct_return for each one. Only RETURN_COMPLETED confirms
+            ///   the return, which is separate from withdrawals.
+            /// - Confirmations on non-consuming deposits can rise even after 24 hours.
+            /// - delivered_value_usd may first appear minutes after completion.
             ///
             /// Field 5: `is_terminal`
             #[must_use]
@@ -64399,8 +65399,9 @@ pub mod __buffa {
                 &self.0.reborrow().deposited_value_usd
             }
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees, at the payout amount when the
-            /// value was recorded: usually the DESTINATION withdrawal's
+            /// after service, broker and affiliate fees. The broker fee includes any
+            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// when the value was recorded, usually the DESTINATION withdrawal's
             /// Withdrawal.amount plus its Withdrawal.network_fee, up to rounding to the
             /// token's smallest unit. A payout that did not pay and was sent again for
             /// another amount after the value was recorded keeps the value of the
@@ -65299,8 +66300,11 @@ pub mod __buffa {
                 'a,
                 super::super::__buffa::view::AffiliateShareView<'a>,
             >,
-            /// Optional referral partner code, as CreateQuickSwapRequest.referral_code:
-            /// at most 64 bytes.
+            /// Optional referral partner code, as CreateQuickSwapRequest.referral_code.
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
             ///
             /// Field 4: `referral_code`
             pub referral_code: &'a str,
@@ -65751,8 +66755,11 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().affiliates
             }
-            /// Optional referral partner code, as CreateQuickSwapRequest.referral_code:
-            /// at most 64 bytes.
+            /// Optional referral partner code, as CreateQuickSwapRequest.referral_code.
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
             ///
             /// Field 4: `referral_code`
             #[must_use]
@@ -66545,9 +67552,13 @@ pub mod __buffa {
             ///
             /// Field 12: `broker_bps`
             pub broker_bps: u32,
-            /// Optional referral partner code from a referral link, case-insensitive,
-            /// at most 64 bytes; empty for none. Only a broker with a referral program may send one
-            /// (REFERRAL_NOT_SUPPORTED otherwise), never with affiliates.
+            /// Optional referral partner code from a referral link, empty for none.
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
+            /// Only a broker with a referral program may send one (REFERRAL_NOT_SUPPORTED
+            /// otherwise), never with affiliates.
             /// It must be a valid code (REFERRAL_CODE_INVALID) that is a partner's
             /// code (REFERRAL_CODE_UNKNOWN), and the partner must be active
             /// (REFERRAL_PARTNER_INACTIVE). A code the partner has since replaced with
@@ -67234,9 +68245,13 @@ pub mod __buffa {
             pub fn broker_bps(&self) -> u32 {
                 self.0.reborrow().broker_bps
             }
-            /// Optional referral partner code from a referral link, case-insensitive,
-            /// at most 64 bytes; empty for none. Only a broker with a referral program may send one
-            /// (REFERRAL_NOT_SUPPORTED otherwise), never with affiliates.
+            /// Optional referral partner code from a referral link, empty for none.
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
+            /// Only a broker with a referral program may send one (REFERRAL_NOT_SUPPORTED
+            /// otherwise), never with affiliates.
             /// It must be a valid code (REFERRAL_CODE_INVALID) that is a partner's
             /// code (REFERRAL_CODE_UNKNOWN), and the partner must be active
             /// (REFERRAL_PARTNER_INACTIVE). A code the partner has since replaced with
@@ -68266,10 +69281,11 @@ pub mod __buffa {
         /// ErrorDetail is attached to QuickSwap errors. ConnectRPC clients receive it
         /// as an error detail of type swap.quickswap.v1.ErrorDetail. REST clients
         /// receive an application/problem+json body {type, title, status, detail,
-        /// code, swapId, minDepositAmount, maxDepositAmount, field,
-        /// routeMinimumAmountOut, destinationZippedAssetId} whose code is the
-        /// ErrorCode name, or the status name (for example INVALID_ARGUMENT) when no
-        /// ErrorCode applies; the members after code appear only when set.
+        /// code, swapId, minDepositAmount, maxDepositAmount, fieldPath, maxLimit,
+        /// field, routeMinimumAmountOut, destinationZippedAssetId}
+        /// whose code is the ErrorCode name, or the status name (for example
+        /// INVALID_ARGUMENT) when no ErrorCode applies. The members after code
+        /// appear only when set.
         #[derive(Clone, Debug, Default)]
         pub struct ErrorDetailView<'a> {
             /// Stable error code.
@@ -82415,8 +83431,9 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// QuickSwapSummary is one QuickSwap in a list: its state and fees. Get it
-        /// with QuickSwapService.GetQuickSwap for its quote, deposit and withdrawals.
+        /// QuickSwapSummary shows the state and fees of one listed QuickSwap.
+        /// Members can use QuickSwapBrokerService.GetQuickSwap with a session token
+        /// to read its quote, deposit and withdrawals.
         #[derive(Clone, Debug, Default)]
         pub struct QuickSwapSummaryView<'a> {
             /// Public QuickSwap identifier.
@@ -82486,10 +83503,11 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees, at the payout amount when the
-            /// value was recorded: usually the DESTINATION withdrawal's amount plus its
-            /// network fee, but a payout sent again for another amount after the value
-            /// was recorded keeps the value of the earlier amount. At the
+            /// after service, broker and affiliate fees. The broker fee includes any
+            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// when the value was recorded, usually the DESTINATION withdrawal's
+            /// amount plus its network fee. A payout sent again for another amount
+            /// after valuation keeps the value of the earlier amount. At the
             /// live destination asset's USD price once the withdrawal is requested,
             /// in base units of 18 decimals, rounded down.
             /// Shown once that withdrawal is FINALIZED; unset for good when no
@@ -82539,6 +83557,11 @@ pub mod __buffa {
             pub deposit_network_fee: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
+            /// Same state version as on QuickSwap. Zero while `ALLOCATING`. A higher
+            /// version means a newer state, even when the status stayed the same.
+            ///
+            /// Field 17: `version`
+            pub version: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for QuickSwapSummaryView<'a> {
@@ -82845,6 +83868,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    17u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.version = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
                     8u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -82972,6 +84002,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    version: self.version,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -83097,6 +84128,11 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.version != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(self.version) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -83215,6 +84251,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.deposit_network_fee.write_to(__cache, buf);
+                }
+                if self.version != 0u64 {
+                    ::buffa::types::put_uint64_field(17u32, self.version, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -83335,6 +84374,13 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("depositNetworkFee", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.version) {
+                    __map
+                        .serialize_entry(
+                            "version",
+                            &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
                 }
                 __map.end()
             }
@@ -83544,10 +84590,11 @@ pub mod __buffa {
                 &self.0.reborrow().deposited_value_usd
             }
             /// USD value of the destination payout before its withdrawal network fee,
-            /// after service, broker and affiliate fees, at the payout amount when the
-            /// value was recorded: usually the DESTINATION withdrawal's amount plus its
-            /// network fee, but a payout sent again for another amount after the value
-            /// was recorded keeps the value of the earlier amount. At the
+            /// after service, broker and affiliate fees. The broker fee includes any
+            /// referral commission (REFERRAL). The amount valued is the payout amount
+            /// when the value was recorded, usually the DESTINATION withdrawal's
+            /// amount plus its network fee. A payout sent again for another amount
+            /// after valuation keeps the value of the earlier amount. At the
             /// live destination asset's USD price once the withdrawal is requested,
             /// in base units of 18 decimals, rounded down.
             /// Shown once that withdrawal is FINALIZED; unset for good when no
@@ -83619,6 +84666,14 @@ pub mod __buffa {
                 super::super::__buffa::view::TokenAmountView<'_>,
             > {
                 &self.0.reborrow().deposit_network_fee
+            }
+            /// Same state version as on QuickSwap. Zero while `ALLOCATING`. A higher
+            /// version means a newer state, even when the status stayed the same.
+            ///
+            /// Field 17: `version`
+            #[must_use]
+            pub fn version(&self) -> u64 {
+                self.0.reborrow().version
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<QuickSwapSummaryView<'static>>>
@@ -84311,8 +85366,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// ListQuickSwapsRequest lists the broker's QuickSwaps, newest first, with
-        /// optional filters. Every filter narrows the list.
+        /// ListQuickSwapsRequest lists the broker's QuickSwaps. Every filter narrows
+        /// the list. Reuse the same filters and order for all pages of a poll.
         #[derive(Clone, Debug, Default)]
         pub struct ListQuickSwapsRequestView<'a> {
             /// Broker name. A broker API key may name only its own broker.
@@ -84358,6 +85413,19 @@ pub mod __buffa {
             ///
             /// Field 7: `page_token`
             pub page_token: &'a str,
+            /// Only QuickSwaps changed strictly after this time. Omit for no lower
+            /// bound. A future time returns no matches. Setting this filter or choosing
+            /// `OLDEST_UPDATED_FIRST` returns only updates older than 30 seconds.
+            /// Updates can take longer to appear while changes are still being saved.
+            ///
+            /// Field 8: `updated_after`
+            pub updated_after: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
+            >,
+            /// Newest creation first by default. Use `OLDEST_UPDATED_FIRST` to sync.
+            ///
+            /// Field 9: `order`
+            pub order: ::buffa::EnumValue<super::super::QuickSwapOrder>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for ListQuickSwapsRequestView<'a> {
@@ -84471,6 +85539,40 @@ pub mod __buffa {
                         )?;
                         view.page_token = ::buffa::types::borrow_str(&mut cur)?;
                     }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.updated_after.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.updated_after = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::TimestampView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.order = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     3u32 => {
                         if tag.wire_type()
                             == ::buffa::encoding::WireType::LengthDelimited
@@ -84554,6 +85656,15 @@ pub mod __buffa {
                     },
                     limit: self.limit,
                     page_token: self.page_token.to_string(),
+                    updated_after: match self.updated_after.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::Timestamp,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    order: self.order,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -84611,6 +85722,20 @@ pub mod __buffa {
                             + ::buffa::types::string_encoded_len(&self.page_token)
                                 as u32;
                 }
+                if self.updated_after.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.updated_after.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                {
+                    let val = self.order.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -84660,6 +85785,20 @@ pub mod __buffa {
                 }
                 if !self.page_token.is_empty() {
                     ::buffa::types::put_string_field(7u32, &self.page_token, buf);
+                }
+                if self.updated_after.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        8u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.updated_after.write_to(__cache, buf);
+                }
+                {
+                    let val = self.order.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(9u32, val, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -84722,6 +85861,17 @@ pub mod __buffa {
                 }
                 if !::buffa::json_helpers::skip_if::is_empty_str(self.page_token) {
                     __map.serialize_entry("pageToken", self.page_token)?;
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .updated_after
+                        .as_option()
+                    {
+                        __map.serialize_entry("updatedAfter", __v)?;
+                    }
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.order) {
+                    __map.serialize_entry("order", &self.order)?;
                 }
                 __map.end()
             }
@@ -84889,6 +86039,27 @@ pub mod __buffa {
             pub fn page_token(&self) -> &'_ str {
                 self.0.reborrow().page_token
             }
+            /// Only QuickSwaps changed strictly after this time. Omit for no lower
+            /// bound. A future time returns no matches. Setting this filter or choosing
+            /// `OLDEST_UPDATED_FIRST` returns only updates older than 30 seconds.
+            /// Updates can take longer to appear while changes are still being saved.
+            ///
+            /// Field 8: `updated_after`
+            #[must_use]
+            pub fn updated_after(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::TimestampView<'_>,
+            > {
+                &self.0.reborrow().updated_after
+            }
+            /// Newest creation first by default. Use `OLDEST_UPDATED_FIRST` to sync.
+            ///
+            /// Field 9: `order`
+            #[must_use]
+            pub fn order(&self) -> ::buffa::EnumValue<super::super::QuickSwapOrder> {
+                self.0.reborrow().order
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<ListQuickSwapsRequestView<'static>>,
@@ -84924,11 +86095,10 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// ListQuickSwapsResponse lists QuickSwaps newest first by creation time.
-        /// QuickSwaps created at the same time follow a stable server-defined order,
-        /// the same on every page; it does not follow swap_id. A QuickSwap created
-        /// after the first page was read is not listed by later pages; every earlier
-        /// one is listed exactly once.
+        /// ListQuickSwapsResponse returns current states in the requested order.
+        /// Ties follow a stable order across pages, independent of `swap_id`.
+        /// Several updates can appear as one state. A QuickSwap changed during a
+        /// poll can appear again on a later page or in a later poll.
         #[derive(Clone, Debug, Default)]
         pub struct ListQuickSwapsResponseView<'a> {
             /// The QuickSwaps.
@@ -86996,7 +88166,7 @@ pub mod __buffa {
                 ::buffa_types::google::protobuf::__buffa::view::TimestampView<'a>,
             >,
             /// End of the window, exclusive, after start_time. At most
-            /// 2262-04-11T23:47:16Z.
+            /// 2106-02-07T06:28:15Z.
             ///
             /// Field 4: `end_time`
             pub end_time: ::buffa::MessageFieldView<
@@ -87649,7 +88819,7 @@ pub mod __buffa {
                 &self.0.reborrow().start_time
             }
             /// End of the window, exclusive, after start_time. At most
-            /// 2262-04-11T23:47:16Z.
+            /// 2106-02-07T06:28:15Z.
             ///
             /// Field 4: `end_time`
             #[must_use]
@@ -89118,7 +90288,8 @@ pub mod __buffa {
         /// what was paid to the destination of the QuickSwaps whose DESTINATION
         /// withdrawal is FINALIZED: after service, broker and affiliate fees, before
         /// the destination network fee, each valued in USD when it was requested, as
-        /// QuickSwap.delivered_value_usd. A fee is valued in USD when the charge is
+        /// QuickSwap.delivered_value_usd. The broker fee includes any referral
+        /// commission (REFERRAL). A fee is valued in USD when the charge is
         /// recorded. Each value is fixed once, within minutes, and never repriced.
         ///
         /// Amounts are exact, in base units of 18 decimals, each list parallel to
@@ -89321,6 +90492,43 @@ pub mod __buffa {
             pub fees_usd_coverage: ::buffa::MessageFieldView<
                 super::super::__buffa::view::StatsValuationCoverageView<'a>,
             >,
+            /// On each GetBrokerStats route, the share of fees credited to the broker's
+            /// default vault, in base units of 18 decimals, parallel to asset_ids.
+            /// Route earnings count fees on swaps created in the window. Totals count
+            /// fees charged in the window, so the sum across routes can differ. Use
+            /// GetFeeTotals or the totals series for earnings during a period.
+            /// The others series omits all four earnings fields. Sum individual routes.
+            ///
+            /// Field 39: `broker_fees`
+            pub broker_fees: ::buffa::RepeatedView<
+                'a,
+                super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// On each GetBrokerStats route, the share of fees credited to affiliate
+            /// vaults, excluding referral commissions, in base units of 18 decimals,
+            /// parallel to asset_ids. The same window and grouping rules as broker_fees apply.
+            ///
+            /// Field 40: `affiliate_fees`
+            pub affiliate_fees: ::buffa::RepeatedView<
+                'a,
+                super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    'a,
+                >,
+            >,
+            /// USD value of broker_fees for the route over the window, scaled by 1e4.
+            /// Unvalued fees count in broker_fees but add zero USD. Zero USD does
+            /// not mean no fee.
+            ///
+            /// Field 41: `broker_fees_usd_q4`
+            pub broker_fees_usd_q4: u64,
+            /// USD value of affiliate_fees for the route over the window, scaled by 1e4.
+            /// Unvalued fees count in affiliate_fees but add zero USD. Zero USD does
+            /// not mean no fee.
+            ///
+            /// Field 42: `affiliate_fees_usd_q4`
+            pub affiliate_fees_usd_q4: u64,
             pub grouping: ::core::option::Option<
                 super::super::__buffa::view::oneof::broker_stats_series::Grouping<'a>,
             >,
@@ -89473,6 +90681,24 @@ pub mod __buffa {
                                 );
                             }
                         }
+                    }
+                    41u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.broker_fees_usd_q4 = ::buffa::types::decode_uint64(
+                            &mut cur,
+                        )?;
+                    }
+                    42u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.affiliate_fees_usd_q4 = ::buffa::types::decode_uint64(
+                            &mut cur,
+                        )?;
                     }
                     8u32 => {
                         if tag.wire_type()
@@ -89954,6 +91180,36 @@ pub mod __buffa {
                             );
                         }
                     }
+                    39u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.broker_fees
+                            .push(
+                                <super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
+                    40u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        view.affiliate_fees
+                            .push(
+                                <super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View as ::buffa::MessageView>::decode_view_ctx(
+                                    sub,
+                                    __sub_ctx,
+                                )?,
+                            );
+                    }
                     1u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -90160,6 +91416,18 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    broker_fees: self
+                        .broker_fees
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    affiliate_fees: self
+                        .affiliate_fees
+                        .iter()
+                        .map(|v| v.to_owned_from_source(__buffa_src))
+                        .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
+                    broker_fees_usd_q4: self.broker_fees_usd_q4,
+                    affiliate_fees_usd_q4: self.affiliate_fees_usd_q4,
                     grouping: match self.grouping.as_ref() {
                         ::core::option::Option::Some(v) => {
                             ::core::option::Option::Some(
@@ -90538,6 +91806,35 @@ pub mod __buffa {
                         += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                for v in &self.broker_fees {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                for v in &self.affiliate_fees {
+                    let __slot = __cache.reserve();
+                    let inner_size = v.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if self.broker_fees_usd_q4 != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(self.broker_fees_usd_q4)
+                                as u32;
+                }
+                if self.affiliate_fees_usd_q4 != 0u64 {
+                    size
+                        += 2u32
+                            + ::buffa::types::uint64_encoded_len(
+                                self.affiliate_fees_usd_q4,
+                            ) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -90856,6 +92153,36 @@ pub mod __buffa {
                     );
                     self.fees_usd_coverage.write_to(__cache, buf);
                 }
+                for v in &self.broker_fees {
+                    ::buffa::types::put_len_delimited_header(
+                        39u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                for v in &self.affiliate_fees {
+                    ::buffa::types::put_len_delimited_header(
+                        40u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    v.write_to(__cache, buf);
+                }
+                if self.broker_fees_usd_q4 != 0u64 {
+                    ::buffa::types::put_uint64_field(
+                        41u32,
+                        self.broker_fees_usd_q4,
+                        buf,
+                    );
+                }
+                if self.affiliate_fees_usd_q4 != 0u64 {
+                    ::buffa::types::put_uint64_field(
+                        42u32,
+                        self.affiliate_fees_usd_q4,
+                        buf,
+                    );
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -91068,6 +92395,32 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("feesUsdCoverage", __v)?;
                     }
+                }
+                if !self.broker_fees.is_empty() {
+                    __map.serialize_entry("brokerFees", &*self.broker_fees)?;
+                }
+                if !self.affiliate_fees.is_empty() {
+                    __map.serialize_entry("affiliateFees", &*self.affiliate_fees)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.broker_fees_usd_q4,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "brokerFeesUsdQ4",
+                            &::buffa::json_helpers::ProtoJson(&self.broker_fees_usd_q4),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(
+                    &self.affiliate_fees_usd_q4,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "affiliateFeesUsdQ4",
+                            &::buffa::json_helpers::ProtoJson(
+                                &self.affiliate_fees_usd_q4,
+                            ),
+                        )?;
                 }
                 if let ::core::option::Option::Some(ref __ov) = self.grouping {
                     match __ov {
@@ -91524,6 +92877,59 @@ pub mod __buffa {
                 super::super::__buffa::view::StatsValuationCoverageView<'_>,
             > {
                 &self.0.reborrow().fees_usd_coverage
+            }
+            /// On each GetBrokerStats route, the share of fees credited to the broker's
+            /// default vault, in base units of 18 decimals, parallel to asset_ids.
+            /// Route earnings count fees on swaps created in the window. Totals count
+            /// fees charged in the window, so the sum across routes can differ. Use
+            /// GetFeeTotals or the totals series for earnings during a period.
+            /// The others series omits all four earnings fields. Sum individual routes.
+            ///
+            /// Field 39: `broker_fees`
+            #[must_use]
+            pub fn broker_fees(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().broker_fees
+            }
+            /// On each GetBrokerStats route, the share of fees credited to affiliate
+            /// vaults, excluding referral commissions, in base units of 18 decimals,
+            /// parallel to asset_ids. The same window and grouping rules as broker_fees apply.
+            ///
+            /// Field 40: `affiliate_fees`
+            #[must_use]
+            pub fn affiliate_fees(
+                &self,
+            ) -> &::buffa::RepeatedView<
+                '_,
+                super::super::super::super::super::polyester::r#type::v1::__buffa::view::U128View<
+                    '_,
+                >,
+            > {
+                &self.0.reborrow().affiliate_fees
+            }
+            /// USD value of broker_fees for the route over the window, scaled by 1e4.
+            /// Unvalued fees count in broker_fees but add zero USD. Zero USD does
+            /// not mean no fee.
+            ///
+            /// Field 41: `broker_fees_usd_q4`
+            #[must_use]
+            pub fn broker_fees_usd_q4(&self) -> u64 {
+                self.0.reborrow().broker_fees_usd_q4
+            }
+            /// USD value of affiliate_fees for the route over the window, scaled by 1e4.
+            /// Unvalued fees count in affiliate_fees but add zero USD. Zero USD does
+            /// not mean no fee.
+            ///
+            /// Field 42: `affiliate_fees_usd_q4`
+            #[must_use]
+            pub fn affiliate_fees_usd_q4(&self) -> u64 {
+                self.0.reborrow().affiliate_fees_usd_q4
             }
             /// Oneof `grouping`.
             #[must_use]
@@ -92035,8 +93441,8 @@ pub mod __buffa {
             ///
             /// Field 3: `points`
             pub points: u32,
-            /// In GetBrokerStats and HQ's broker stats: when the newest change this
-            /// answer counts was published, in seconds since the epoch. In
+            /// In GetBrokerStats and Polyester's broker statistics, the publication
+            /// time of the newest change counted, in seconds since the epoch. In
             /// GetReferralStatsResponse it is rounded up to the minute instead (see
             /// there). Zero when the answer counts none. Changes reach the statistics
             /// within seconds.
@@ -92468,8 +93874,8 @@ pub mod __buffa {
             pub fn points(&self) -> u32 {
                 self.0.reborrow().points
             }
-            /// In GetBrokerStats and HQ's broker stats: when the newest change this
-            /// answer counts was published, in seconds since the epoch. In
+            /// In GetBrokerStats and Polyester's broker statistics, the publication
+            /// time of the newest change counted, in seconds since the epoch. In
             /// GetReferralStatsResponse it is rounded up to the minute instead (see
             /// there). Zero when the answer counts none. Changes reach the statistics
             /// within seconds.
@@ -94104,19 +95510,26 @@ pub mod __buffa {
             ///
             /// Field 4: `state`
             pub state: ::buffa::EnumValue<super::super::PayoutStepState>,
-            /// Machine-readable reason of a skipped or failed step: below_minimum,
-            /// price_unavailable, rule_superseded, destination_not_whitelisted,
+            /// Machine-readable reason for a skipped or failed step. Examples include
+            /// below_minimum, below_reserve (the balance did not exceed keep_at_least),
+            /// insufficient_balance (the balance could not cover the payout),
+            /// account_liquidating (the account was being liquidated), fee_unavailable,
+            /// price_unavailable, converted_below_minimum, balance_no_longer_available,
+            /// conversion_credit_pending, rule_superseded, destination_not_whitelisted,
             /// destination_cooling_down (the destination was added to the vault's
             /// external withdraw whitelist less than 24 hours ago; the balance stays
             /// for a later run), route_suspended (withdrawals to the destination's
             /// network were suspended; the balance stays for a later run),
             /// supply_unavailable (the destination route's zToken supply was not known
-            /// or not current; the balance stays for a later run), destination_invalid, authority_revoked,
-            /// withdrawal_refused,
+            /// or not current; the balance stays for a later run), destination_invalid,
+            /// authority_revoked, withdrawals_disabled, mandate_format_outdated (the
+            /// rule was authorized in an earlier format), fee_changed, withdrawal_refused,
             /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
             /// released before it was sent; nothing left the vault) or
             /// withdrawal_failed (the withdrawal ended without paying; close says
             /// where its funds went, see PAYOUT_FAILED); empty otherwise.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 5: `reason`
             pub reason: &'a str,
@@ -94913,19 +96326,26 @@ pub mod __buffa {
             pub fn state(&self) -> ::buffa::EnumValue<super::super::PayoutStepState> {
                 self.0.reborrow().state
             }
-            /// Machine-readable reason of a skipped or failed step: below_minimum,
-            /// price_unavailable, rule_superseded, destination_not_whitelisted,
+            /// Machine-readable reason for a skipped or failed step. Examples include
+            /// below_minimum, below_reserve (the balance did not exceed keep_at_least),
+            /// insufficient_balance (the balance could not cover the payout),
+            /// account_liquidating (the account was being liquidated), fee_unavailable,
+            /// price_unavailable, converted_below_minimum, balance_no_longer_available,
+            /// conversion_credit_pending, rule_superseded, destination_not_whitelisted,
             /// destination_cooling_down (the destination was added to the vault's
             /// external withdraw whitelist less than 24 hours ago; the balance stays
             /// for a later run), route_suspended (withdrawals to the destination's
             /// network were suspended; the balance stays for a later run),
             /// supply_unavailable (the destination route's zToken supply was not known
-            /// or not current; the balance stays for a later run), destination_invalid, authority_revoked,
-            /// withdrawal_refused,
+            /// or not current; the balance stays for a later run), destination_invalid,
+            /// authority_revoked, withdrawals_disabled, mandate_format_outdated (the
+            /// rule was authorized in an earlier format), fee_changed, withdrawal_refused,
             /// gateway_capacity_insufficient, withdrawal_released (the withdrawal was
             /// released before it was sent; nothing left the vault) or
             /// withdrawal_failed (the withdrawal ended without paying; close says
             /// where its funds went, see PAYOUT_FAILED); empty otherwise.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 5: `reason`
             #[must_use]
@@ -95079,8 +96499,11 @@ pub mod __buffa {
             ///
             /// Field 3: `status`
             pub status: ::buffa::EnumValue<super::super::PayoutStatus>,
-            /// Machine-readable reason of the status (see PayoutStatus); empty for
-            /// PAYOUT_PAID and PAYOUT_IN_PROGRESS.
+            /// Machine-readable reason for the status (see PayoutStatus). Empty for
+            /// PAYOUT_PAID and PAYOUT_IN_PROGRESS. For PAYOUT_FAILED, conversion_failed
+            /// means the conversion Swap failed, no withdrawal was attempted and the
+            /// balance stays in the vault. The run does not pause the rule.
+            /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 4: `reason`
             pub reason: &'a str,
@@ -95819,8 +97242,11 @@ pub mod __buffa {
             pub fn status(&self) -> ::buffa::EnumValue<super::super::PayoutStatus> {
                 self.0.reborrow().status
             }
-            /// Machine-readable reason of the status (see PayoutStatus); empty for
-            /// PAYOUT_PAID and PAYOUT_IN_PROGRESS.
+            /// Machine-readable reason for the status (see PayoutStatus). Empty for
+            /// PAYOUT_PAID and PAYOUT_IN_PROGRESS. For PAYOUT_FAILED, conversion_failed
+            /// means the conversion Swap failed, no withdrawal was attempted and the
+            /// balance stays in the vault. The run does not pause the rule.
+            /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 4: `reason`
             #[must_use]
@@ -96018,11 +97444,15 @@ pub mod __buffa {
             >,
             /// Why the asset was not converted: route_unsupported (no route converts
             /// it into the payout asset), below_minimum, above_maximum,
+            /// source_below_reserve (nothing above the source reserve), source_cap_zero
+            /// (the per-run limit is zero), dust (rounding left nothing to sell),
             /// conversion_unavailable (the route's depth cannot meet the conversion's
             /// slippage protection now), price_unavailable (no current price valued
-            /// it), conversion_refused, rule_superseded or policy_denied (the rule's
-            /// author may no longer convert or withdraw from the vault); empty
+            /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
+            /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
+            /// author may no longer convert or withdraw from the vault). Empty
             /// otherwise. Its balance stays in the vault.
+            /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 12: `skip_reason`
             pub skip_reason: &'a str,
@@ -96773,11 +98203,15 @@ pub mod __buffa {
             }
             /// Why the asset was not converted: route_unsupported (no route converts
             /// it into the payout asset), below_minimum, above_maximum,
+            /// source_below_reserve (nothing above the source reserve), source_cap_zero
+            /// (the per-run limit is zero), dust (rounding left nothing to sell),
             /// conversion_unavailable (the route's depth cannot meet the conversion's
             /// slippage protection now), price_unavailable (no current price valued
-            /// it), conversion_refused, rule_superseded or policy_denied (the rule's
-            /// author may no longer convert or withdraw from the vault); empty
+            /// it), conversion_refused, conversion_not_planned, source_cap_exceeded,
+            /// reserve_input_mismatch, rule_superseded or policy_denied (the rule's
+            /// author may no longer convert or withdraw from the vault). Empty
             /// otherwise. Its balance stays in the vault.
+            /// New values may be added. Treat any unknown value as a generic reason.
             ///
             /// Field 12: `skip_reason`
             #[must_use]
@@ -99650,7 +101084,10 @@ pub mod __buffa {
             pub held_back: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TokenAmountView<'a>,
             >,
-            /// Why held_back stays, or why nothing pays: below_minimum,
+            /// Why held_back stays, or why nothing pays. Examples include below_minimum,
+            /// below_reserve (the balance does not exceed keep_at_least), keep_at_least
+            /// (the rule pays out and retains the reserve), insufficient_balance,
+            /// fee_unavailable, supply_missing, supply_stale, amount_exceeds_supply,
             /// price_unavailable, no_destination (the rule pays no destination for the
             /// asset), destination_cooling_down (the destination was added to the
             /// vault's external withdraw whitelist less than 24 hours ago; see
@@ -99659,6 +101096,8 @@ pub mod __buffa {
             /// on a rule with a payout asset, converts (the asset is converted into the
             /// payout asset instead; see conversion) or why it would not be converted
             /// (conversion.skip_reason); empty when the whole balance pays.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 7: `hold_reason`
             pub hold_reason: &'a str,
@@ -100654,7 +102093,10 @@ pub mod __buffa {
             > {
                 &self.0.reborrow().held_back
             }
-            /// Why held_back stays, or why nothing pays: below_minimum,
+            /// Why held_back stays, or why nothing pays. Examples include below_minimum,
+            /// below_reserve (the balance does not exceed keep_at_least), keep_at_least
+            /// (the rule pays out and retains the reserve), insufficient_balance,
+            /// fee_unavailable, supply_missing, supply_stale, amount_exceeds_supply,
             /// price_unavailable, no_destination (the rule pays no destination for the
             /// asset), destination_cooling_down (the destination was added to the
             /// vault's external withdraw whitelist less than 24 hours ago; see
@@ -100663,6 +102105,8 @@ pub mod __buffa {
             /// on a rule with a payout asset, converts (the asset is converted into the
             /// payout asset instead; see conversion) or why it would not be converted
             /// (conversion.skip_reason); empty when the whole balance pays.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 7: `hold_reason`
             #[must_use]
@@ -100839,6 +102283,8 @@ pub mod __buffa {
             /// conversion_unavailable (the route's depth cannot meet the conversion's
             /// slippage protection now), price_unavailable (no current price values
             /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 6: `skip_reason`
             pub skip_reason: &'a str,
@@ -101410,6 +102856,8 @@ pub mod __buffa {
             /// conversion_unavailable (the route's depth cannot meet the conversion's
             /// slippage protection now), price_unavailable (no current price values
             /// it), source_below_reserve, source_cap_zero or dust; empty when it would. Its balance stays in the vault.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 6: `skip_reason`
             #[must_use]
@@ -109271,6 +110719,8 @@ pub mod __buffa {
             pub state: ::buffa::EnumValue<super::super::PayoutStepState>,
             /// Machine-readable reason of a failed step (see PayoutStep.reason); empty
             /// otherwise.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 7: `reason`
             pub reason: &'a str,
@@ -109794,6 +111244,8 @@ pub mod __buffa {
             }
             /// Machine-readable reason of a failed step (see PayoutStep.reason); empty
             /// otherwise.
+            /// New values may be added.
+            /// Clients must treat any unknown value as a generic reason.
             ///
             /// Field 7: `reason`
             #[must_use]
@@ -116133,7 +117585,8 @@ pub mod __buffa {
         /// A page of activity recorded for the broker.
         #[derive(Clone, Debug, Default)]
         pub struct ListBrokerActivityResponseView<'a> {
-            /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+            /// Recorded events, newest first, including the user agent when available.
+            /// Only Owners and Admins see full actor IP addresses. Other roles see masked addresses.
             ///
             /// Field 1: `events`
             pub events: ::buffa::RepeatedView<
@@ -116413,7 +117866,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Recorded events, newest first, including unmasked actor IP and user agent when available.
+            /// Recorded events, newest first, including the user agent when available.
+            /// Only Owners and Admins see full actor IP addresses. Other roles see masked addresses.
             ///
             /// Field 1: `events`
             #[must_use]
@@ -123422,6 +124876,574 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
+        /// GetReferralCodeStatusRequest checks one code from a referral link.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetReferralCodeStatusRequestView<'a> {
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
+            ///
+            /// Field 1: `code`
+            pub code: &'a str,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetReferralCodeStatusRequestView<'a> {
+            type Owned = super::super::GetReferralCodeStatusRequest;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.code = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusRequest,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusRequest,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetReferralCodeStatusRequest {
+                    code: self.code.to_string(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetReferralCodeStatusRequestView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.code.is_empty() {
+                    size += 1u32 + ::buffa::types::string_encoded_len(&self.code) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.code.is_empty() {
+                    ::buffa::types::put_string_field(1u32, &self.code, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetReferralCodeStatusRequestView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.code) {
+                    __map.serialize_entry("code", self.code)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetReferralCodeStatusRequestView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "GetReferralCodeStatusRequest";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.GetReferralCodeStatusRequest";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusRequest";
+        }
+        ::buffa::impl_default_view_instance!(GetReferralCodeStatusRequestView);
+        ::buffa::impl_view_reborrow!(GetReferralCodeStatusRequestView);
+        /** Self-contained, `'static` owned view of a `GetReferralCodeStatusRequest` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetReferralCodeStatusRequestView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetReferralCodeStatusRequestView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetReferralCodeStatusRequestOwnedView(
+            ::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>>,
+        );
+        impl GetReferralCodeStatusRequestOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusRequestOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusRequestOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetReferralCodeStatusRequest,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusRequestOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetReferralCodeStatusRequestView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetReferralCodeStatusRequestView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusRequest,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Input is case-insensitive and limited to 64 bytes. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
+            ///
+            /// Field 1: `code`
+            #[must_use]
+            pub fn code(&self) -> &'_ str {
+                self.0.reborrow().code
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>>,
+        > for GetReferralCodeStatusRequestOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>>,
+            ) -> Self {
+                GetReferralCodeStatusRequestOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetReferralCodeStatusRequestOwnedView>
+        for ::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>> {
+            fn from(wrapper: GetReferralCodeStatusRequestOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>>,
+        > for GetReferralCodeStatusRequestOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetReferralCodeStatusRequestView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetReferralCodeStatusRequest {
+            type View<'a> = GetReferralCodeStatusRequestView<'a>;
+            type ViewHandle = GetReferralCodeStatusRequestOwnedView;
+        }
+        impl ::serde::Serialize for GetReferralCodeStatusRequestOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// GetReferralCodeStatusResponse reports only the code's current usability.
+        #[derive(Clone, Debug, Default)]
+        pub struct GetReferralCodeStatusResponseView<'a> {
+            /// Only CODE_STATUS_VALID means a visitor can be referred with this code.
+            ///
+            /// Field 1: `status`
+            pub status: ::buffa::EnumValue<super::super::ReferralCodeStatus>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for GetReferralCodeStatusResponseView<'a> {
+            type Owned = super::super::GetReferralCodeStatusResponse;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.status = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusResponse,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusResponse,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::GetReferralCodeStatusResponse {
+                    status: self.status,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for GetReferralCodeStatusResponseView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                {
+                    let val = self.status.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.status.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
+        ///
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for GetReferralCodeStatusResponseView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.status) {
+                    __map.serialize_entry("status", &self.status)?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for GetReferralCodeStatusResponseView<'a> {
+            const PACKAGE: &'static str = "swap.quickswap.v1";
+            const NAME: &'static str = "GetReferralCodeStatusResponse";
+            const FULL_NAME: &'static str = "swap.quickswap.v1.GetReferralCodeStatusResponse";
+            const TYPE_URL: &'static str = "type.googleapis.com/swap.quickswap.v1.GetReferralCodeStatusResponse";
+        }
+        ::buffa::impl_default_view_instance!(GetReferralCodeStatusResponseView);
+        ::buffa::impl_view_reborrow!(GetReferralCodeStatusResponseView);
+        /** Self-contained, `'static` owned view of a `GetReferralCodeStatusResponse` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`GetReferralCodeStatusResponseView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`GetReferralCodeStatusResponseView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct GetReferralCodeStatusResponseOwnedView(
+            ::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>>,
+        );
+        impl GetReferralCodeStatusResponseOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusResponseOwnedView(
+                        ::buffa::OwnedView::decode(bytes)?,
+                    ),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusResponseOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::GetReferralCodeStatusResponse,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    GetReferralCodeStatusResponseOwnedView(
+                        ::buffa::OwnedView::from_owned(msg)?,
+                    ),
+                )
+            }
+            /// Borrow the full [`GetReferralCodeStatusResponseView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &GetReferralCodeStatusResponseView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::GetReferralCodeStatusResponse,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Only CODE_STATUS_VALID means a visitor can be referred with this code.
+            ///
+            /// Field 1: `status`
+            #[must_use]
+            pub fn status(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::ReferralCodeStatus> {
+                self.0.reborrow().status
+            }
+        }
+        impl ::core::convert::From<
+            ::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>>,
+        > for GetReferralCodeStatusResponseOwnedView {
+            fn from(
+                inner: ::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>>,
+            ) -> Self {
+                GetReferralCodeStatusResponseOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<GetReferralCodeStatusResponseOwnedView>
+        for ::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>> {
+            fn from(wrapper: GetReferralCodeStatusResponseOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<
+            ::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>>,
+        > for GetReferralCodeStatusResponseOwnedView {
+            fn as_ref(
+                &self,
+            ) -> &::buffa::OwnedView<GetReferralCodeStatusResponseView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::GetReferralCodeStatusResponse {
+            type View<'a> = GetReferralCodeStatusResponseView<'a>;
+            type ViewHandle = GetReferralCodeStatusResponseOwnedView;
+        }
+        impl ::serde::Serialize for GetReferralCodeStatusResponseOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
         /// ReferralRates are the referral rates of one route category, in whole basis
         /// points of the swapped amount. Both come out of the broker fee; a referral
         /// never reduces the Polyester service fee.
@@ -127708,7 +129730,10 @@ pub mod __buffa {
         /// CheckReferralCodeRequest asks whether the caller may take a code.
         #[derive(Clone, Debug, Default)]
         pub struct CheckReferralCodeRequestView<'a> {
-            /// The code; letters are compared case-insensitively.
+            /// Input is case-insensitive and limited to 64 characters. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
             ///
             /// Field 1: `code`
             pub code: &'a str,
@@ -127935,7 +129960,10 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The code; letters are compared case-insensitively.
+            /// Input is case-insensitive and limited to 64 characters. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit.
             ///
             /// Field 1: `code`
             #[must_use]
@@ -128299,9 +130327,10 @@ pub mod __buffa {
         /// SetReferralCodeRequest replaces the caller's referral code.
         #[derive(Clone, Debug, Default)]
         pub struct SetReferralCodeRequestView<'a> {
-            /// New code: 4 to 16 letters, digits and hyphens, starting and ending with
-            /// a letter or digit, without two hyphens in a row. Letters are stored in
-            /// lower case.
+            /// Input is case-insensitive and limited to 64 characters. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit. Letters are stored in lower case.
             ///
             /// Field 1: `code`
             pub code: &'a str,
@@ -128526,9 +130555,10 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// New code: 4 to 16 letters, digits and hyphens, starting and ending with
-            /// a letter or digit, without two hyphens in a row. Letters are stored in
-            /// lower case.
+            /// Input is case-insensitive and limited to 64 characters. After trimming
+            /// surrounding whitespace and lowercasing, a valid code has 4 to 16
+            /// ASCII characters (a-z, 0-9 and single hyphens) and starts and ends
+            /// with a letter or digit. Letters are stored in lower case.
             ///
             /// Field 1: `code`
             #[must_use]
@@ -129655,9 +131685,11 @@ pub mod __buffa {
             }
         }
         /// ReferredQuickSwap is a QuickSwap the caller referred, as its referral
-        /// partner sees it. It carries no identity of the person who swapped and no
-        /// account, address, memo, transaction hash or flow ID. Amounts are exact;
-        /// every time is rounded down to the minute.
+        /// partner sees it. This message omits the user's identity, account, addresses,
+        /// memos, transaction hashes and flow IDs. Amounts are exact and times are
+        /// rounded down to the minute. A completed QuickSwap is public on the Explorer.
+        /// Anyone can use this swap_id with GetCompletedQuickSwap to see the deposit
+        /// and payout addresses and transaction hashes.
         #[derive(Clone, Debug, Default)]
         pub struct ReferredQuickSwapView<'a> {
             /// Public QuickSwap identifier.
@@ -129669,7 +131701,8 @@ pub mod __buffa {
             ///
             /// Field 2: `status`
             pub status: ::buffa::EnumValue<super::super::QuickSwapStatus>,
-            /// True when status is terminal; a terminal status never changes.
+            /// True when status is terminal. EXPIRED can become HELD if a dropped or
+            /// replaced deposit confirms after all.
             ///
             /// Field 3: `is_terminal`
             pub is_terminal: bool,
@@ -130561,7 +132594,8 @@ pub mod __buffa {
             pub fn status(&self) -> ::buffa::EnumValue<super::super::QuickSwapStatus> {
                 self.0.reborrow().status
             }
-            /// True when status is terminal; a terminal status never changes.
+            /// True when status is terminal. EXPIRED can become HELD if a dropped or
+            /// replaced deposit confirms after all.
             ///
             /// Field 3: `is_terminal`
             #[must_use]
@@ -135813,6 +137847,8 @@ pub mod __buffa {
         reg.register_json_any(super::__QUICK_SWAP_STATS_ROUTES_JSON_ANY);
         reg.register_json_any(super::__GET_QUICK_SWAP_STATS_REQUEST_JSON_ANY);
         reg.register_json_any(super::__GET_QUICK_SWAP_STATS_RESPONSE_JSON_ANY);
+        reg.register_json_any(super::__GET_REFERRAL_CODE_STATUS_REQUEST_JSON_ANY);
+        reg.register_json_any(super::__GET_REFERRAL_CODE_STATUS_RESPONSE_JSON_ANY);
         reg.register_json_any(super::__REFERRAL_RATES_JSON_ANY);
         reg.register_json_any(super::__REFERRAL_PROGRAM_JSON_ANY);
         reg.register_json_any(super::__REFERRAL_PARTNER_JSON_ANY);
@@ -136403,6 +138439,14 @@ pub use self::__buffa::view::GetQuickSwapStatsRequestOwnedView;
 pub use self::__buffa::view::GetQuickSwapStatsResponseView;
 #[doc(inline)]
 pub use self::__buffa::view::GetQuickSwapStatsResponseOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetReferralCodeStatusRequestView;
+#[doc(inline)]
+pub use self::__buffa::view::GetReferralCodeStatusRequestOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::GetReferralCodeStatusResponseView;
+#[doc(inline)]
+pub use self::__buffa::view::GetReferralCodeStatusResponseOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::ReferralRatesView;
 #[doc(inline)]

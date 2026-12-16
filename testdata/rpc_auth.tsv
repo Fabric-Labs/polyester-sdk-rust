@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: 122209410d5eeadcb51f2dc6813c3518628d2622d20396512bc0e7187223ff25
+# descriptor-sha256: 9b7c36647be69d50788c47736c2ab2008b8343560323af45e4072d298118a236
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -335,6 +335,7 @@ procedure	access
 /swap.quickswap.v1.QuickSwapBrokerService/TransferOwnership	session
 /swap.quickswap.v1.QuickSwapExplorerService/GetCompletedQuickSwap	public
 /swap.quickswap.v1.QuickSwapExplorerService/GetQuickSwapStats	public
+/swap.quickswap.v1.QuickSwapExplorerService/GetReferralCodeStatus	public
 /swap.quickswap.v1.QuickSwapExplorerService/ListCompletedQuickSwaps	public
 /swap.quickswap.v1.QuickSwapReferralService/CheckReferralCode	session
 /swap.quickswap.v1.QuickSwapReferralService/EnrollReferralPartner	session

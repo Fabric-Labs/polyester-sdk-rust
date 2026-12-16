@@ -87,6 +87,9 @@ pub enum ErrorCode {
     /// caller: malformed, changed, or from another caller, conversation or
     /// subject. Start again from the first page, without page_token.
     PAGE_TOKEN_INVALID = 27i32,
+    /// The caller's Telegram approval limits changed since the last read.
+    /// Read them again and review the change before submitting it.
+    TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT = 28i32,
 }
 impl ErrorCode {
     ///Idiomatic alias for [`Self::ERROR_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -173,6 +176,9 @@ impl ErrorCode {
     ///Idiomatic alias for [`Self::PAGE_TOKEN_INVALID`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const PageTokenInvalid: Self = Self::PAGE_TOKEN_INVALID;
+    ///Idiomatic alias for [`Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const TelegramApprovalLimitsRevisionConflict: Self = Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT;
 }
 impl ::core::default::Default for ErrorCode {
     fn default() -> Self {
@@ -296,6 +302,11 @@ impl ::buffa::Enumeration for ErrorCode {
             25i32 => ::core::option::Option::Some(Self::UI_TOOL_SESSION_MISMATCH),
             26i32 => ::core::option::Option::Some(Self::UI_TOOL_RESULT_TOO_LARGE),
             27i32 => ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID),
+            28i32 => {
+                ::core::option::Option::Some(
+                    Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -332,6 +343,9 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::UI_TOOL_SESSION_MISMATCH => "UI_TOOL_SESSION_MISMATCH",
             Self::UI_TOOL_RESULT_TOO_LARGE => "UI_TOOL_RESULT_TOO_LARGE",
             Self::PAGE_TOKEN_INVALID => "PAGE_TOKEN_INVALID",
+            Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT => {
+                "TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT"
+            }
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -404,6 +418,11 @@ impl ::buffa::Enumeration for ErrorCode {
             "PAGE_TOKEN_INVALID" => {
                 ::core::option::Option::Some(Self::PAGE_TOKEN_INVALID)
             }
+            "TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT" => {
+                ::core::option::Option::Some(
+                    Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
+                )
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -437,6 +456,7 @@ impl ::buffa::Enumeration for ErrorCode {
             Self::UI_TOOL_SESSION_MISMATCH,
             Self::UI_TOOL_RESULT_TOO_LARGE,
             Self::PAGE_TOKEN_INVALID,
+            Self::TELEGRAM_APPROVAL_LIMITS_REVISION_CONFLICT,
         ]
     }
 }
@@ -32803,6 +32823,16 @@ pub struct GetTelegramApprovalLimitsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub approved_last_24h_usd: ::buffa::alloc::string::String,
+    /// Settings revision. Zero until the first change. Approval activity does
+    /// not change it. Send it as expected_revision when editing these limits.
+    ///
+    /// Field 3: `revision`
+    #[serde(
+        rename = "revision",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub revision: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -32812,6 +32842,7 @@ impl ::core::fmt::Debug for GetTelegramApprovalLimitsResponse {
         f.debug_struct("GetTelegramApprovalLimitsResponse")
             .field("limits", &self.limits)
             .field("approved_last_24h_usd", &self.approved_last_24h_usd)
+            .field("revision", &self.revision)
             .finish()
     }
 }
@@ -32854,6 +32885,9 @@ impl ::buffa::Message for GetTelegramApprovalLimitsResponse {
                     + ::buffa::types::string_encoded_len(&self.approved_last_24h_usd)
                         as u32;
         }
+        if self.revision != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.revision) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -32870,6 +32904,9 @@ impl ::buffa::Message for GetTelegramApprovalLimitsResponse {
         }
         if !self.approved_last_24h_usd.is_empty() {
             ::buffa::types::put_string_field(2u32, &self.approved_last_24h_usd, buf);
+        }
+        if self.revision != 0u64 {
+            ::buffa::types::put_uint64_field(3u32, self.revision, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -32902,6 +32939,13 @@ impl ::buffa::Message for GetTelegramApprovalLimitsResponse {
                 )?;
                 ::buffa::types::merge_string(&mut self.approved_last_24h_usd, buf)?;
             }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.revision = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -32912,6 +32956,7 @@ impl ::buffa::Message for GetTelegramApprovalLimitsResponse {
     fn clear(&mut self) {
         self.limits = ::buffa::MessageField::none();
         self.approved_last_24h_usd.clear();
+        self.revision = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -32946,13 +32991,13 @@ pub const __GET_TELEGRAM_APPROVAL_LIMITS_RESPONSE_JSON_ANY: ::buffa::type_regist
     >,
     is_wkt: false,
 };
-/// SetTelegramApprovalLimitsRequest replaces the caller's Telegram approval
-/// limits.
+/// SetTelegramApprovalLimitsRequest changes only the selected limits.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct SetTelegramApprovalLimitsRequest {
-    /// The limits as they are from now on: an unset limit is turned off.
+    /// New values for the selected limits. Use an empty object to turn off
+    /// all selected limits. The amount "0" allows no positive value.
     ///
     /// Field 1: `limits`
     #[serde(
@@ -32960,6 +33005,28 @@ pub struct SetTelegramApprovalLimitsRequest {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub limits: ::buffa::MessageField<TelegramApprovalLimits>,
+    /// Required paths relative to limits: per_approval_usd, daily_usd or both.
+    /// Select a path and omit its value to turn that limit off. Unselected
+    /// limits stay unchanged. At most two paths, counting duplicates.
+    ///
+    /// Field 2: `update_mask`
+    #[serde(
+        rename = "updateMask",
+        alias = "update_mask",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub update_mask: ::buffa::MessageField<::buffa_types::google::protobuf::FieldMask>,
+    /// Required revision from the last read or save, including an explicit
+    /// zero for settings that have never changed. A mismatch changes nothing.
+    ///
+    /// Field 3: `expected_revision`
+    #[serde(
+        rename = "expectedRevision",
+        alias = "expected_revision",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected_revision: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -32968,6 +33035,8 @@ impl ::core::fmt::Debug for SetTelegramApprovalLimitsRequest {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("SetTelegramApprovalLimitsRequest")
             .field("limits", &self.limits)
+            .field("update_mask", &self.update_mask)
+            .field("expected_revision", &self.expected_revision)
             .finish()
     }
 }
@@ -32977,6 +33046,15 @@ impl SetTelegramApprovalLimitsRequest {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/ai.v1.SetTelegramApprovalLimitsRequest";
+}
+impl SetTelegramApprovalLimitsRequest {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::expected_revision`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_expected_revision(mut self, value: u64) -> Self {
+        self.expected_revision = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(SetTelegramApprovalLimitsRequest);
 impl ::buffa::MessageName for SetTelegramApprovalLimitsRequest {
@@ -33004,6 +33082,17 @@ impl ::buffa::Message for SetTelegramApprovalLimitsRequest {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.update_mask.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.update_mask.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if let Some(v) = self.expected_revision {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -33017,6 +33106,13 @@ impl ::buffa::Message for SetTelegramApprovalLimitsRequest {
         if self.limits.is_set() {
             ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
             self.limits.write_to(__cache, buf);
+        }
+        if self.update_mask.is_set() {
+            ::buffa::types::put_len_delimited_header(2u32, __cache.consume_next(), buf);
+            self.update_mask.write_to(__cache, buf);
+        }
+        if let Some(v) = self.expected_revision {
+            ::buffa::types::put_uint64_field(3u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33042,6 +33138,26 @@ impl ::buffa::Message for SetTelegramApprovalLimitsRequest {
                     ctx,
                 )?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.update_mask.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.expected_revision = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -33051,6 +33167,8 @@ impl ::buffa::Message for SetTelegramApprovalLimitsRequest {
     }
     fn clear(&mut self) {
         self.limits = ::buffa::MessageField::none();
+        self.update_mask = ::buffa::MessageField::none();
+        self.expected_revision = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -33096,6 +33214,16 @@ pub struct SetTelegramApprovalLimitsResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub limits: ::buffa::MessageField<TelegramApprovalLimits>,
+    /// Revision after this save. It increases once when either limit changes
+    /// and stays the same when both keep their values.
+    ///
+    /// Field 2: `revision`
+    #[serde(
+        rename = "revision",
+        with = "::buffa::json_helpers::uint64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
+    )]
+    pub revision: u64,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -33104,6 +33232,7 @@ impl ::core::fmt::Debug for SetTelegramApprovalLimitsResponse {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("SetTelegramApprovalLimitsResponse")
             .field("limits", &self.limits)
+            .field("revision", &self.revision)
             .finish()
     }
 }
@@ -33140,6 +33269,9 @@ impl ::buffa::Message for SetTelegramApprovalLimitsResponse {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.revision != 0u64 {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(self.revision) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -33153,6 +33285,9 @@ impl ::buffa::Message for SetTelegramApprovalLimitsResponse {
         if self.limits.is_set() {
             ::buffa::types::put_len_delimited_header(1u32, __cache.consume_next(), buf);
             self.limits.write_to(__cache, buf);
+        }
+        if self.revision != 0u64 {
+            ::buffa::types::put_uint64_field(2u32, self.revision, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -33178,6 +33313,13 @@ impl ::buffa::Message for SetTelegramApprovalLimitsResponse {
                     ctx,
                 )?;
             }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.revision = ::buffa::types::decode_uint64(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -33187,6 +33329,7 @@ impl ::buffa::Message for SetTelegramApprovalLimitsResponse {
     }
     fn clear(&mut self) {
         self.limits = ::buffa::MessageField::none();
+        self.revision = 0u64;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -81738,6 +81881,11 @@ pub mod __buffa {
             ///
             /// Field 2: `approved_last_24h_usd`
             pub approved_last_24h_usd: &'a str,
+            /// Settings revision. Zero until the first change. Approval activity does
+            /// not change it. Send it as expected_revision when editing these limits.
+            ///
+            /// Field 3: `revision`
+            pub revision: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetTelegramApprovalLimitsResponseView<'a> {
@@ -81805,6 +81953,13 @@ pub mod __buffa {
                             &mut cur,
                         )?;
                     }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.revision = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -81843,6 +81998,7 @@ pub mod __buffa {
                         None => ::buffa::MessageField::none(),
                     },
                     approved_last_24h_usd: self.approved_last_24h_usd.to_string(),
+                    revision: self.revision,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -81872,6 +82028,11 @@ pub mod __buffa {
                                 &self.approved_last_24h_usd,
                             ) as u32;
                 }
+                if self.revision != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.revision) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -81897,6 +82058,9 @@ pub mod __buffa {
                         &self.approved_last_24h_usd,
                         buf,
                     );
+                }
+                if self.revision != 0u64 {
+                    ::buffa::types::put_uint64_field(3u32, self.revision, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -81931,6 +82095,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "approvedLast24hUsd",
                             self.approved_last_24h_usd,
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.revision) {
+                    __map
+                        .serialize_entry(
+                            "revision",
+                            &::buffa::json_helpers::ProtoJson(&self.revision),
                         )?;
                 }
                 __map.end()
@@ -82052,6 +82223,14 @@ pub mod __buffa {
             pub fn approved_last_24h_usd(&self) -> &'_ str {
                 self.0.reborrow().approved_last_24h_usd
             }
+            /// Settings revision. Zero until the first change. Approval activity does
+            /// not change it. Send it as expected_revision when editing these limits.
+            ///
+            /// Field 3: `revision`
+            #[must_use]
+            pub fn revision(&self) -> u64 {
+                self.0.reborrow().revision
+            }
         }
         impl ::core::convert::From<
             ::buffa::OwnedView<GetTelegramApprovalLimitsResponseView<'static>>,
@@ -82090,16 +82269,29 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// SetTelegramApprovalLimitsRequest replaces the caller's Telegram approval
-        /// limits.
+        /// SetTelegramApprovalLimitsRequest changes only the selected limits.
         #[derive(Clone, Debug, Default)]
         pub struct SetTelegramApprovalLimitsRequestView<'a> {
-            /// The limits as they are from now on: an unset limit is turned off.
+            /// New values for the selected limits. Use an empty object to turn off
+            /// all selected limits. The amount "0" allows no positive value.
             ///
             /// Field 1: `limits`
             pub limits: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TelegramApprovalLimitsView<'a>,
             >,
+            /// Required paths relative to limits: per_approval_usd, daily_usd or both.
+            /// Select a path and omit its value to turn that limit off. Unselected
+            /// limits stay unchanged. At most two paths, counting duplicates.
+            ///
+            /// Field 2: `update_mask`
+            pub update_mask: ::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::FieldMaskView<'a>,
+            >,
+            /// Required revision from the last read or save, including an explicit
+            /// zero for settings that have never changed. A mismatch changes nothing.
+            ///
+            /// Field 3: `expected_revision`
+            pub expected_revision: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SetTelegramApprovalLimitsRequestView<'a> {
@@ -82158,6 +82350,40 @@ pub mod __buffa {
                             }
                         }
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.update_mask.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.update_mask = ::buffa::MessageFieldView::set(
+                                    <::buffa_types::google::protobuf::__buffa::view::FieldMaskView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.expected_revision = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -82195,6 +82421,15 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    update_mask: match self.update_mask.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                ::buffa_types::google::protobuf::FieldMask,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    expected_revision: self.expected_revision,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -82217,6 +82452,17 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.update_mask.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.update_mask.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if let Some(v) = self.expected_revision {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -82235,6 +82481,17 @@ pub mod __buffa {
                         buf,
                     );
                     self.limits.write_to(__cache, buf);
+                }
+                if self.update_mask.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        2u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.update_mask.write_to(__cache, buf);
+                }
+                if let Some(v) = self.expected_revision {
+                    ::buffa::types::put_uint64_field(3u32, v, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -82261,6 +82518,21 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.limits.as_option() {
                         __map.serialize_entry("limits", __v)?;
                     }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .update_mask
+                        .as_option()
+                    {
+                        __map.serialize_entry("updateMask", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self.expected_revision {
+                    __map
+                        .serialize_entry(
+                            "expectedRevision",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
                 }
                 __map.end()
             }
@@ -82362,7 +82634,8 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// The limits as they are from now on: an unset limit is turned off.
+            /// New values for the selected limits. Use an empty object to turn off
+            /// all selected limits. The amount "0" allows no positive value.
             ///
             /// Field 1: `limits`
             #[must_use]
@@ -82372,6 +82645,27 @@ pub mod __buffa {
                 super::super::__buffa::view::TelegramApprovalLimitsView<'_>,
             > {
                 &self.0.reborrow().limits
+            }
+            /// Required paths relative to limits: per_approval_usd, daily_usd or both.
+            /// Select a path and omit its value to turn that limit off. Unselected
+            /// limits stay unchanged. At most two paths, counting duplicates.
+            ///
+            /// Field 2: `update_mask`
+            #[must_use]
+            pub fn update_mask(
+                &self,
+            ) -> &::buffa::MessageFieldView<
+                ::buffa_types::google::protobuf::__buffa::view::FieldMaskView<'_>,
+            > {
+                &self.0.reborrow().update_mask
+            }
+            /// Required revision from the last read or save, including an explicit
+            /// zero for settings that have never changed. A mismatch changes nothing.
+            ///
+            /// Field 3: `expected_revision`
+            #[must_use]
+            pub fn expected_revision(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().expected_revision
             }
         }
         impl ::core::convert::From<
@@ -82419,6 +82713,11 @@ pub mod __buffa {
             pub limits: ::buffa::MessageFieldView<
                 super::super::__buffa::view::TelegramApprovalLimitsView<'a>,
             >,
+            /// Revision after this save. It increases once when either limit changes
+            /// and stays the same when both keep their values.
+            ///
+            /// Field 2: `revision`
+            pub revision: u64,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for SetTelegramApprovalLimitsResponseView<'a> {
@@ -82477,6 +82776,13 @@ pub mod __buffa {
                             }
                         }
                     }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.revision = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -82514,6 +82820,7 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    revision: self.revision,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -82536,6 +82843,11 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.revision != 0u64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint64_encoded_len(self.revision) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -82554,6 +82866,9 @@ pub mod __buffa {
                         buf,
                     );
                     self.limits.write_to(__cache, buf);
+                }
+                if self.revision != 0u64 {
+                    ::buffa::types::put_uint64_field(2u32, self.revision, buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -82580,6 +82895,13 @@ pub mod __buffa {
                     if let ::core::option::Option::Some(__v) = self.limits.as_option() {
                         __map.serialize_entry("limits", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u64(&self.revision) {
+                    __map
+                        .serialize_entry(
+                            "revision",
+                            &::buffa::json_helpers::ProtoJson(&self.revision),
+                        )?;
                 }
                 __map.end()
             }
@@ -82691,6 +83013,14 @@ pub mod __buffa {
                 super::super::__buffa::view::TelegramApprovalLimitsView<'_>,
             > {
                 &self.0.reborrow().limits
+            }
+            /// Revision after this save. It increases once when either limit changes
+            /// and stays the same when both keep their values.
+            ///
+            /// Field 2: `revision`
+            #[must_use]
+            pub fn revision(&self) -> u64 {
+                self.0.reborrow().revision
             }
         }
         impl ::core::convert::From<

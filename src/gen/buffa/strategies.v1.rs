@@ -18815,7 +18815,8 @@ pub mod bot {
         /// created couldn't be confirmed, because an order of its was changed
         /// outside it and the replacement couldn't be followed, because the
         /// exchange reported an update of one of its orders that it couldn't read
-        /// reliably, or because it couldn't start: status_reason says why. Its orders stay. ResumeBot runs it
+        /// reliably, because an exit order couldn't be found, or because it
+        /// couldn't start. status_reason says why. Its orders stay. ResumeBot runs it
         /// again, StopBot stops it.
         /// Read only once the bot's pause has been reported to the service;
         /// until then a paused bot reads RUNNING. A paused bot that is being
@@ -19026,6 +19027,13 @@ pub mod bot {
         /// otherwise change the strategy if it needs it, then stop the bot,
         /// return its funds and deploy a new bot.
         START_FAILED = 7i32,
+        /// The exchange marked a take-profit, stop-loss or trailing stop as
+        /// completed, but the bot couldn't find its exit order. This includes
+        /// either leg of a bracket. Any remaining position is unprotected.
+        /// Check the bot subaccount's balances, recent fills and open orders now.
+        /// Protect or close any remaining position before resuming. ResumeBot
+        /// keeps the bot's state and does not recreate protection.
+        MISSING_EXIT_ORDER = 8i32,
     }
     impl PauseReason {
         ///Idiomatic alias for [`Self::PAUSE_REASON_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -19052,6 +19060,9 @@ pub mod bot {
         ///Idiomatic alias for [`Self::START_FAILED`]; `Debug` prints the variant name.
         #[allow(non_upper_case_globals)]
         pub const StartFailed: Self = Self::START_FAILED;
+        ///Idiomatic alias for [`Self::MISSING_EXIT_ORDER`]; `Debug` prints the variant name.
+        #[allow(non_upper_case_globals)]
+        pub const MissingExitOrder: Self = Self::MISSING_EXIT_ORDER;
     }
     impl ::core::default::Default for PauseReason {
         fn default() -> Self {
@@ -19157,6 +19168,7 @@ pub mod bot {
                 5i32 => ::core::option::Option::Some(Self::REPLACED_ORDER_UNTRACKED),
                 6i32 => ::core::option::Option::Some(Self::ORDER_UPDATE_UNREADABLE),
                 7i32 => ::core::option::Option::Some(Self::START_FAILED),
+                8i32 => ::core::option::Option::Some(Self::MISSING_EXIT_ORDER),
                 _ => ::core::option::Option::None,
             }
         }
@@ -19173,6 +19185,7 @@ pub mod bot {
                 Self::REPLACED_ORDER_UNTRACKED => "REPLACED_ORDER_UNTRACKED",
                 Self::ORDER_UPDATE_UNREADABLE => "ORDER_UPDATE_UNREADABLE",
                 Self::START_FAILED => "START_FAILED",
+                Self::MISSING_EXIT_ORDER => "MISSING_EXIT_ORDER",
             }
         }
         fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -19197,6 +19210,9 @@ pub mod bot {
                     ::core::option::Option::Some(Self::ORDER_UPDATE_UNREADABLE)
                 }
                 "START_FAILED" => ::core::option::Option::Some(Self::START_FAILED),
+                "MISSING_EXIT_ORDER" => {
+                    ::core::option::Option::Some(Self::MISSING_EXIT_ORDER)
+                }
                 _ => ::core::option::Option::None,
             }
         }
@@ -19210,6 +19226,7 @@ pub mod bot {
                 Self::REPLACED_ORDER_UNTRACKED,
                 Self::ORDER_UPDATE_UNREADABLE,
                 Self::START_FAILED,
+                Self::MISSING_EXIT_ORDER,
             ]
         }
     }
@@ -23212,6 +23229,43 @@ pub struct BotFundingChange {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub total_budget_requested: ::buffa::MessageField<Money>,
+    /// Effective quote budget immediately after a delivered raise with a
+    /// recorded decision. Equals total_budget_requested on acceptance or
+    /// total_budget_before on decline. Absent for balance-only changes,
+    /// pending or refused changes, NOT_DELIVERED and historical changes
+    /// without a recorded decision. Absence on delivery means unknown.
+    ///
+    /// Field 11: `total_budget_applied`
+    #[serde(
+        rename = "totalBudgetApplied",
+        alias = "total_budget_applied",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+    )]
+    pub total_budget_applied: ::buffa::MessageField<Money>,
+    /// Revision of the settings at that decision, when known. Absent without
+    /// total_budget_applied or when earlier changes left the count unknown.
+    /// Compare only within the same bot.
+    ///
+    /// Field 12: `settings_revision`
+    #[serde(
+        rename = "settingsRevision",
+        alias = "settings_revision",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub settings_revision: ::core::option::Option<u64>,
+    /// Reason the bot kept its previous budget on a delivered raise. Currently
+    /// SETTINGS_INVALID. Any nonzero reason indicates a decline. The credit
+    /// was delivered, so do not add funds again. Absent otherwise.
+    ///
+    /// Field 13: `budget_decline_reason`
+    #[serde(
+        rename = "budgetDeclineReason",
+        alias = "budget_decline_reason",
+        with = "::buffa::json_helpers::opt_enum",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub budget_decline_reason: ::core::option::Option<::buffa::EnumValue<ErrorCode>>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -23229,6 +23283,9 @@ impl ::core::fmt::Debug for BotFundingChange {
             .field("delivery", &self.delivery)
             .field("total_budget_before", &self.total_budget_before)
             .field("total_budget_requested", &self.total_budget_requested)
+            .field("total_budget_applied", &self.total_budget_applied)
+            .field("settings_revision", &self.settings_revision)
+            .field("budget_decline_reason", &self.budget_decline_reason)
             .finish()
     }
 }
@@ -23238,6 +23295,25 @@ impl BotFundingChange {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.BotFundingChange";
+}
+impl BotFundingChange {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::settings_revision`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_settings_revision(mut self, value: u64) -> Self {
+        self.settings_revision = Some(value);
+        self
+    }
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::budget_decline_reason`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_budget_decline_reason(
+        mut self,
+        value: impl Into<::buffa::EnumValue<ErrorCode>>,
+    ) -> Self {
+        self.budget_decline_reason = Some(value.into());
+        self
+    }
 }
 ::buffa::impl_default_instance!(BotFundingChange);
 impl ::buffa::MessageName for BotFundingChange {
@@ -23321,6 +23397,20 @@ impl ::buffa::Message for BotFundingChange {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if self.total_budget_applied.is_set() {
+            let __slot = __cache.reserve();
+            let inner_size = self.total_budget_applied.compute_size(__cache);
+            __cache.set(__slot, inner_size);
+            size
+                += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                    + inner_size;
+        }
+        if let Some(v) = self.settings_revision {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
+        if let Some(ref v) = self.budget_decline_reason {
+            size += 1u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -23374,6 +23464,16 @@ impl ::buffa::Message for BotFundingChange {
         if self.total_budget_requested.is_set() {
             ::buffa::types::put_len_delimited_header(10u32, __cache.consume_next(), buf);
             self.total_budget_requested.write_to(__cache, buf);
+        }
+        if self.total_budget_applied.is_set() {
+            ::buffa::types::put_len_delimited_header(11u32, __cache.consume_next(), buf);
+            self.total_budget_applied.write_to(__cache, buf);
+        }
+        if let Some(v) = self.settings_revision {
+            ::buffa::types::put_uint64_field(12u32, v, buf);
+        }
+        if let Some(ref v) = self.budget_decline_reason {
+            ::buffa::types::put_int32_field(13u32, v.to_i32(), buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -23482,6 +23582,35 @@ impl ::buffa::Message for BotFundingChange {
                     ctx,
                 )?;
             }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::Message::merge_length_delimited(
+                    self.total_budget_applied.get_or_insert_default(),
+                    buf,
+                    ctx,
+                )?;
+            }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.settings_revision = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.budget_decline_reason = ::core::option::Option::Some(
+                    ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?),
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -23500,6 +23629,9 @@ impl ::buffa::Message for BotFundingChange {
         self.delivery = ::buffa::EnumValue::from(0);
         self.total_budget_before = ::buffa::MessageField::none();
         self.total_budget_requested = ::buffa::MessageField::none();
+        self.total_budget_applied = ::buffa::MessageField::none();
+        self.settings_revision = ::core::option::Option::None;
+        self.budget_decline_reason = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -23908,7 +24040,7 @@ pub mod bot_funding_change {
         /// The bot received a balance update covering the credit. It can act on
         /// it from its next event. Final: a later reset leaves it. It confirms
         /// the balance update only, not a total budget raise the change asked
-        /// for: GetBot's settings show the budget the bot runs.
+        /// for. See total_budget_applied for the budget decision.
         DELIVERED = 2i32,
         /// No balance update confirmed to cover the credit will come for this
         /// change: for example, the bot stopped or its environment had a core
@@ -24111,9 +24243,8 @@ pub struct AddBotFundsRequest {
     /// must be above the current value, within the setting's minimum and
     /// maximum, and a plain decimal of at most 28 digits in all, and the
     /// quote asset added must cover the raise, fees included. The bot takes
-    /// it with the balance update covering the credit; GetBot's settings show
-    /// the budget it runs. The change's DELIVERED confirms that balance
-    /// update, not the budget.
+    /// it or keeps its previous budget with the balance update covering the
+    /// credit. See the change's total_budget_applied and budget_decline_reason.
     /// Validation: the setting's minimum and maximum and the current budget are
     /// the bot's, checked by the server.
     ///
@@ -25206,6 +25337,19 @@ pub struct GetBotResponse {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub version: u64,
+    /// Revision of these settings for this bot, starting at 1 and advancing
+    /// only when the effective settings change. Absent when unknown, including
+    /// older budget overrides without a revision. Compare with a funding
+    /// change's settings_revision on the same bot.
+    ///
+    /// Field 9: `settings_revision`
+    #[serde(
+        rename = "settingsRevision",
+        alias = "settings_revision",
+        with = "::buffa::json_helpers::opt_uint64",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub settings_revision: ::core::option::Option<u64>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -25219,6 +25363,7 @@ impl ::core::fmt::Debug for GetBotResponse {
             .field("decisions", &self.decisions)
             .field("errors", &self.errors)
             .field("version", &self.version)
+            .field("settings_revision", &self.settings_revision)
             .finish()
     }
 }
@@ -25228,6 +25373,15 @@ impl GetBotResponse {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/strategies.v1.GetBotResponse";
+}
+impl GetBotResponse {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::settings_revision`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_settings_revision(mut self, value: u64) -> Self {
+        self.settings_revision = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(GetBotResponse);
 impl ::buffa::MessageName for GetBotResponse {
@@ -25290,6 +25444,9 @@ impl ::buffa::Message for GetBotResponse {
         if self.version != 0u64 {
             size += 1u32 + ::buffa::types::uint64_encoded_len(self.version) as u32;
         }
+        if let Some(v) = self.settings_revision {
+            size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -25322,6 +25479,9 @@ impl ::buffa::Message for GetBotResponse {
         }
         if self.version != 0u64 {
             ::buffa::types::put_uint64_field(8u32, self.version, buf);
+        }
+        if let Some(v) = self.settings_revision {
+            ::buffa::types::put_uint64_field(9u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -25392,6 +25552,15 @@ impl ::buffa::Message for GetBotResponse {
                 )?;
                 self.version = ::buffa::types::decode_uint64(buf)?;
             }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.settings_revision = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(buf)?,
+                );
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -25406,6 +25575,7 @@ impl ::buffa::Message for GetBotResponse {
         self.decisions.clear();
         self.errors.clear();
         self.version = 0u64;
+        self.settings_revision = ::core::option::Option::None;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -92006,6 +92176,30 @@ pub mod __buffa {
             pub total_budget_requested: ::buffa::MessageFieldView<
                 super::super::__buffa::view::MoneyView<'a>,
             >,
+            /// Effective quote budget immediately after a delivered raise with a
+            /// recorded decision. Equals total_budget_requested on acceptance or
+            /// total_budget_before on decline. Absent for balance-only changes,
+            /// pending or refused changes, NOT_DELIVERED and historical changes
+            /// without a recorded decision. Absence on delivery means unknown.
+            ///
+            /// Field 11: `total_budget_applied`
+            pub total_budget_applied: ::buffa::MessageFieldView<
+                super::super::__buffa::view::MoneyView<'a>,
+            >,
+            /// Revision of the settings at that decision, when known. Absent without
+            /// total_budget_applied or when earlier changes left the count unknown.
+            /// Compare only within the same bot.
+            ///
+            /// Field 12: `settings_revision`
+            pub settings_revision: ::core::option::Option<u64>,
+            /// Reason the bot kept its previous budget on a delivered raise. Currently
+            /// SETTINGS_INVALID. Any nonzero reason indicates a decline. The credit
+            /// was delivered, so do not add funds again. Absent otherwise.
+            ///
+            /// Field 13: `budget_decline_reason`
+            pub budget_decline_reason: ::core::option::Option<
+                ::buffa::EnumValue<super::super::ErrorCode>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BotFundingChangeView<'a> {
@@ -92180,6 +92374,51 @@ pub mod __buffa {
                             }
                         }
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        match view.total_budget_applied.as_mut() {
+                            Some(existing) => {
+                                ::buffa::MessageView::merge_into_view(
+                                    existing,
+                                    sub,
+                                    __sub_ctx,
+                                )?
+                            }
+                            None => {
+                                view.total_budget_applied = ::buffa::MessageFieldView::set(
+                                    <super::super::__buffa::view::MoneyView as ::buffa::MessageView>::decode_view_ctx(
+                                        sub,
+                                        __sub_ctx,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.settings_revision = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.budget_decline_reason = Some(
+                            ::buffa::EnumValue::from(
+                                ::buffa::types::decode_int32(&mut cur)?,
+                            ),
+                        );
+                    }
                     4u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -92267,6 +92506,16 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    total_budget_applied: match self.total_budget_applied.as_option() {
+                        Some(v) => {
+                            ::buffa::MessageField::<
+                                super::super::Money,
+                            >::some(v.to_owned_from_source(__buffa_src)?)
+                        }
+                        None => ::buffa::MessageField::none(),
+                    },
+                    settings_revision: self.settings_revision,
+                    budget_decline_reason: self.budget_decline_reason,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -92345,6 +92594,20 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if self.total_budget_applied.is_set() {
+                    let __slot = __cache.reserve();
+                    let inner_size = self.total_budget_applied.compute_size(__cache);
+                    __cache.set(__slot, inner_size);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
+                            + inner_size;
+                }
+                if let Some(v) = self.settings_revision {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
+                if let Some(ref v) = self.budget_decline_reason {
+                    size += 1u32 + ::buffa::types::int32_encoded_len(v.to_i32()) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -92419,6 +92682,20 @@ pub mod __buffa {
                         buf,
                     );
                     self.total_budget_requested.write_to(__cache, buf);
+                }
+                if self.total_budget_applied.is_set() {
+                    ::buffa::types::put_len_delimited_header(
+                        11u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    self.total_budget_applied.write_to(__cache, buf);
+                }
+                if let Some(v) = self.settings_revision {
+                    ::buffa::types::put_uint64_field(12u32, v, buf);
+                }
+                if let Some(ref v) = self.budget_decline_reason {
+                    ::buffa::types::put_int32_field(13u32, v.to_i32(), buf);
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -92502,6 +92779,25 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("totalBudgetRequested", __v)?;
                     }
+                }
+                {
+                    if let ::core::option::Option::Some(__v) = self
+                        .total_budget_applied
+                        .as_option()
+                    {
+                        __map.serialize_entry("totalBudgetApplied", __v)?;
+                    }
+                }
+                if let ::core::option::Option::Some(__v) = self.settings_revision {
+                    __map
+                        .serialize_entry(
+                            "settingsRevision",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if let ::core::option::Option::Some(ref __v) = self.budget_decline_reason
+                {
+                    __map.serialize_entry("budgetDeclineReason", __v)?;
                 }
                 __map.end()
             }
@@ -92703,6 +92999,39 @@ pub mod __buffa {
             ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
                 &self.0.reborrow().total_budget_requested
             }
+            /// Effective quote budget immediately after a delivered raise with a
+            /// recorded decision. Equals total_budget_requested on acceptance or
+            /// total_budget_before on decline. Absent for balance-only changes,
+            /// pending or refused changes, NOT_DELIVERED and historical changes
+            /// without a recorded decision. Absence on delivery means unknown.
+            ///
+            /// Field 11: `total_budget_applied`
+            #[must_use]
+            pub fn total_budget_applied(
+                &self,
+            ) -> &::buffa::MessageFieldView<super::super::__buffa::view::MoneyView<'_>> {
+                &self.0.reborrow().total_budget_applied
+            }
+            /// Revision of the settings at that decision, when known. Absent without
+            /// total_budget_applied or when earlier changes left the count unknown.
+            /// Compare only within the same bot.
+            ///
+            /// Field 12: `settings_revision`
+            #[must_use]
+            pub fn settings_revision(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().settings_revision
+            }
+            /// Reason the bot kept its previous budget on a delivered raise. Currently
+            /// SETTINGS_INVALID. Any nonzero reason indicates a decline. The credit
+            /// was delivered, so do not add funds again. Absent otherwise.
+            ///
+            /// Field 13: `budget_decline_reason`
+            #[must_use]
+            pub fn budget_decline_reason(
+                &self,
+            ) -> ::core::option::Option<::buffa::EnumValue<super::super::ErrorCode>> {
+                self.0.reborrow().budget_decline_reason
+            }
         }
         impl ::core::convert::From<::buffa::OwnedView<BotFundingChangeView<'static>>>
         for BotFundingChangeOwnedView {
@@ -92763,9 +93092,8 @@ pub mod __buffa {
             /// must be above the current value, within the setting's minimum and
             /// maximum, and a plain decimal of at most 28 digits in all, and the
             /// quote asset added must cover the raise, fees included. The bot takes
-            /// it with the balance update covering the credit; GetBot's settings show
-            /// the budget it runs. The change's DELIVERED confirms that balance
-            /// update, not the budget.
+            /// it or keeps its previous budget with the balance update covering the
+            /// credit. See the change's total_budget_applied and budget_decline_reason.
             /// Validation: the setting's minimum and maximum and the current budget are
             /// the bot's, checked by the server.
             ///
@@ -93173,9 +93501,8 @@ pub mod __buffa {
             /// must be above the current value, within the setting's minimum and
             /// maximum, and a plain decimal of at most 28 digits in all, and the
             /// quote asset added must cover the raise, fees included. The bot takes
-            /// it with the balance update covering the credit; GetBot's settings show
-            /// the budget it runs. The change's DELIVERED confirms that balance
-            /// update, not the budget.
+            /// it or keeps its previous budget with the balance update covering the
+            /// credit. See the change's total_budget_applied and budget_decline_reason.
             /// Validation: the setting's minimum and maximum and the current budget are
             /// the bot's, checked by the server.
             ///
@@ -94983,6 +95310,13 @@ pub mod __buffa {
             ///
             /// Field 8: `version`
             pub version: u64,
+            /// Revision of these settings for this bot, starting at 1 and advancing
+            /// only when the effective settings change. Absent when unknown, including
+            /// older budget overrides without a revision. Compare with a funding
+            /// change's settings_revision on the same bot.
+            ///
+            /// Field 9: `settings_revision`
+            pub settings_revision: ::core::option::Option<u64>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for GetBotResponseView<'a> {
@@ -95072,6 +95406,15 @@ pub mod __buffa {
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.version = ::buffa::types::decode_uint64(&mut cur)?;
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.settings_revision = Some(
+                            ::buffa::types::decode_uint64(&mut cur)?,
+                        );
                     }
                     3u32 => {
                         ::buffa::encoding::check_wire_type(
@@ -95179,6 +95522,7 @@ pub mod __buffa {
                         .map(|v| v.to_owned_from_source(__buffa_src))
                         .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
                     version: self.version,
+                    settings_revision: self.settings_revision,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -95238,6 +95582,9 @@ pub mod __buffa {
                         += 1u32
                             + ::buffa::types::uint64_encoded_len(self.version) as u32;
                 }
+                if let Some(v) = self.settings_revision {
+                    size += 1u32 + ::buffa::types::uint64_encoded_len(v) as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -95292,6 +95639,9 @@ pub mod __buffa {
                 if self.version != 0u64 {
                     ::buffa::types::put_uint64_field(8u32, self.version, buf);
                 }
+                if let Some(v) = self.settings_revision {
+                    ::buffa::types::put_uint64_field(9u32, v, buf);
+                }
                 self.__buffa_unknown_fields.write_to(buf);
             }
         }
@@ -95340,6 +95690,13 @@ pub mod __buffa {
                         .serialize_entry(
                             "version",
                             &::buffa::json_helpers::ProtoJson(&self.version),
+                        )?;
+                }
+                if let ::core::option::Option::Some(__v) = self.settings_revision {
+                    __map
+                        .serialize_entry(
+                            "settingsRevision",
+                            &::buffa::json_helpers::ProtoJson(&__v),
                         )?;
                 }
                 __map.end()
@@ -95509,6 +95866,16 @@ pub mod __buffa {
             #[must_use]
             pub fn version(&self) -> u64 {
                 self.0.reborrow().version
+            }
+            /// Revision of these settings for this bot, starting at 1 and advancing
+            /// only when the effective settings change. Absent when unknown, including
+            /// older budget overrides without a revision. Compare with a funding
+            /// change's settings_revision on the same bot.
+            ///
+            /// Field 9: `settings_revision`
+            #[must_use]
+            pub fn settings_revision(&self) -> ::core::option::Option<u64> {
+                self.0.reborrow().settings_revision
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<GetBotResponseView<'static>>>

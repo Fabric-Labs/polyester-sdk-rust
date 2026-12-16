@@ -126,9 +126,11 @@ pub const QUICK_SWAP_SERVICE_GET_QUICK_SWAP_SPEC: ::connectrpc::Spec = ::connect
 /// backend, never from a browser or mobile app. The broker's members create,
 /// rotate and revoke keys with QuickSwapBrokerService, and a key may rotate
 /// itself.
-/// A QuickSwap's status advances as the deposit and execution progress; poll
-/// GetQuickSwap to follow it, at most once every 5 seconds per QuickSwap while
-/// it is not terminal. Polling can stop once is_terminal is true.
+/// Poll GetQuickSwap at most once every 5 seconds per non-terminal QuickSwap.
+/// If the QuickSwap has a deposit address, keep reading until address_retires_at
+/// has passed, even when is_terminal is true. Compare version and updated_at to
+/// detect changes. EXPIRED can become HELD if a dropped or replaced deposit
+/// confirms after all. See QuickSwap.is_terminal for other possible changes.
 /// REST errors are application/problem+json (see ErrorDetail) with these HTTP
 /// statuses: 400 for INVALID_ARGUMENT and FAILED_PRECONDITION, 401 for
 /// UNAUTHENTICATED, 403 for PERMISSION_DENIED, 404 for NOT_FOUND, 409 for
@@ -2394,8 +2396,10 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// change. Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or MEMBER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
-    /// - FAILED_PRECONDITION: OWNER_IMMUTABLE.
+    /// - PERMISSION_DENIED: ACTION_DENIED, including when another member tries
+    /// to change the Owner's role, or a step-up refusal.
+    /// - FAILED_PRECONDITION: OWNER_IMMUTABLE only when the Owner tries to
+    /// change their own role.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2424,8 +2428,10 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// Session token and step-up proof only.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND or MEMBER_NOT_FOUND.
-    /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
-    /// - FAILED_PRECONDITION: OWNER_IMMUTABLE.
+    /// - PERMISSION_DENIED: ACTION_DENIED, including when another member tries
+    /// to remove the Owner, or a step-up refusal.
+    /// - FAILED_PRECONDITION: OWNER_IMMUTABLE only when the Owner tries to
+    /// leave by removing themselves.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -2536,7 +2542,8 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// rotate itself without a step-up proof; a member needs a session token and
     /// step-up proof.
     /// Errors:
-    /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND.
+    /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND if the broker's key is
+    /// missing, revoked or expired.
     /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: KEY_LIMIT, when the broker would have more than
     /// two working keys during the overlap.
@@ -2566,7 +2573,8 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
     /// without an expiry cannot be revoked. Session token and step-up proof
     /// only.
     /// Errors:
-    /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND.
+    /// - NOT_FOUND: BROKER_NOT_FOUND or KEY_NOT_FOUND if the broker's key is
+    /// missing or already revoked. An expired key can still be revoked.
     /// - PERMISSION_DENIED: ACTION_DENIED or a step-up refusal.
     /// - FAILED_PRECONDITION: LAST_KEY.
     ///
@@ -2701,11 +2709,24 @@ pub trait QuickSwapBrokerService: Send + Sync + 'static {
         >,
     > + Send;
     /// ListQuickSwaps lists the broker's QuickSwaps.
-    /// Newest first, filtered by vault, status and creation time.
+    /// Newest creation first by default. Filter by vault, status, creation
+    /// time or last update. For a complete sync, use `OLDEST_UPDATED_FIRST`
+    /// on every poll and `updated_after` on all polls after the first. The
+    /// default order can skip changes if used to advance a sync checkpoint.
+    /// Omit status, creation time and vault filters. A status filter can hide
+    /// a change from `EXPIRED` to `HELD`. Changing the broker's default vault
+    /// can bring a QuickSwap into a vault filter without changing `updated_at`.
+    /// Start without `updated_after`, then follow `next_page_token`
+    /// until empty. Compare `version` per `swap_id`, keeping the newest state.
+    /// Only after processing all pages, save the last `updated_at` as the
+    /// next poll's `updated_after`, preserving its full precision. Keep the
+    /// previous time if the poll was empty. Start each poll without a token.
     /// Errors:
     /// - NOT_FOUND: BROKER_NOT_FOUND.
-    /// - INVALID_ARGUMENT: vault_account_id is not a public sub-account ID, or
-    /// a page_token from another broker, other filters or malformed.
+    /// - INVALID_ARGUMENT: invalid vault account, timestamp, order or page
+    /// token, including a token for another broker, filter or order.
+    /// - UNAVAILABLE: updates temporarily unavailable. Retry the same page
+    /// with the same filters and order. Keep the previous checkpoint.
     ///
     /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
     ///
@@ -6494,6 +6515,18 @@ pub type OwnedGetQuickSwapStatsResponseView = ::buffa::view::OwnedView<
         'static,
     >,
 >;
+///Shorthand for `OwnedView<GetReferralCodeStatusRequestView<'static>>`.
+pub type OwnedGetReferralCodeStatusRequestView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusRequestView<
+        'static,
+    >,
+>;
+///Shorthand for `OwnedView<GetReferralCodeStatusResponseView<'static>>`.
+pub type OwnedGetReferralCodeStatusResponseView = ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusResponseView<
+        'static,
+    >,
+>;
 impl ::connectrpc::Encodable<
     crate::proto::swap::quickswap::v1::ListCompletedQuickSwapsResponse,
 >
@@ -6576,6 +6609,34 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::GetReferralCodeStatusResponse,
+>
+for crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusResponseView<
+    '_,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<
+    crate::proto::swap::quickswap::v1::GetReferralCodeStatusResponse,
+>
+for ::buffa::view::OwnedView<
+    crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusResponseView<
+        'static,
+    >,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 /// Full service name for this service.
 pub const QUICK_SWAP_EXPLORER_SERVICE_SERVICE_NAME: &str = "swap.quickswap.v1.QuickSwapExplorerService";
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `ListCompletedQuickSwaps` RPC.
@@ -6605,6 +6666,15 @@ pub const QUICK_SWAP_EXPLORER_SERVICE_GET_QUICK_SWAP_STATS_SPEC: ::connectrpc::S
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `GetReferralCodeStatus` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const QUICK_SWAP_EXPLORER_SERVICE_GET_REFERRAL_CODE_STATUS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/swap.quickswap.v1.QuickSwapExplorerService/GetReferralCodeStatus",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// QuickSwapExplorerService is the public, read-only view of QuickSwaps, over
 /// ConnectRPC and REST. It needs no credentials and lists QuickSwaps of every
 /// broker, Polyester's own QuickSwap app included.
@@ -6621,6 +6691,7 @@ pub const QUICK_SWAP_EXPLORER_SERVICE_GET_QUICK_SWAP_STATS_SPEC: ::connectrpc::S
 /// values, and per-route totals, with USD values fixed when they happened.
 /// QuickSwaps created before the Explorer launched are listed, but never
 /// match an asset filter and are not counted in statistics.
+/// GetReferralCodeStatus checks a referral link over ConnectRPC.
 /// Calls are rate limited per client address: over the limit a call fails
 /// with RESOURCE_EXHAUSTED and a Retry-After header.
 ///
@@ -6736,7 +6807,8 @@ pub trait QuickSwapExplorerService: Send + Sync + 'static {
     /// GetQuickSwapStats returns the activity of completed QuickSwaps of every
     /// broker over a window: its totals and the previous window's, a time
     /// series and every route's totals.
-    /// Both windows count only QuickSwaps created after the most recent environment reset.
+    /// Both windows count only QuickSwaps created after the most recent reset.
+    /// Resets apply to Devnet only. Mainnet is never reset.
     /// Each window's outcome is shared for about a minute: an error too is
     /// returned for up to a minute before the statistics are read again.
     /// Errors:
@@ -6764,6 +6836,34 @@ pub trait QuickSwapExplorerService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::swap::quickswap::v1::GetQuickSwapStatsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// GetReferralCodeStatus checks whether a code can refer a visitor before
+    /// the app saves it. This check needs no quote and reserves nothing.
+    /// A QuickSwap checks the code again when it is created.
+    /// Errors:
+    /// - INVALID_ARGUMENT: code longer than 64 bytes, or REFERRAL_NOT_SUPPORTED
+    /// when no referral program is active.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn get_referral_code_status<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::swap::quickswap::v1::GetReferralCodeStatusResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -6886,6 +6986,35 @@ impl<S: QuickSwapExplorerService> QuickSwapExplorerServiceExt for S {
                 },
             )
             .with_spec(QUICK_SWAP_EXPLORER_SERVICE_GET_QUICK_SWAP_STATS_SPEC)
+            .route_view(
+                QUICK_SWAP_EXPLORER_SERVICE_SERVICE_NAME,
+                "GetReferralCodeStatus",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.get_referral_code_status(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::swap::quickswap::v1::GetReferralCodeStatusResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(QUICK_SWAP_EXPLORER_SERVICE_GET_REFERRAL_CODE_STATUS_SPEC)
     }
 }
 /// Type-inference marker used by [`Router::add_service`](::connectrpc::Router::add_service).
@@ -6965,6 +7094,14 @@ for QuickSwapExplorerServiceServer<T> {
                         .with_spec(QUICK_SWAP_EXPLORER_SERVICE_GET_QUICK_SWAP_STATS_SPEC),
                 )
             }
+            "GetReferralCodeStatus" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(
+                            QUICK_SWAP_EXPLORER_SERVICE_GET_REFERRAL_CODE_STATUS_SPEC,
+                        ),
+                )
+            }
             _ => None,
         }
     }
@@ -7041,6 +7178,27 @@ for QuickSwapExplorerServiceServer<T> {
                         .await?
                         .encode::<
                             crate::proto::swap::quickswap::v1::GetQuickSwapStatsResponse,
+                        >(format)
+                })
+            }
+            "GetReferralCodeStatus" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+                    >::from_parts(&req, &body);
+                    svc.get_referral_code_status(ctx, req)
+                        .await?
+                        .encode::<
+                            crate::proto::swap::quickswap::v1::GetReferralCodeStatusResponse,
                         >(format)
                 })
             }
@@ -7279,6 +7437,51 @@ where
                 &self.config,
                 QUICK_SWAP_EXPLORER_SERVICE_SERVICE_NAME,
                 "GetQuickSwapStats",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the GetReferralCodeStatus RPC. Sends a request to /swap.quickswap.v1.QuickSwapExplorerService/GetReferralCodeStatus.
+    pub async fn get_referral_code_status(
+        &self,
+        request: crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.get_referral_code_status_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the GetReferralCodeStatus RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn get_referral_code_status_with_options(
+        &self,
+        request: crate::proto::swap::quickswap::v1::GetReferralCodeStatusRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::swap::quickswap::v1::__buffa::view::GetReferralCodeStatusResponseView<
+                    'static,
+                >,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                QUICK_SWAP_EXPLORER_SERVICE_SERVICE_NAME,
+                "GetReferralCodeStatus",
                 request,
                 options,
             )
@@ -7721,18 +7924,20 @@ pub const QUICK_SWAP_REFERRAL_SERVICE_GET_REFERRAL_STATS_SPEC: ::connectrpc::Spe
 /// brokers or the API.
 /// Every RPC takes the caller's interactive session token and acts only on
 /// the caller's own partner record; a broker API key is refused with
-/// PERMISSION_DENIED / ACTION_DENIED. A person who has not enrolled gets
-/// NOT_FOUND / REFERRAL_PARTNER_NOT_FOUND from every RPC but
-/// EnrollReferralPartner.
+/// PERMISSION_DENIED / ACTION_DENIED. EnrollReferralPartner and
+/// SubmitPartnershipApplication require no prior enrollment. All other RPCs
+/// return NOT_FOUND / REFERRAL_PARTNER_NOT_FOUND if the caller has not enrolled.
 /// A partner's code can be changed while it is not disabled, up to 9 times.
 /// The old code is reserved and never given to anyone else: links with it keep
 /// crediting the partner, at the program's current rates, and QuickSwaps
 /// already referred keep their partner.
 /// A partner reads the QuickSwaps it referred with ListReferredQuickSwaps
 /// and GetReferredQuickSwap, never another partner's or a QuickSwap without
-/// its referral. They return no identity of the person who swapped and no
-/// account, address, memo, transaction hash or flow ID; amounts are exact and
-/// times are rounded down to the minute.
+/// its referral. These responses omit the user's identity, account, addresses,
+/// memos, transaction hashes and flow IDs. Amounts are exact and times are
+/// rounded down to the minute. Once the QuickSwap is COMPLETED, the partner's
+/// swap_id links to its public Explorer record. GetCompletedQuickSwap returns
+/// the deposit and payout addresses and transaction hashes.
 /// Commissions are credited to the partner's earnings sub-account, which the
 /// partner owns: its balance, payouts and payout addresses are managed like
 /// any sub-account's, with AutoWithdrawService and the withdraw whitelist.
