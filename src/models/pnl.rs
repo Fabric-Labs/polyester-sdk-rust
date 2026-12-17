@@ -194,7 +194,10 @@ pub struct HoldingProfitAndLoss {
     pub unrealized_pnl_usd: Option<String>,
 }
 
-/// One UTC day of an account.
+/// One UTC day of an account. A day's return is
+/// `(end - start - flow) / (start + flow / 2)` of its `start_equity_usd`,
+/// `end_equity_usd` and `net_flow_usd`. A day that starts with no equity
+/// starts at its first deposit, with return `(end - flow) / flow`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DailyProfitAndLoss {
     /// The day, at 00:00 UTC.

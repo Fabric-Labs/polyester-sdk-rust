@@ -200,7 +200,10 @@ impl ChangelogService {
         Ok(group)
     }
 
-    /// One page of individual changes across posts.
+    /// One page of individual changes across posts. When the post a
+    /// `page_token` points into was republished since, the next page restarts
+    /// at the first change of that post's current revision, so its changes
+    /// can repeat across pages. Match them by change `id`.
     pub async fn list_changes(
         &self,
         opts: ListChangelogChangesOptions,

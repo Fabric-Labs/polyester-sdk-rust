@@ -1650,8 +1650,10 @@ requests are rate-limited per client address. Responses are newest post first.
   post's slug (`release_version` set) is `v<version>`, such as `v0.94.9`.
   Another post's slug is its coverage cutoff date, `YYYY-MM-DD`, and a later
   post on the same day gets `-2`, `-3`. An unknown slug is `Error::Api` with code `NotFound`.
-- `list_changes(opts)` returns one page of individual changes across posts,
-  filtered by category, surface, audience, `action_required`, `published_at`
+- `list_changes(opts)` returns one page of individual changes across posts. A
+  change can repeat on a later page when its post is republished between page
+  reads, so match changes by id. It is filtered by category, surface,
+  audience, `action_required`, `published_at`
   (`start_time` inclusive, `end_time` exclusive) or post; `changes(opts)`
   is a stream over every page that yields each change id once: when a post is
   republished during the walk, paging restarts at that post's first change.
@@ -4241,7 +4243,9 @@ streams. Events arrive as `PrivateOrdersEvent`:
 | `Error(error)` | A stream error; a terminal one is followed by `Disconnected` and the end of the stream |
 
 Orders use the same `Order` model as the order reads. Keep the copy with the
-higher `version`; equal versions are identical. Wait for `Ready` before
+higher `version`. The version does not cover `fee_total`: a fill's fee is
+recorded after the fill, so a read with the same `version` can carry a
+`fee_total` that the stream copy lacks. Wait for `Ready` before
 relying on the stream: to combine it with an order read, read first, then
 subscribe, wait for `Ready`, and merge both by `version`. The stream reconnects with
 backoff, resumes from its last applied position, and takes a fresh snapshot
