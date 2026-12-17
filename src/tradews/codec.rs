@@ -26,9 +26,11 @@ use super::{
     OrderAck, OrderRef, OrderStatus, OrderUpdate, PostOnlyOrder, RejectCode, ReplaceAction,
     ReplaceItemResult, ResyncReason, Side, TimerAck, TradeError, WorkingReason, from_unix_ns,
 };
+use crate::codecs::decode::decode_asset_amount_u128;
+use crate::codecs::scalars::LEDGER_SCALE;
 use crate::errors::{Error, Result};
 use crate::marketstream::Pairs;
-use crate::types::{Price, Quantity, QuantityDomain};
+use crate::types::{AssetAmount, Price, Quantity, QuantityDomain};
 
 /// The schema the codecs are generated from; the server sends and accepts
 /// exactly this schema and version.
@@ -65,6 +67,9 @@ pub(crate) const ORDER_REJECT_REASON: usize = 58;
 pub(crate) const ORDER_CANCEL_REASON: usize = 60;
 pub(crate) const ORDER_WORKING_REASON: usize = 85;
 pub(crate) const EXECUTION_FEE_ASSET: usize = 30;
+pub(crate) const EXECUTION_FEE_AMOUNT: usize = 72;
+pub(crate) const EXECUTION_INTEGRATOR_FEE_AMOUNT: usize = 88;
+pub(crate) const EXECUTION_FEE_IS_REBATE: usize = 104;
 pub(crate) const RESYNC_REASON: usize = 4;
 pub(crate) const REPLACE_ACK_STATUS: usize = 32;
 pub(crate) const ITEM_CODE: usize = 1;
@@ -644,6 +649,16 @@ fn qty(template_id: u16, scaled: i64, symbol_id: u32) -> Result<Quantity> {
     .map_err(|_| TradeError::frame(template_id, format!("negative quantity {scaled}")))
 }
 
+/// The exact 18-decimal magnitude whose high and low 64 bits start at `at`
+/// in the fixed block. One this SDK cannot represent (2^127 or more) is a
+/// frame error.
+fn e18_amount(template_id: u16, frame: &[u8], at: usize, field: &str) -> Result<AssetAmount> {
+    let buf = ReadBuf::new(frame);
+    let (hi, lo) = (buf.get_u64_at(HEADER + at), buf.get_u64_at(HEADER + at + 8));
+    decode_asset_amount_u128(hi, lo, Some(LEDGER_SCALE), QuantityDomain::LedgerE18, None)
+        .ok_or_else(|| TradeError::frame(template_id, format!("{field} is out of range")))
+}
+
 fn price(template_id: u16, ticks: i64) -> Result<Price> {
     Price::from_ticks(ticks, None)
         .map_err(|_| TradeError::frame(template_id, format!("negative price {ticks}")))
@@ -794,6 +809,34 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
             let d = execution_event_codec::ExecutionEventDecoder::default()
                 .header(header_decoder(frame), 0);
             let symbol_id = d.symbol_id();
+            let settled = d.settlement_status() == settlement_status::SettlementStatus::SETTLED;
+            // The settlement status alone says whether the fee fields are
+            // present: on PENDING they are null (every byte 0xff), and on
+            // SETTLED every magnitude bit pattern is a value, zero included.
+            let (fee_amount, integrator_fee, fee_is_rebate) = if settled {
+                let rebate = match raw_u8(EXECUTION_FEE_IS_REBATE) {
+                    0 => false,
+                    1 => true,
+                    other => {
+                        return Err(TradeError::frame(
+                            t,
+                            format!("feeIsRebate {other} on a settled execution"),
+                        ));
+                    }
+                };
+                (
+                    Some(e18_amount(t, frame, EXECUTION_FEE_AMOUNT, "feeAmountE18")?),
+                    Some(e18_amount(
+                        t,
+                        frame,
+                        EXECUTION_INTEGRATOR_FEE_AMOUNT,
+                        "integratorFeeAmountE18",
+                    )?),
+                    Some(rebate),
+                )
+            } else {
+                (None, None, None)
+            };
             Ok(Msg::Execution(Execution {
                 symbol_id,
                 match_id: d.match_id(),
@@ -810,7 +853,10 @@ pub(crate) fn decode(frame: &[u8]) -> Result<Msg> {
                     2 => FeeAsset::Base,
                     other => FeeAsset::Unknown(other),
                 },
-                settled: d.settlement_status() == settlement_status::SettlementStatus::SETTLED,
+                settled,
+                fee: fee_amount,
+                integrator_fee,
+                fee_is_rebate,
                 qty: qty(t, d.fill_qty_scaled(), symbol_id)?,
                 price: price(t, d.fill_price_ticks())?,
                 remaining_qty: d
