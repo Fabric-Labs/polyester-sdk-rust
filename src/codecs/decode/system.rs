@@ -3,7 +3,9 @@
 use crate::codecs::decode::changelog_enum_label;
 use crate::codecs::decode::common::require_id;
 use crate::errors::{Error, Result};
-use crate::models::{ServerTime, ServerVersion, StatusEvent, StatusEventUpdate, StatusEventsPage};
+use crate::models::{
+    SdkVersion, ServerTime, ServerVersion, StatusEvent, StatusEventUpdate, StatusEventsPage,
+};
 use crate::proto::system::v1::{
     GetTimeResponse, GetVersionResponse, ListStatusEventsResponse, StatusEvent as ProtoStatusEvent,
     StatusEventUpdate as ProtoStatusEventUpdate,
@@ -14,6 +16,15 @@ pub fn server_version_from_proto(msg: &GetVersionResponse) -> ServerVersion {
         version: msg.version.clone(),
         commit: msg.commit.clone(),
         environment: msg.environment.clone(),
+        sdks: msg
+            .sdks
+            .iter()
+            .map(|sdk| SdkVersion {
+                language: sdk.language.clone(),
+                minimum: sdk.minimum.clone(),
+                latest: sdk.latest.clone(),
+            })
+            .collect(),
     }
 }
 
