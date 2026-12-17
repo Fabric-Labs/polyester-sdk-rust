@@ -6202,7 +6202,8 @@ pub struct TransferRow {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub link_id: u64,
-    /// Public lifecycle flow ID when this transfer belongs to a chain lifecycle flow.
+    /// Public lifecycle flow ID. REST omits this field when the transfer has no
+    /// lifecycle flow, for example on trade settlements and system adjustments.
     ///
     /// Field 12: `flow_id`
     #[serde(
@@ -19916,7 +19917,8 @@ pub mod __buffa {
             ///
             /// Field 11: `link_id`
             pub link_id: u64,
-            /// Public lifecycle flow ID when this transfer belongs to a chain lifecycle flow.
+            /// Public lifecycle flow ID. REST omits this field when the transfer has no
+            /// lifecycle flow, for example on trade settlements and system adjustments.
             ///
             /// Field 12: `flow_id`
             pub flow_id: &'a str,
@@ -20646,7 +20648,8 @@ pub mod __buffa {
             pub fn link_id(&self) -> u64 {
                 self.0.reborrow().link_id
             }
-            /// Public lifecycle flow ID when this transfer belongs to a chain lifecycle flow.
+            /// Public lifecycle flow ID. REST omits this field when the transfer has no
+            /// lifecycle flow, for example on trade settlements and system adjustments.
             ///
             /// Field 12: `flow_id`
             #[must_use]

@@ -225,6 +225,11 @@ pub enum NotificationType {
     /// A bot that was told its code kept failing runs without error again.
     /// Category BOTS; detail bot.
     BOT_CALLS_RECOVERED = 18i32,
+    /// A message a bot's own code sent its owner with bot.notify. Category BOTS;
+    /// detail bot, whose message holds the bot's words. A bot sends at most one
+    /// a call and ten in any hour; the others stay in its log, and the next one
+    /// sent counts them in held_back_messages.
+    BOT_MESSAGE = 19i32,
 }
 impl NotificationType {
     ///Idiomatic alias for [`Self::TYPE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -284,6 +289,9 @@ impl NotificationType {
     ///Idiomatic alias for [`Self::BOT_CALLS_RECOVERED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const BotCallsRecovered: Self = Self::BOT_CALLS_RECOVERED;
+    ///Idiomatic alias for [`Self::BOT_MESSAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const BotMessage: Self = Self::BOT_MESSAGE;
 }
 impl ::core::default::Default for NotificationType {
     fn default() -> Self {
@@ -404,6 +412,7 @@ impl ::buffa::Enumeration for NotificationType {
             16i32 => ::core::option::Option::Some(Self::LENDING_POOL_COVERING),
             17i32 => ::core::option::Option::Some(Self::BOT_CALLS_FAILING),
             18i32 => ::core::option::Option::Some(Self::BOT_CALLS_RECOVERED),
+            19i32 => ::core::option::Option::Some(Self::BOT_MESSAGE),
             _ => ::core::option::Option::None,
         }
     }
@@ -433,6 +442,7 @@ impl ::buffa::Enumeration for NotificationType {
             Self::LENDING_POOL_COVERING => "LENDING_POOL_COVERING",
             Self::BOT_CALLS_FAILING => "BOT_CALLS_FAILING",
             Self::BOT_CALLS_RECOVERED => "BOT_CALLS_RECOVERED",
+            Self::BOT_MESSAGE => "BOT_MESSAGE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -478,6 +488,7 @@ impl ::buffa::Enumeration for NotificationType {
             "BOT_CALLS_RECOVERED" => {
                 ::core::option::Option::Some(Self::BOT_CALLS_RECOVERED)
             }
+            "BOT_MESSAGE" => ::core::option::Option::Some(Self::BOT_MESSAGE),
             _ => ::core::option::Option::None,
         }
     }
@@ -502,6 +513,7 @@ impl ::buffa::Enumeration for NotificationType {
             Self::LENDING_POOL_COVERING,
             Self::BOT_CALLS_FAILING,
             Self::BOT_CALLS_RECOVERED,
+            Self::BOT_MESSAGE,
         ]
     }
 }
@@ -7323,9 +7335,13 @@ pub mod admin_key_action_notice {
     pub use super::__buffa::view::oneof::admin_key_action_notice::Changes as ChangesView;
 }
 /// BotNotice is what happened to one of the caller's trading bots, as it was
-/// when the notification was created. It carries typed values only: codes,
-/// reasons, times, counts and markets, never words a bot or service wrote. Read the bot with strategies.v1.StrategiesService.GetBot for
-/// where it stands now, the latest refusal's message included.
+/// when the notification was created. It carries typed values: codes,
+/// reasons, times, counts and markets. The only words a bot wrote are
+/// call_failures.latest_error, which the notification's text also shows as
+/// plain text, and message, which only its own field holds, never the
+/// notification's title or text. Read the bot with
+/// strategies.v1.StrategiesService.GetBot for where it stands now, the latest
+/// refusal's message included.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -7424,6 +7440,35 @@ pub struct BotNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
     )]
     pub call_failures: ::buffa::MessageField<BotNoticeCallFailures>,
+    /// BOT_MESSAGE only: the message the bot's own code sent with bot.notify,
+    /// which only the bot's owner reads. It is untrusted text: show it as plain
+    /// text, apart from the notification's own title and text, and never as
+    /// markup or a link. It is one line of at most 200 bytes of UTF-8, never
+    /// empty, ending with "…" when shortened. Control and format characters
+    /// are removed, line breaks read as spaces, and brackets, angle brackets,
+    /// backticks, asterisks, underscores, tildes and links' "://" and "www."
+    /// read as look-alikes. A request may set at most 512 bytes of UTF-8.
+    ///
+    /// Field 10: `message`
+    #[serde(
+        rename = "message",
+        with = "::buffa::json_helpers::proto_string",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+    )]
+    pub message: ::buffa::alloc::string::String,
+    /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
+    /// unsent since the last one that was sent: each was a second or later
+    /// message of its call, or came when the bot had already sent ten in the
+    /// hour before it. 0 when none did.
+    ///
+    /// Field 11: `held_back_messages`
+    #[serde(
+        rename = "heldBackMessages",
+        alias = "held_back_messages",
+        with = "::buffa::json_helpers::uint32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
+    )]
+    pub held_back_messages: u32,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -7440,6 +7485,8 @@ impl ::core::fmt::Debug for BotNotice {
             .field("pause_reason", &self.pause_reason)
             .field("paused_at", &self.paused_at)
             .field("call_failures", &self.call_failures)
+            .field("message", &self.message)
+            .field("held_back_messages", &self.held_back_messages)
             .finish()
     }
 }
@@ -7518,6 +7565,14 @@ impl ::buffa::Message for BotNotice {
                 += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                     + inner_size;
         }
+        if !self.message.is_empty() {
+            size += 1u32 + ::buffa::types::string_encoded_len(&self.message) as u32;
+        }
+        if self.held_back_messages != 0u32 {
+            size
+                += 1u32
+                    + ::buffa::types::uint32_encoded_len(self.held_back_messages) as u32;
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -7561,6 +7616,12 @@ impl ::buffa::Message for BotNotice {
         if self.call_failures.is_set() {
             ::buffa::types::put_len_delimited_header(9u32, __cache.consume_next(), buf);
             self.call_failures.write_to(__cache, buf);
+        }
+        if !self.message.is_empty() {
+            ::buffa::types::put_string_field(10u32, &self.message, buf);
+        }
+        if self.held_back_messages != 0u32 {
+            ::buffa::types::put_uint32_field(11u32, self.held_back_messages, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7656,6 +7717,20 @@ impl ::buffa::Message for BotNotice {
                     ctx,
                 )?;
             }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                ::buffa::types::merge_string(&mut self.message, buf)?;
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.held_back_messages = ::buffa::types::decode_uint32(buf)?;
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -7673,6 +7748,8 @@ impl ::buffa::Message for BotNotice {
         self.pause_reason = ::buffa::EnumValue::from(0);
         self.paused_at = ::buffa::MessageField::none();
         self.call_failures = ::buffa::MessageField::none();
+        self.message.clear();
+        self.held_back_messages = 0u32;
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -19502,9 +19579,13 @@ pub mod __buffa {
             }
         }
         /// BotNotice is what happened to one of the caller's trading bots, as it was
-        /// when the notification was created. It carries typed values only: codes,
-        /// reasons, times, counts and markets, never words a bot or service wrote. Read the bot with strategies.v1.StrategiesService.GetBot for
-        /// where it stands now, the latest refusal's message included.
+        /// when the notification was created. It carries typed values: codes,
+        /// reasons, times, counts and markets. The only words a bot wrote are
+        /// call_failures.latest_error, which the notification's text also shows as
+        /// plain text, and message, which only its own field holds, never the
+        /// notification's title or text. Read the bot with
+        /// strategies.v1.StrategiesService.GetBot for where it stands now, the latest
+        /// refusal's message included.
         #[derive(Clone, Debug, Default)]
         pub struct BotNoticeView<'a> {
             /// Public bot ID.
@@ -19563,6 +19644,24 @@ pub mod __buffa {
             pub call_failures: ::buffa::MessageFieldView<
                 super::super::__buffa::view::BotNoticeCallFailuresView<'a>,
             >,
+            /// BOT_MESSAGE only: the message the bot's own code sent with bot.notify,
+            /// which only the bot's owner reads. It is untrusted text: show it as plain
+            /// text, apart from the notification's own title and text, and never as
+            /// markup or a link. It is one line of at most 200 bytes of UTF-8, never
+            /// empty, ending with "…" when shortened. Control and format characters
+            /// are removed, line breaks read as spaces, and brackets, angle brackets,
+            /// backticks, asterisks, underscores, tildes and links' "://" and "www."
+            /// read as look-alikes. A request may set at most 512 bytes of UTF-8.
+            ///
+            /// Field 10: `message`
+            pub message: &'a str,
+            /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
+            /// unsent since the last one that was sent: each was a second or later
+            /// message of its call, or came when the bot had already sent ten in the
+            /// hour before it. 0 when none did.
+            ///
+            /// Field 11: `held_back_messages`
+            pub held_back_messages: u32,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for BotNoticeView<'a> {
@@ -19733,6 +19832,22 @@ pub mod __buffa {
                             }
                         }
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        view.message = ::buffa::types::borrow_str(&mut cur)?;
+                    }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.held_back_messages = ::buffa::types::decode_uint32(
+                            &mut cur,
+                        )?;
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -19793,6 +19908,8 @@ pub mod __buffa {
                         }
                         None => ::buffa::MessageField::none(),
                     },
+                    message: self.message.to_string(),
+                    held_back_messages: self.held_back_messages,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -19859,6 +19976,17 @@ pub mod __buffa {
                         += 1u32 + ::buffa::encoding::varint_len(inner_size as u64) as u32
                             + inner_size;
                 }
+                if !self.message.is_empty() {
+                    size
+                        += 1u32
+                            + ::buffa::types::string_encoded_len(&self.message) as u32;
+                }
+                if self.held_back_messages != 0u32 {
+                    size
+                        += 1u32
+                            + ::buffa::types::uint32_encoded_len(self.held_back_messages)
+                                as u32;
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -19919,6 +20047,16 @@ pub mod __buffa {
                         buf,
                     );
                     self.call_failures.write_to(__cache, buf);
+                }
+                if !self.message.is_empty() {
+                    ::buffa::types::put_string_field(10u32, &self.message, buf);
+                }
+                if self.held_back_messages != 0u32 {
+                    ::buffa::types::put_uint32_field(
+                        11u32,
+                        self.held_back_messages,
+                        buf,
+                    );
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -19993,6 +20131,18 @@ pub mod __buffa {
                     {
                         __map.serialize_entry("callFailures", __v)?;
                     }
+                }
+                if !::buffa::json_helpers::skip_if::is_empty_str(self.message) {
+                    __map.serialize_entry("message", self.message)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_u32(
+                    &self.held_back_messages,
+                ) {
+                    __map
+                        .serialize_entry(
+                            "heldBackMessages",
+                            &::buffa::json_helpers::ProtoJson(&self.held_back_messages),
+                        )?;
                 }
                 __map.end()
             }
@@ -20177,6 +20327,30 @@ pub mod __buffa {
                 super::super::__buffa::view::BotNoticeCallFailuresView<'_>,
             > {
                 &self.0.reborrow().call_failures
+            }
+            /// BOT_MESSAGE only: the message the bot's own code sent with bot.notify,
+            /// which only the bot's owner reads. It is untrusted text: show it as plain
+            /// text, apart from the notification's own title and text, and never as
+            /// markup or a link. It is one line of at most 200 bytes of UTF-8, never
+            /// empty, ending with "…" when shortened. Control and format characters
+            /// are removed, line breaks read as spaces, and brackets, angle brackets,
+            /// backticks, asterisks, underscores, tildes and links' "://" and "www."
+            /// read as look-alikes. A request may set at most 512 bytes of UTF-8.
+            ///
+            /// Field 10: `message`
+            #[must_use]
+            pub fn message(&self) -> &'_ str {
+                self.0.reborrow().message
+            }
+            /// BOT_MESSAGE only: how many earlier messages of the bot stayed in its log
+            /// unsent since the last one that was sent: each was a second or later
+            /// message of its call, or came when the bot had already sent ten in the
+            /// hour before it. 0 when none did.
+            ///
+            /// Field 11: `held_back_messages`
+            #[must_use]
+            pub fn held_back_messages(&self) -> u32 {
+                self.0.reborrow().held_back_messages
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<BotNoticeView<'static>>>

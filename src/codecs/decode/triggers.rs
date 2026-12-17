@@ -96,10 +96,12 @@ fn fee_asset_label(value: buffa::EnumValue<FeeAsset>) -> String {
 
 fn ladder_distribution_label(value: buffa::EnumValue<LadderDistribution>) -> String {
     match value.as_known() {
-        Some(LadderDistribution::Linear) => "linear".to_owned(),
-        Some(LadderDistribution::Geometric) => "geometric".to_owned(),
-        Some(LadderDistribution::WeightedFavorable) => "weighted_favorable".to_owned(),
-        Some(_) => String::new(),
+        Some(LadderDistribution::EVEN) => "even".to_owned(),
+        Some(LadderDistribution::LINEAR_INCREASING) => "linear_increasing".to_owned(),
+        Some(LadderDistribution::LINEAR_DECREASING) => "linear_decreasing".to_owned(),
+        Some(LadderDistribution::EXPONENTIAL) => "exponential".to_owned(),
+        Some(LadderDistribution::CUSTOM) => "custom".to_owned(),
+        Some(LadderDistribution::LADDER_DISTRIBUTION_UNSPECIFIED) => String::new(),
         None => format!("UNKNOWN({})", value.to_i32()),
     }
 }
@@ -279,6 +281,7 @@ fn trigger_details_from_proto(
                 },
                 ladder_levels: ladder.ladder_levels,
                 ladder_distribution: ladder_distribution_label(ladder.ladder_distribution),
+                custom_prices: ladder.custom_prices,
                 executed_levels: ladder.executed_levels,
                 executed_qty: decode_qty_scaled(
                     ladder.executed_qty_scaled,
@@ -486,13 +489,6 @@ fn trigger_config_projection(
                 None => {}
             }
         }
-        Some(trigger::Configuration::Ladder(ladder)) => {
-            proj.trigger_type = "ladder".to_owned();
-            proj.side = enum_value_side(ladder.side).to_owned();
-            proj.order_type = "limit".to_owned();
-            proj.time_in_force = "gtc".to_owned();
-            proj.post_only = ladder.post_only;
-        }
         Some(trigger::Configuration::Pov(pov)) => {
             // Every slice is an IOC limit order at the POV's limit price.
             proj.trigger_type = "pov".to_owned();
@@ -501,7 +497,18 @@ fn trigger_config_projection(
             proj.time_in_force = "ioc".to_owned();
             proj.limit_price = decode_price_ticks(pov.limit_price_ticks, symbol);
         }
-        None => {}
+        // A ladder carries no configuration: its summary is in
+        // `ladder_state`.
+        None => {
+            if let Some(trigger::RuntimeDetails::LadderState(ladder)) = msg.runtime_details.as_ref()
+            {
+                proj.trigger_type = "ladder".to_owned();
+                proj.side = enum_value_side(ladder.side).to_owned();
+                proj.order_type = "limit".to_owned();
+                proj.time_in_force = "gtc".to_owned();
+                proj.post_only = ladder.post_only;
+            }
+        }
     }
     proj
 }
@@ -1660,25 +1667,24 @@ mod tests {
 
     #[test]
     fn trigger_from_proto_projects_ladder_executed_fields() {
-        use crate::proto::triggers::v1::{LadderDetails, LadderTrigger};
+        use crate::proto::triggers::v1::LadderDetails;
 
+        // A ladder carries no configuration: its side, post-only flag and
+        // summary are read from `ladder_state`.
         let msg = ProtoTrigger {
             trigger_id: 9,
             symbol_id: 1,
             status: TriggerStatus::StatusRunning.into(),
             qty_scaled: 100_000_000,
-            configuration: Some(trigger::Configuration::Ladder(Box::new(LadderTrigger {
-                side: Side::Buy.into(),
-                price_min_ticks: 1,
-                price_max_ticks: 2,
-                levels: 4,
-                ..Default::default()
-            }))),
             runtime_details: Some(trigger::RuntimeDetails::LadderState(Box::new(
                 LadderDetails {
                     ladder_price_min_ticks: 1,
                     ladder_price_max_ticks: 2,
                     ladder_levels: 4,
+                    ladder_distribution: LadderDistribution::EXPONENTIAL.into(),
+                    custom_prices: true,
+                    post_only: true,
+                    side: Side::Buy.into(),
                     executed_qty_scaled: 25_000_000,
                     executed_levels: 2,
                     requested_levels: 4,
@@ -1692,9 +1698,21 @@ mod tests {
             ..Default::default()
         };
         let t = trigger_from_proto(&msg).unwrap();
+        assert_eq!(
+            (
+                t.trigger_type.as_str(),
+                t.side.as_str(),
+                t.order_type.as_str(),
+                t.time_in_force.as_str(),
+                t.post_only
+            ),
+            ("ladder", "buy", "limit", "gtc", true)
+        );
         let Some(TriggerDetails::Ladder(ladder)) = t.details.as_ref() else {
             panic!("expected ladder details");
         };
+        assert_eq!(ladder.ladder_distribution, "exponential");
+        assert!(ladder.custom_prices);
         assert_eq!(ladder.executed_levels, 2);
         assert_eq!(
             ladder.executed_qty.as_ref().unwrap().as_scaled(),
@@ -1718,6 +1736,26 @@ mod tests {
             ladder_outcome_label(buffa::EnumValue::from(9)).as_deref(),
             Some("UNKNOWN(9)")
         );
+    }
+
+    /// Each distribution of the contract has its own label. The removed
+    /// values 1 to 3 read as unknown, never as a current distribution.
+    #[test]
+    fn ladder_distribution_labels_name_every_contract_value() {
+        let label = |v: i32| ladder_distribution_label(buffa::EnumValue::from(v));
+        assert_eq!(label(0), "");
+        for (value, name) in [
+            (4, "even"),
+            (5, "linear_increasing"),
+            (6, "linear_decreasing"),
+            (7, "exponential"),
+            (8, "custom"),
+        ] {
+            assert_eq!(label(value), name);
+        }
+        for removed in [1, 2, 3, 9] {
+            assert_eq!(label(removed), format!("UNKNOWN({removed})"));
+        }
     }
 
     /// A TWAP or ladder that has executed nothing reads `executed_qty: None`

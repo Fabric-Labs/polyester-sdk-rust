@@ -70,20 +70,20 @@ const MAX_SHOWN: usize = 64;
 
 /// A non-negative decimal, exactly: `digits / 10^exp`. `digits` are ASCII
 /// digits, leading zeros allowed.
-struct Exact {
-    digits: String,
-    exp: usize,
+pub(super) struct Exact {
+    pub(super) digits: String,
+    pub(super) exp: usize,
 }
 
 impl Exact {
-    fn is_zero(&self) -> bool {
+    pub(super) fn is_zero(&self) -> bool {
         self.digits.bytes().all(|b| b == b'0')
     }
 
     /// `floor(self * 10^scale)`, and whether a nonzero digit was dropped.
     /// `None` when it is 10^19 or more, past the int64 range, so no integer
     /// built here overflows, however many digits the value has.
-    fn floor_units(&self, scale: u32) -> Option<(u64, bool)> {
+    pub(super) fn floor_units(&self, scale: u32) -> Option<(u64, bool)> {
         let scale = scale as usize;
         let (kept, dropped, zeros) = if self.exp <= scale {
             (self.digits.as_str(), false, scale - self.exp)
@@ -105,7 +105,7 @@ impl Exact {
     }
 
     /// The value in plain notation for a message, cut short when long.
-    fn shown(&self) -> String {
+    pub(super) fn shown(&self) -> String {
         if self.is_zero() {
             return "0".to_owned();
         }
@@ -130,7 +130,7 @@ impl Exact {
 
 /// `text` as an optional `-` and `digits[.digits]`: whether it is negative,
 /// and its value. `None` when it is not such a string.
-fn parse_decimal_text(text: &str) -> Option<(bool, Exact)> {
+pub(super) fn parse_decimal_text(text: &str) -> Option<(bool, Exact)> {
     let (negative, unsigned) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),
@@ -152,7 +152,7 @@ fn parse_decimal_text(text: &str) -> Option<(bool, Exact)> {
 }
 
 /// The pair's `step_size` from the spot config, as a positive decimal.
-fn step_size(raw: Option<&Value>, symbol: &str) -> Result<Exact> {
+pub(super) fn step_size(raw: Option<&Value>, symbol: &str) -> Result<Exact> {
     let text = match raw {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) if text.is_empty() => None,
@@ -184,7 +184,7 @@ fn step_size(raw: Option<&Value>, symbol: &str) -> Result<Exact> {
 
 /// `qty` as a non-negative decimal, read exactly. A [`Quantity`] must be a
 /// base quantity that fits the pair; one without a scale is at `scale`.
-fn quantity_value(
+pub(super) fn quantity_value(
     qty: QuantityInput<'_>,
     symbol: &str,
     symbol_id: u32,

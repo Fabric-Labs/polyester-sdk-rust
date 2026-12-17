@@ -1366,6 +1366,9 @@ pub enum BotRefusalCode {
     /// nothing for the market: the bot can place it again once that balance or
     /// position grows.
     SHARE_TOO_SMALL = 46i32,
+    /// The fixed base quantity is below one market step and rounds down to
+    /// zero. Use at least one step and meet the market's order minimums.
+    QUANTITY_BELOW_STEP = 47i32,
 }
 impl BotRefusalCode {
     ///Idiomatic alias for [`Self::REFUSAL_CODE_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -1509,6 +1512,9 @@ impl BotRefusalCode {
     ///Idiomatic alias for [`Self::SHARE_TOO_SMALL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const ShareTooSmall: Self = Self::SHARE_TOO_SMALL;
+    ///Idiomatic alias for [`Self::QUANTITY_BELOW_STEP`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const QuantityBelowStep: Self = Self::QUANTITY_BELOW_STEP;
 }
 impl ::core::default::Default for BotRefusalCode {
     fn default() -> Self {
@@ -1653,6 +1659,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             44i32 => ::core::option::Option::Some(Self::NOT_SENT_NOT_ENABLED),
             45i32 => ::core::option::Option::Some(Self::SHARE_BASIS_UNKNOWN),
             46i32 => ::core::option::Option::Some(Self::SHARE_TOO_SMALL),
+            47i32 => ::core::option::Option::Some(Self::QUANTITY_BELOW_STEP),
             _ => ::core::option::Option::None,
         }
     }
@@ -1708,6 +1715,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::NOT_SENT_NOT_ENABLED => "NOT_SENT_NOT_ENABLED",
             Self::SHARE_BASIS_UNKNOWN => "SHARE_BASIS_UNKNOWN",
             Self::SHARE_TOO_SMALL => "SHARE_TOO_SMALL",
+            Self::QUANTITY_BELOW_STEP => "QUANTITY_BELOW_STEP",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -1809,6 +1817,9 @@ impl ::buffa::Enumeration for BotRefusalCode {
                 ::core::option::Option::Some(Self::SHARE_BASIS_UNKNOWN)
             }
             "SHARE_TOO_SMALL" => ::core::option::Option::Some(Self::SHARE_TOO_SMALL),
+            "QUANTITY_BELOW_STEP" => {
+                ::core::option::Option::Some(Self::QUANTITY_BELOW_STEP)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -1861,6 +1872,7 @@ impl ::buffa::Enumeration for BotRefusalCode {
             Self::NOT_SENT_NOT_ENABLED,
             Self::SHARE_BASIS_UNKNOWN,
             Self::SHARE_TOO_SMALL,
+            Self::QUANTITY_BELOW_STEP,
         ]
     }
 }

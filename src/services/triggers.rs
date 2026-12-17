@@ -18,9 +18,10 @@ use crate::models::SubAccountScope;
 use crate::models::{
     BatchCancelTriggersResult, CancelAllTriggersOpts, CancelAllTriggersResult, CancelOcoResult,
     CreateOcoParams, CreateOcoResult, CreateOrderType, CreateSide, CreateTimeInForce,
-    CreateTriggerParams, CreateTriggerType, FeeAsset, ListTriggerEventsOpts, ListTriggersOpts,
-    ModifyTriggerParams, OcoLegParams, ResumeTriggerParams, Trigger, TriggerEvent,
-    TriggerEventsList, TriggerMutationResult, TriggersList,
+    CreateTriggerParams, CreateTriggerType, FeeAsset, LadderSizeDistribution,
+    ListTriggerEventsOpts, ListTriggersOpts, ModifyTriggerParams, OcoLegParams,
+    ResumeTriggerParams, Trigger, TriggerEvent, TriggerEventsList, TriggerMutationResult,
+    TriggersList,
 };
 use crate::proto::orders::v1::{
     FeeAsset as ProtoFeeAsset, RiskExecution, RiskLimitGtc, SelfTradePreventionMode, Side,
@@ -29,12 +30,13 @@ use crate::proto::orders::v1::{
 use crate::proto::triggers::v1::{
     BatchCancelTriggersRequest, CancelAllTriggersRequest, CancelOcoRequest, CancelTriggerRequest,
     ConditionalChildExecution, ConditionalTrigger, CreateOcoRequest, CreateTriggerRequest,
-    GetTriggerRequest, LadderTrigger, ListTriggerEventsRequest, ListTriggersRequest,
-    ModifyTriggerRequest, OcoIntent, OcoLeg, PauseTriggerRequest, PovTrigger, ResumeTriggerRequest,
-    TrailingStopTrigger, TriggerIntent, TriggerLimitFok, TriggerLimitGtc, TriggerLimitIoc,
-    TriggerMarketIoc, TriggerType, TwapLimitGtc, TwapMarketIoc, TwapTrigger,
-    conditional_child_execution, modify_trigger_request, trailing_stop_trigger, trigger_intent,
-    trigger_market_ioc, twap_market_ioc, twap_trigger,
+    GetTriggerRequest, LadderDistribution, LadderPrices, LadderRange, LadderTrigger,
+    ListTriggerEventsRequest, ListTriggersRequest, ModifyTriggerRequest, OcoIntent, OcoLeg,
+    PauseTriggerRequest, PovTrigger, ResumeTriggerRequest, TrailingStopTrigger, TriggerIntent,
+    TriggerLimitFok, TriggerLimitGtc, TriggerLimitIoc, TriggerMarketIoc, TriggerType, TwapLimitGtc,
+    TwapMarketIoc, TwapTrigger, conditional_child_execution, ladder_trigger,
+    modify_trigger_request, trailing_stop_trigger, trigger_intent, trigger_market_ioc,
+    twap_market_ioc, twap_trigger,
 };
 use crate::public_id::{self as pid, IdKind, fields::triggers_v1 as f};
 use crate::types::resolve_qty_scaled;
@@ -59,9 +61,9 @@ const TWAP_DURATION_MS_MIN: i64 = 1_000;
 /// `int64.gte` rule on `TwapTrigger.slice_interval_ms` (whose CEL rule also
 /// caps it at the duration). A test pins it to the generated field docs.
 const TWAP_SLICE_INTERVAL_MS_MIN: i64 = 100;
-/// Ladder level counts the contract takes: the `int32.gte`/`lte` validate
-/// rule on `LadderTrigger.levels` is the source. The generated docs do not
-/// state this range, so a test pins the literal values.
+/// Ladder level counts the contract takes: `LadderTrigger` creates 2 to 100
+/// orders, a range's `levels` or its custom prices. A test pins them to the
+/// generated message docs.
 const LADDER_LEVELS_MIN: i32 = 2;
 const LADDER_LEVELS_MAX: i32 = 100;
 /// POV participation rates the contract takes, in basis points: the
@@ -447,6 +449,7 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             "ladder",
         ),
         (p.ladder_levels.is_some(), "ladder_levels", Ladder, "ladder"),
+        (p.ladder_prices.is_some(), "ladder_prices", Ladder, "ladder"),
         (
             p.ladder_distribution.is_some(),
             "ladder_distribution",
@@ -467,8 +470,8 @@ fn validate_create_option_applicability(p: &CreateTriggerParams) -> Result<()> {
             )));
         }
     }
-    // The contract's ladder is LINEAR limit GTC only: a market order type is
-    // refused, never sent as resting limit orders.
+    // The contract's ladder places limit GTC orders only: a market order
+    // type is refused, never sent as resting limit orders.
     if p.trigger_type == Ladder && p.order_type == CreateOrderType::Market {
         return Err(Error::validation(
             "order_type=market does not apply to a ladder: a ladder places limit GTC orders only",
@@ -1023,23 +1026,11 @@ impl TriggersService {
         Ok(twap)
     }
 
-    /// A ladder's strategy: its distribution, its bounds and its levels.
+    /// A ladder's strategy, checked in the server's order: its prices (a
+    /// range's bounds and levels, or its individual prices), then its size
+    /// distribution with the ratio or weights it takes.
     fn encode_ladder_strategy(params: &CreateTriggerParams, side: Side) -> Result<LadderTrigger> {
-        if let Some(dist) = params.ladder_distribution.as_deref() {
-            let dist = dist.trim().to_ascii_lowercase();
-            if !dist.is_empty() && dist != "linear" {
-                return Err(Error::validation(
-                    "ladder_distribution must be linear: a ladder only supports linear distribution",
-                ));
-            }
-        }
-        let ladder_price = |price: Option<&crate::Price>, field: &str| {
-            let price = price.ok_or_else(|| {
-                field_refusal(
-                    codes::TRIGGER_PRICE_INVALID,
-                    format!("ladder requires {field}"),
-                )
-            })?;
+        let ladder_price = |price: &crate::Price, field: &str| {
             coded_price_ticks(
                 price,
                 Some(&params.symbol),
@@ -1048,36 +1039,117 @@ impl TriggersService {
                 codes::TRIGGER_PRICE_INVALID,
             )
         };
-        let price_min_ticks = ladder_price(params.ladder_price_min.as_ref(), "ladder_price_min")?;
-        let price_max_ticks = ladder_price(params.ladder_price_max.as_ref(), "ladder_price_max")?;
-        let levels = params.ladder_levels.ok_or_else(|| {
-            field_refusal(
-                codes::LADDER_LEVELS_INVALID,
-                "ladder_levels is required for a ladder",
-            )
-        })?;
-        if !(LADDER_LEVELS_MIN..=LADDER_LEVELS_MAX).contains(&levels) {
-            return Err(field_refusal(
-                codes::LADDER_LEVELS_INVALID,
-                format!(
-                    "ladder_levels {levels} is outside {LADDER_LEVELS_MIN}..={LADDER_LEVELS_MAX}"
-                ),
-            ));
-        }
-        if price_min_ticks <= 0 || price_max_ticks <= price_min_ticks {
-            return Err(field_refusal(
-                codes::TRIGGER_PRICE_INVALID,
-                "ladder prices must be positive and max must exceed min",
-            ));
-        }
-        let ladder = LadderTrigger {
+        let has_range = params.ladder_price_min.is_some()
+            || params.ladder_price_max.is_some()
+            || params.ladder_levels.is_some();
+        let (prices, levels) = match &params.ladder_prices {
+            Some(_) if has_range => {
+                return Err(Error::validation(
+                    "a ladder takes either ladder_prices or a range (ladder_price_min, \
+                     ladder_price_max and ladder_levels), not both",
+                ));
+            }
+            Some(prices) => {
+                let count = i32::try_from(prices.len()).unwrap_or(i32::MAX);
+                if !(LADDER_LEVELS_MIN..=LADDER_LEVELS_MAX).contains(&count) {
+                    return Err(field_refusal(
+                        codes::LADDER_LEVELS_INVALID,
+                        format!(
+                            "ladder_prices has {} prices, outside {LADDER_LEVELS_MIN}..={LADDER_LEVELS_MAX}",
+                            prices.len()
+                        ),
+                    ));
+                }
+                let mut price_ticks = Vec::with_capacity(prices.len());
+                for (i, price) in prices.iter().enumerate() {
+                    let field = format!("ladder_prices[{i}]");
+                    let ticks = ladder_price(price, &field)?;
+                    if price_ticks.last().is_some_and(|last| *last >= ticks) {
+                        return Err(field_refusal(
+                            codes::TRIGGER_PRICE_INVALID,
+                            format!(
+                                "{field} must be above the price before it: prices increase strictly"
+                            ),
+                        ));
+                    }
+                    price_ticks.push(ticks);
+                }
+                let levels = price_ticks.len();
+                let prices = ladder_trigger::Prices::CustomPrices(Box::new(LadderPrices {
+                    price_ticks,
+                    ..Default::default()
+                }));
+                (prices, levels)
+            }
+            None => {
+                let range_price = |price: Option<&crate::Price>, field: &str| {
+                    let price = price.ok_or_else(|| {
+                        field_refusal(
+                            codes::TRIGGER_PRICE_INVALID,
+                            format!("ladder requires {field}"),
+                        )
+                    })?;
+                    ladder_price(price, field)
+                };
+                let price_min_ticks =
+                    range_price(params.ladder_price_min.as_ref(), "ladder_price_min")?;
+                let price_max_ticks =
+                    range_price(params.ladder_price_max.as_ref(), "ladder_price_max")?;
+                let levels = params.ladder_levels.ok_or_else(|| {
+                    field_refusal(
+                        codes::LADDER_LEVELS_INVALID,
+                        "ladder_levels is required for a ladder",
+                    )
+                })?;
+                if !(LADDER_LEVELS_MIN..=LADDER_LEVELS_MAX).contains(&levels) {
+                    return Err(field_refusal(
+                        codes::LADDER_LEVELS_INVALID,
+                        format!(
+                            "ladder_levels {levels} is outside {LADDER_LEVELS_MIN}..={LADDER_LEVELS_MAX}"
+                        ),
+                    ));
+                }
+                if price_min_ticks <= 0 || price_max_ticks <= price_min_ticks {
+                    return Err(field_refusal(
+                        codes::TRIGGER_PRICE_INVALID,
+                        "ladder prices must be positive and max must exceed min",
+                    ));
+                }
+                let prices = ladder_trigger::Prices::Range(Box::new(LadderRange {
+                    price_min_ticks,
+                    price_max_ticks,
+                    levels,
+                    ..Default::default()
+                }));
+                (prices, levels as usize)
+            }
+        };
+        let distribution = params
+            .ladder_distribution
+            .as_ref()
+            .ok_or_else(|| Error::validation("a ladder requires ladder_distribution"))?;
+        let mut ladder = LadderTrigger {
             side: side.into(),
             post_only: params.post_only,
-            price_min_ticks,
-            price_max_ticks,
-            levels,
+            prices: Some(prices),
             ..Default::default()
         };
+        ladder.size_distribution = match distribution {
+            LadderSizeDistribution::Even => LadderDistribution::EVEN,
+            LadderSizeDistribution::LinearIncreasing => LadderDistribution::LINEAR_INCREASING,
+            LadderSizeDistribution::LinearDecreasing => LadderDistribution::LINEAR_DECREASING,
+            LadderSizeDistribution::Exponential { ratio_bps } => {
+                crate::models::ladder::check_ratio_bps(*ratio_bps)?;
+                ladder.ratio_bps = Some(*ratio_bps);
+                LadderDistribution::EXPONENTIAL
+            }
+            LadderSizeDistribution::Custom { weights_bps } => {
+                crate::models::ladder::check_weights_bps(weights_bps, levels)?;
+                ladder.weights_bps = weights_bps.clone();
+                LadderDistribution::CUSTOM
+            }
+        }
+        .into();
         Ok(ladder)
     }
 
@@ -2685,6 +2757,7 @@ mod tests {
             ladder_price_min: None,
             ladder_price_max: None,
             ladder_levels: None,
+            ladder_prices: None,
             ladder_distribution: None,
             pov_participation_rate_bps: None,
             pov_duration_ms: None,
@@ -3829,6 +3902,7 @@ mod tests {
         params.ladder_price_max =
             Some(crate::Price::from_decimal_str("49000", Some("BTC-USDT".into())).unwrap());
         params.ladder_levels = Some(4);
+        params.ladder_distribution = Some(LadderSizeDistribution::Even);
         params
     }
 
@@ -4212,15 +4286,15 @@ mod tests {
         }
     }
 
-    /// The contract's `LadderTrigger.levels` validate rule is `gte: 2, lte:
-    /// 100`, which the generated field docs state: a contract change that
-    /// regenerates them breaks this.
+    /// The contract's `LadderTrigger` creates 2 to 100 orders, which its
+    /// generated message docs state: a contract change that regenerates them
+    /// breaks this.
     #[test]
     fn ladder_levels_limits_match_the_generated_contract_docs() {
         let docs = include_str!("../gen/buffa/triggers.v1.rs");
         let levels = format!(
-            "/// Number of linearly distributed levels, from {LADDER_LEVELS_MIN} to \
-             {LADDER_LEVELS_MAX}.\n"
+            "/// LadderTrigger creates {LADDER_LEVELS_MIN} to {LADDER_LEVELS_MAX} limit GTC \
+             orders together."
         );
         assert!(
             docs.contains(&levels),
@@ -4771,8 +4845,159 @@ mod tests {
             else {
                 panic!("expected ladder strategy");
             };
-            assert_eq!(ladder.levels, levels);
+            let Some(ladder_trigger::Prices::Range(range)) = &ladder.prices else {
+                panic!("expected a ladder range");
+            };
+            assert_eq!(range.levels, levels);
         }
+    }
+
+    fn ladder_strategy(client: &crate::Client, params: &CreateTriggerParams) -> LadderTrigger {
+        let req = client.triggers.encode_create_params(params).unwrap();
+        match req.trigger.as_option().and_then(|t| t.strategy.as_ref()) {
+            Some(trigger_intent::Strategy::Ladder(ladder)) => (**ladder).clone(),
+            other => panic!("expected ladder strategy, got {other:?}"),
+        }
+    }
+
+    /// A range ladder sends its bounds and levels in `range`, and each size
+    /// distribution its own value, with the ratio or weights only it takes.
+    #[test]
+    fn ladder_sends_its_range_and_its_distribution() {
+        let client = client();
+        let params = ladder_create();
+        let ladder = ladder_strategy(&client, &params);
+        let Some(ladder_trigger::Prices::Range(range)) = &ladder.prices else {
+            panic!("expected a ladder range");
+        };
+        assert_eq!(
+            (range.price_min_ticks, range.price_max_ticks, range.levels),
+            (48_000_000_000_000, 49_000_000_000_000, 4)
+        );
+        assert_eq!(ladder.side, Side::Sell);
+        for (distribution, wire, ratio, weights) in [
+            (
+                LadderSizeDistribution::Even,
+                LadderDistribution::EVEN,
+                None,
+                vec![],
+            ),
+            (
+                LadderSizeDistribution::LinearIncreasing,
+                LadderDistribution::LINEAR_INCREASING,
+                None,
+                vec![],
+            ),
+            (
+                LadderSizeDistribution::LinearDecreasing,
+                LadderDistribution::LINEAR_DECREASING,
+                None,
+                vec![],
+            ),
+            (
+                LadderSizeDistribution::Exponential { ratio_bps: 5_000 },
+                LadderDistribution::EXPONENTIAL,
+                Some(5_000),
+                vec![],
+            ),
+            (
+                LadderSizeDistribution::Custom {
+                    weights_bps: vec![1_000, 2_000, 3_000, 4_000],
+                },
+                LadderDistribution::CUSTOM,
+                None,
+                vec![1_000, 2_000, 3_000, 4_000],
+            ),
+        ] {
+            let mut params = ladder_create();
+            params.ladder_distribution = Some(distribution);
+            let ladder = ladder_strategy(&client, &params);
+            assert_eq!(ladder.size_distribution, wire);
+            assert_eq!((ladder.ratio_bps, ladder.weights_bps), (ratio, weights));
+        }
+    }
+
+    /// A ladder with individual prices sends them in `custom_prices`. It
+    /// takes 2 to 100 positive prices increasing strictly, as the server
+    /// does, with its codes, and never a range beside them.
+    #[test]
+    fn ladder_sends_custom_prices_and_refuses_what_the_server_refuses() {
+        let client = client();
+        let px = |p: &str| crate::Price::from_decimal_str(p, Some("BTC-USDT".into())).unwrap();
+        let custom = |prices: &[&str]| {
+            let mut params = ladder_create();
+            params.ladder_price_min = None;
+            params.ladder_price_max = None;
+            params.ladder_levels = None;
+            params.ladder_prices = Some(prices.iter().map(|p| px(p)).collect());
+            params
+        };
+        let mut params = custom(&["48000", "48500", "49100"]);
+        params.ladder_distribution = Some(LadderSizeDistribution::Custom {
+            weights_bps: vec![5_000, 3_000, 2_000],
+        });
+        let ladder = ladder_strategy(&client, &params);
+        let Some(ladder_trigger::Prices::CustomPrices(prices)) = &ladder.prices else {
+            panic!("expected custom prices");
+        };
+        assert_eq!(
+            prices.price_ticks,
+            vec![48_000_000_000_000, 48_500_000_000_000, 49_100_000_000_000]
+        );
+        assert_eq!(ladder.weights_bps, vec![5_000, 3_000, 2_000]);
+
+        expect_refusal(
+            &client,
+            &custom(&["48000"]),
+            "ERROR_CODE_LADDER_LEVELS_INVALID",
+            "ladder_prices has 1 prices",
+            "one price",
+        );
+        let many: Vec<String> = (1..=101).map(|i| format!("{}", 48_000 + i)).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        expect_refusal(
+            &client,
+            &custom(&many),
+            "ERROR_CODE_LADDER_LEVELS_INVALID",
+            "ladder_prices has 101 prices",
+            "101 prices",
+        );
+        expect_refusal(
+            &client,
+            &custom(&["48000", "48000"]),
+            "ERROR_CODE_TRIGGER_PRICE_INVALID",
+            "ladder_prices[1] must be above",
+            "repeated price",
+        );
+        expect_refusal(
+            &client,
+            &custom(&["0", "48000"]),
+            "ERROR_CODE_TRIGGER_PRICE_INVALID",
+            "ladder_prices[0] must be positive",
+            "zero price",
+        );
+        // Custom weights count one per price.
+        let mut params = custom(&["48000", "49000"]);
+        params.ladder_distribution = Some(LadderSizeDistribution::Custom {
+            weights_bps: vec![10_000],
+        });
+        assert!(matches!(
+            client.triggers.encode_create_params(&params),
+            Err(Error::Validation(message)) if message.starts_with("ladder weights_bps ")
+        ));
+        // Both pricing forms, or no distribution, are refused uncoded.
+        let mut both = custom(&["48000", "49000"]);
+        both.ladder_levels = Some(2);
+        assert!(matches!(
+            client.triggers.encode_create_params(&both),
+            Err(Error::Validation(message)) if message.contains("not both")
+        ));
+        let mut none = ladder_create();
+        none.ladder_distribution = None;
+        assert!(matches!(
+            client.triggers.encode_create_params(&none),
+            Err(Error::Validation(message)) if message.contains("ladder_distribution")
+        ));
     }
 
     /// No trigger child has a GTD execution, so a selected Gtd is refused for

@@ -13030,6 +13030,30 @@ pub type OwnedAcceptTermsRequestView = ::buffa::view::OwnedView<
 pub type OwnedAcceptTermsResponseView = ::buffa::view::OwnedView<
     crate::proto::auth::v1::__buffa::view::AcceptTermsResponseView<'static>,
 >;
+///Shorthand for `OwnedView<ListSessionsRequestView<'static>>`.
+pub type OwnedListSessionsRequestView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::ListSessionsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<ListSessionsResponseView<'static>>`.
+pub type OwnedListSessionsResponseView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::ListSessionsResponseView<'static>,
+>;
+///Shorthand for `OwnedView<SignOutRequestView<'static>>`.
+pub type OwnedSignOutRequestView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::SignOutRequestView<'static>,
+>;
+///Shorthand for `OwnedView<SignOutResponseView<'static>>`.
+pub type OwnedSignOutResponseView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::SignOutResponseView<'static>,
+>;
+///Shorthand for `OwnedView<EndSessionsRequestView<'static>>`.
+pub type OwnedEndSessionsRequestView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::EndSessionsRequestView<'static>,
+>;
+///Shorthand for `OwnedView<EndSessionsResponseView<'static>>`.
+pub type OwnedEndSessionsResponseView = ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::EndSessionsResponseView<'static>,
+>;
 ///Shorthand for `OwnedView<MeRequestView<'static>>`.
 pub type OwnedMeRequestView = ::buffa::view::OwnedView<
     crate::proto::auth::v1::__buffa::view::MeRequestView<'static>,
@@ -13098,6 +13122,66 @@ for ::buffa::view::OwnedView<
         ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
     }
 }
+impl ::connectrpc::Encodable<crate::proto::auth::v1::ListSessionsResponse>
+for crate::proto::auth::v1::__buffa::view::ListSessionsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::auth::v1::ListSessionsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::ListSessionsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::auth::v1::SignOutResponse>
+for crate::proto::auth::v1::__buffa::view::SignOutResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::auth::v1::SignOutResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::SignOutResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::auth::v1::EndSessionsResponse>
+for crate::proto::auth::v1::__buffa::view::EndSessionsResponseView<'_> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self, codec)
+    }
+}
+impl ::connectrpc::Encodable<crate::proto::auth::v1::EndSessionsResponse>
+for ::buffa::view::OwnedView<
+    crate::proto::auth::v1::__buffa::view::EndSessionsResponseView<'static>,
+> {
+    fn encode(
+        &self,
+        codec: ::connectrpc::CodecFormat,
+    ) -> ::std::result::Result<::buffa::bytes::Bytes, ::connectrpc::ConnectError> {
+        ::connectrpc::__codegen::encode_view_body(self.reborrow(), codec)
+    }
+}
 impl ::connectrpc::Encodable<crate::proto::auth::v1::MeResponse>
 for crate::proto::auth::v1::__buffa::view::MeResponseView<'_> {
     fn encode(
@@ -13147,6 +13231,33 @@ pub const AUTH_SERVICE_ACCEPT_TERMS_SPEC: ::connectrpc::Spec = ::connectrpc::Spe
         ::connectrpc::StreamType::Unary,
     )
     .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `ListSessions` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const AUTH_SERVICE_LIST_SESSIONS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/auth.v1.AuthService/ListSessions",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::NoSideEffects);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `SignOut` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const AUTH_SERVICE_SIGN_OUT_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/auth.v1.AuthService/SignOut",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Idempotent);
+/// Static [`Spec`](::connectrpc::Spec) for the server-side `EndSessions` RPC.
+///
+/// The dispatcher surfaces this on
+/// [`RequestContext::spec`](::connectrpc::RequestContext::spec).
+pub const AUTH_SERVICE_END_SESSIONS_SPEC: ::connectrpc::Spec = ::connectrpc::Spec::server(
+        "/auth.v1.AuthService/EndSessions",
+        ::connectrpc::StreamType::Unary,
+    )
+    .with_idempotency_level(::connectrpc::IdempotencyLevel::Unknown);
 /// Static [`Spec`](::connectrpc::Spec) for the server-side `Me` RPC.
 ///
 /// The dispatcher surfaces this on
@@ -13277,6 +13388,97 @@ pub trait AuthService: Send + Sync + 'static {
         Output = ::connectrpc::ServiceResult<
             impl ::connectrpc::Encodable<
                 crate::proto::auth::v1::AcceptTermsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// List the caller's active signed-in sessions, grouped by device, for
+    /// reviewing where the account is signed in. Requires an interactive session;
+    /// API keys and connected apps are refused. Not available in every
+    /// environment: where session management is off, the call answers
+    /// `unimplemented` and the session stays signed in, so hide session
+    /// controls. Errors: AUTH_INVALID_REQUEST for a page_token of another
+    /// account or session, AUTH_SESSION_KIND_NOT_ALLOWED, AUTH_SESSION_ENDED,
+    /// AUTH_SESSION_CONTROLS_UNAVAILABLE, AUTH_TEMPORARILY_UNAVAILABLE.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn list_sessions<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::auth::v1::ListSessionsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::auth::v1::ListSessionsResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// Sign out the calling session. Its credentials stop working; API keys,
+    /// connected apps and the account's other sessions are not affected.
+    /// Signing out a session that already ended answers `AUTH_SESSION_ENDED`.
+    /// Needs no MFA. Not available in every environment: where session
+    /// management is off, the call answers `unimplemented`, nothing is ended
+    /// and the session stays signed in, so hide session controls. Errors: AUTH_SESSION_KIND_NOT_ALLOWED,
+    /// AUTH_SESSION_ENDED, AUTH_SESSION_CONTROLS_UNAVAILABLE,
+    /// AUTH_TEMPORARILY_UNAVAILABLE.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn sign_out<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<'_, crate::proto::auth::v1::SignOutRequest>,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::auth::v1::SignOutResponse,
+            > + Send + use<'a, Self>,
+        >,
+    > + Send;
+    /// End one session, every session of one device, every other session, or
+    /// every session of the account. API keys and connected apps are not
+    /// affected. When the account has an MFA factor, MFA must have been
+    /// completed in the last 30 minutes. A session or device of another account
+    /// is not found. Ending a session that already ended succeeds and ends
+    /// nothing new. Not available in every environment: where session
+    /// management is off, the call answers `unimplemented`, nothing is ended
+    /// and the session stays signed in, so hide session controls. Errors:
+    /// AUTH_INVALID_REQUEST, AUTH_SESSION_KIND_NOT_ALLOWED,
+    /// AUTH_MFA_ELEVATION_REQUIRED, AUTH_RESOURCE_NOT_FOUND, AUTH_SESSION_ENDED,
+    /// AUTH_SESSION_IDEMPOTENCY_CONFLICT, AUTH_SESSION_CONTROLS_UNAVAILABLE,
+    /// AUTH_TEMPORARILY_UNAVAILABLE.
+    ///
+    /// `'a` lets the response body borrow from `&self` (e.g. server-resident state).
+    ///
+    /// `request` is borrowed from the request body and is valid for the
+    /// duration of the call; message fields are read directly on it
+    /// (zero-copy). The response cannot borrow from `request` — use
+    /// `.to_owned_message()` (or copy the specific fields) for anything
+    /// returned, stored, or moved into `tokio::spawn`.
+    fn end_sessions<'a>(
+        &'a self,
+        ctx: ::connectrpc::RequestContext,
+        request: ::connectrpc::ServiceRequest<
+            '_,
+            crate::proto::auth::v1::EndSessionsRequest,
+        >,
+    ) -> impl ::std::future::Future<
+        Output = ::connectrpc::ServiceResult<
+            impl ::connectrpc::Encodable<
+                crate::proto::auth::v1::EndSessionsResponse,
             > + Send + use<'a, Self>,
         >,
     > + Send;
@@ -13419,6 +13621,91 @@ impl<S: AuthService> AuthServiceExt for S {
                 },
             )
             .with_spec(AUTH_SERVICE_ACCEPT_TERMS_SPEC)
+            .route_view_idempotent(
+                AUTH_SERVICE_SERVICE_NAME,
+                "ListSessions",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::auth::v1::__buffa::view::ListSessionsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::auth::v1::ListSessionsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.list_sessions(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::auth::v1::ListSessionsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(AUTH_SERVICE_LIST_SESSIONS_SPEC)
+            .route_view(
+                AUTH_SERVICE_SERVICE_NAME,
+                "SignOut",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::auth::v1::__buffa::view::SignOutRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::auth::v1::SignOutRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.sign_out(ctx, sreq)
+                                .await?
+                                .encode::<crate::proto::auth::v1::SignOutResponse>(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(AUTH_SERVICE_SIGN_OUT_SPEC)
+            .route_view(
+                AUTH_SERVICE_SERVICE_NAME,
+                "EndSessions",
+                {
+                    let svc = ::std::sync::Arc::clone(&self);
+                    ::connectrpc::view_handler_fn(move |
+                        ctx,
+                        req: ::buffa::view::OwnedView<
+                            crate::proto::auth::v1::__buffa::view::EndSessionsRequestView<
+                                'static,
+                            >,
+                        >,
+                        format|
+                    {
+                        let svc = ::std::sync::Arc::clone(&svc);
+                        async move {
+                            let sreq = ::connectrpc::ServiceRequest::<
+                                crate::proto::auth::v1::EndSessionsRequest,
+                            >::from_parts(req.reborrow(), req.bytes());
+                            svc.end_sessions(ctx, sreq)
+                                .await?
+                                .encode::<
+                                    crate::proto::auth::v1::EndSessionsResponse,
+                                >(format)
+                        }
+                    })
+                },
+            )
+            .with_spec(AUTH_SERVICE_END_SESSIONS_SPEC)
             .route_view(
                 AUTH_SERVICE_SERVICE_NAME,
                 "Me",
@@ -13516,6 +13803,24 @@ impl<T: AuthService> ::connectrpc::Dispatcher for AuthServiceServer<T> {
                         .with_spec(AUTH_SERVICE_ACCEPT_TERMS_SPEC),
                 )
             }
+            "ListSessions" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(true)
+                        .with_spec(AUTH_SERVICE_LIST_SESSIONS_SPEC),
+                )
+            }
+            "SignOut" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(AUTH_SERVICE_SIGN_OUT_SPEC),
+                )
+            }
+            "EndSessions" => {
+                Some(
+                    ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
+                        .with_spec(AUTH_SERVICE_END_SESSIONS_SPEC),
+                )
+            }
             "Me" => {
                 Some(
                     ::connectrpc::dispatcher::codegen::MethodDescriptor::unary(false)
@@ -13596,6 +13901,63 @@ impl<T: AuthService> ::connectrpc::Dispatcher for AuthServiceServer<T> {
                     svc.accept_terms(ctx, req)
                         .await?
                         .encode::<crate::proto::auth::v1::AcceptTermsResponse>(format)
+                })
+            }
+            "ListSessions" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::auth::v1::ListSessionsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::auth::v1::__buffa::view::ListSessionsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::auth::v1::ListSessionsRequest,
+                    >::from_parts(&req, &body);
+                    svc.list_sessions(ctx, req)
+                        .await?
+                        .encode::<crate::proto::auth::v1::ListSessionsResponse>(format)
+                })
+            }
+            "SignOut" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::auth::v1::SignOutRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::auth::v1::__buffa::view::SignOutRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::auth::v1::SignOutRequest,
+                    >::from_parts(&req, &body);
+                    svc.sign_out(ctx, req)
+                        .await?
+                        .encode::<crate::proto::auth::v1::SignOutResponse>(format)
+                })
+            }
+            "EndSessions" => {
+                let svc = ::std::sync::Arc::clone(&self.inner);
+                Box::pin(async move {
+                    let body = ::connectrpc::dispatcher::codegen::request_proto_bytes::<
+                        crate::proto::auth::v1::EndSessionsRequest,
+                    >(request.encoded()?, format)?;
+                    let req: crate::proto::auth::v1::__buffa::view::EndSessionsRequestView<
+                        '_,
+                    > = ::connectrpc::dispatcher::codegen::decode_borrowed_request_view(
+                        &body,
+                    )?;
+                    let req = ::connectrpc::ServiceRequest::<
+                        crate::proto::auth::v1::EndSessionsRequest,
+                    >::from_parts(&req, &body);
+                    svc.end_sessions(ctx, req)
+                        .await?
+                        .encode::<crate::proto::auth::v1::EndSessionsResponse>(format)
                 })
             }
             "Me" => {
@@ -13843,6 +14205,126 @@ where
                 &self.config,
                 AUTH_SERVICE_SERVICE_NAME,
                 "AcceptTerms",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the ListSessions RPC. Sends a request to /auth.v1.AuthService/ListSessions.
+    pub async fn list_sessions(
+        &self,
+        request: crate::proto::auth::v1::ListSessionsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::ListSessionsResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.list_sessions_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the ListSessions RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn list_sessions_with_options(
+        &self,
+        request: crate::proto::auth::v1::ListSessionsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::ListSessionsResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                AUTH_SERVICE_SERVICE_NAME,
+                "ListSessions",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the SignOut RPC. Sends a request to /auth.v1.AuthService/SignOut.
+    pub async fn sign_out(
+        &self,
+        request: crate::proto::auth::v1::SignOutRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::SignOutResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.sign_out_with_options(request, ::connectrpc::client::CallOptions::default())
+            .await
+    }
+    /// Call the SignOut RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn sign_out_with_options(
+        &self,
+        request: crate::proto::auth::v1::SignOutRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::SignOutResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                AUTH_SERVICE_SERVICE_NAME,
+                "SignOut",
+                request,
+                options,
+            )
+            .await
+    }
+    /// Call the EndSessions RPC. Sends a request to /auth.v1.AuthService/EndSessions.
+    pub async fn end_sessions(
+        &self,
+        request: crate::proto::auth::v1::EndSessionsRequest,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::EndSessionsResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        self.end_sessions_with_options(
+                request,
+                ::connectrpc::client::CallOptions::default(),
+            )
+            .await
+    }
+    /// Call the EndSessions RPC with explicit per-call options. Options override [`ClientConfig`](::connectrpc::client::ClientConfig) defaults.
+    pub async fn end_sessions_with_options(
+        &self,
+        request: crate::proto::auth::v1::EndSessionsRequest,
+        options: ::connectrpc::client::CallOptions,
+    ) -> Result<
+        ::connectrpc::client::UnaryResponse<
+            ::buffa::view::OwnedView<
+                crate::proto::auth::v1::__buffa::view::EndSessionsResponseView<'static>,
+            >,
+        >,
+        ::connectrpc::ConnectError,
+    > {
+        ::connectrpc::client::call_unary(
+                &self.transport,
+                &self.config,
+                AUTH_SERVICE_SERVICE_NAME,
+                "EndSessions",
                 request,
                 options,
             )

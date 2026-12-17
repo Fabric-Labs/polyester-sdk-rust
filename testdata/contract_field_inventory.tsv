@@ -4,7 +4,9 @@
 # views every flow read and flow update decodes, and of the sub-account list
 # and activity replies with their activity event: the request fields its
 # calls set, and the reply fields its models expose. A guard test walks the generated messages and fails when a field
-# is missing here or listed but gone.
+# is missing here or listed but gone. The 0.94.10 contract's new and changed
+# messages are listed whole, wrapped or not: a field this SDK does not wrap
+# yet is omitted, and the third column says which follow-up wraps it.
 #
 # covered: the SDK parameter that sets the field, or the model field that
 # exposes it.
@@ -58,18 +60,43 @@ auth.v1.ActivityEvent.user_agent	covered	SubAccountActivityEvent.user_agent, Acc
 auth.v1.ActivityGuardSignerDetails.chain	covered	ActivityGuardSignerDetails.chain
 auth.v1.ActivityGuardSignerDetails.previous_signer_address	covered	ActivityGuardSignerDetails.previous_signer_address
 auth.v1.ActivityGuardSignerDetails.signer_address	covered	ActivityGuardSignerDetails.signer_address
+auth.v1.ActivitySessionDetails.elevated_action	covered	ActivitySessionDetails.elevated_action
+auth.v1.ActivitySessionDetails.failure	covered	ActivitySessionDetails.failure
+auth.v1.ActivitySessionDetails.method	covered	ActivitySessionDetails.method
+auth.v1.ActivitySessionDetails.scopes	covered	ActivitySessionDetails.scopes
+auth.v1.ActivitySessionDetails.sessions_ended	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ActivitySessionDetails.wallet_address	covered	ActivitySessionDetails.wallet_address
+auth.v1.ActivitySessionsEnded.ended_session_count	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ActivitySessionsEnded.scope	omitted	session controls are session-only, not wrapped by this API-key SDK
 auth.v1.ActivityWhitelistDetails.address	covered	ActivityWhitelistDetails.address
 auth.v1.ActivityWhitelistDetails.chain	covered	ActivityWhitelistDetails.chain
 auth.v1.ActivityWhitelistDetails.destination_chain_id	covered	ActivityWhitelistDetails.destination_chain_id
 auth.v1.ActivityWhitelistDetails.required	covered	ActivityWhitelistDetails.required
+auth.v1.ApproximateLocation.city	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ApproximateLocation.country_code	omitted	session controls are session-only, not wrapped by this API-key SDK
 auth.v1.AuthErrorDetail.code	covered	Error::Api.code / Error::auth_error_code
 auth.v1.AuthErrorDetail.message	covered	Error::Api.message
 auth.v1.AuthErrorDetail.retry_after	covered	Error::retry_at
 auth.v1.AuthErrorDetail.timestamp_window	covered	Error::TimestampSkew.window / Error::timestamp_window
+auth.v1.EndSessionsRequest.idempotency_key	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.EndSessionsRequest.scope	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.EndSessionsRequest.target_id	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.EndSessionsResponse.acknowledgement	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ListSessionsRequest.limit	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ListSessionsRequest.page_token	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ListSessionsResponse.devices	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.ListSessionsResponse.next_page_token	omitted	session controls are session-only, not wrapped by this API-key SDK
 auth.v1.ListSubaccountEventsResponse.events	covered	SubAccountActivityList.events
 auth.v1.ListSubaccountEventsResponse.next_page_token	covered	SubAccountActivityList.next_page_token
 auth.v1.ListSubaccountsResponse.subaccounts	covered	SubAccountsList.subaccounts
 auth.v1.ListSubaccountsResponse.total_created	covered	SubAccountsList.total_created
+auth.v1.LoginWithWalletRequest.installation_id	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.ip	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.message	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.signature	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.smart_account_address	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.user_agent	omitted	wallet login is outside the API-key SDK surface
+auth.v1.LoginWithWalletRequest.wallet_provider	omitted	wallet login is outside the API-key SDK surface
 auth.v1.MeResponse.account_id	covered	MeResult.account_id
 auth.v1.MeResponse.api_key_id	covered	MeResult.api_key_id
 auth.v1.MeResponse.api_key_scope	covered	MeResult.api_key_scope
@@ -77,6 +104,25 @@ auth.v1.MeResponse.root_smart_account_address	covered	MeResult.root_smart_accoun
 auth.v1.MeResponse.session	covered	MeResult.session
 auth.v1.MeResponse.subaccount_id	covered	MeResult.subaccount_id
 auth.v1.MeResponse.username	covered	MeResult.username
+auth.v1.Session.authentication_methods	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.browser	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.current	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.expires_at	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.last_active_at	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.location	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.masked_ip	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.mfa_at	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.os	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.session_id	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.Session.signed_in_at	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionDevice.current	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionDevice.device_id	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionDevice.sessions	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionEndAcknowledgement.current_session_ended	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionEndAcknowledgement.ended_at	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionEndAcknowledgement.ended_session_count	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SessionEndAcknowledgement.replayed	omitted	session controls are session-only, not wrapped by this API-key SDK
+auth.v1.SignOutResponse.acknowledgement	omitted	session controls are session-only, not wrapped by this API-key SDK
 chain.lifecycle.v1.AssetIds.unified_asset_id	covered	LifecycleFlowSummary.unified_asset_id, LifecycleFlowStep.unified_asset_id, LifecycleRequestFee.unified_asset_id
 chain.lifecycle.v1.AssetIds.zipped_asset_id	covered	LifecycleFlowSummary.zipped_asset_id, LifecycleFlowStep.zipped_asset_id, LifecycleRequestFee.zipped_asset_id
 chain.lifecycle.v1.FlowDetailView.from_live_state	omitted	whether the server answered from live in-memory state or from historical terminal state: server provenance, not flow state
@@ -302,6 +348,76 @@ ledger.read.v1.StatementExport.history_available_from	covered	StatementExport.hi
 ledger.read.v1.StatementExport.reporting_currency	covered	StatementExport.reporting_currency
 ledger.read.v1.ErrorDetail.code	covered	Error::Api.code
 ledger.read.v1.ErrorDetail.history_available_from	covered	Error::statement_history_available_from
+ledger.read.v1.TransferRow.account_code	covered	LedgerTransfer.account_code
+ledger.read.v1.TransferRow.amount_e18	covered	LedgerTransfer.amount
+ledger.read.v1.TransferRow.asset_id	covered	LedgerTransfer.asset_id
+ledger.read.v1.TransferRow.balance_after_e18	covered	LedgerTransfer.balance_after
+ledger.read.v1.TransferRow.destination	covered	LedgerTransfer.destination
+ledger.read.v1.TransferRow.flow_id	covered	LedgerTransfer.tx_id
+ledger.read.v1.TransferRow.is_debit	covered	LedgerTransfer.is_debit
+ledger.read.v1.TransferRow.link_id	covered	LedgerTransfer.link_id
+ledger.read.v1.TransferRow.source	covered	LedgerTransfer.source
+ledger.read.v1.TransferRow.transfer_code	covered	LedgerTransfer.transfer_type
+ledger.read.v1.TransferRow.transfer_id	covered	LedgerTransfer.transfer_id
+ledger.read.v1.TransferRow.ts_ns	covered	LedgerTransfer.ts_ns
+ledger.read.v1.TransferRow.ts_us	covered	LedgerTransfer.timestamp
+lending.v1.EmergencyFund.asset_id	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.borrowed_e18	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.cash_e18	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.covering_loss_id	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.pool_kind	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.pool_version	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.progress_percent	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.spread_share_percent	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.target_e18	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.target_percent_of_borrows	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.treasury_backstop_cash_e18	omitted	lending is not wrapped yet
+lending.v1.EmergencyFund.value_usd_e18	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountRequest.subaccount_id	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.positions	omitted	lending is not wrapped yet
+lending.v1.GetLendingAccountResponse.version	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.asset_id	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.borrowed_e18	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.borrowed_unbooked_e18	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.pool_kind	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.pool_version	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.supplied_e18	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.supplied_interest_e18	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.supplied_principal_e18	omitted	lending is not wrapped yet
+lending.v1.LendingPosition.supply_shares	omitted	lending is not wrapped yet
+lending.v1.Pool.asset_id	omitted	lending is not wrapped yet
+lending.v1.Pool.borrow_apr_percent	omitted	lending is not wrapped yet
+lending.v1.Pool.borrow_available	omitted	lending is not wrapped yet
+lending.v1.Pool.borrow_cap_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.borrow_headroom_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.borrowed_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.covering	omitted	lending is not wrapped yet
+lending.v1.Pool.curve	omitted	lending is not wrapped yet
+lending.v1.Pool.interest_charged_undistributed_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.lender_apy_percent	omitted	lending is not wrapped yet
+lending.v1.Pool.lender_ratio	omitted	lending is not wrapped yet
+lending.v1.Pool.pool_kind	omitted	lending is not wrapped yet
+lending.v1.Pool.status	omitted	lending is not wrapped yet
+lending.v1.Pool.supplied_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.supply_available	omitted	lending is not wrapped yet
+lending.v1.Pool.supply_cap_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.supply_headroom_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.utilization_percent	omitted	lending is not wrapped yet
+lending.v1.Pool.version	omitted	lending is not wrapped yet
+lending.v1.Pool.withdrawable_now_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.withdrawal_queue_amount_e18	omitted	lending is not wrapped yet
+lending.v1.Pool.withdrawal_queue_entries	omitted	lending is not wrapped yet
+notifications.v1.BotNotice.bot_id	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.bot_name	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.call_failures	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.continuing	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.held_back_messages	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.message	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.pause_reason	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.paused_at	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.refusals	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.resumed_at	omitted	notifications are not wrapped by this SDK
+notifications.v1.BotNotice.subaccount_id	omitted	notifications are not wrapped by this SDK
 orderbook.v1.GetOrderBookRequest.depth	covered	OrderbookService::get depth (sent as its DepthTier; None sends DEPTH_UNSPECIFIED, the default 50)
 orderbook.v1.GetOrderBookRequest.symbol_id	covered	OrderbookService::get symbol (resolved from the catalog)
 orderbook.v1.GetOrderBookResponse.asks	covered	OrderbookData.asks
@@ -335,6 +451,27 @@ orders.v1.CancelAllOrdersResponse.total_cancelled	covered	CancelAllOrdersResult.
 orders.v1.CancelAllOrdersResponse.truncated	covered	CancelAllOrdersResult.truncated
 orders.v1.CancelAllOrdersResponse.ts	omitted	the answer's time, unchanged by this contract and not exposed; each order's final state arrives on the order stream
 orders.v1.CancelAllOrdersResponse.ts_ns	omitted	the answer's time, unchanged by this contract and not exposed; each order's final state arrives on the order stream
+orders.v1.CancelOrderListRequest.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListRequest.subaccount_id	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.drained	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.phase	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.revision	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.updated_at_ts_ns	omitted	order lists are not wrapped yet
+orders.v1.CancelOrderListResponse.working_order_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.pending_order	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.stp_mode	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.subaccount_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.working	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListResponse.accepted_at_ts_ns	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListResponse.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListResponse.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListResponse.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListResponse.working_order_id	omitted	order lists are not wrapped yet
 orders.v1.ErrorDetail.cause_code	covered	Error::cause_code
 orders.v1.ErrorDetail.code	covered	Error::Api.code / Error::RateLimit.code
 orders.v1.ErrorDetail.deadline_horizon	covered	Error::deadline_horizon
@@ -348,6 +485,82 @@ orders.v1.GetModifyOrderResultRequest.subaccount_id	covered	OrdersService::get_m
 orders.v1.GetModifyOrderResultResponse.phase	covered	ModifyOrderResultStatus.phase
 orders.v1.GetModifyOrderResultResponse.request_id	covered	ModifyOrderResultStatus.request_id
 orders.v1.GetModifyOrderResultResponse.result	covered	ModifyOrderResultStatus.result
+orders.v1.GetOrderListRequest.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.GetOrderListRequest.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.GetOrderListRequest.subaccount_id	omitted	order lists are not wrapped yet
+orders.v1.GetOrderListResponse.order_list	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.end_time	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.limit	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.open_only	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.page_token	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.phase	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.start_time	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.subaccount_id	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsRequest.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsResponse.next_page_token	omitted	order lists are not wrapped yet
+orders.v1.ListOrderListsResponse.order_lists	omitted	order lists are not wrapped yet
+orders.v1.Order.attached_risk	covered	Order.attached_risk
+orders.v1.Order.avg_price_e18	covered	Order.avg_price_e18
+orders.v1.Order.avg_price_ticks	covered	Order.avg_px
+orders.v1.Order.batch_request_id	covered	Order.batch_request_id
+orders.v1.Order.cancel_reason	covered	Order.cancel_reason
+orders.v1.Order.client_order_id	covered	Order.client_order_id
+orders.v1.Order.created_ts_ns	covered	Order.created_ts_ns
+orders.v1.Order.cum_notional	covered	Order.cum_notional
+orders.v1.Order.cum_qty_scaled	covered	Order.cum_qty
+orders.v1.Order.display_qty_scaled	covered	Order.display_qty
+orders.v1.Order.expire_at	covered	Order.expire_at
+orders.v1.Order.fee_asset	covered	Order.fee_asset
+orders.v1.Order.fee_total	covered	Order.fee_total
+orders.v1.Order.hidden_qty_scaled	covered	Order.hidden_qty
+orders.v1.Order.inherited_cum_qty_scaled	covered	Order.inherited_cum_qty
+orders.v1.Order.leaves_qty_scaled	covered	Order.leaves_qty
+orders.v1.Order.lineage	covered	Order.lineage
+orders.v1.Order.market_client_ref_price_ticks	covered	Order.market_client_ref_price
+orders.v1.Order.market_max_slippage_bps	covered	Order.market_max_slippage_bps
+orders.v1.Order.market_max_slippage_ticks	covered	Order.market_max_slippage
+orders.v1.Order.order_id	covered	Order.order_id
+orders.v1.Order.order_list	omitted	order lists are not wrapped yet
+orders.v1.Order.order_type	covered	Order.order_type
+orders.v1.Order.orig_qty_scaled	covered	Order.orig_qty
+orders.v1.Order.origin	covered	Order.origin
+orders.v1.Order.post_only	covered	Order.post_only
+orders.v1.Order.price_ticks	covered	Order.price
+orders.v1.Order.reject_reason	covered	Order.reject_reason
+orders.v1.Order.self_trade_prevention_mode	covered	Order.self_trade_prevention_mode
+orders.v1.Order.side	covered	Order.side
+orders.v1.Order.status	covered	Order.status
+orders.v1.Order.stp_reduced_quantity	covered	Order.stp_reduced_quantity
+orders.v1.Order.submitted_max_quote_debit_scaled	covered	Order.submitted_max_quote_debit_scaled
+orders.v1.Order.submitted_quote_proceeds_scaled	covered	Order.submitted_quote_proceeds_scaled
+orders.v1.Order.symbol_id	covered	Order.symbol_id
+orders.v1.Order.terminal_ts_ns	covered	Order.terminal_ts_ns
+orders.v1.Order.time_in_force	covered	Order.tif
+orders.v1.Order.version	covered	Order.version
+orders.v1.OrderList.canceled_by_cancel_all	omitted	order lists are not wrapped yet
+orders.v1.OrderList.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.created_at_ts_ns	omitted	order lists are not wrapped yet
+orders.v1.OrderList.drained	omitted	order lists are not wrapped yet
+orders.v1.OrderList.failure	omitted	order lists are not wrapped yet
+orders.v1.OrderList.failure_stage	omitted	order lists are not wrapped yet
+orders.v1.OrderList.funding_policy	omitted	order lists are not wrapped yet
+orders.v1.OrderList.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.pending_order	omitted	order lists are not wrapped yet
+orders.v1.OrderList.pending_order_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.phase	omitted	order lists are not wrapped yet
+orders.v1.OrderList.revision	omitted	order lists are not wrapped yet
+orders.v1.OrderList.stp_mode	omitted	order lists are not wrapped yet
+orders.v1.OrderList.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.updated_at_ts_ns	omitted	order lists are not wrapped yet
+orders.v1.OrderList.working	omitted	order lists are not wrapped yet
+orders.v1.OrderList.working_order_id	omitted	order lists are not wrapped yet
+orders.v1.OrderListLimit.base_qty_scaled	omitted	order lists are not wrapped yet
+orders.v1.OrderListLimit.fee_asset	omitted	order lists are not wrapped yet
+orders.v1.OrderListLimit.post_only	omitted	order lists are not wrapped yet
+orders.v1.OrderListLimit.price_ticks	omitted	order lists are not wrapped yet
+orders.v1.OrderListLimit.side	omitted	order lists are not wrapped yet
+orders.v1.OrderListMembership.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.OrderListMembership.role	omitted	order lists are not wrapped yet
 orders.v1.OrderOrigin.child_seq	covered	OrderOrigin.child_seq
 orders.v1.OrderOrigin.parent_order_id	covered	OrderOrigin.parent_order_id
 orders.v1.OrderOrigin.scope	covered	OrderOrigin.scope
@@ -357,6 +570,39 @@ orders.v1.OrderOrigin.trigger_type	covered	OrderOrigin.trigger_type
 polyester.api.v1.RequestErrorDetail.code	covered	Error::is_request_too_large
 polyester.api.v1.RequestErrorDetail.limit_bytes	covered	Error::request_limit_bytes
 system.v1.GetTimeResponse.server_time_ms	covered	ServerTime.server_time_ms (Client::get_time)
+tradews.v1.AckResponse.batch_cancel_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.batch_create_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.batch_replace_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.cancel_all_after	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.cancel_all_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.cancel_oco	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.cancel_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.cancel_order_list	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.create_oco	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.create_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.create_order_list	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.modify_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.supply	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.AckResponse.withdraw	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.batch_cancel_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.batch_create_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.batch_replace_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.cancel_all_after	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.cancel_all_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.cancel_oco	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.cancel_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.cancel_order_list	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.correlation_id	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.create_oco	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.create_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.create_order_list	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.modify_order	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.ping	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.recv_window_ms	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.seq	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.supply	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.timestamp_ms	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
+tradews.v1.ClientFrame.withdraw	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
 transfer.v1.BatchCreateInternalTransfersRequest.idempotency_key	covered	BatchCreateInternalTransfersParams.idempotency_key
 transfer.v1.BatchCreateInternalTransfersRequest.legs	covered	BatchCreateInternalTransfersParams.legs
 transfer.v1.BatchCreateInternalTransfersResponse.legs	covered	InternalTransferBatchResult.legs
@@ -448,6 +694,31 @@ transfer.v1.QuoteDustConversionResponse.target_asset_id	covered	DustQuote.target
 transfer.v1.ResolvedDestination.root_account_public_id	covered	ResolvedDestination.root_account_public_id
 transfer.v1.ResolvedDestination.smart_account_address	covered	ResolvedDestination.smart_account_address
 transfer.v1.ResolvedDestination.subaccount_public_id	covered	ResolvedDestination.subaccount_public_id
+triggers.v1.LadderDetails.canceled_levels	covered	TriggerLadderDetails.canceled_levels
+triggers.v1.LadderDetails.custom_prices	covered	TriggerLadderDetails.custom_prices
+triggers.v1.LadderDetails.executed_levels	covered	TriggerLadderDetails.executed_levels
+triggers.v1.LadderDetails.executed_qty_scaled	covered	TriggerLadderDetails.executed_qty
+triggers.v1.LadderDetails.ladder_distribution	covered	TriggerLadderDetails.ladder_distribution
+triggers.v1.LadderDetails.ladder_levels	covered	TriggerLadderDetails.ladder_levels
+triggers.v1.LadderDetails.ladder_price_max_ticks	covered	TriggerLadderDetails.ladder_price_max
+triggers.v1.LadderDetails.ladder_price_min_ticks	covered	TriggerLadderDetails.ladder_price_min
+triggers.v1.LadderDetails.outcome	covered	TriggerLadderDetails.outcome
+triggers.v1.LadderDetails.placed_levels	covered	TriggerLadderDetails.placed_levels
+triggers.v1.LadderDetails.post_only	covered	Trigger.post_only
+triggers.v1.LadderDetails.rejected_levels	covered	TriggerLadderDetails.rejected_levels
+triggers.v1.LadderDetails.requested_levels	covered	TriggerLadderDetails.requested_levels
+triggers.v1.LadderDetails.side	covered	Trigger.side
+triggers.v1.LadderPrices.price_ticks	covered	CreateTriggerParams.ladder_prices
+triggers.v1.LadderRange.levels	covered	CreateTriggerParams.ladder_levels
+triggers.v1.LadderRange.price_max_ticks	covered	CreateTriggerParams.ladder_price_max
+triggers.v1.LadderRange.price_min_ticks	covered	CreateTriggerParams.ladder_price_min
+triggers.v1.LadderTrigger.custom_prices	covered	CreateTriggerParams.ladder_prices
+triggers.v1.LadderTrigger.post_only	covered	CreateTriggerParams.post_only
+triggers.v1.LadderTrigger.range	covered	CreateTriggerParams.ladder_price_min, ladder_price_max, ladder_levels
+triggers.v1.LadderTrigger.ratio_bps	covered	CreateTriggerParams.ladder_distribution (LadderSizeDistribution::Exponential ratio_bps)
+triggers.v1.LadderTrigger.side	covered	CreateTriggerParams.side
+triggers.v1.LadderTrigger.size_distribution	covered	CreateTriggerParams.ladder_distribution
+triggers.v1.LadderTrigger.weights_bps	covered	CreateTriggerParams.ladder_distribution (LadderSizeDistribution::Custom weights_bps)
 triggers.v1.PovDetails.beyond_limit	covered	TriggerPovDetails.beyond_limit
 triggers.v1.PovDetails.eligible_volume_scaled	covered	TriggerPovDetails.eligible_volume_scaled / TriggerPovDetails::participation
 triggers.v1.PovDetails.executed_qty_scaled	covered	TriggerPovDetails.executed_qty
@@ -465,7 +736,6 @@ triggers.v1.Trigger.completed_at	covered	Trigger.completed_at
 triggers.v1.Trigger.created_at	covered	Trigger.created_at
 triggers.v1.Trigger.failure_reason	covered	Trigger.failure_reason
 triggers.v1.Trigger.fee_asset	covered	Trigger.fee_asset
-triggers.v1.Trigger.ladder	covered	Trigger.trigger_type, side, order_type, time_in_force, post_only
 triggers.v1.Trigger.ladder_state	covered	Trigger.details (TriggerDetails::Ladder)
 triggers.v1.Trigger.order_list_id	covered	Trigger.order_list_id
 triggers.v1.Trigger.parent_order_id	covered	Trigger.parent_order_id
@@ -488,7 +758,7 @@ triggers.v1.Trigger.updated_at	covered	Trigger.updated_at
 triggers.v1.Trigger.version	covered	Trigger.version
 triggers.v1.TriggerIntent.client_trigger_id	covered	CreateTriggerParams.client_trigger_id
 triggers.v1.TriggerIntent.fee_asset	covered	CreateTriggerParams.fee_asset
-triggers.v1.TriggerIntent.ladder	covered	CreateTriggerParams (CreateTriggerType::Ladder): side, ladder_price_min, ladder_price_max, ladder_levels, ladder_distribution, post_only
+triggers.v1.TriggerIntent.ladder	covered	CreateTriggerParams (CreateTriggerType::Ladder): side, ladder_price_min, ladder_price_max, ladder_levels, ladder_prices, ladder_distribution, post_only
 triggers.v1.TriggerIntent.pov	covered	CreateTriggerParams (CreateTriggerType::Pov): side, limit_price, pov_participation_rate_bps, pov_duration_ms
 triggers.v1.TriggerIntent.qty_scaled	covered	CreateTriggerParams.qty
 triggers.v1.TriggerIntent.self_trade_prevention_mode	covered	CreateTriggerParams.self_trade_prevention_mode

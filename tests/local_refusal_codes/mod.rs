@@ -280,6 +280,7 @@ fn trigger(
             p.ladder_price_min = Some(px("90"));
             p.ladder_price_max = Some(px("100"));
             p.ladder_levels = Some(5);
+            p.ladder_distribution = Some(polyester::models::LadderSizeDistribution::Even);
         }
         CreateTriggerType::Pov => {
             p.limit_price = Some(px("100"));
@@ -1928,22 +1929,38 @@ async fn a_zero_maximum_on_a_selling_trailing_stop_is_sent() {
     );
 }
 
-/// A label no code names stays an uncoded [`Error::Validation`] that names
-/// its field.
+/// A ladder's size distribution the contract refuses (an exponential ratio
+/// out of range, custom weights that do not total 10000) answers the
+/// server's generic validation error, so it stays an uncoded
+/// [`Error::Validation`] that names its field, and nothing is sent.
 #[tokio::test]
-async fn a_label_no_code_names_stays_uncoded_and_names_its_field() {
+async fn a_ladder_distribution_the_contract_refuses_stays_uncoded_and_names_its_field() {
+    use polyester::models::LadderSizeDistribution;
     let (client, seen, _http) = client().await;
-    let mut p = trigger(
-        CreateTriggerType::Ladder,
-        CreateSide::Sell,
-        CreateOrderType::Limit,
-    );
-    p.ladder_distribution = Some("geometric".into());
-    let err = client.triggers.create(p).await.unwrap_err();
-    assert!(
-        matches!(&err, Error::Validation(message) if message.starts_with("ladder_distribution ")),
-        "{err:?}"
-    );
+    for (distribution, field) in [
+        (
+            LadderSizeDistribution::Exponential { ratio_bps: 10_000 },
+            "ladder ratio_bps ",
+        ),
+        (
+            LadderSizeDistribution::Custom {
+                weights_bps: vec![2_000; 4],
+            },
+            "ladder weights_bps ",
+        ),
+    ] {
+        let mut p = trigger(
+            CreateTriggerType::Ladder,
+            CreateSide::Sell,
+            CreateOrderType::Limit,
+        );
+        p.ladder_distribution = Some(distribution);
+        let err = client.triggers.create(p).await.unwrap_err();
+        assert!(
+            matches!(&err, Error::Validation(message) if message.starts_with(field)),
+            "{err:?}"
+        );
+    }
     assert!(seen.lock().unwrap().is_empty());
 }
 

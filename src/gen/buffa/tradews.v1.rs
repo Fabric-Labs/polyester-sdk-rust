@@ -256,6 +256,22 @@ impl ::buffa::Message for ClientFrame {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::client_frame::Payload::CreateOrderList(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::client_frame::Payload::CancelOrderList(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -381,6 +397,22 @@ impl ::buffa::Message for ClientFrame {
                 __buffa::oneof::client_frame::Payload::Withdraw(x) => {
                     ::buffa::types::put_len_delimited_header(
                         22u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::CreateOrderList(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        24u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::client_frame::Payload::CancelOrderList(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        25u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -694,6 +726,50 @@ impl ::buffa::Message for ClientFrame {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.payload = ::core::option::Option::Some(
                         __buffa::oneof::client_frame::Payload::Withdraw(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            24u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::CreateOrderList(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::CreateOrderList(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            25u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::client_frame::Payload::CancelOrderList(
+                        ref mut existing,
+                    ),
+                ) = self.payload
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.payload = ::core::option::Option::Some(
+                        __buffa::oneof::client_frame::Payload::CancelOrderList(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -1144,6 +1220,58 @@ impl<'de> serde::Deserialize<'de> for ClientFrame {
                                 }
                                 __oneof_payload = Some(
                                     __buffa::oneof::client_frame::Payload::Withdraw(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "createOrderList" | "create_order_list" => {
+                            let v: ::core::option::Option<
+                                super::super::orders::v1::CreateOrderListRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::orders::v1::CreateOrderListRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::CreateOrderList(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelOrderList" | "cancel_order_list" => {
+                            let v: ::core::option::Option<
+                                super::super::orders::v1::CancelOrderListRequest,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::orders::v1::CancelOrderListRequest,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_payload.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'payload'",
+                                        ),
+                                    );
+                                }
+                                __oneof_payload = Some(
+                                    __buffa::oneof::client_frame::Payload::CancelOrderList(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -2141,6 +2269,22 @@ impl ::buffa::Message for AckResponse {
                         += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
+                __buffa::oneof::ack_response::Result::CreateOrderList(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ack_response::Result::CancelOrderList(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
             }
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -2246,6 +2390,22 @@ impl ::buffa::Message for AckResponse {
                 __buffa::oneof::ack_response::Result::Withdraw(x) => {
                     ::buffa::types::put_len_delimited_header(
                         12u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::CreateOrderList(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        14u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ack_response::Result::CancelOrderList(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        15u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -2511,6 +2671,50 @@ impl ::buffa::Message for AckResponse {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.result = ::core::option::Option::Some(
                         __buffa::oneof::ack_response::Result::Withdraw(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::CreateOrderList(
+                        ref mut existing,
+                    ),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::CreateOrderList(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            15u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ack_response::Result::CancelOrderList(
+                        ref mut existing,
+                    ),
+                ) = self.result
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.result = ::core::option::Option::Some(
+                        __buffa::oneof::ack_response::Result::CancelOrderList(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -2864,6 +3068,58 @@ impl<'de> serde::Deserialize<'de> for AckResponse {
                                 }
                                 __oneof_result = Some(
                                     __buffa::oneof::ack_response::Result::Withdraw(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "createOrderList" | "create_order_list" => {
+                            let v: ::core::option::Option<
+                                super::super::orders::v1::CreateOrderListResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::orders::v1::CreateOrderListResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::CreateOrderList(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "cancelOrderList" | "cancel_order_list" => {
+                            let v: ::core::option::Option<
+                                super::super::orders::v1::CancelOrderListResponse,
+                            > = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            super::super::orders::v1::CancelOrderListResponse,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_result.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'result'",
+                                        ),
+                                    );
+                                }
+                                __oneof_result = Some(
+                                    __buffa::oneof::ack_response::Result::CancelOrderList(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -4011,6 +4267,68 @@ pub mod __buffa {
                             );
                         }
                     }
+                    24u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::orders::v1::__buffa::view::CreateOrderListRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    25u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                                ref mut existing,
+                            ),
+                        ) = view.payload
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.payload = Some(
+                                super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::orders::v1::__buffa::view::CancelOrderListRequestView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -4160,6 +4478,24 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::client_frame::Payload::Withdraw(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::CreateOrderList(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::client_frame::Payload::CancelOrderList(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -4337,6 +4673,26 @@ pub mod __buffa {
                                 += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -4494,6 +4850,26 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                24u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                25u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -4607,6 +4983,16 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("withdraw", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CreateOrderList(
+                            v,
+                        ) => {
+                            __map.serialize_entry("createOrderList", v)?;
+                        }
+                        super::super::__buffa::view::oneof::client_frame::Payload::CancelOrderList(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelOrderList", v)?;
                         }
                     }
                 }
@@ -6427,6 +6813,68 @@ pub mod __buffa {
                             );
                         }
                     }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::orders::v1::__buffa::view::CreateOrderListResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    15u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                                ref mut existing,
+                            ),
+                        ) = view.result
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.result = Some(
+                                super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::super::super::orders::v1::__buffa::view::CancelOrderListResponseView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -6563,6 +7011,24 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::ack_response::Result::Withdraw(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::CreateOrderList(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ack_response::Result::CancelOrderList(
                                             ::buffa::alloc::boxed::Box::new(
                                                 v.to_owned_from_source(__buffa_src)?,
                                             ),
@@ -6709,6 +7175,26 @@ pub mod __buffa {
                                 += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                                     + inner;
                         }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
                     }
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
@@ -6844,6 +7330,26 @@ pub mod __buffa {
                             );
                             x.write_to(__cache, buf);
                         }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                14u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                15u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -6928,6 +7434,16 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("withdraw", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CreateOrderList(
+                            v,
+                        ) => {
+                            __map.serialize_entry("createOrderList", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ack_response::Result::CancelOrderList(
+                            v,
+                        ) => {
+                            __map.serialize_entry("cancelOrderList", v)?;
                         }
                     }
                 }
@@ -8248,6 +8764,20 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    CreateOrderList(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::orders::v1::__buffa::view::CreateOrderListRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelOrderList(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::orders::v1::__buffa::view::CancelOrderListRequestView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
             pub mod server_frame {
@@ -8381,6 +8911,20 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    CreateOrderList(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::orders::v1::__buffa::view::CreateOrderListResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CancelOrderList(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::super::super::orders::v1::__buffa::view::CancelOrderListResponseView<
+                                'a,
+                            >,
+                        >,
+                    ),
                 }
             }
         }
@@ -8452,6 +8996,16 @@ pub mod __buffa {
                 Withdraw(
                     ::buffa::alloc::boxed::Box<
                         super::super::super::super::super::lending::v1::WithdrawRequest,
+                    >,
+                ),
+                CreateOrderList(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::orders::v1::CreateOrderListRequest,
+                    >,
+                ),
+                CancelOrderList(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::orders::v1::CancelOrderListRequest,
                     >,
                 ),
             }
@@ -8669,6 +9223,42 @@ pub mod __buffa {
                     Self::Some(Payload::from(v))
                 }
             }
+            impl From<
+                super::super::super::super::super::orders::v1::CreateOrderListRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CreateOrderListRequest,
+                ) -> Self {
+                    Self::CreateOrderList(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CreateOrderListRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CreateOrderListRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CancelOrderListRequest,
+            > for Payload {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CancelOrderListRequest,
+                ) -> Self {
+                    Self::CancelOrderList(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CancelOrderListRequest,
+            > for ::core::option::Option<Payload> {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CancelOrderListRequest,
+                ) -> Self {
+                    Self::Some(Payload::from(v))
+                }
+            }
             impl serde::Serialize for Payload {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -8715,6 +9305,12 @@ pub mod __buffa {
                         }
                         Self::Withdraw(v) => {
                             map.serialize_entry("withdraw", v)?;
+                        }
+                        Self::CreateOrderList(v) => {
+                            map.serialize_entry("createOrderList", v)?;
+                        }
+                        Self::CancelOrderList(v) => {
+                            map.serialize_entry("cancelOrderList", v)?;
                         }
                     }
                     map.end()
@@ -8883,6 +9479,16 @@ pub mod __buffa {
                 Withdraw(
                     ::buffa::alloc::boxed::Box<
                         super::super::super::super::super::lending::v1::WithdrawResponse,
+                    >,
+                ),
+                CreateOrderList(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::orders::v1::CreateOrderListResponse,
+                    >,
+                ),
+                CancelOrderList(
+                    ::buffa::alloc::boxed::Box<
+                        super::super::super::super::super::orders::v1::CancelOrderListResponse,
                     >,
                 ),
             }
@@ -9089,6 +9695,42 @@ pub mod __buffa {
                     Self::Some(Result::from(v))
                 }
             }
+            impl From<
+                super::super::super::super::super::orders::v1::CreateOrderListResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CreateOrderListResponse,
+                ) -> Self {
+                    Self::CreateOrderList(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CreateOrderListResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CreateOrderListResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CancelOrderListResponse,
+            > for Result {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CancelOrderListResponse,
+                ) -> Self {
+                    Self::CancelOrderList(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<
+                super::super::super::super::super::orders::v1::CancelOrderListResponse,
+            > for ::core::option::Option<Result> {
+                fn from(
+                    v: super::super::super::super::super::orders::v1::CancelOrderListResponse,
+                ) -> Self {
+                    Self::Some(Result::from(v))
+                }
+            }
             impl serde::Serialize for Result {
                 fn serialize<S: serde::Serializer>(
                     &self,
@@ -9132,6 +9774,12 @@ pub mod __buffa {
                         }
                         Self::Withdraw(v) => {
                             map.serialize_entry("withdraw", v)?;
+                        }
+                        Self::CreateOrderList(v) => {
+                            map.serialize_entry("createOrderList", v)?;
+                        }
+                        Self::CancelOrderList(v) => {
+                            map.serialize_entry("cancelOrderList", v)?;
                         }
                     }
                     map.end()

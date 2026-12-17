@@ -20,6 +20,7 @@ use std::sync::{Mutex, PoisonError, RwLock};
 use tokio::task::AbortHandle;
 
 mod floor;
+mod ladder;
 
 pub use floor::QuantityInput;
 
@@ -233,6 +234,9 @@ struct Inner {
     /// Each pair's `step_size` as the spot config gives it, unchecked: only
     /// [`Manager::floor_quantity_for_symbol`] reads it.
     id_to_step_size: HashMap<u32, Value>,
+    /// Each pair's spot config row as given, unchecked: only
+    /// [`Manager::preview_ladder`] reads it.
+    id_to_pair_row: HashMap<u32, Value>,
     max_open_orders_total: u32,
     asset_to_ledger_id: HashMap<String, u32>,
     asset_to_qty_scale: HashMap<String, u32>,
@@ -258,6 +262,9 @@ struct SpotSnapshot {
     /// Each pair's `step_size` as the spot config gives it, unchecked: only
     /// [`Manager::floor_quantity_for_symbol`] reads it.
     id_to_step_size: HashMap<u32, Value>,
+    /// Each pair's spot config row as given, unchecked: only
+    /// [`Manager::preview_ladder`] reads it.
+    id_to_pair_row: HashMap<u32, Value>,
     max_open_orders_total: u32,
     orderbook_buckets: HashMap<String, Vec<String>>,
     spot_config: Value,
@@ -415,6 +422,7 @@ fn build_spot_snapshot(value: Value) -> Result<SpotSnapshot> {
         if let Some(step) = step {
             snap.id_to_step_size.insert(symbol_id, step.clone());
         }
+        snap.id_to_pair_row.insert(symbol_id, m.clone());
         id_to_symbol.insert(symbol_id, symbol.to_owned());
         snap.id_to_symbol.insert(symbol_id, symbol.to_owned());
         // The API sends them under `marketdata`, as `orderbookPriceBuckets`.
@@ -1158,6 +1166,130 @@ impl Manager {
         floor::floor_onto_grid(&symbol, symbol_id, scale, step.as_ref(), qty)
     }
 
+    /// A ladder create's levels as the Triggers API would place them: each
+    /// level's price and its whole number of the pair's steps, from the
+    /// lowest price to the highest. Nothing is sent.
+    ///
+    /// `params` is a [`crate::models::CreateTriggerType::Ladder`] create:
+    /// its `symbol`, `qty`, `ladder_distribution`, and either its
+    /// `ladder_prices` or its `ladder_price_min`, `ladder_price_max` and
+    /// `ladder_levels`. A range's level `i` is `floor(i * span / (levels -
+    /// 1))` of the pair's ticks above the minimum. The quantity is split in
+    /// whole steps with
+    /// [`LadderSizeDistribution::split_lots`](crate::models::LadderSizeDistribution::split_lots),
+    /// exactly as the contract rounds it: floor each level's share, then the
+    /// largest remainders take one step each, the higher price first on a
+    /// tie.
+    ///
+    /// The server still decides: it checks each level for admission too
+    /// (balance, open-order limits, price bands), and a catalog older than
+    /// the server's may differ.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`], naming what it refuses, when:
+    ///
+    /// - the spot config is not loaded or does not list `symbol`, or the
+    ///   pair's `base_quantity_scale`, `step_size` or `tick_size` is missing
+    ///   or malformed.
+    /// - `ladder_distribution` is `None` or one the contract refuses (see
+    ///   [`LadderSizeDistribution::split_lots`](crate::models::LadderSizeDistribution::split_lots)).
+    /// - a price is not positive, not on the pair's tick size, or the prices
+    ///   do not increase strictly. A range has no levels or fewer ticks than
+    ///   its levels need.
+    /// - `qty` is not a positive whole number of the pair's `step_size` (an
+    ///   off-step total).
+    /// - a level gets no step, or its quantity is below the pair's
+    ///   `min_qty_base`, or its quantity times its price is below the pair's
+    ///   `min_notional_quote`. The message names the level, zero-based from
+    ///   the lowest price, as the API's `level_index` does.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use polyester::models::{
+    ///     CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType,
+    ///     LadderSizeDistribution,
+    /// };
+    /// use polyester::{Price, Quantity};
+    ///
+    /// # fn main() -> polyester::errors::Result<()> {
+    /// let catalogs = polyester::catalogs::Manager::new();
+    /// catalogs.hydrate_spot_config_json(serde_json::json!({
+    ///     "pairs": [{
+    ///         "symbol": "BTC-USDT",
+    ///         "symbol_id": 1,
+    ///         "base_quantity_scale": 8,
+    ///         "step_size": "0.001",
+    ///         "tick_size": "0.01",
+    ///         "min_qty_base": "0.001",
+    ///         "min_notional_quote": "10",
+    ///     }]
+    /// }))?;
+    ///
+    /// let qty = Quantity::from_decimal_str("0.008", 8, None, None)?;
+    /// let mut params = CreateTriggerParams::new(
+    ///     "BTC-USDT",
+    ///     CreateTriggerType::Ladder,
+    ///     CreateSide::Buy,
+    ///     CreateOrderType::Limit,
+    ///     qty,
+    /// );
+    /// params.ladder_price_min = Some(Price::from_decimal_str("59000", None)?);
+    /// params.ladder_price_max = Some(Price::from_decimal_str("61000", None)?);
+    /// params.ladder_levels = Some(3);
+    /// params.ladder_distribution = Some(LadderSizeDistribution::Even);
+    ///
+    /// let levels = catalogs.preview_ladder(&params)?;
+    /// let qtys: Vec<String> = levels
+    ///     .iter()
+    ///     .map(|level| level.qty.format(None))
+    ///     .collect::<Result<_, _>>()?;
+    /// assert_eq!(qtys, ["0.002", "0.003", "0.003"]);
+    /// assert_eq!(levels[1].price.as_ticks(), 60_000_000_000_000);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn preview_ladder(
+        &self,
+        params: &crate::models::CreateTriggerParams,
+    ) -> Result<Vec<crate::models::LadderLevel>> {
+        let (symbol, symbol_id, scale, step, row) = {
+            let inner = read_unpoisoned(&self.inner);
+            if inner.spot_config.is_none() {
+                return Err(Error::validation(
+                    "spot catalog is not loaded; await client.wait_for_catalogs() \
+                     before previewing a ladder",
+                ));
+            }
+            let Some(symbol) = Self::normalize_raw_symbol_filter(Some(&params.symbol)) else {
+                return Err(Error::validation("symbol must be non-empty"));
+            };
+            let Some(&symbol_id) = inner.symbol_to_id.get(&symbol) else {
+                return Err(Error::validation(format!(
+                    "symbol {symbol:?} is not in the loaded spot catalog"
+                )));
+            };
+            let scale = inner
+                .id_to_base_scale
+                .get(&symbol_id)
+                .copied()
+                .ok_or_else(|| {
+                    Error::validation(format!(
+                        "catalog base_quantity_scale for {symbol:?} is missing"
+                    ))
+                })?;
+            let step = inner.id_to_step_size.get(&symbol_id).cloned();
+            let row = inner
+                .id_to_pair_row
+                .get(&symbol_id)
+                .cloned()
+                .unwrap_or(Value::Null);
+            (symbol, symbol_id, scale, step, row)
+        };
+        ladder::preview(&row, &symbol, symbol_id, scale, step.as_ref(), params)
+    }
+
     /// Default resting-order (GTC and GTD) limit for a typical account across
     /// all pairs: `Some(0)` when unpublished, `None` before the spot catalog
     /// is hydrated. An account may have a lower limit of its own.
@@ -1280,6 +1412,7 @@ fn apply_spot(inner: &mut Inner, snap: SpotSnapshot) {
     inner.id_to_reference_price_scale = snap.id_to_reference_price_scale;
     inner.id_to_order_limits = snap.id_to_order_limits;
     inner.id_to_step_size = snap.id_to_step_size;
+    inner.id_to_pair_row = snap.id_to_pair_row;
     inner.max_open_orders_total = snap.max_open_orders_total;
     inner.orderbook_buckets = snap.orderbook_buckets;
     inner.spot_config = Some(snap.spot_config);

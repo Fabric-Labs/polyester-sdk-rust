@@ -7028,9 +7028,8 @@ pub struct OrderEvent {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub reject_reason: ::buffa::EnumValue<super::super::orders::v1::ErrorCode>,
-    /// For CANCELED, and for the REPLACED of the order a replace ended: why the
-    /// order ended, as the order's cancel_reason. Not set otherwise, including
-    /// the REPLACED that installs the successor; the JSON encoding then omits it.
+    /// For CANCELED and REPLACED: why the order ended, as the order's
+    /// cancel_reason. Not set otherwise; the JSON encoding then omits it.
     ///
     /// Field 8: `cancel_reason`
     #[serde(
@@ -7310,7 +7309,9 @@ pub mod order_event {
         CANCELED = 3i32,
         /// The order was refused.
         REJECTED = 4i32,
-        /// A replace ended the order, or created it as the successor.
+        /// A replace ended the order: replacement_order_id names its successor.
+        /// The successor's own ACCEPTED event follows it, in the same unit or a
+        /// later one.
         REPLACED = 5i32,
         /// One of the order's attached take-profit, stop-loss or trailing-stop
         /// legs changed.
@@ -18554,9 +18555,8 @@ pub mod __buffa {
             pub reject_reason: ::buffa::EnumValue<
                 super::super::super::super::orders::v1::ErrorCode,
             >,
-            /// For CANCELED, and for the REPLACED of the order a replace ended: why the
-            /// order ended, as the order's cancel_reason. Not set otherwise, including
-            /// the REPLACED that installs the successor; the JSON encoding then omits it.
+            /// For CANCELED and REPLACED: why the order ended, as the order's
+            /// cancel_reason. Not set otherwise; the JSON encoding then omits it.
             ///
             /// Field 8: `cancel_reason`
             pub cancel_reason: ::buffa::EnumValue<
@@ -19008,9 +19008,8 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::ErrorCode> {
                 self.0.reborrow().reject_reason
             }
-            /// For CANCELED, and for the REPLACED of the order a replace ended: why the
-            /// order ended, as the order's cancel_reason. Not set otherwise, including
-            /// the REPLACED that installs the successor; the JSON encoding then omits it.
+            /// For CANCELED and REPLACED: why the order ended, as the order's
+            /// cancel_reason. Not set otherwise; the JSON encoding then omits it.
             ///
             /// Field 8: `cancel_reason`
             #[must_use]

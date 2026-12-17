@@ -19,6 +19,18 @@ procedure = "/auth.v1.AuthService/LoginWithWallet"
 reason = "Wallet login is intentionally outside the API-key SDK surface."
 
 [[allowlist]]
+procedure = "/auth.v1.AuthService/EndSessions"
+reason = "Session controls (list sessions, end sessions, sign out) are session-only, for the website. API keys are refused."
+
+[[allowlist]]
+procedure = "/auth.v1.AuthService/ListSessions"
+reason = "Session controls (list sessions, end sessions, sign out) are session-only, for the website. API keys are refused."
+
+[[allowlist]]
+procedure = "/auth.v1.AuthService/SignOut"
+reason = "Session controls (list sessions, end sessions, sign out) are session-only, for the website. API keys are refused."
+
+[[allowlist]]
 service = "auth.v1.PolicyService"
 reason = "Policy writes are not wrapped: they take an interactive session, and SetApiKeyPolicy, SetSubaccountPolicy and UpdateSubaccountPolicy also an admin API key with its MANAGE_* permission. The list/get reads (READ_API_POLICIES, READ_SUBACCOUNT_POLICIES) are wrapped, with realtime subscribe."
 
@@ -300,7 +312,7 @@ procedure = "/lending.v1.LendingReadService/GetLendingRequest"
 reason = "new in this contract release; wrapper to follow"
 
 [[allowlist]]
-procedure = "/lending.v1.LendingReadService/ListLendingPositions"
+procedure = "/lending.v1.LendingReadService/GetLendingAccount"
 reason = "new in this contract release; wrapper to follow"
 
 [[allowlist]]
@@ -317,4 +329,20 @@ reason = "new in this contract release; wrapper to follow"
 
 [[allowlist]]
 procedure = "/lending.v1.LendingService/Withdraw"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersReadService/GetOrderList"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersReadService/ListOrderLists"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersService/CancelOrderList"
+reason = "new in this contract release; wrapper to follow"
+
+[[allowlist]]
+procedure = "/orders.v1.OrdersService/CreateOrderList"
 reason = "new in this contract release; wrapper to follow"

@@ -6996,7 +6996,9 @@ async fn l2_market_overview_follows_token_with_unchanged_filters() {
 #[tokio::test]
 async fn trigger_option_applicability() {
     use polyester::Price;
-    use polyester::models::{CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType};
+    use polyester::models::{
+        CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, LadderSizeDistribution,
+    };
     use polyester::proto::triggers::v1::{
         CreateTriggerRequest, CreateTriggerResponse, trigger_intent,
     };
@@ -7082,6 +7084,7 @@ async fn trigger_option_applicability() {
                     params.ladder_price_max =
                         Some(Price::from_ticks(110_000_000_000, Some("BTC-USDT".into())).unwrap());
                     params.ladder_levels = Some(4);
+                    params.ladder_distribution = Some(LadderSizeDistribution::Even);
                 }
                 CreateTriggerType::Pov => {
                     params.limit_price = Some(price());
@@ -7125,7 +7128,8 @@ async fn trigger_option_applicability() {
                     kind == CreateTriggerType::Ladder
                 }
                 "ladder_distribution" => {
-                    params.ladder_distribution = Some("linear".into());
+                    params.ladder_distribution =
+                        Some(LadderSizeDistribution::Exponential { ratio_bps: 20_000 });
                     kind == CreateTriggerType::Ladder
                 }
                 "trigger_price" => {
@@ -7180,7 +7184,10 @@ async fn trigger_option_applicability() {
                     _=>panic!("unexpected trailing control"),
                 },
                 trigger_intent::Strategy::Twap(s) => match field {"twap_duration_ms"=>assert_eq!(s.duration_ms,60000),"twap_slice_interval_ms"=>assert_eq!(s.slice_interval_ms,10000),_=>panic!("unexpected twap control")},
-                trigger_intent::Strategy::Ladder(s) => match field {"ladder_price_min"=>assert_eq!(s.price_min_ticks,90_000_000_000),"ladder_price_max"=>assert_eq!(s.price_max_ticks,110_000_000_000),"ladder_levels"|"ladder_distribution"=>assert_eq!(s.levels,4),_=>panic!("unexpected ladder control")},
+                trigger_intent::Strategy::Ladder(s) => {
+                    let Some(polyester::proto::triggers::v1::ladder_trigger::Prices::Range(range)) = &s.prices else { panic!("expected a ladder range") };
+                    match field {"ladder_price_min"=>assert_eq!(range.price_min_ticks,90_000_000_000),"ladder_price_max"=>assert_eq!(range.price_max_ticks,110_000_000_000),"ladder_levels"=>assert_eq!(range.levels,4),"ladder_distribution"=>assert_eq!((s.size_distribution,s.ratio_bps),(polyester::proto::triggers::v1::LadderDistribution::EXPONENTIAL.into(),Some(20_000u32))),_=>panic!("unexpected ladder control")}
+                }
                 trigger_intent::Strategy::StopLoss(s)|trigger_intent::Strategy::TakeProfit(s) => match field {"trigger_price"=>assert_eq!(s.trigger_price_ticks,90_000_000_000),"trigger_price_source"=>assert_eq!(s.trigger_price_source,polyester::proto::orders::v1::TriggerPriceSource::IndexPrice),_=>panic!("unexpected conditional control")},
                 trigger_intent::Strategy::Pov(s) => match field {"pov_participation_rate_bps"=>assert_eq!(s.participation_rate_bps,1000),"pov_duration_ms"=>assert_eq!(s.duration_ms,3_600_000),_=>panic!("unexpected pov control")},
             }
@@ -7220,6 +7227,7 @@ fn trigger_applicability_params(
             p.ladder_price_min = Some(price(90_000_000_000));
             p.ladder_price_max = Some(price(110_000_000_000));
             p.ladder_levels = Some(4);
+            p.ladder_distribution = Some(polyester::models::LadderSizeDistribution::Even);
         }
         CreateTriggerType::Pov => {
             p.pov_participation_rate_bps = Some(1000);

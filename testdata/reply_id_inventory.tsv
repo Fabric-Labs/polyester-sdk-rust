@@ -139,6 +139,8 @@ auth.v1.MeResponse.api_key_id	not_required	optional reference; 0 or empty means 
 auth.v1.MeResponse.subaccount_id	not_required	set only for an API key bound to a sub-account
 auth.v1.MirroredWithdrawWhitelistEntry.polychain_chain_id	not_required	reference to a chain
 auth.v1.ResolvedAccount.account_id	required	
+auth.v1.Session.session_id	required	
+auth.v1.SessionDevice.device_id	not_required	optional reference; 0 or empty means none
 auth.v1.SessionInfo.session_id	required	
 auth.v1.SetApiKeyPolicyResponse.policy_id	not_required	0 when the policy was cleared
 auth.v1.SetStrategyBotAccessResponse.api_policy_id	required	
@@ -357,9 +359,17 @@ orders.v1.BatchReplaceAdmissionItem.replacement_order_id	not_required	reference 
 orders.v1.BatchReplaceOrdersResponse.batch_request_id	required	
 orders.v1.BatchReplaceStatusItem.old_order_id	not_required	reference to the targeted order; as on the admission item, unset when a requested client order ID names no order
 orders.v1.BatchReplaceStatusItem.replacement_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.CancelOrderListResponse.client_list_id	not_required	client correlation ID; empty when none was supplied
+orders.v1.CancelOrderListResponse.order_list_id	required	
+orders.v1.CancelOrderListResponse.symbol_id	not_required	reference to a market
+orders.v1.CancelOrderListResponse.working_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.CancelOrderResponse.order_id	required	
 orders.v1.CancelledOrder.client_order_id	not_required	client correlation ID; empty when none was supplied
 orders.v1.CancelledOrder.order_id	required	
+orders.v1.CreateOrderListResponse.client_list_id	not_required	client correlation ID; empty when none was supplied
+orders.v1.CreateOrderListResponse.order_list_id	required	
+orders.v1.CreateOrderListResponse.symbol_id	not_required	reference to a market
+orders.v1.CreateOrderListResponse.working_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.CreateOrderResponse.client_order_id	not_required	client correlation ID; empty when none was supplied
 orders.v1.CreateOrderResponse.order_id	required	
 orders.v1.CreateOrderResponse.stop_loss_trigger_id	not_required	reference to another order, trigger or batch; 0 when none
@@ -381,6 +391,12 @@ orders.v1.Order.client_order_id	not_required	client correlation ID; empty when n
 orders.v1.Order.order_id	required	
 orders.v1.Order.symbol_id	not_required	reference to a market
 orders.v1.OrderLineage.id	required	
+orders.v1.OrderList.client_list_id	not_required	client correlation ID; empty when none was supplied
+orders.v1.OrderList.order_list_id	required	
+orders.v1.OrderList.pending_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.OrderList.symbol_id	not_required	reference to a market
+orders.v1.OrderList.working_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.OrderListMembership.order_list_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderOrigin.parent_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderOrigin.swap_id	not_required	reference to another object; set only for an order a Swap placed
 orders.v1.OrderOrigin.trigger_id	not_required	reference to another order, trigger or batch; 0 when none

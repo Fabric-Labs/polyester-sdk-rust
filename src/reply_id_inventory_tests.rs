@@ -362,7 +362,7 @@ fn inventory_lists_every_reply_id_field() {
 /// 0.94.5 statement history read, the lifecycle flow views, and the
 /// sub-account list and activity replies, whose every field the SDK sets
 /// from a parameter or exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 82] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 120] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -445,6 +445,44 @@ const FIELD_INVENTORY_MESSAGES: [&str; 82] = [
     "auth.v1.ListSubaccountsResponse",
     "auth.v1.ListSubaccountEventsResponse",
     "auth.v1.ActivityEvent",
+    "auth.v1.ActivitySessionDetails",
+    "auth.v1.ActivitySessionsEnded",
+    "auth.v1.ApproximateLocation",
+    "auth.v1.LoginWithWalletRequest",
+    "auth.v1.ListSessionsRequest",
+    "auth.v1.ListSessionsResponse",
+    "auth.v1.Session",
+    "auth.v1.SessionDevice",
+    "auth.v1.EndSessionsRequest",
+    "auth.v1.EndSessionsResponse",
+    "auth.v1.SessionEndAcknowledgement",
+    "auth.v1.SignOutRequest",
+    "auth.v1.SignOutResponse",
+    "lending.v1.Pool",
+    "lending.v1.EmergencyFund",
+    "lending.v1.LendingPosition",
+    "lending.v1.GetLendingAccountRequest",
+    "lending.v1.GetLendingAccountResponse",
+    "ledger.read.v1.TransferRow",
+    "notifications.v1.BotNotice",
+    "orders.v1.Order",
+    "orders.v1.OrderList",
+    "orders.v1.OrderListLimit",
+    "orders.v1.OrderListMembership",
+    "orders.v1.CreateOrderListRequest",
+    "orders.v1.CreateOrderListResponse",
+    "orders.v1.CancelOrderListRequest",
+    "orders.v1.CancelOrderListResponse",
+    "orders.v1.GetOrderListRequest",
+    "orders.v1.GetOrderListResponse",
+    "orders.v1.ListOrderListsRequest",
+    "orders.v1.ListOrderListsResponse",
+    "tradews.v1.ClientFrame",
+    "tradews.v1.AckResponse",
+    "triggers.v1.LadderTrigger",
+    "triggers.v1.LadderRange",
+    "triggers.v1.LadderPrices",
+    "triggers.v1.LadderDetails",
 ];
 
 /// Every proto field of `message` as `<message>.<field>`, a oneof's members

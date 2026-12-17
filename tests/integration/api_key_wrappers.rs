@@ -12,7 +12,8 @@ use polyester::errors::Error;
 use polyester::models::SubAccountScope;
 use polyester::models::{
     CancelAllOpts, CreateApiKeyTradingWithdrawParams, CreateInternalTransferParams,
-    CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, TriggerDetails,
+    CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, LadderSizeDistribution,
+    TriggerDetails,
 };
 use polyester::types::{AssetAmount, Price, Quantity, QuantityDomain};
 
@@ -314,7 +315,7 @@ async fn create_ladder_decodes_executed_fields() {
         p.ladder_price_min = Some(min_price);
         p.ladder_price_max = Some(max_price);
         p.ladder_levels = Some(2);
-        p.ladder_distribution = Some("linear".into());
+        p.ladder_distribution = Some(LadderSizeDistribution::Even);
         p
     };
     match client.triggers.create(params).await {
