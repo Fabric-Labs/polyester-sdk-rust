@@ -2039,10 +2039,62 @@ the server refuses 10000 for a sell one or a trailing stop
 `ERROR_CODE_SLIPPAGE_BPS_INVALID`. Only a negative value fails locally, with
 `ERROR_CODE_SLIPPAGE_BPS_INVALID`.
 
-A ladder places limit GTC orders only: create it with
+A ladder places 2 to 100 limit GTC orders together: create it with
 `CreateOrderType::Limit`. `CreateOrderType::Market` on a ladder fails locally
 with `Error::Validation` before anything is sent, instead of placing resting
-limit orders.
+limit orders. Price it either by range (`ladder_price_min`, `ladder_price_max`
+and `ladder_levels`, both bounds included, intermediate levels floored to the
+pair's tick) or by individual prices (`ladder_prices`, increasing strictly),
+not both. `ladder_distribution` is required: `LadderSizeDistribution::Even`,
+`LinearIncreasing` (weights 1 to N from the lowest price), `LinearDecreasing`
+(N to 1), `Exponential { ratio_bps }` (each level weighs the previous one times
+`ratio_bps / 10000`, 1000 to 100000 except 10000) or `Custom { weights_bps }`
+(one positive weight per level, totaling 10000). Levels run from the lowest
+price to the highest on both sides. The API splits `qty` in whole steps: it
+floors each level's share and gives the steps left over to the largest
+remainders, the higher price first on a tie. The total must be a whole number
+of steps, and every level must meet the market's minimum size and notional, or
+the whole ladder is refused (`ERROR_CODE_LADDER_LEVEL_REJECTED`, with
+`Error::level_index()` and `Error::cause_code()`). Preview the split with
+`client.catalogs.preview_ladder(&params)`, which refuses an off-step total and
+a level below the minimums with `Error::Validation`, sends nothing, and
+computes exactly, exponential weights included:
+
+```rust,no_run
+# async fn _readme(client: polyester::Client) -> Result<(), Box<dyn std::error::Error>> {
+use polyester::models::{
+    CreateOrderType, CreateSide, CreateTriggerParams, CreateTriggerType, LadderSizeDistribution,
+};
+use polyester::{Price, Quantity};
+
+client.wait_for_catalogs().await?;
+let mut ladder = CreateTriggerParams::new(
+    "BTC-USDT",
+    CreateTriggerType::Ladder,
+    CreateSide::Buy,
+    CreateOrderType::Limit,
+    Quantity::from_decimal_str("0.011", 8, None, None)?,
+);
+ladder.client_trigger_id = "ramp-42".into();
+ladder.ladder_price_min = Some(Price::from_decimal_str("59000", None)?);
+ladder.ladder_price_max = Some(Price::from_decimal_str("61000", None)?);
+ladder.ladder_levels = Some(3);
+ladder.ladder_distribution = Some(LadderSizeDistribution::Exponential { ratio_bps: 20_000 });
+for level in client.catalogs.preview_ladder(&ladder)? {
+    println!("{} at {}", level.qty.format(None)?, level.price.format());
+}
+let created = client.triggers.create(ladder).await?;
+# let _ = created;
+# Ok(())
+# }
+```
+
+A ladder read names its distribution (`even`, `linear_increasing`,
+`linear_decreasing`, `exponential` or `custom`), its bounds, its level count,
+and whether it was created with individual prices
+(`TriggerLadderDetails::custom_prices`). It does not read back the ratio,
+the weights or each level: read the child orders for each level's price and
+quantity, and keep the create's parameters for the ratio or weights.
 A POV (percent of volume, `CreateTriggerType::Pov`) buys or sells `qty` by
 trading a share of the market's traded volume, never at a price worse than
 its required `limit_price`, until it is filled, canceled or its duration

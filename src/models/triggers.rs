@@ -1,6 +1,6 @@
 //! Trigger SDK models (Go `models` parity).
 
-use super::{CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset};
+use super::{CreateOrderType, CreateSide, CreateTimeInForce, FeeAsset, LadderSizeDistribution};
 use crate::models::SubAccountScope;
 use crate::types::{Price, Quantity};
 use buffa_types::google::protobuf::Timestamp;
@@ -70,11 +70,24 @@ pub struct CreateTriggerParams {
     pub twap_duration_ms: Option<i64>,
     /// Required for a TWAP: at least 100, and no longer than the duration.
     pub twap_slice_interval_ms: Option<i64>,
+    /// A ladder's lowest price, for a ladder priced by range: with
+    /// `ladder_price_max` and `ladder_levels`, and without `ladder_prices`.
+    /// Both bounds must be on the pair's tick size.
     pub ladder_price_min: Option<Price>,
+    /// A ladder's highest price, for a ladder priced by range.
     pub ladder_price_max: Option<Price>,
-    /// Required for a ladder: 2 to 100.
+    /// A range ladder's number of orders, both bounds included: 2 to 100.
+    /// The range must hold at least `ladder_levels - 1` of the pair's ticks.
     pub ladder_levels: Option<i32>,
-    pub ladder_distribution: Option<String>,
+    /// A ladder's individual prices, one order each: 2 to 100 positive
+    /// prices on the pair's tick size, increasing strictly. Set either this
+    /// or the range (`ladder_price_min`, `ladder_price_max`,
+    /// `ladder_levels`), not both.
+    pub ladder_prices: Option<Vec<Price>>,
+    /// Required for a ladder: how its quantity splits over its levels.
+    /// Preview the split with
+    /// [`crate::catalogs::Manager::preview_ladder`] before sending.
+    pub ladder_distribution: Option<LadderSizeDistribution>,
     /// Required for a POV: the target share of the market's traded volume, in
     /// basis points, from 100 (1%) to 5000 (50%). Another value is refused
     /// before sending with `ERROR_CODE_POV_RATE_INVALID`.
@@ -132,6 +145,7 @@ impl CreateTriggerParams {
             ladder_price_min: None,
             ladder_price_max: None,
             ladder_levels: None,
+            ladder_prices: None,
             ladder_distribution: None,
             pov_participation_rate_bps: None,
             pov_duration_ms: None,
@@ -432,10 +446,22 @@ pub struct TriggerTwapDetails {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerLadderDetails {
+    /// The lowest level's price.
     pub ladder_price_min: Option<Price>,
+    /// The highest level's price.
     pub ladder_price_max: Option<Price>,
+    /// Number of levels (orders) of the ladder.
     pub ladder_levels: i32,
+    /// How the quantity splits over the levels: `even`, `linear_increasing`,
+    /// `linear_decreasing`, `exponential` or `custom`, `UNKNOWN(<n>)` for a
+    /// distribution this SDK does not name, empty when the read carries
+    /// none. The ratio and weights are not read back: keep the create's
+    /// [`CreateTriggerParams::ladder_distribution`] to know them.
     pub ladder_distribution: String,
+    /// True for a ladder created with individual prices
+    /// ([`CreateTriggerParams::ladder_prices`]). Read the child orders for
+    /// each level's price and quantity.
+    pub custom_prices: bool,
     pub executed_levels: i32,
     pub executed_qty: Option<Quantity>,
     /// Child orders the ladder requested, one per level.

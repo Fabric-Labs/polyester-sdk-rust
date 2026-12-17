@@ -413,6 +413,7 @@ fn ladder(order_type: CreateOrderType) -> CreateTriggerParams {
     params.ladder_price_min = Some(Price::from_decimal_str("60000", None).unwrap());
     params.ladder_price_max = Some(Price::from_decimal_str("61000", None).unwrap());
     params.ladder_levels = Some(2);
+    params.ladder_distribution = Some(polyester::models::LadderSizeDistribution::Even);
     params.post_only = true;
     params
 }
