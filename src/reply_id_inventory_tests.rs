@@ -359,10 +359,11 @@ fn inventory_lists_every_reply_id_field() {
 }
 
 /// The messages of the 0.93.3 to 0.94.1 and 0.94.3 contract changes, the
-/// 0.94.5 statement history read, the lifecycle flow views, and the
-/// sub-account list and activity replies, whose every field the SDK sets
+/// 0.94.5 statement history read, the lifecycle flow views, the
+/// sub-account list and activity replies, and the version reply with its SDK
+/// entries, whose every field the SDK sets
 /// from a parameter or exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 120] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 122] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -419,6 +420,8 @@ const FIELD_INVENTORY_MESSAGES: [&str; 120] = [
     "orderbook.v1.GetOrderBookRequest",
     "orderbook.v1.GetOrderBookResponse",
     "system.v1.GetTimeResponse",
+    "system.v1.GetVersionResponse",
+    "system.v1.SDKVersion",
     "orders.v1.CancelAllOrdersRequest",
     "orders.v1.CancelAllOrdersResponse",
     "orders.v1.CancelAllAfterRequest",

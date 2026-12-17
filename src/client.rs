@@ -832,7 +832,8 @@ impl Client {
     }
 
     /// The exact build the API host serves: its version, full source
-    /// revision and environment (`system.v1.SystemService/GetVersion`). Needs
+    /// revision and environment, and the SDK versions the environment checks
+    /// (`system.v1.SystemService/GetVersion`). Needs
     /// no API key and counts against the public per-IP read budget; the
     /// answer changes only when the environment deploys a new build. Compare
     /// [`crate::models::ServerVersion::release`] to tell which release a
