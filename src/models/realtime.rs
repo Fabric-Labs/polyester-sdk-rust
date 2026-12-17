@@ -80,8 +80,10 @@ pub struct OrdersStale {
 /// One change to an account's live order view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrdersUnit {
-    /// Each changed order, complete. Replace the local copy by `order_id`;
-    /// a higher `version` is always newer and equal versions are identical.
+    /// Each changed order, complete. Replace the local copy by `order_id`. A
+    /// higher `version` is always newer. The version does not cover
+    /// `fee_total`, which stream orders leave unset, so a read with the same
+    /// `version` can carry a fee total this copy lacks.
     pub orders: Vec<crate::models::Order>,
     /// Public IDs of orders that left the live view. A removal is not a
     /// cancellation: ended orders stay readable through the order reads.
