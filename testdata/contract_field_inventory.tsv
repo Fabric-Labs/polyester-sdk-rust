@@ -1,9 +1,10 @@
 # Every field of the messages the 0.93.3 contract (1945423), the 0.93.4
 # contract (5c2119f), the 0.93.5, 0.93.6, 0.93.11, 0.94.0, 0.94.1 and 0.94.3
 # contracts added or changed that this SDK wraps, of the lifecycle flow
-# views every flow read and flow update decodes, and of the sub-account list
-# and activity replies with their activity event: the request fields its
-# calls set, and the reply fields its models expose. A guard test walks the generated messages and fails when a field
+# views every flow read and flow update decodes, of the sub-account list
+# and activity replies with their activity event, and of the version reply
+# with its SDK entries: the request fields its calls set, and the reply
+# fields its models expose. A guard test walks the generated messages and fails when a field
 # is missing here or listed but gone. The 0.94.10 contract's new and changed
 # messages are listed whole, wrapped or not: a field this SDK does not wrap
 # yet is omitted, and the third column says which follow-up wraps it.
@@ -570,6 +571,13 @@ orders.v1.OrderOrigin.trigger_type	covered	OrderOrigin.trigger_type
 polyester.api.v1.RequestErrorDetail.code	covered	Error::is_request_too_large
 polyester.api.v1.RequestErrorDetail.limit_bytes	covered	Error::request_limit_bytes
 system.v1.GetTimeResponse.server_time_ms	covered	ServerTime.server_time_ms (Client::get_time)
+system.v1.GetVersionResponse.version	covered	ServerVersion.version (Client::get_version)
+system.v1.GetVersionResponse.commit	covered	ServerVersion.commit (Client::get_version)
+system.v1.GetVersionResponse.environment	covered	ServerVersion.environment (Client::get_version)
+system.v1.GetVersionResponse.sdks	covered	ServerVersion.sdks (Client::get_version, ServerVersion::this_sdk picks the rust entry)
+system.v1.SDKVersion.language	covered	SdkVersion.language
+system.v1.SDKVersion.minimum	covered	SdkVersion.minimum
+system.v1.SDKVersion.latest	covered	SdkVersion.latest
 tradews.v1.AckResponse.batch_cancel_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
 tradews.v1.AckResponse.batch_create_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame
 tradews.v1.AckResponse.batch_replace_orders	omitted	the trading WebSocket client sends and reads SBE frames, not this protobuf frame

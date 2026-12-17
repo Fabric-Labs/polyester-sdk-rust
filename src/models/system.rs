@@ -22,6 +22,30 @@ pub struct ServerVersion {
     /// `"mainnet"` or `"local"`. Kept as the server sends it, so a value this
     /// SDK version does not know is not refused.
     pub environment: String,
+    /// Official SDKs the environment checks, one entry per language in
+    /// ascending order of [`SdkVersion::language`]. Empty when the environment
+    /// checks none, or when it cannot read them at the moment.
+    /// [`ServerVersion::this_sdk`] picks this SDK's entry.
+    pub sdks: Vec<SdkVersion>,
+}
+
+/// How an environment treats the versions of one official SDK, an entry of
+/// [`ServerVersion::sdks`]. A request from a version below `minimum` is
+/// refused with `SDK_VERSION_UNSUPPORTED`, and an answer to a version below
+/// `latest` carries `latest` in the `Polyester-SDK-Latest` response header.
+/// The contract does not define how versions order, so this SDK does not
+/// compare them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdkVersion {
+    /// SDK language, as the SDK names it in its `Polyester-SDK` header, such
+    /// as `"go"`, `"python"` or `"rust"`.
+    pub language: String,
+    /// Oldest version the environment accepts, in the version scheme of the
+    /// language. Empty when every version is accepted.
+    pub minimum: String,
+    /// Version SDK users should be on, in the version scheme of the
+    /// language. Empty when the environment does not know it.
+    pub latest: String,
 }
 
 impl ServerVersion {
@@ -31,6 +55,12 @@ impl ServerVersion {
         self.version
             .split_once('-')
             .map_or(self.version.as_str(), |(release, _)| release)
+    }
+
+    /// The entry of [`ServerVersion::sdks`] for this SDK, the `rust` language
+    /// its `Polyester-SDK` header names, or `None` when the list has none.
+    pub fn this_sdk(&self) -> Option<&SdkVersion> {
+        self.sdks.iter().find(|sdk| sdk.language == "rust")
     }
 }
 

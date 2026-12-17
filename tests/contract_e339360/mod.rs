@@ -58,12 +58,89 @@ async fn get_version_reads_the_build_without_credentials() {
     assert_eq!(version.environment, "staging-next");
     assert_eq!(version.release(), "0.92.9");
 
+    assert!(version.sdks.is_empty());
+    assert_eq!(version.this_sdk(), None);
+
     let release = polyester::models::ServerVersion {
         version: "0.10.0".into(),
         commit: String::new(),
         environment: "testnet".into(),
+        sdks: Vec::new(),
     };
     assert_eq!(release.release(), "0.10.0");
+}
+
+/// `get_version` reads every SDK entry the environment checks, in the order
+/// the server sends them, an empty `minimum` or `latest` kept empty. The
+/// reply has the shape devnet answers with: python without a minimum,
+/// typescript with neither version.
+#[tokio::test]
+async fn get_version_reads_the_sdk_list() {
+    use polyester::models::SdkVersion;
+    use polyester::proto::system::v1::{GetVersionResponse, SDKVersion};
+
+    let server = MockHttpServer::spawn(|request| {
+        if request.path != GET_VERSION_PATH {
+            return HttpScript::NotFound;
+        }
+        let sdk = |language: &str, minimum: &str, latest: &str| SDKVersion {
+            language: language.into(),
+            minimum: minimum.into(),
+            latest: latest.into(),
+            ..Default::default()
+        };
+        connect_proto_ok(&GetVersionResponse {
+            version: "0.94.10-9-ga61d0d5bcede".into(),
+            commit: "a61d0d5bcedef9934fda84bd0238d823aa136806".into(),
+            environment: "devnet".into(),
+            sdks: vec![
+                sdk("go", "v0.36.0", "v0.36.1"),
+                sdk("python", "", "0.35.0"),
+                sdk("rust", "0.34.0", "0.34.1"),
+                sdk("typescript", "", ""),
+            ],
+            ..Default::default()
+        })
+    })
+    .await;
+    let version = public_client(&server).get_version().await.unwrap();
+    let entry = |language: &str, minimum: &str, latest: &str| SdkVersion {
+        language: language.into(),
+        minimum: minimum.into(),
+        latest: latest.into(),
+    };
+    assert_eq!(
+        version.sdks,
+        vec![
+            entry("go", "v0.36.0", "v0.36.1"),
+            entry("python", "", "0.35.0"),
+            entry("rust", "0.34.0", "0.34.1"),
+            entry("typescript", "", ""),
+        ]
+    );
+    assert_eq!(version.this_sdk(), Some(&entry("rust", "0.34.0", "0.34.1")));
+}
+
+/// `this_sdk` picks the entry of the language this SDK names in its
+/// `Polyester-SDK` header.
+#[test]
+fn this_sdk_matches_the_sdk_header_language() {
+    use polyester::models::{SdkVersion, ServerVersion};
+
+    let header = polyester::user_agent::sdk_header_value();
+    let language = header.split_once('/').unwrap().0;
+    let entry = |language: &str| SdkVersion {
+        language: language.into(),
+        minimum: String::new(),
+        latest: String::new(),
+    };
+    let version = ServerVersion {
+        version: String::new(),
+        commit: String::new(),
+        environment: String::new(),
+        sdks: vec![entry("go"), entry(language)],
+    };
+    assert_eq!(version.this_sdk(), Some(&entry(language)));
 }
 
 /// `get_time` (contract 0.93.5) needs no API key, is never signed, keeps the

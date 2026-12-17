@@ -1851,6 +1851,15 @@ reads `"0.10.0"`; a build made after one reads `"0.10.0-12-g4e21a2f09670"`,
 which is not a semantic version, so compare `release()` (the part before the
 first `-`) rather than parsing it.
 
+`sdks` lists the official SDKs the environment checks, one `SdkVersion` per
+language in ascending order of `language`: the oldest version it accepts
+(`minimum`) and the version users should be on (`latest`), each in that
+language's version scheme and empty when the environment names none.
+`this_sdk()` returns the `rust` entry, or `None`. A version below `minimum` is
+refused with `SDK_VERSION_UNSUPPORTED`. The contract does not define how
+versions order, so the SDK exposes them as sent and compares nothing. The list
+is empty when the environment checks no SDK or cannot read them at the moment.
+
 ## Server time
 
 `client.get_time().await?` returns the server clock that checks the timestamp
