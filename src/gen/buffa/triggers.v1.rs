@@ -3121,26 +3121,36 @@ impl ::buffa::Enumeration for TriggerFailureReason {
 pub enum LadderDistribution {
     /// Ladder distribution was not provided.
     LADDER_DISTRIBUTION_UNSPECIFIED = 0i32,
-    /// Equal quantity at each level.
-    LINEAR = 1i32,
-    /// More quantity toward the edges (U-shape).
-    GEOMETRIC = 2i32,
-    /// More quantity at favorable prices.
-    WEIGHTED_FAVORABLE = 3i32,
+    /// Equal weights.
+    EVEN = 4i32,
+    /// Weights from 1 to N in ascending price order.
+    LINEAR_INCREASING = 5i32,
+    /// Weights from N to 1 in ascending price order.
+    LINEAR_DECREASING = 6i32,
+    /// Each weight is the previous weight times ratio_bps / 10000.
+    EXPONENTIAL = 7i32,
+    /// User-specified percentages in ascending price order.
+    CUSTOM = 8i32,
 }
 impl LadderDistribution {
     ///Idiomatic alias for [`Self::LADDER_DISTRIBUTION_UNSPECIFIED`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const LadderDistributionUnspecified: Self = Self::LADDER_DISTRIBUTION_UNSPECIFIED;
-    ///Idiomatic alias for [`Self::LINEAR`]; `Debug` prints the variant name.
+    ///Idiomatic alias for [`Self::EVEN`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const Linear: Self = Self::LINEAR;
-    ///Idiomatic alias for [`Self::GEOMETRIC`]; `Debug` prints the variant name.
+    pub const Even: Self = Self::EVEN;
+    ///Idiomatic alias for [`Self::LINEAR_INCREASING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const Geometric: Self = Self::GEOMETRIC;
-    ///Idiomatic alias for [`Self::WEIGHTED_FAVORABLE`]; `Debug` prints the variant name.
+    pub const LinearIncreasing: Self = Self::LINEAR_INCREASING;
+    ///Idiomatic alias for [`Self::LINEAR_DECREASING`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
-    pub const WeightedFavorable: Self = Self::WEIGHTED_FAVORABLE;
+    pub const LinearDecreasing: Self = Self::LINEAR_DECREASING;
+    ///Idiomatic alias for [`Self::EXPONENTIAL`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Exponential: Self = Self::EXPONENTIAL;
+    ///Idiomatic alias for [`Self::CUSTOM`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Custom: Self = Self::CUSTOM;
 }
 impl ::core::default::Default for LadderDistribution {
     fn default() -> Self {
@@ -3239,9 +3249,11 @@ impl ::buffa::Enumeration for LadderDistribution {
     fn from_i32(value: i32) -> ::core::option::Option<Self> {
         match value {
             0i32 => ::core::option::Option::Some(Self::LADDER_DISTRIBUTION_UNSPECIFIED),
-            1i32 => ::core::option::Option::Some(Self::LINEAR),
-            2i32 => ::core::option::Option::Some(Self::GEOMETRIC),
-            3i32 => ::core::option::Option::Some(Self::WEIGHTED_FAVORABLE),
+            4i32 => ::core::option::Option::Some(Self::EVEN),
+            5i32 => ::core::option::Option::Some(Self::LINEAR_INCREASING),
+            6i32 => ::core::option::Option::Some(Self::LINEAR_DECREASING),
+            7i32 => ::core::option::Option::Some(Self::EXPONENTIAL),
+            8i32 => ::core::option::Option::Some(Self::CUSTOM),
             _ => ::core::option::Option::None,
         }
     }
@@ -3251,9 +3263,11 @@ impl ::buffa::Enumeration for LadderDistribution {
     fn proto_name(&self) -> &'static str {
         match self {
             Self::LADDER_DISTRIBUTION_UNSPECIFIED => "LADDER_DISTRIBUTION_UNSPECIFIED",
-            Self::LINEAR => "LINEAR",
-            Self::GEOMETRIC => "GEOMETRIC",
-            Self::WEIGHTED_FAVORABLE => "WEIGHTED_FAVORABLE",
+            Self::EVEN => "EVEN",
+            Self::LINEAR_INCREASING => "LINEAR_INCREASING",
+            Self::LINEAR_DECREASING => "LINEAR_DECREASING",
+            Self::EXPONENTIAL => "EXPONENTIAL",
+            Self::CUSTOM => "CUSTOM",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -3261,20 +3275,22 @@ impl ::buffa::Enumeration for LadderDistribution {
             "LADDER_DISTRIBUTION_UNSPECIFIED" => {
                 ::core::option::Option::Some(Self::LADDER_DISTRIBUTION_UNSPECIFIED)
             }
-            "LINEAR" => ::core::option::Option::Some(Self::LINEAR),
-            "GEOMETRIC" => ::core::option::Option::Some(Self::GEOMETRIC),
-            "WEIGHTED_FAVORABLE" => {
-                ::core::option::Option::Some(Self::WEIGHTED_FAVORABLE)
-            }
+            "EVEN" => ::core::option::Option::Some(Self::EVEN),
+            "LINEAR_INCREASING" => ::core::option::Option::Some(Self::LINEAR_INCREASING),
+            "LINEAR_DECREASING" => ::core::option::Option::Some(Self::LINEAR_DECREASING),
+            "EXPONENTIAL" => ::core::option::Option::Some(Self::EXPONENTIAL),
+            "CUSTOM" => ::core::option::Option::Some(Self::CUSTOM),
             _ => ::core::option::Option::None,
         }
     }
     fn values() -> &'static [Self] {
         &[
             Self::LADDER_DISTRIBUTION_UNSPECIFIED,
-            Self::LINEAR,
-            Self::GEOMETRIC,
-            Self::WEIGHTED_FAVORABLE,
+            Self::EVEN,
+            Self::LINEAR_INCREASING,
+            Self::LINEAR_DECREASING,
+            Self::EXPONENTIAL,
+            Self::CUSTOM,
         ]
     }
 }
@@ -6204,34 +6220,364 @@ pub mod twap_trigger {
     #[doc(inline)]
     pub use super::__buffa::view::oneof::twap_trigger::Execution as ExecutionView;
 }
-/// LadderTrigger configures the supported LINEAR limit-GTC ladder. All levels
-/// are admitted immediately as limit GTC orders and may rest concurrently.
-///
-/// Quantity: with N levels and the total quantity Q (qty_scaled), every level
-/// but the last gets Q / N rounded down to a multiple of the pair's step_size
-/// from GetSpotConfig, and the last level gets the rest, Q minus N - 1 times
-/// that share. All quantities are scaled by the pair's base_quantity_scale.
-/// For example, Q = 1000 over 3 levels with a step of 10 places 330, 330 and
-/// 340. Each level must be a valid order on its own: on the step size, at
-/// least min_qty_base, and at least min_notional_quote at its price; so Q
-/// must itself be a multiple of the step size. A share that rounds down to
-/// zero, or a level that is not a valid order, rejects the create with
-/// ERROR_CODE_LADDER_LEVEL_REJECTED, naming that level in level_index (0 for
-/// a share of zero) and why in cause_code. Nothing is created.
-///
-/// Prices: with S the number of tick_size steps from price_min_ticks to
-/// price_max_ticks, level i, counted from 0, is priced floor(i * S / (N - 1))
-/// steps above price_min_ticks. The first level is at price_min_ticks and the
-/// last at price_max_ticks, for either side. A range of fewer than N - 1 steps
-/// rejects the create with ERROR_CODE_LADDER_RANGE_TOO_NARROW.
-///
-/// To size a ladder from a quote amount, convert it to Q at these level
-/// prices and quantities before creating it.
+/// LadderRange generates level i at floor(i * span_in_ticks / (levels - 1))
+/// ticks above the minimum, starting at i = 0. Both endpoints must be on
+/// tick and the span must contain at least levels - 1 ticks.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
+pub struct LadderRange {
+    /// Lowest price in quote units scaled by 1e9.
+    ///
+    /// Field 1: `price_min_ticks`
+    #[serde(
+        rename = "priceMinTicks",
+        alias = "price_min_ticks",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub price_min_ticks: i64,
+    /// Highest price in quote units scaled by 1e9.
+    ///
+    /// Field 2: `price_max_ticks`
+    #[serde(
+        rename = "priceMaxTicks",
+        alias = "price_max_ticks",
+        with = "::buffa::json_helpers::int64",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
+    )]
+    pub price_max_ticks: i64,
+    /// Number of orders, including both endpoints.
+    ///
+    /// Field 3: `levels`
+    #[serde(
+        rename = "levels",
+        with = "::buffa::json_helpers::int32",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
+    )]
+    pub levels: i32,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LadderRange {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LadderRange")
+            .field("price_min_ticks", &self.price_min_ticks)
+            .field("price_max_ticks", &self.price_max_ticks)
+            .field("levels", &self.levels)
+            .finish()
+    }
+}
+impl LadderRange {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderRange";
+}
+::buffa::impl_default_instance!(LadderRange);
+impl ::buffa::MessageName for LadderRange {
+    const PACKAGE: &'static str = "triggers.v1";
+    const NAME: &'static str = "LadderRange";
+    const FULL_NAME: &'static str = "triggers.v1.LadderRange";
+    const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderRange";
+}
+impl ::buffa::Message for LadderRange {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if self.price_min_ticks != 0i64 {
+            size
+                += 1u32 + ::buffa::types::int64_encoded_len(self.price_min_ticks) as u32;
+        }
+        if self.price_max_ticks != 0i64 {
+            size
+                += 1u32 + ::buffa::types::int64_encoded_len(self.price_max_ticks) as u32;
+        }
+        if self.levels != 0i32 {
+            size += 1u32 + ::buffa::types::int32_encoded_len(self.levels) as u32;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if self.price_min_ticks != 0i64 {
+            ::buffa::types::put_int64_field(1u32, self.price_min_ticks, buf);
+        }
+        if self.price_max_ticks != 0i64 {
+            ::buffa::types::put_int64_field(2u32, self.price_max_ticks, buf);
+        }
+        if self.levels != 0i32 {
+            ::buffa::types::put_int32_field(3u32, self.levels, buf);
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.price_min_ticks = ::buffa::types::decode_int64(buf)?;
+            }
+            2u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.price_max_ticks = ::buffa::types::decode_int64(buf)?;
+            }
+            3u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.levels = ::buffa::types::decode_int32(buf)?;
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.price_min_ticks = 0i64;
+        self.price_max_ticks = 0i64;
+        self.levels = 0i32;
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LadderRange {
+    const PROTO_FQN: &'static str = "triggers.v1.LadderRange";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LadderRange {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LADDER_RANGE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/triggers.v1.LadderRange",
+    to_json: ::buffa::type_registry::any_to_json::<LadderRange>,
+    from_json: ::buffa::type_registry::any_from_json::<LadderRange>,
+    is_wkt: false,
+};
+/// LadderPrices specifies each price independently.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize, ::serde::Deserialize)]
+#[serde(default)]
+pub struct LadderPrices {
+    /// Strictly increasing, tick-aligned prices in quote units scaled by 1e9.
+    ///
+    /// Field 1: `price_ticks`
+    #[serde(
+        rename = "priceTicks",
+        alias = "price_ticks",
+        with = "::buffa::json_helpers::proto_seq",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
+    )]
+    pub price_ticks: ::buffa::alloc::vec::Vec<i64>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub __buffa_unknown_fields: ::buffa::UnknownFields,
+}
+impl ::core::fmt::Debug for LadderPrices {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("LadderPrices").field("price_ticks", &self.price_ticks).finish()
+    }
+}
+impl LadderPrices {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderPrices";
+}
+::buffa::impl_default_instance!(LadderPrices);
+impl ::buffa::MessageName for LadderPrices {
+    const PACKAGE: &'static str = "triggers.v1";
+    const NAME: &'static str = "LadderPrices";
+    const FULL_NAME: &'static str = "triggers.v1.LadderPrices";
+    const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderPrices";
+}
+impl ::buffa::Message for LadderPrices {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// The result is a `u32`; the protobuf specification requires all
+    /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
+    /// compliant message will never overflow this type.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u32;
+        if !self.price_ticks.is_empty() {
+            let payload: u32 = self
+                .price_ticks
+                .iter()
+                .map(|&v| ::buffa::types::int64_encoded_len(v) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u32;
+        size
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::bytes::BufMut,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        if !self.price_ticks.is_empty() {
+            let payload: u32 = self
+                .price_ticks
+                .iter()
+                .map(|&v| ::buffa::types::int64_encoded_len(v) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(1u32, payload, buf);
+            for &v in &self.price_ticks {
+                ::buffa::types::encode_int64(v, buf);
+            }
+        }
+        self.__buffa_unknown_fields.write_to(buf);
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.price_ticks.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.price_ticks
+                            .push(::buffa::types::decode_int64(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.price_ticks.push(::buffa::types::decode_int64(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
+            }
+            _ => {
+                self.__buffa_unknown_fields
+                    .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.price_ticks.clear();
+        self.__buffa_unknown_fields.clear();
+    }
+}
+impl ::buffa::ExtensionSet for LadderPrices {
+    const PROTO_FQN: &'static str = "triggers.v1.LadderPrices";
+    fn unknown_fields(&self) -> &::buffa::UnknownFields {
+        &self.__buffa_unknown_fields
+    }
+    fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
+        &mut self.__buffa_unknown_fields
+    }
+}
+impl ::buffa::json_helpers::ProtoElemJson for LadderPrices {
+    fn serialize_proto_json<S: ::serde::Serializer>(
+        v: &Self,
+        s: S,
+    ) -> ::core::result::Result<S::Ok, S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, D: ::serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[doc(hidden)]
+pub const __LADDER_PRICES_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/triggers.v1.LadderPrices",
+    to_json: ::buffa::type_registry::any_to_json::<LadderPrices>,
+    from_json: ::buffa::type_registry::any_from_json::<LadderPrices>,
+    is_wkt: false,
+};
+/// LadderTrigger creates 2 to 100 limit GTC orders together. Levels run
+/// from low to high price on both sides. Split qty_scaled in whole step_size
+/// lots by weight, floor each share, then assign the remaining lots by
+/// largest fractional remainder, higher price first on ties. The total must
+/// be on step. If a level misses min_qty_base or min_notional_quote or fails
+/// admission, the entire create fails with ERROR_CODE_LADDER_LEVEL_REJECTED,
+/// a zero-based level_index and cause_code. Read individual child orders
+/// for actual prices and quantities.
+#[derive(Clone, PartialEq, Default)]
+#[derive(::serde::Serialize)]
+#[serde(default)]
 pub struct LadderTrigger {
-    /// Child side. Required.
+    /// Child side.
     ///
     /// Field 1: `side`
     #[serde(
@@ -6240,36 +6586,6 @@ pub struct LadderTrigger {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub side: ::buffa::EnumValue<super::super::orders::v1::Side>,
-    /// Positive minimum generated level price in quote units scaled by 1e9.
-    ///
-    /// Field 2: `price_min_ticks`
-    #[serde(
-        rename = "priceMinTicks",
-        alias = "price_min_ticks",
-        with = "::buffa::json_helpers::int64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
-    )]
-    pub price_min_ticks: i64,
-    /// Maximum generated level price in quote units scaled by 1e9; must be
-    /// greater than price_min_ticks.
-    ///
-    /// Field 3: `price_max_ticks`
-    #[serde(
-        rename = "priceMaxTicks",
-        alias = "price_max_ticks",
-        with = "::buffa::json_helpers::int64",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i64"
-    )]
-    pub price_max_ticks: i64,
-    /// Number of linearly distributed levels, from 2 to 100.
-    ///
-    /// Field 4: `levels`
-    #[serde(
-        rename = "levels",
-        with = "::buffa::json_helpers::int32",
-        skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_i32"
-    )]
-    pub levels: i32,
     /// Reject each level instead of taking liquidity.
     ///
     /// Field 5: `post_only`
@@ -6280,6 +6596,40 @@ pub struct LadderTrigger {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
     )]
     pub post_only: bool,
+    /// Required size distribution.
+    ///
+    /// Field 8: `size_distribution`
+    #[serde(
+        rename = "sizeDistribution",
+        alias = "size_distribution",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub size_distribution: ::buffa::EnumValue<LadderDistribution>,
+    /// Required only for EXPONENTIAL. Adjacent weight ratio in basis points,
+    /// from 1000 to 100000 excluding 10000. Use EVEN for equal weights.
+    ///
+    /// Field 9: `ratio_bps`
+    #[serde(
+        rename = "ratioBps",
+        alias = "ratio_bps",
+        with = "::buffa::json_helpers::opt_uint32",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub ratio_bps: ::core::option::Option<u32>,
+    /// Required only for CUSTOM. One positive weight per price, totaling
+    /// 10000 basis points (100 percent).
+    ///
+    /// Field 10: `weights_bps`
+    #[serde(
+        rename = "weightsBps",
+        alias = "weights_bps",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+        deserialize_with = "::buffa::json_helpers::null_as_default"
+    )]
+    pub weights_bps: ::buffa::alloc::vec::Vec<u32>,
+    #[serde(flatten)]
+    pub prices: ::core::option::Option<__buffa::oneof::ladder_trigger::Prices>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -6288,10 +6638,11 @@ impl ::core::fmt::Debug for LadderTrigger {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("LadderTrigger")
             .field("side", &self.side)
-            .field("price_min_ticks", &self.price_min_ticks)
-            .field("price_max_ticks", &self.price_max_ticks)
-            .field("levels", &self.levels)
             .field("post_only", &self.post_only)
+            .field("size_distribution", &self.size_distribution)
+            .field("ratio_bps", &self.ratio_bps)
+            .field("weights_bps", &self.weights_bps)
+            .field("prices", &self.prices)
             .finish()
     }
 }
@@ -6301,6 +6652,15 @@ impl LadderTrigger {
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderTrigger";
+}
+impl LadderTrigger {
+    #[must_use = "with_* setters return `self` by value; assign or chain the result"]
+    #[inline]
+    ///Sets [`Self::ratio_bps`] to `Some(value)`, consuming and returning `self`.
+    pub fn with_ratio_bps(mut self, value: u32) -> Self {
+        self.ratio_bps = Some(value);
+        self
+    }
 }
 ::buffa::impl_default_instance!(LadderTrigger);
 impl ::buffa::MessageName for LadderTrigger {
@@ -6316,7 +6676,7 @@ impl ::buffa::Message for LadderTrigger {
     /// messages to fit within 2 GiB (2,147,483,647 bytes), so a
     /// compliant message will never overflow this type.
     #[allow(clippy::let_and_return)]
-    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+    fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u32;
@@ -6326,26 +6686,53 @@ impl ::buffa::Message for LadderTrigger {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
-        if self.price_min_ticks != 0i64 {
-            size
-                += 1u32 + ::buffa::types::int64_encoded_len(self.price_min_ticks) as u32;
-        }
-        if self.price_max_ticks != 0i64 {
-            size
-                += 1u32 + ::buffa::types::int64_encoded_len(self.price_max_ticks) as u32;
-        }
-        if self.levels != 0i32 {
-            size += 1u32 + ::buffa::types::int32_encoded_len(self.levels) as u32;
-        }
         if self.post_only {
             size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if let ::core::option::Option::Some(ref v) = self.prices {
+            match v {
+                __buffa::oneof::ladder_trigger::Prices::Range(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+                __buffa::oneof::ladder_trigger::Prices::CustomPrices(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                            + inner;
+                }
+            }
+        }
+        {
+            let val = self.size_distribution.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
+        if let Some(v) = self.ratio_bps {
+            size += 1u32 + ::buffa::types::uint32_encoded_len(v) as u32;
+        }
+        if !self.weights_bps.is_empty() {
+            let payload: u32 = self
+                .weights_bps
+                .iter()
+                .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                .sum::<u32>();
+            size
+                += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32 + payload;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
     fn write_to(
         &self,
-        _cache: &mut ::buffa::SizeCache,
+        __cache: &mut ::buffa::SizeCache,
         buf: &mut impl ::buffa::bytes::BufMut,
     ) {
         #[allow(unused_imports)]
@@ -6356,17 +6743,48 @@ impl ::buffa::Message for LadderTrigger {
                 ::buffa::types::put_int32_field(1u32, val, buf);
             }
         }
-        if self.price_min_ticks != 0i64 {
-            ::buffa::types::put_int64_field(2u32, self.price_min_ticks, buf);
-        }
-        if self.price_max_ticks != 0i64 {
-            ::buffa::types::put_int64_field(3u32, self.price_max_ticks, buf);
-        }
-        if self.levels != 0i32 {
-            ::buffa::types::put_int32_field(4u32, self.levels, buf);
-        }
         if self.post_only {
             ::buffa::types::put_bool_field(5u32, self.post_only, buf);
+        }
+        if let ::core::option::Option::Some(ref v) = self.prices {
+            match v {
+                __buffa::oneof::ladder_trigger::Prices::Range(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        6u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::ladder_trigger::Prices::CustomPrices(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
+                        __cache.consume_next(),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+            }
+        }
+        {
+            let val = self.size_distribution.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(8u32, val, buf);
+            }
+        }
+        if let Some(v) = self.ratio_bps {
+            ::buffa::types::put_uint32_field(9u32, v, buf);
+        }
+        if !self.weights_bps.is_empty() {
+            let payload: u32 = self
+                .weights_bps
+                .iter()
+                .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                .sum::<u32>();
+            ::buffa::types::put_len_delimited_header(10u32, payload, buf);
+            for &v in &self.weights_bps {
+                ::buffa::types::encode_uint32(v, buf);
+            }
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6388,33 +6806,103 @@ impl ::buffa::Message for LadderTrigger {
                 )?;
                 self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.price_min_ticks = ::buffa::types::decode_int64(buf)?;
-            }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.price_max_ticks = ::buffa::types::decode_int64(buf)?;
-            }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
-                self.levels = ::buffa::types::decode_int32(buf)?;
-            }
             5u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
                 self.post_only = ::buffa::types::decode_bool(buf)?;
+            }
+            6u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ladder_trigger::Prices::Range(ref mut existing),
+                ) = self.prices
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.prices = ::core::option::Option::Some(
+                        __buffa::oneof::ladder_trigger::Prices::Range(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::ladder_trigger::Prices::CustomPrices(
+                        ref mut existing,
+                    ),
+                ) = self.prices
+                {
+                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.prices = ::core::option::Option::Some(
+                        __buffa::oneof::ladder_trigger::Prices::CustomPrices(
+                            ::buffa::alloc::boxed::Box::new(val),
+                        ),
+                    );
+                }
+            }
+            8u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.size_distribution = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            9u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.ratio_bps = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint32(buf)?,
+                );
+            }
+            10u32 => {
+                if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
+                    let len = ::buffa::encoding::decode_varint(buf)?;
+                    let len = usize::try_from(len)
+                        .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+                    if buf.remaining() < len {
+                        return ::core::result::Result::Err(
+                            ::buffa::DecodeError::UnexpectedEof,
+                        );
+                    }
+                    self.weights_bps.reserve(len);
+                    let mut limited = buf.take(len);
+                    while limited.has_remaining() {
+                        self.weights_bps
+                            .push(::buffa::types::decode_uint32(&mut limited)?);
+                    }
+                    let leftover = limited.remaining();
+                    if leftover > 0 {
+                        limited.advance(leftover);
+                    }
+                } else if tag.wire_type() == ::buffa::encoding::WireType::Varint {
+                    self.weights_bps.push(::buffa::types::decode_uint32(buf)?);
+                } else {
+                    return ::core::result::Result::Err(
+                        ::buffa::encoding::wire_type_mismatch(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        ),
+                    );
+                }
             }
             _ => {
                 self.__buffa_unknown_fields
@@ -6425,10 +6913,11 @@ impl ::buffa::Message for LadderTrigger {
     }
     fn clear(&mut self) {
         self.side = ::buffa::EnumValue::from(0);
-        self.price_min_ticks = 0i64;
-        self.price_max_ticks = 0i64;
-        self.levels = 0i32;
         self.post_only = false;
+        self.prices = ::core::option::Option::None;
+        self.size_distribution = ::buffa::EnumValue::from(0);
+        self.ratio_bps = ::core::option::Option::None;
+        self.weights_bps.clear();
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -6439,6 +6928,204 @@ impl ::buffa::ExtensionSet for LadderTrigger {
     }
     fn unknown_fields_mut(&mut self) -> &mut ::buffa::UnknownFields {
         &mut self.__buffa_unknown_fields
+    }
+}
+impl<'de> serde::Deserialize<'de> for LadderTrigger {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> ::core::result::Result<Self, D::Error> {
+        struct _V;
+        impl<'de> serde::de::Visitor<'de> for _V {
+            type Value = LadderTrigger;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("struct LadderTrigger")
+            }
+            #[allow(clippy::field_reassign_with_default)]
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> ::core::result::Result<LadderTrigger, A::Error> {
+                let mut __f_side: ::core::option::Option<
+                    ::buffa::EnumValue<super::super::orders::v1::Side>,
+                > = None;
+                let mut __f_post_only: ::core::option::Option<bool> = None;
+                let mut __f_size_distribution: ::core::option::Option<
+                    ::buffa::EnumValue<LadderDistribution>,
+                > = None;
+                let mut __f_ratio_bps: ::core::option::Option<
+                    ::core::option::Option<u32>,
+                > = None;
+                let mut __f_weights_bps: ::core::option::Option<
+                    ::buffa::alloc::vec::Vec<u32>,
+                > = None;
+                let mut __oneof_prices: ::core::option::Option<
+                    __buffa::oneof::ladder_trigger::Prices,
+                > = None;
+                while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                    match key.as_str() {
+                        "side" => {
+                            __f_side = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<
+                                        super::super::orders::v1::Side,
+                                    >;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<super::super::orders::v1::Side>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "postOnly" | "post_only" => {
+                            __f_post_only = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = bool;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<bool, D::Error> {
+                                        ::buffa::json_helpers::proto_bool::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "sizeDistribution" | "size_distribution" => {
+                            __f_size_distribution = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::EnumValue<LadderDistribution>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::EnumValue<LadderDistribution>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::proto_enum::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "ratioBps" | "ratio_bps" => {
+                            __f_ratio_bps = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::core::option::Option<u32>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::core::option::Option<u32>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::opt_uint32::deserialize(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "weightsBps" | "weights_bps" => {
+                            __f_weights_bps = Some({
+                                struct _S;
+                                impl<'de> serde::de::DeserializeSeed<'de> for _S {
+                                    type Value = ::buffa::alloc::vec::Vec<u32>;
+                                    fn deserialize<D: serde::Deserializer<'de>>(
+                                        self,
+                                        d: D,
+                                    ) -> ::core::result::Result<
+                                        ::buffa::alloc::vec::Vec<u32>,
+                                        D::Error,
+                                    > {
+                                        ::buffa::json_helpers::null_as_default(d)
+                                    }
+                                }
+                                map.next_value_seed(_S)?
+                            });
+                        }
+                        "range" => {
+                            let v: ::core::option::Option<LadderRange> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            LadderRange,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_prices.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'prices'",
+                                        ),
+                                    );
+                                }
+                                __oneof_prices = Some(
+                                    __buffa::oneof::ladder_trigger::Prices::Range(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        "customPrices" | "custom_prices" => {
+                            let v: ::core::option::Option<LadderPrices> = map
+                                .next_value_seed(
+                                    ::buffa::json_helpers::NullableDeserializeSeed(
+                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
+                                            LadderPrices,
+                                        >::new(),
+                                    ),
+                                )?;
+                            if let Some(v) = v {
+                                if __oneof_prices.is_some() {
+                                    return Err(
+                                        serde::de::Error::custom(
+                                            "multiple oneof fields set for 'prices'",
+                                        ),
+                                    );
+                                }
+                                __oneof_prices = Some(
+                                    __buffa::oneof::ladder_trigger::Prices::CustomPrices(
+                                        ::buffa::alloc::boxed::Box::new(v),
+                                    ),
+                                );
+                            }
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let mut __r = <LadderTrigger as ::core::default::Default>::default();
+                if let ::core::option::Option::Some(v) = __f_side {
+                    __r.side = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_post_only {
+                    __r.post_only = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_size_distribution {
+                    __r.size_distribution = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_ratio_bps {
+                    __r.ratio_bps = v;
+                }
+                if let ::core::option::Option::Some(v) = __f_weights_bps {
+                    __r.weights_bps = v;
+                }
+                __r.prices = __oneof_prices;
+                Ok(__r)
+            }
+        }
+        d.deserialize_map(_V)
     }
 }
 impl ::buffa::json_helpers::ProtoElemJson for LadderTrigger {
@@ -6461,6 +7148,14 @@ pub const __LADDER_TRIGGER_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::bu
     from_json: ::buffa::type_registry::any_from_json::<LadderTrigger>,
     is_wkt: false,
 };
+pub mod ladder_trigger {
+    #[allow(unused_imports)]
+    use super::*;
+    #[doc(inline)]
+    pub use super::__buffa::oneof::ladder_trigger::Prices;
+    #[doc(inline)]
+    pub use super::__buffa::view::oneof::ladder_trigger::Prices as PricesView;
+}
 /// PovTrigger configures a percent-of-volume (POV) order. It buys or sells
 /// up to the trigger's total quantity (qty_scaled) by trading a target share
 /// of the market's eligible volume, never at a price worse than its limit.
@@ -16342,6 +17037,35 @@ pub struct LadderDetails {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
     )]
     pub outcome: ::buffa::EnumValue<LadderOutcome>,
+    /// True for individually specified prices. Read child orders for each level.
+    ///
+    /// Field 12: `custom_prices`
+    #[serde(
+        rename = "customPrices",
+        alias = "custom_prices",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub custom_prices: bool,
+    /// Whether the ladder requires maker-only orders.
+    ///
+    /// Field 13: `post_only`
+    #[serde(
+        rename = "postOnly",
+        alias = "post_only",
+        with = "::buffa::json_helpers::proto_bool",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+    )]
+    pub post_only: bool,
+    /// Side shared by all levels.
+    ///
+    /// Field 14: `side`
+    #[serde(
+        rename = "side",
+        with = "::buffa::json_helpers::proto_enum",
+        skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+    )]
+    pub side: ::buffa::EnumValue<super::super::orders::v1::Side>,
     #[serde(skip)]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
@@ -16360,6 +17084,9 @@ impl ::core::fmt::Debug for LadderDetails {
             .field("rejected_levels", &self.rejected_levels)
             .field("canceled_levels", &self.canceled_levels)
             .field("outcome", &self.outcome)
+            .field("custom_prices", &self.custom_prices)
+            .field("post_only", &self.post_only)
+            .field("side", &self.side)
             .finish()
     }
 }
@@ -16440,6 +17167,18 @@ impl ::buffa::Message for LadderDetails {
                 size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
             }
         }
+        if self.custom_prices {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        if self.post_only {
+            size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+        }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+            }
+        }
         size += self.__buffa_unknown_fields.encoded_len() as u32;
         size
     }
@@ -16487,6 +17226,18 @@ impl ::buffa::Message for LadderDetails {
             let val = self.outcome.to_i32();
             if val != 0 {
                 ::buffa::types::put_int32_field(11u32, val, buf);
+            }
+        }
+        if self.custom_prices {
+            ::buffa::types::put_bool_field(12u32, self.custom_prices, buf);
+        }
+        if self.post_only {
+            ::buffa::types::put_bool_field(13u32, self.post_only, buf);
+        }
+        {
+            let val = self.side.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(14u32, val, buf);
             }
         }
         self.__buffa_unknown_fields.write_to(buf);
@@ -16583,6 +17334,27 @@ impl ::buffa::Message for LadderDetails {
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
+            12u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.custom_prices = ::buffa::types::decode_bool(buf)?;
+            }
+            13u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.post_only = ::buffa::types::decode_bool(buf)?;
+            }
+            14u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.side = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
+            }
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -16602,6 +17374,9 @@ impl ::buffa::Message for LadderDetails {
         self.rejected_levels = 0i32;
         self.canceled_levels = 0i32;
         self.outcome = ::buffa::EnumValue::from(0);
+        self.custom_prices = false;
+        self.post_only = false;
+        self.side = ::buffa::EnumValue::from(0);
         self.__buffa_unknown_fields.clear();
     }
 }
@@ -17246,14 +18021,6 @@ impl ::buffa::Message for Trigger {
                         += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
                             + inner;
                 }
-                __buffa::oneof::trigger::Configuration::Ladder(x) => {
-                    let __slot = __cache.reserve();
-                    let inner = x.compute_size(__cache);
-                    __cache.set(__slot, inner);
-                    size
-                        += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
-                            + inner;
-                }
                 __buffa::oneof::trigger::Configuration::Pov(x) => {
                     let __slot = __cache.reserve();
                     let inner = x.compute_size(__cache);
@@ -17438,14 +18205,6 @@ impl ::buffa::Message for Trigger {
                 __buffa::oneof::trigger::Configuration::Twap(x) => {
                     ::buffa::types::put_len_delimited_header(
                         33u32,
-                        __cache.consume_next(),
-                        buf,
-                    );
-                    x.write_to(__cache, buf);
-                }
-                __buffa::oneof::trigger::Configuration::Ladder(x) => {
-                    ::buffa::types::put_len_delimited_header(
-                        34u32,
                         __cache.consume_next(),
                         buf,
                     );
@@ -17715,26 +18474,6 @@ impl ::buffa::Message for Trigger {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.configuration = ::core::option::Option::Some(
                         __buffa::oneof::trigger::Configuration::Twap(
-                            ::buffa::alloc::boxed::Box::new(val),
-                        ),
-                    );
-                }
-            }
-            34u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
-                if let ::core::option::Option::Some(
-                    __buffa::oneof::trigger::Configuration::Ladder(ref mut existing),
-                ) = self.configuration
-                {
-                    ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
-                } else {
-                    let mut val = ::core::default::Default::default();
-                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
-                    self.configuration = ::core::option::Option::Some(
-                        __buffa::oneof::trigger::Configuration::Ladder(
                             ::buffa::alloc::boxed::Box::new(val),
                         ),
                     );
@@ -18416,30 +19155,6 @@ impl<'de> serde::Deserialize<'de> for Trigger {
                                 }
                                 __oneof_configuration = Some(
                                     __buffa::oneof::trigger::Configuration::Twap(
-                                        ::buffa::alloc::boxed::Box::new(v),
-                                    ),
-                                );
-                            }
-                        }
-                        "ladder" => {
-                            let v: ::core::option::Option<LadderTrigger> = map
-                                .next_value_seed(
-                                    ::buffa::json_helpers::NullableDeserializeSeed(
-                                        ::buffa::json_helpers::DefaultDeserializeSeed::<
-                                            LadderTrigger,
-                                        >::new(),
-                                    ),
-                                )?;
-                            if let Some(v) = v {
-                                if __oneof_configuration.is_some() {
-                                    return Err(
-                                        serde::de::Error::custom(
-                                            "multiple oneof fields set for 'configuration'",
-                                        ),
-                                    );
-                                }
-                                __oneof_configuration = Some(
-                                    __buffa::oneof::trigger::Configuration::Ladder(
                                         ::buffa::alloc::boxed::Box::new(v),
                                     ),
                                 );
@@ -22695,52 +23410,682 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// LadderTrigger configures the supported LINEAR limit-GTC ladder. All levels
-        /// are admitted immediately as limit GTC orders and may rest concurrently.
+        /// LadderRange generates level i at floor(i * span_in_ticks / (levels - 1))
+        /// ticks above the minimum, starting at i = 0. Both endpoints must be on
+        /// tick and the span must contain at least levels - 1 ticks.
+        #[derive(Clone, Debug, Default)]
+        pub struct LadderRangeView<'a> {
+            /// Lowest price in quote units scaled by 1e9.
+            ///
+            /// Field 1: `price_min_ticks`
+            pub price_min_ticks: i64,
+            /// Highest price in quote units scaled by 1e9.
+            ///
+            /// Field 2: `price_max_ticks`
+            pub price_max_ticks: i64,
+            /// Number of orders, including both endpoints.
+            ///
+            /// Field 3: `levels`
+            pub levels: i32,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LadderRangeView<'a> {
+            type Owned = super::super::LadderRange;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.price_min_ticks = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    2u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.price_max_ticks = ::buffa::types::decode_int64(&mut cur)?;
+                    }
+                    3u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.levels = ::buffa::types::decode_int32(&mut cur)?;
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LadderRange,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LadderRange,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LadderRange {
+                    price_min_ticks: self.price_min_ticks,
+                    price_max_ticks: self.price_max_ticks,
+                    levels: self.levels,
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LadderRangeView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if self.price_min_ticks != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.price_min_ticks)
+                                as u32;
+                }
+                if self.price_max_ticks != 0i64 {
+                    size
+                        += 1u32
+                            + ::buffa::types::int64_encoded_len(self.price_max_ticks)
+                                as u32;
+                }
+                if self.levels != 0i32 {
+                    size += 1u32 + ::buffa::types::int32_encoded_len(self.levels) as u32;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if self.price_min_ticks != 0i64 {
+                    ::buffa::types::put_int64_field(1u32, self.price_min_ticks, buf);
+                }
+                if self.price_max_ticks != 0i64 {
+                    ::buffa::types::put_int64_field(2u32, self.price_max_ticks, buf);
+                }
+                if self.levels != 0i32 {
+                    ::buffa::types::put_int32_field(3u32, self.levels, buf);
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
         ///
-        /// Quantity: with N levels and the total quantity Q (qty_scaled), every level
-        /// but the last gets Q / N rounded down to a multiple of the pair's step_size
-        /// from GetSpotConfig, and the last level gets the rest, Q minus N - 1 times
-        /// that share. All quantities are scaled by the pair's base_quantity_scale.
-        /// For example, Q = 1000 over 3 levels with a step of 10 places 330, 330 and
-        /// 340. Each level must be a valid order on its own: on the step size, at
-        /// least min_qty_base, and at least min_notional_quote at its price; so Q
-        /// must itself be a multiple of the step size. A share that rounds down to
-        /// zero, or a level that is not a valid order, rejects the create with
-        /// ERROR_CODE_LADDER_LEVEL_REJECTED, naming that level in level_index (0 for
-        /// a share of zero) and why in cause_code. Nothing is created.
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
         ///
-        /// Prices: with S the number of tick_size steps from price_min_ticks to
-        /// price_max_ticks, level i, counted from 0, is priced floor(i * S / (N - 1))
-        /// steps above price_min_ticks. The first level is at price_min_ticks and the
-        /// last at price_max_ticks, for either side. A range of fewer than N - 1 steps
-        /// rejects the create with ERROR_CODE_LADDER_RANGE_TOO_NARROW.
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LadderRangeView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_min_ticks) {
+                    __map
+                        .serialize_entry(
+                            "priceMinTicks",
+                            &::buffa::json_helpers::ProtoJson(&self.price_min_ticks),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_max_ticks) {
+                    __map
+                        .serialize_entry(
+                            "priceMaxTicks",
+                            &::buffa::json_helpers::ProtoJson(&self.price_max_ticks),
+                        )?;
+                }
+                if !::buffa::json_helpers::skip_if::is_zero_i32(&self.levels) {
+                    __map
+                        .serialize_entry(
+                            "levels",
+                            &::buffa::json_helpers::ProtoJson(&self.levels),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LadderRangeView<'a> {
+            const PACKAGE: &'static str = "triggers.v1";
+            const NAME: &'static str = "LadderRange";
+            const FULL_NAME: &'static str = "triggers.v1.LadderRange";
+            const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderRange";
+        }
+        ::buffa::impl_default_view_instance!(LadderRangeView);
+        ::buffa::impl_view_reborrow!(LadderRangeView);
+        /** Self-contained, `'static` owned view of a `LadderRange` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LadderRangeView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LadderRangeView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LadderRangeOwnedView(::buffa::OwnedView<LadderRangeView<'static>>);
+        impl LadderRangeOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderRangeOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderRangeOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LadderRange,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderRangeOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LadderRangeView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LadderRangeView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LadderRange,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Lowest price in quote units scaled by 1e9.
+            ///
+            /// Field 1: `price_min_ticks`
+            #[must_use]
+            pub fn price_min_ticks(&self) -> i64 {
+                self.0.reborrow().price_min_ticks
+            }
+            /// Highest price in quote units scaled by 1e9.
+            ///
+            /// Field 2: `price_max_ticks`
+            #[must_use]
+            pub fn price_max_ticks(&self) -> i64 {
+                self.0.reborrow().price_max_ticks
+            }
+            /// Number of orders, including both endpoints.
+            ///
+            /// Field 3: `levels`
+            #[must_use]
+            pub fn levels(&self) -> i32 {
+                self.0.reborrow().levels
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LadderRangeView<'static>>>
+        for LadderRangeOwnedView {
+            fn from(inner: ::buffa::OwnedView<LadderRangeView<'static>>) -> Self {
+                LadderRangeOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LadderRangeOwnedView>
+        for ::buffa::OwnedView<LadderRangeView<'static>> {
+            fn from(wrapper: LadderRangeOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LadderRangeView<'static>>>
+        for LadderRangeOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LadderRangeView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LadderRange {
+            type View<'a> = LadderRangeView<'a>;
+            type ViewHandle = LadderRangeOwnedView;
+        }
+        impl ::serde::Serialize for LadderRangeOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LadderPrices specifies each price independently.
+        #[derive(Clone, Debug, Default)]
+        pub struct LadderPricesView<'a> {
+            /// Strictly increasing, tick-aligned prices in quote units scaled by 1e9.
+            ///
+            /// Field 1: `price_ticks`
+            pub price_ticks: ::buffa::RepeatedView<'a, i64>,
+            pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for LadderPricesView<'a> {
+            type Owned = super::super::LadderPrices;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.price_ticks
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.price_ticks
+                                    .push(::buffa::types::decode_int64(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.price_ticks
+                                .push(::buffa::types::decode_int64(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                        let span_len = before_tag.len() - cur.len();
+                        view.__buffa_unknown_fields
+                            .push_record(before_tag, span_len, ctx)?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LadderPrices,
+                ::buffa::DecodeError,
+            > {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<
+                super::super::LadderPrices,
+                ::buffa::DecodeError,
+            > {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::LadderPrices {
+                    price_ticks: self.price_ticks.to_vec(),
+                    __buffa_unknown_fields: self
+                        .__buffa_unknown_fields
+                        .to_owned()?
+                        .into(),
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for LadderPricesView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u32;
+                if !self.price_ticks.is_empty() {
+                    let payload: u32 = self
+                        .price_ticks
+                        .iter()
+                        .map(|&v| ::buffa::types::int64_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
+                }
+                size += self.__buffa_unknown_fields.encoded_len() as u32;
+                size
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::bytes::BufMut,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                if !self.price_ticks.is_empty() {
+                    let payload: u32 = self
+                        .price_ticks
+                        .iter()
+                        .map(|&v| ::buffa::types::int64_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(1u32, payload, buf);
+                    for &v in &self.price_ticks {
+                        ::buffa::types::encode_int64(v, buf);
+                    }
+                }
+                self.__buffa_unknown_fields.write_to(buf);
+            }
+        }
+        /// Serializes this view as protobuf JSON.
         ///
-        /// To size a ladder from a quote amount, convert it to Q at these level
-        /// prices and quantities before creating it.
+        /// Implicit-presence fields with default values are omitted, `required`
+        /// fields are always emitted, explicit-presence (`optional`) fields are
+        /// emitted only when set, bytes fields are base64-encoded, and enum
+        /// values are their proto name strings.
+        ///
+        /// This impl uses `serialize_map(None)` because the number of emitted
+        /// fields depends on default-omission rules; serializers that require
+        /// known map lengths (e.g. `bincode`) will return a runtime error.
+        /// Use the owned message type for those formats.
+        impl<'__a> ::serde::Serialize for LadderPricesView<'__a> {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                use ::serde::ser::SerializeMap as _;
+                let mut __map = __s.serialize_map(::core::option::Option::None)?;
+                if !self.price_ticks.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "priceTicks",
+                            &::buffa::json_helpers::RepeatedJson(&self.price_ticks),
+                        )?;
+                }
+                __map.end()
+            }
+        }
+        impl<'a> ::buffa::MessageName for LadderPricesView<'a> {
+            const PACKAGE: &'static str = "triggers.v1";
+            const NAME: &'static str = "LadderPrices";
+            const FULL_NAME: &'static str = "triggers.v1.LadderPrices";
+            const TYPE_URL: &'static str = "type.googleapis.com/triggers.v1.LadderPrices";
+        }
+        ::buffa::impl_default_view_instance!(LadderPricesView);
+        ::buffa::impl_view_reborrow!(LadderPricesView);
+        /** Self-contained, `'static` owned view of a `LadderPrices` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`LadderPricesView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`LadderPricesView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct LadderPricesOwnedView(::buffa::OwnedView<LadderPricesView<'static>>);
+        impl LadderPricesOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderPricesOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderPricesOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::LadderPrices,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    LadderPricesOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`LadderPricesView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &LadderPricesView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if re-materializing preserved unknown fields
+            /// fails (e.g. the unknown-field limit is exceeded).
+            pub fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<
+                super::super::LadderPrices,
+                ::buffa::DecodeError,
+            > {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Strictly increasing, tick-aligned prices in quote units scaled by 1e9.
+            ///
+            /// Field 1: `price_ticks`
+            #[must_use]
+            pub fn price_ticks(&self) -> &::buffa::RepeatedView<'_, i64> {
+                &self.0.reborrow().price_ticks
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<LadderPricesView<'static>>>
+        for LadderPricesOwnedView {
+            fn from(inner: ::buffa::OwnedView<LadderPricesView<'static>>) -> Self {
+                LadderPricesOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<LadderPricesOwnedView>
+        for ::buffa::OwnedView<LadderPricesView<'static>> {
+            fn from(wrapper: LadderPricesOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<LadderPricesView<'static>>>
+        for LadderPricesOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<LadderPricesView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::LadderPrices {
+            type View<'a> = LadderPricesView<'a>;
+            type ViewHandle = LadderPricesOwnedView;
+        }
+        impl ::serde::Serialize for LadderPricesOwnedView {
+            fn serialize<__S: ::serde::Serializer>(
+                &self,
+                __s: __S,
+            ) -> ::core::result::Result<__S::Ok, __S::Error> {
+                ::serde::Serialize::serialize(&self.0, __s)
+            }
+        }
+        /// LadderTrigger creates 2 to 100 limit GTC orders together. Levels run
+        /// from low to high price on both sides. Split qty_scaled in whole step_size
+        /// lots by weight, floor each share, then assign the remaining lots by
+        /// largest fractional remainder, higher price first on ties. The total must
+        /// be on step. If a level misses min_qty_base or min_notional_quote or fails
+        /// admission, the entire create fails with ERROR_CODE_LADDER_LEVEL_REJECTED,
+        /// a zero-based level_index and cause_code. Read individual child orders
+        /// for actual prices and quantities.
         #[derive(Clone, Debug, Default)]
         pub struct LadderTriggerView<'a> {
-            /// Child side. Required.
+            /// Child side.
             ///
             /// Field 1: `side`
             pub side: ::buffa::EnumValue<super::super::super::super::orders::v1::Side>,
-            /// Positive minimum generated level price in quote units scaled by 1e9.
-            ///
-            /// Field 2: `price_min_ticks`
-            pub price_min_ticks: i64,
-            /// Maximum generated level price in quote units scaled by 1e9; must be
-            /// greater than price_min_ticks.
-            ///
-            /// Field 3: `price_max_ticks`
-            pub price_max_ticks: i64,
-            /// Number of linearly distributed levels, from 2 to 100.
-            ///
-            /// Field 4: `levels`
-            pub levels: i32,
             /// Reject each level instead of taking liquidity.
             ///
             /// Field 5: `post_only`
             pub post_only: bool,
+            /// Required size distribution.
+            ///
+            /// Field 8: `size_distribution`
+            pub size_distribution: ::buffa::EnumValue<super::super::LadderDistribution>,
+            /// Required only for EXPONENTIAL. Adjacent weight ratio in basis points,
+            /// from 1000 to 100000 excluding 10000. Use EVEN for equal weights.
+            ///
+            /// Field 9: `ratio_bps`
+            pub ratio_bps: ::core::option::Option<u32>,
+            /// Required only for CUSTOM. One positive weight per price, totaling
+            /// 10000 basis points (100 percent).
+            ///
+            /// Field 10: `weights_bps`
+            pub weights_bps: ::buffa::RepeatedView<'a, u32>,
+            pub prices: ::core::option::Option<
+                super::super::__buffa::view::oneof::ladder_trigger::Prices<'a>,
+            >,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for LadderTriggerView<'a> {
@@ -22783,33 +24128,115 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
-                    2u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.price_min_ticks = ::buffa::types::decode_int64(&mut cur)?;
-                    }
-                    3u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.price_max_ticks = ::buffa::types::decode_int64(&mut cur)?;
-                    }
-                    4u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::Varint,
-                        )?;
-                        view.levels = ::buffa::types::decode_int32(&mut cur)?;
-                    }
                     5u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
                             ::buffa::encoding::WireType::Varint,
                         )?;
                         view.post_only = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    8u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.size_distribution = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    9u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.ratio_bps = Some(::buffa::types::decode_uint32(&mut cur)?);
+                    }
+                    10u32 => {
+                        if tag.wire_type()
+                            == ::buffa::encoding::WireType::LengthDelimited
+                        {
+                            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+                            view.weights_bps
+                                .reserve(::buffa::encoding::count_varints(payload));
+                            let mut pcur: &[u8] = payload;
+                            while !pcur.is_empty() {
+                                view.weights_bps
+                                    .push(::buffa::types::decode_uint32(&mut pcur)?);
+                            }
+                        } else if tag.wire_type() == ::buffa::encoding::WireType::Varint
+                        {
+                            view.weights_bps
+                                .push(::buffa::types::decode_uint32(&mut cur)?);
+                        } else {
+                            return Err(
+                                ::buffa::encoding::wire_type_mismatch(
+                                    tag,
+                                    ::buffa::encoding::WireType::LengthDelimited,
+                                ),
+                            );
+                        }
+                    }
+                    6u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                                ref mut existing,
+                            ),
+                        ) = view.prices
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.prices = Some(
+                                super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::LadderRangeView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                                ref mut existing,
+                            ),
+                        ) = view.prices
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.prices = Some(
+                                super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::LadderPricesView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
                     }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -22841,10 +24268,37 @@ pub mod __buffa {
                 let _ = __buffa_src;
                 ::core::result::Result::Ok(super::super::LadderTrigger {
                     side: self.side,
-                    price_min_ticks: self.price_min_ticks,
-                    price_max_ticks: self.price_max_ticks,
-                    levels: self.levels,
                     post_only: self.post_only,
+                    size_distribution: self.size_distribution,
+                    ratio_bps: self.ratio_bps,
+                    weights_bps: self.weights_bps.to_vec(),
+                    prices: match self.prices.as_ref() {
+                        ::core::option::Option::Some(v) => {
+                            ::core::option::Option::Some(
+                                match v {
+                                    super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ladder_trigger::Prices::Range(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::ladder_trigger::Prices::CustomPrices(
+                                            ::buffa::alloc::boxed::Box::new(
+                                                v.to_owned_from_source(__buffa_src)?,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        ::core::option::Option::None => ::core::option::Option::None,
+                    },
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -22855,7 +24309,7 @@ pub mod __buffa {
         }
         impl<'a> ::buffa::ViewEncode<'a> for LadderTriggerView<'a> {
             #[allow(clippy::needless_borrow, clippy::let_and_return)]
-            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+            fn compute_size(&self, __cache: &mut ::buffa::SizeCache) -> u32 {
                 #[allow(unused_imports)]
                 use ::buffa::Enumeration as _;
                 let mut size = 0u32;
@@ -22865,23 +24319,51 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
-                if self.price_min_ticks != 0i64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::int64_encoded_len(self.price_min_ticks)
-                                as u32;
-                }
-                if self.price_max_ticks != 0i64 {
-                    size
-                        += 1u32
-                            + ::buffa::types::int64_encoded_len(self.price_max_ticks)
-                                as u32;
-                }
-                if self.levels != 0i32 {
-                    size += 1u32 + ::buffa::types::int32_encoded_len(self.levels) as u32;
-                }
                 if self.post_only {
                     size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if let ::core::option::Option::Some(ref v) = self.prices {
+                    match v {
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u32 + ::buffa::encoding::varint_len(inner as u64) as u32
+                                    + inner;
+                        }
+                    }
+                }
+                {
+                    let val = self.size_distribution.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
+                if let Some(v) = self.ratio_bps {
+                    size += 1u32 + ::buffa::types::uint32_encoded_len(v) as u32;
+                }
+                if !self.weights_bps.is_empty() {
+                    let payload: u32 = self
+                        .weights_bps
+                        .iter()
+                        .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    size
+                        += 1u32 + ::buffa::encoding::varint_len(payload as u64) as u32
+                            + payload;
                 }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
@@ -22889,7 +24371,7 @@ pub mod __buffa {
             #[allow(clippy::needless_borrow)]
             fn write_to(
                 &self,
-                _cache: &mut ::buffa::SizeCache,
+                __cache: &mut ::buffa::SizeCache,
                 buf: &mut impl ::buffa::bytes::BufMut,
             ) {
                 #[allow(unused_imports)]
@@ -22900,17 +24382,52 @@ pub mod __buffa {
                         ::buffa::types::put_int32_field(1u32, val, buf);
                     }
                 }
-                if self.price_min_ticks != 0i64 {
-                    ::buffa::types::put_int64_field(2u32, self.price_min_ticks, buf);
-                }
-                if self.price_max_ticks != 0i64 {
-                    ::buffa::types::put_int64_field(3u32, self.price_max_ticks, buf);
-                }
-                if self.levels != 0i32 {
-                    ::buffa::types::put_int32_field(4u32, self.levels, buf);
-                }
                 if self.post_only {
                     ::buffa::types::put_bool_field(5u32, self.post_only, buf);
+                }
+                if let ::core::option::Option::Some(ref v) = self.prices {
+                    match v {
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                6u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                7u32,
+                                __cache.consume_next(),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                    }
+                }
+                {
+                    let val = self.size_distribution.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(8u32, val, buf);
+                    }
+                }
+                if let Some(v) = self.ratio_bps {
+                    ::buffa::types::put_uint32_field(9u32, v, buf);
+                }
+                if !self.weights_bps.is_empty() {
+                    let payload: u32 = self
+                        .weights_bps
+                        .iter()
+                        .map(|&v| ::buffa::types::uint32_encoded_len(v) as u32)
+                        .sum::<u32>();
+                    ::buffa::types::put_len_delimited_header(10u32, payload, buf);
+                    for &v in &self.weights_bps {
+                        ::buffa::types::encode_uint32(v, buf);
+                    }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
             }
@@ -22936,29 +24453,41 @@ pub mod __buffa {
                 if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
                     __map.serialize_entry("side", &self.side)?;
                 }
-                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_min_ticks) {
-                    __map
-                        .serialize_entry(
-                            "priceMinTicks",
-                            &::buffa::json_helpers::ProtoJson(&self.price_min_ticks),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_i64(&self.price_max_ticks) {
-                    __map
-                        .serialize_entry(
-                            "priceMaxTicks",
-                            &::buffa::json_helpers::ProtoJson(&self.price_max_ticks),
-                        )?;
-                }
-                if !::buffa::json_helpers::skip_if::is_zero_i32(&self.levels) {
-                    __map
-                        .serialize_entry(
-                            "levels",
-                            &::buffa::json_helpers::ProtoJson(&self.levels),
-                        )?;
-                }
                 if self.post_only {
                     __map.serialize_entry("postOnly", &self.post_only)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(
+                    &self.size_distribution,
+                ) {
+                    __map.serialize_entry("sizeDistribution", &self.size_distribution)?;
+                }
+                if let ::core::option::Option::Some(__v) = self.ratio_bps {
+                    __map
+                        .serialize_entry(
+                            "ratioBps",
+                            &::buffa::json_helpers::ProtoJson(&__v),
+                        )?;
+                }
+                if !self.weights_bps.is_empty() {
+                    __map
+                        .serialize_entry(
+                            "weightsBps",
+                            &::buffa::json_helpers::RepeatedJson(&self.weights_bps),
+                        )?;
+                }
+                if let ::core::option::Option::Some(ref __ov) = self.prices {
+                    match __ov {
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::Range(
+                            v,
+                        ) => {
+                            __map.serialize_entry("range", v)?;
+                        }
+                        super::super::__buffa::view::oneof::ladder_trigger::Prices::CustomPrices(
+                            v,
+                        ) => {
+                            __map.serialize_entry("customPrices", v)?;
+                        }
+                    }
                 }
                 __map.end()
             }
@@ -23056,7 +24585,7 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// Child side. Required.
+            /// Child side.
             ///
             /// Field 1: `side`
             #[must_use]
@@ -23065,34 +24594,46 @@ pub mod __buffa {
             ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::Side> {
                 self.0.reborrow().side
             }
-            /// Positive minimum generated level price in quote units scaled by 1e9.
-            ///
-            /// Field 2: `price_min_ticks`
-            #[must_use]
-            pub fn price_min_ticks(&self) -> i64 {
-                self.0.reborrow().price_min_ticks
-            }
-            /// Maximum generated level price in quote units scaled by 1e9; must be
-            /// greater than price_min_ticks.
-            ///
-            /// Field 3: `price_max_ticks`
-            #[must_use]
-            pub fn price_max_ticks(&self) -> i64 {
-                self.0.reborrow().price_max_ticks
-            }
-            /// Number of linearly distributed levels, from 2 to 100.
-            ///
-            /// Field 4: `levels`
-            #[must_use]
-            pub fn levels(&self) -> i32 {
-                self.0.reborrow().levels
-            }
             /// Reject each level instead of taking liquidity.
             ///
             /// Field 5: `post_only`
             #[must_use]
             pub fn post_only(&self) -> bool {
                 self.0.reborrow().post_only
+            }
+            /// Required size distribution.
+            ///
+            /// Field 8: `size_distribution`
+            #[must_use]
+            pub fn size_distribution(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::LadderDistribution> {
+                self.0.reborrow().size_distribution
+            }
+            /// Required only for EXPONENTIAL. Adjacent weight ratio in basis points,
+            /// from 1000 to 100000 excluding 10000. Use EVEN for equal weights.
+            ///
+            /// Field 9: `ratio_bps`
+            #[must_use]
+            pub fn ratio_bps(&self) -> ::core::option::Option<u32> {
+                self.0.reborrow().ratio_bps
+            }
+            /// Required only for CUSTOM. One positive weight per price, totaling
+            /// 10000 basis points (100 percent).
+            ///
+            /// Field 10: `weights_bps`
+            #[must_use]
+            pub fn weights_bps(&self) -> &::buffa::RepeatedView<'_, u32> {
+                &self.0.reborrow().weights_bps
+            }
+            /// Oneof `prices`.
+            #[must_use]
+            pub fn prices(
+                &self,
+            ) -> ::core::option::Option<
+                &super::super::__buffa::view::oneof::ladder_trigger::Prices<'_>,
+            > {
+                self.0.reborrow().prices.as_ref()
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<LadderTriggerView<'static>>>
@@ -38439,6 +39980,18 @@ pub mod __buffa {
             ///
             /// Field 11: `outcome`
             pub outcome: ::buffa::EnumValue<super::super::LadderOutcome>,
+            /// True for individually specified prices. Read child orders for each level.
+            ///
+            /// Field 12: `custom_prices`
+            pub custom_prices: bool,
+            /// Whether the ladder requires maker-only orders.
+            ///
+            /// Field 13: `post_only`
+            pub post_only: bool,
+            /// Side shared by all levels.
+            ///
+            /// Field 14: `side`
+            pub side: ::buffa::EnumValue<super::super::super::super::orders::v1::Side>,
             pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
         }
         impl<'a> ::buffa::MessageView<'a> for LadderDetailsView<'a> {
@@ -38559,6 +40112,29 @@ pub mod __buffa {
                             ::buffa::types::decode_int32(&mut cur)?,
                         );
                     }
+                    12u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.custom_prices = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    13u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.post_only = ::buffa::types::decode_bool(&mut cur)?;
+                    }
+                    14u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.side = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         let span_len = before_tag.len() - cur.len();
@@ -38599,6 +40175,9 @@ pub mod __buffa {
                     rejected_levels: self.rejected_levels,
                     canceled_levels: self.canceled_levels,
                     outcome: self.outcome,
+                    custom_prices: self.custom_prices,
+                    post_only: self.post_only,
+                    side: self.side,
                     __buffa_unknown_fields: self
                         .__buffa_unknown_fields
                         .to_owned()?
@@ -38681,6 +40260,18 @@ pub mod __buffa {
                         size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
                     }
                 }
+                if self.custom_prices {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                if self.post_only {
+                    size += 1u32 + ::buffa::types::BOOL_ENCODED_LEN as u32;
+                }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        size += 1u32 + ::buffa::types::int32_encoded_len(val) as u32;
+                    }
+                }
                 size += self.__buffa_unknown_fields.encoded_len() as u32;
                 size
             }
@@ -38737,6 +40328,18 @@ pub mod __buffa {
                     let val = self.outcome.to_i32();
                     if val != 0 {
                         ::buffa::types::put_int32_field(11u32, val, buf);
+                    }
+                }
+                if self.custom_prices {
+                    ::buffa::types::put_bool_field(12u32, self.custom_prices, buf);
+                }
+                if self.post_only {
+                    ::buffa::types::put_bool_field(13u32, self.post_only, buf);
+                }
+                {
+                    let val = self.side.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(14u32, val, buf);
                     }
                 }
                 self.__buffa_unknown_fields.write_to(buf);
@@ -38846,6 +40449,15 @@ pub mod __buffa {
                     &self.outcome,
                 ) {
                     __map.serialize_entry("outcome", &self.outcome)?;
+                }
+                if self.custom_prices {
+                    __map.serialize_entry("customPrices", &self.custom_prices)?;
+                }
+                if self.post_only {
+                    __map.serialize_entry("postOnly", &self.post_only)?;
+                }
+                if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.side) {
+                    __map.serialize_entry("side", &self.side)?;
                 }
                 __map.end()
             }
@@ -39034,6 +40646,29 @@ pub mod __buffa {
             #[must_use]
             pub fn outcome(&self) -> ::buffa::EnumValue<super::super::LadderOutcome> {
                 self.0.reborrow().outcome
+            }
+            /// True for individually specified prices. Read child orders for each level.
+            ///
+            /// Field 12: `custom_prices`
+            #[must_use]
+            pub fn custom_prices(&self) -> bool {
+                self.0.reborrow().custom_prices
+            }
+            /// Whether the ladder requires maker-only orders.
+            ///
+            /// Field 13: `post_only`
+            #[must_use]
+            pub fn post_only(&self) -> bool {
+                self.0.reborrow().post_only
+            }
+            /// Side shared by all levels.
+            ///
+            /// Field 14: `side`
+            #[must_use]
+            pub fn side(
+                &self,
+            ) -> ::buffa::EnumValue<super::super::super::super::orders::v1::Side> {
+                self.0.reborrow().side
             }
         }
         impl ::core::convert::From<::buffa::OwnedView<LadderDetailsView<'static>>>
@@ -40063,37 +41698,6 @@ pub mod __buffa {
                             );
                         }
                     }
-                    34u32 => {
-                        ::buffa::encoding::check_wire_type(
-                            tag,
-                            ::buffa::encoding::WireType::LengthDelimited,
-                        )?;
-                        let __sub_ctx = ctx.descend()?;
-                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                        if let Some(
-                            super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
-                                ref mut existing,
-                            ),
-                        ) = view.configuration
-                        {
-                            ::buffa::MessageView::merge_into_view(
-                                &mut **existing,
-                                sub,
-                                __sub_ctx,
-                            )?;
-                        } else {
-                            view.configuration = Some(
-                                super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
-                                    ::buffa::alloc::boxed::Box::new(
-                                        <super::super::__buffa::view::LadderTriggerView as ::buffa::MessageView>::decode_view_ctx(
-                                            sub,
-                                            __sub_ctx,
-                                        )?,
-                                    ),
-                                ),
-                            );
-                        }
-                    }
                     35u32 => {
                         ::buffa::encoding::check_wire_type(
                             tag,
@@ -40406,15 +42010,6 @@ pub mod __buffa {
                                             ),
                                         )
                                     }
-                                    super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
-                                        v,
-                                    ) => {
-                                        super::super::__buffa::oneof::trigger::Configuration::Ladder(
-                                            ::buffa::alloc::boxed::Box::new(
-                                                v.to_owned_from_source(__buffa_src)?,
-                                            ),
-                                        )
-                                    }
                                     super::super::__buffa::view::oneof::trigger::Configuration::Pov(
                                         v,
                                     ) => {
@@ -40588,16 +42183,6 @@ pub mod __buffa {
                                     + inner;
                         }
                         super::super::__buffa::view::oneof::trigger::Configuration::Twap(
-                            x,
-                        ) => {
-                            let __slot = __cache.reserve();
-                            let inner = x.compute_size(__cache);
-                            __cache.set(__slot, inner);
-                            size
-                                += 2u32 + ::buffa::encoding::varint_len(inner as u64) as u32
-                                    + inner;
-                        }
-                        super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
                             x,
                         ) => {
                             let __slot = __cache.reserve();
@@ -40820,16 +42405,6 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 33u32,
-                                __cache.consume_next(),
-                                buf,
-                            );
-                            x.write_to(__cache, buf);
-                        }
-                        super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
-                            x,
-                        ) => {
-                            ::buffa::types::put_len_delimited_header(
-                                34u32,
                                 __cache.consume_next(),
                                 buf,
                             );
@@ -41106,11 +42681,6 @@ pub mod __buffa {
                             v,
                         ) => {
                             __map.serialize_entry("twap", v)?;
-                        }
-                        super::super::__buffa::view::oneof::trigger::Configuration::Ladder(
-                            v,
-                        ) => {
-                            __map.serialize_entry("ladder", v)?;
                         }
                         super::super::__buffa::view::oneof::trigger::Configuration::Pov(
                             v,
@@ -41555,6 +43125,27 @@ pub mod __buffa {
                     ),
                 }
             }
+            pub mod ladder_trigger {
+                #[allow(unused_imports)]
+                use super::*;
+                #[derive(Clone, Debug)]
+                pub enum Prices<'a> {
+                    Range(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::LadderRangeView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                    CustomPrices(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::LadderPricesView<
+                                'a,
+                            >,
+                        >,
+                    ),
+                }
+            }
             pub mod trigger_intent {
                 #[allow(unused_imports)]
                 use super::*;
@@ -41675,13 +43266,6 @@ pub mod __buffa {
                     Twap(
                         ::buffa::alloc::boxed::Box<
                             super::super::super::super::__buffa::view::TwapTriggerView<
-                                'a,
-                            >,
-                        >,
-                    ),
-                    Ladder(
-                        ::buffa::alloc::boxed::Box<
-                            super::super::super::super::__buffa::view::LadderTriggerView<
                                 'a,
                             >,
                         >,
@@ -42020,6 +43604,59 @@ pub mod __buffa {
                 }
             }
         }
+        pub mod ladder_trigger {
+            #[allow(unused_imports)]
+            use super::*;
+            /// Choose exactly one pricing method.
+            #[derive(Clone, PartialEq, Debug)]
+            pub enum Prices {
+                Range(::buffa::alloc::boxed::Box<super::super::super::LadderRange>),
+                CustomPrices(
+                    ::buffa::alloc::boxed::Box<super::super::super::LadderPrices>,
+                ),
+            }
+            impl ::buffa::Oneof for Prices {}
+            impl From<super::super::super::LadderRange> for Prices {
+                fn from(v: super::super::super::LadderRange) -> Self {
+                    Self::Range(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::LadderRange>
+            for ::core::option::Option<Prices> {
+                fn from(v: super::super::super::LadderRange) -> Self {
+                    Self::Some(Prices::from(v))
+                }
+            }
+            impl From<super::super::super::LadderPrices> for Prices {
+                fn from(v: super::super::super::LadderPrices) -> Self {
+                    Self::CustomPrices(::buffa::alloc::boxed::Box::new(v))
+                }
+            }
+            impl From<super::super::super::LadderPrices>
+            for ::core::option::Option<Prices> {
+                fn from(v: super::super::super::LadderPrices) -> Self {
+                    Self::Some(Prices::from(v))
+                }
+            }
+            impl serde::Serialize for Prices {
+                fn serialize<S: serde::Serializer>(
+                    &self,
+                    s: S,
+                ) -> ::core::result::Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(1))?;
+                    match self {
+                        Self::Range(v) => {
+                            map.serialize_entry("range", v)?;
+                        }
+                        Self::CustomPrices(v) => {
+                            map.serialize_entry("customPrices", v)?;
+                        }
+                    }
+                    map.end()
+                }
+            }
+        }
         pub mod trigger_intent {
             #[allow(unused_imports)]
             use super::*;
@@ -42259,7 +43896,8 @@ pub mod __buffa {
             }
             /// Current strategy configuration, including successfully applied
             /// modifications. The selected variant identifies the trigger category and
-            /// uses the same shape accepted by CreateTrigger.
+            /// uses the same shape accepted by CreateTrigger. Ladders report a summary
+            /// in ladder_state instead. Read child orders for individual levels.
             #[derive(Clone, PartialEq, Debug)]
             pub enum Configuration {
                 StopLoss(
@@ -42272,7 +43910,6 @@ pub mod __buffa {
                     ::buffa::alloc::boxed::Box<super::super::super::TrailingStopTrigger>,
                 ),
                 Twap(::buffa::alloc::boxed::Box<super::super::super::TwapTrigger>),
-                Ladder(::buffa::alloc::boxed::Box<super::super::super::LadderTrigger>),
                 Pov(::buffa::alloc::boxed::Box<super::super::super::PovTrigger>),
             }
             impl ::buffa::Oneof for Configuration {}
@@ -42295,17 +43932,6 @@ pub mod __buffa {
             impl From<super::super::super::TwapTrigger>
             for ::core::option::Option<Configuration> {
                 fn from(v: super::super::super::TwapTrigger) -> Self {
-                    Self::Some(Configuration::from(v))
-                }
-            }
-            impl From<super::super::super::LadderTrigger> for Configuration {
-                fn from(v: super::super::super::LadderTrigger) -> Self {
-                    Self::Ladder(::buffa::alloc::boxed::Box::new(v))
-                }
-            }
-            impl From<super::super::super::LadderTrigger>
-            for ::core::option::Option<Configuration> {
-                fn from(v: super::super::super::LadderTrigger) -> Self {
                     Self::Some(Configuration::from(v))
                 }
             }
@@ -42339,9 +43965,6 @@ pub mod __buffa {
                         }
                         Self::Twap(v) => {
                             map.serialize_entry("twap", v)?;
-                        }
-                        Self::Ladder(v) => {
-                            map.serialize_entry("ladder", v)?;
                         }
                         Self::Pov(v) => {
                             map.serialize_entry("pov", v)?;
@@ -42460,6 +44083,8 @@ pub mod __buffa {
         reg.register_json_any(super::__TWAP_MARKET_IOC_JSON_ANY);
         reg.register_json_any(super::__TWAP_LIMIT_GTC_JSON_ANY);
         reg.register_json_any(super::__TWAP_TRIGGER_JSON_ANY);
+        reg.register_json_any(super::__LADDER_RANGE_JSON_ANY);
+        reg.register_json_any(super::__LADDER_PRICES_JSON_ANY);
         reg.register_json_any(super::__LADDER_TRIGGER_JSON_ANY);
         reg.register_json_any(super::__POV_TRIGGER_JSON_ANY);
         reg.register_json_any(super::__TRIGGER_INTENT_JSON_ANY);
@@ -42540,6 +44165,14 @@ pub use self::__buffa::view::TwapLimitGtcOwnedView;
 pub use self::__buffa::view::TwapTriggerView;
 #[doc(inline)]
 pub use self::__buffa::view::TwapTriggerOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LadderRangeView;
+#[doc(inline)]
+pub use self::__buffa::view::LadderRangeOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::LadderPricesView;
+#[doc(inline)]
+pub use self::__buffa::view::LadderPricesOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::LadderTriggerView;
 #[doc(inline)]

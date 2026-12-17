@@ -25,7 +25,7 @@
 # they fail when the contract gains or loses an RPC not reflected here, when
 # a wrapper signs a `public` RPC or sends any other one unsigned, and when a
 # keyless client cannot send every public read.
-# descriptor-sha256: 9b7c36647be69d50788c47736c2ab2008b8343560323af45e4072d298118a236
+# descriptor-sha256: b766a9432476d26ff91ee3c7597b14a17b5ac011cd736f139fe96e84e227c228
 procedure	access
 /ai.v1.AssistantService/CancelRun	session
 /ai.v1.AssistantService/CompleteAssistantKeys	session
@@ -77,8 +77,11 @@ procedure	access
 /auth.v1.ApiKeyService/UpdateApiKey	admin
 /auth.v1.AuthService/AcceptTerms	session
 /auth.v1.AuthService/CreateWalletChallenge	public
+/auth.v1.AuthService/EndSessions	session
+/auth.v1.AuthService/ListSessions	session
 /auth.v1.AuthService/LoginWithWallet	public
 /auth.v1.AuthService/Me	signed
+/auth.v1.AuthService/SignOut	session
 /auth.v1.ConnectedAppService/ApproveAppConnectionRequest	session
 /auth.v1.ConnectedAppService/DenyAppConnectionRequest	session
 /auth.v1.ConnectedAppService/GetAppConnectionRequest	session
@@ -205,10 +208,10 @@ procedure	access
 /lending.v1.LendingExplorerService/ListFundHoldings	public
 /lending.v1.LendingExplorerService/ListLiquidationReceipts	public
 /lending.v1.LendingExplorerService/ListPoolLosses	public
+/lending.v1.LendingReadService/GetLendingAccount	signed
 /lending.v1.LendingReadService/GetLendingRequest	signed
 /lending.v1.LendingReadService/GetPool	public
 /lending.v1.LendingReadService/GetPoolRateHistory	public
-/lending.v1.LendingReadService/ListLendingPositions	signed
 /lending.v1.LendingReadService/ListLendingRequests	signed
 /lending.v1.LendingReadService/ListPools	public
 /lending.v1.LendingService/CancelWithdrawal	signed
@@ -241,14 +244,18 @@ procedure	access
 /orders.v1.OrdersReadService/GetOpenOrders	signed
 /orders.v1.OrdersReadService/GetOrder	signed
 /orders.v1.OrdersReadService/GetOrderHistory	signed
+/orders.v1.OrdersReadService/GetOrderList	signed
 /orders.v1.OrdersReadService/GetUserTrades	signed
+/orders.v1.OrdersReadService/ListOrderLists	signed
 /orders.v1.OrdersService/BatchCancelOrders	signed
 /orders.v1.OrdersService/BatchCreateOrders	signed
 /orders.v1.OrdersService/BatchReplaceOrders	signed
 /orders.v1.OrdersService/CancelAllAfter	signed
 /orders.v1.OrdersService/CancelAllOrders	signed
 /orders.v1.OrdersService/CancelOrder	signed
+/orders.v1.OrdersService/CancelOrderList	signed
 /orders.v1.OrdersService/CreateOrder	signed
+/orders.v1.OrdersService/CreateOrderList	signed
 /orders.v1.OrdersService/ModifyOrder	signed
 /orders.v1.OrdersService/PreviewOrder	signed
 /pnl.v1.ProfitAndLossService/GetProfitAndLoss	signed
