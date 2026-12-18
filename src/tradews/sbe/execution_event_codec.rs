@@ -7,7 +7,7 @@ pub use super::SBE_SCHEMA_ID;
 pub use super::SBE_SCHEMA_VERSION;
 pub use super::SBE_SEMANTIC_VERSION;
 
-pub const SBE_BLOCK_LENGTH: u16 = 72;
+pub const SBE_BLOCK_LENGTH: u16 = 105;
 pub const SBE_TEMPLATE_ID: u16 = 24;
 
 pub mod encoder {
@@ -227,6 +227,35 @@ pub mod encoder {
             let offset = self.offset + 64;
             self.get_buf_mut().put_u64_at(offset, value);
         }
+
+        /// COMPOSITE ENCODER
+        #[inline]
+        pub fn fee_amount_e18_encoder(self) -> uint_128_codec::Uint128Encoder<Self> {
+            let offset = self.offset + 72;
+            uint_128_codec::Uint128Encoder::default().wrap(self, offset)
+        }
+
+        /// COMPOSITE ENCODER
+        #[inline]
+        pub fn integrator_fee_amount_e18_encoder(self) -> uint_128_codec::Uint128Encoder<Self> {
+            let offset = self.offset + 88;
+            uint_128_codec::Uint128Encoder::default().wrap(self, offset)
+        }
+
+        /// primitive field 'feeIsRebate'
+        /// - min value: 0
+        /// - max value: 254
+        /// - null value: 0xff_u8
+        /// - characterEncoding: null
+        /// - semanticType: null
+        /// - encodedOffset: 104
+        /// - encodedLength: 1
+        /// - version: 54
+        #[inline]
+        pub fn fee_is_rebate(&mut self, value: u8) {
+            let offset = self.offset + 104;
+            self.get_buf_mut().put_u8_at(offset, value);
+        }
     }
 } // end encoder
 
@@ -387,6 +416,41 @@ pub mod decoder {
         #[inline]
         pub fn gateway_ts_ns(&self) -> u64 {
             self.get_buf().get_u64_at(self.offset + 64)
+        }
+
+        /// COMPOSITE DECODER
+        #[inline]
+        pub fn fee_amount_e18_decoder(self) -> Either<Self, uint_128_codec::Uint128Decoder<Self>> {
+            if self.acting_version() < 54 {
+                return Either::Left(self);
+            }
+
+            let offset = self.offset + 72;
+            Either::Right(uint_128_codec::Uint128Decoder::default().wrap(self, offset))
+        }
+
+        /// COMPOSITE DECODER
+        #[inline]
+        pub fn integrator_fee_amount_e18_decoder(
+            self,
+        ) -> Either<Self, uint_128_codec::Uint128Decoder<Self>> {
+            if self.acting_version() < 54 {
+                return Either::Left(self);
+            }
+
+            let offset = self.offset + 88;
+            Either::Right(uint_128_codec::Uint128Decoder::default().wrap(self, offset))
+        }
+
+        /// primitive field - 'OPTIONAL' { null_value: '0xff_u8' }
+        #[inline]
+        pub fn fee_is_rebate(&self) -> Option<u8> {
+            if self.acting_version() < 54 {
+                return None;
+            }
+
+            let value = self.get_buf().get_u8_at(self.offset + 104);
+            if value == 0xff_u8 { None } else { Some(value) }
         }
     }
 } // end decoder

@@ -1,6 +1,7 @@
 mod batch_item_index;
 mod client_order_id;
 mod codec;
+mod execution_fees;
 mod pin;
 mod reconnect_limit;
 mod session;

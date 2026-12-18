@@ -278,7 +278,7 @@ fn order_acks_name_the_modify_action_the_old_order_and_the_attached_triggers() {
     // A version 52 server's shorter block under this version's header is
     // refused, never read as nulls.
     let mut short_block = v52_command_ack();
-    short_block[6..8].copy_from_slice(&53u16.to_le_bytes());
+    short_block[6..8].copy_from_slice(&codec::SCHEMA_VERSION.to_le_bytes());
     assert!(frame_error(codec::decode(&short_block)));
 }
 
@@ -294,6 +294,11 @@ fn executions_and_order_events_decode_with_their_reasons() {
     assert_eq!(
         (e.side, e.maker, e.fee_asset, e.settled),
         (Some(Side::Sell), true, FeeAsset::Quote, false)
+    );
+    // Unsettled: its fees are null.
+    assert_eq!(
+        (e.fee, e.integrator_fee, e.fee_is_rebate),
+        (None, None, None)
     );
     assert_eq!(
         (e.qty, e.price, e.remaining_qty),
@@ -451,7 +456,7 @@ fn version_52_frames_are_refused_with_the_version_error() {
             "{got:?}"
         );
     }
-    assert_eq!(codec::SCHEMA_VERSION, 53);
+    assert_eq!(codec::SCHEMA_VERSION, 54);
 }
 
 /// The first recorded CommandAck as a version 52 server sent it: its fixed
@@ -665,7 +670,8 @@ pub(super) fn unknown(template_id: u16) -> Vec<u8> {
 
 #[test]
 fn unknown_templates_are_skipped_whole() {
-    // A template from a newer server, such as 33, and any other.
+    // A template this client does not read, such as 33 (OrderListAck), and
+    // any other.
     for template_id in [33, 99, u16::MAX] {
         assert_eq!(
             codec::decode(&unknown(template_id)).unwrap(),
@@ -1110,6 +1116,8 @@ fn every_order_is_post_only_gtc_limit_with_its_deadline() {
 macro_rules! generated {
     ($codec:ident :: $encoder:ident, |$e:ident| $body:block) => {{
         let mut buf = vec![0u8; HEADER + $codec::SBE_BLOCK_LENGTH as usize];
+        // A body may consume the encoder, as a composite field's encoder does.
+        #[allow(unused_mut)]
         let mut $e = $codec::$encoder::default()
             .wrap(WriteBuf::new(&mut buf), HEADER)
             .header(0)
@@ -1170,8 +1178,29 @@ fn raw_offsets_are_the_generated_codecs() {
     assert_eq!(f[HEADER + codec::ORDER_WORKING_REASON], 19);
     let f = generated!(execution_event_codec::ExecutionEventEncoder, |e| {
         e.fee_asset(fee_asset::FeeAsset::BASE);
+        e.fee_is_rebate(1);
     });
     assert_eq!(f[HEADER + codec::EXECUTION_FEE_ASSET], 2);
+    assert_eq!(f[HEADER + codec::EXECUTION_FEE_IS_REBATE], 1);
+    let f = generated!(execution_event_codec::ExecutionEventEncoder, |e| {
+        let mut fee = e.fee_amount_e18_encoder();
+        fee.hi(1);
+        fee.lo(2);
+        let mut integrator = fee.parent().unwrap().integrator_fee_amount_e18_encoder();
+        integrator.hi(3);
+        integrator.lo(4);
+    });
+    let u64_at =
+        |at: usize| u64::from_le_bytes(f[HEADER + at..HEADER + at + 8].try_into().unwrap());
+    assert_eq!(
+        [
+            u64_at(codec::EXECUTION_FEE_AMOUNT),
+            u64_at(codec::EXECUTION_FEE_AMOUNT + 8),
+            u64_at(codec::EXECUTION_INTEGRATOR_FEE_AMOUNT),
+            u64_at(codec::EXECUTION_INTEGRATOR_FEE_AMOUNT + 8),
+        ],
+        [1, 2, 3, 4]
+    );
     let f = generated!(market_resync_codec::MarketResyncEncoder, |e| {
         e.reason(market_resync_reason::MarketResyncReason::DISCONTINUITY);
     });
@@ -1623,12 +1652,12 @@ fn correlation_ids_are_fresh_and_nonzero() {
     assert!(!ids.contains(&0));
 }
 
-/// Version 53, as version 52 did, ends a CreateOrder's fixed block, and each
+/// Version 54, as versions 53 and 52 did, ends a CreateOrder's fixed block, and each
 /// BatchCreateOrders item's, with integratorId (uint64) and
 /// integratorFeeRateTenthBps (uint16). The SDK names no integrator: both are
 /// 0, their null, and the client order ID follows them.
 #[test]
-fn order_entry_names_no_integrator_at_version_53s_offsets() {
+fn order_entry_names_no_integrator_at_version_54s_offsets() {
     let u16_at = |f: &[u8], at: usize| u16::from_le_bytes([f[at], f[at + 1]]);
     let u32_at = |f: &[u8], at: usize| u32::from_le_bytes(f[at..at + 4].try_into().unwrap());
 
@@ -1639,7 +1668,7 @@ fn order_entry_names_no_integrator_at_version_53s_offsets() {
         &*super::pairs(),
     )
     .unwrap();
-    assert_eq!(u16_at(&create, 6), 53, "header version");
+    assert_eq!(u16_at(&create, 6), 54, "header version");
     assert_eq!(u16_at(&create, 0), 121, "CreateOrder block length");
     // pegOffsetTicks, version 47's last field, still ends at 111.
     assert_eq!(&create[HEADER + 103..HEADER + 111], &0i64.to_le_bytes());
@@ -1658,7 +1687,7 @@ fn order_entry_names_no_integrator_at_version_53s_offsets() {
     ]);
     batch.correlation_id = 3;
     let frame = codec::encode_batch_create(&batch, &deadline(500), &*super::pairs()).unwrap();
-    assert_eq!(u16_at(&frame, 6), 53, "header version");
+    assert_eq!(u16_at(&frame, 6), 54, "header version");
     let group = HEADER + usize::from(u16_at(&frame, 0));
     assert_eq!(u16_at(&frame, group), 93, "item block length");
     assert_eq!(u16_at(&frame, group + 2), 2, "items");
@@ -1746,6 +1775,21 @@ fn cell_book_full_is_named() {
     assert!(!reject.outcome_unknown());
 }
 
+/// Semantic version 5.0.0 names the order list refusals 340 and 341. This
+/// client sends no order list, so it only reads their names.
+#[test]
+fn order_list_refusals_are_named() {
+    for (raw, name) in [
+        (340, "ORDER_LIST_MEMBER_NOT_MODIFIABLE"),
+        (341, "ORDER_LIST_NOT_SUPPORTED"),
+    ] {
+        let reject = RejectCode::from_raw(raw);
+        assert_eq!(reject.name().as_deref(), Some(name));
+        assert_eq!(reject.to_string(), name);
+        assert!(!reject.outcome_unknown(), "{name}");
+    }
+}
+
 /// Semantic version 3.8.0 names 332 and 333, a request not admitted because
 /// the engine is busy with earlier requests from accounts served with the
 /// caller's, and 335, a market listed but not open for trading. Each is a
@@ -1786,13 +1830,13 @@ fn oco_exit_working_is_named() {
     );
 }
 
-/// Version 53, semantic version 4.0.0: a breaking version, since the server
+/// Version 54, semantic version 5.0.0: a breaking version, since the server
 /// reads exactly one.
 #[test]
-fn the_schema_is_version_53() {
-    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "4.0.0");
-    assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 53);
-    assert_eq!(codec::SCHEMA_VERSION, 53);
+fn the_schema_is_version_54() {
+    assert_eq!(crate::tradews::sbe::SBE_SEMANTIC_VERSION, "5.0.0");
+    assert_eq!(crate::tradews::sbe::SBE_SCHEMA_VERSION, 54);
+    assert_eq!(codec::SCHEMA_VERSION, 54);
 }
 
 /// Semantic version 3.2.0 names 331, an OCO leg that placed its fourth order

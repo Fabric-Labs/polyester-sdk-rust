@@ -69,7 +69,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::errors::{Error, Result};
 use crate::marketstream::Pairs;
-use crate::types::{Price, Quantity, QuantityDomain};
+use crate::types::{AssetAmount, Price, Quantity, QuantityDomain};
 
 pub use codec::{SCHEMA_ID, SCHEMA_VERSION};
 pub use session::{
@@ -801,7 +801,8 @@ pub enum FeeAsset {
 
 /// One execution of one of the account's orders. The same execution may
 /// arrive first unsettled and later settled: identify it by `symbol_id`,
-/// `match_id` and `order_id`.
+/// `match_id` and `order_id`, and keep its settled copy even when an
+/// unsettled one arrives later. Only a settled copy carries the fees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Execution {
@@ -812,8 +813,22 @@ pub struct Execution {
     pub side: Option<Side>,
     /// The order provided liquidity.
     pub maker: bool,
+    /// The asset `fee` and `integrator_fee` are in.
     pub fee_asset: FeeAsset,
     pub settled: bool,
+    /// The fill's trading fee or rebate, without the integrator fee: an exact
+    /// magnitude in `fee_asset` at the 18-decimal ledger scale
+    /// ([`AssetAmount::as_scaled`] is the amount times 10^18).
+    /// `fee_is_rebate` says whether it was charged or credited. `None` while
+    /// unsettled, and a settled zero means no trading fee or rebate.
+    pub fee: Option<AssetAmount>,
+    /// The fill's integrator fee, charged on top of `fee` and never part of
+    /// it: an exact magnitude in `fee_asset` at the 18-decimal ledger scale.
+    /// `None` while unsettled, and a settled zero means no integrator fee.
+    pub integrator_fee: Option<AssetAmount>,
+    /// `true` when `fee` is a rebate credited to the account, `false` when it
+    /// is a charge or zero. `None` while unsettled.
+    pub fee_is_rebate: Option<bool>,
     pub qty: Quantity,
     pub price: Price,
     /// The order's quantity left after this execution; `None` on settled

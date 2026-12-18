@@ -3919,7 +3919,7 @@ good-till-cancelled limit orders.
   a lost connection left unanswered.
 - **Events.** `Event::Order` (with `CancelReason`, including `CancelAllAfter`
   and `CancelOnDisconnect`, and the self-trade prevention reduction below),
-  `Event::Execution`, `Event::MarketResync`
+  `Event::Execution` (see the fees below), `Event::MarketResync`
   (reconcile the pair through the Orders API) and
   `Event::BatchReplaceItemReject`: a batch-replace item admitted in its
   `BatchReplaceAck` and then refused when it applied (for example
@@ -4067,17 +4067,31 @@ async fn quote(sender: &TradeSender, order: &PostOnlyOrder) -> polyester::Result
 ```
 
 The codecs are generated from the schema with Real Logic's sbe-tool
-(`sbe/tradews-v<version>.xml`, schema id 7, version 53, pinned by
+(`sbe/tradews-v<version>.xml`, schema id 7, version 54, pinned by
 `sbe/tradews.lock.json`, whose `source` says whether the schema is published;
 `scripts/generate_tradews_sbe.sh --check` regenerates and compares them). The
 server speaks exactly one schema version: a message of another schema or
 version stops the session with `TradeError::Schema`, and a message whose bytes
 do not match its layout ends the connection with `TradeError::Frame`. Version
-53 (semantic version 4.0.0) replaces version 52: a server that speaks it
-refuses frames of version 52 or of any other version, so a client of an
+54 (semantic version 5.0.0) replaces version 53: a server that speaks it
+refuses frames of version 53 or of any other version, so a client of an
 earlier release cannot trade against it. Order entry names no integrator:
 `CreateOrder` and each `BatchCreateOrders` item send `integratorId` and
 `integratorFeeRateTenthBps` as 0, their null.
+
+A settled `Execution` carries its fees: `fee`, the trading fee or rebate
+without the integrator fee, `integrator_fee`, charged on top of it, and
+`fee_is_rebate`, true when `fee` was credited to the account. Both amounts are
+exact magnitudes in `fee_asset` at the 18-decimal ledger scale
+(`AssetAmount`). All three are `None` while the execution is unsettled
+(`settled` false), and a settled zero is a known amount: no fee, or no
+integrator fee. The same execution can arrive unsettled after its settled
+copy, so keep the settled one by `symbol_id`, `match_id` and `order_id`. A
+settled amount of 2^127 or more, or a rebate flag other than 0 or 1, ends the
+connection with `TradeError::Frame`. The schema's order lists
+(`CreateOrderList`, `CancelOrderList`, `CreateOrderListOco` and their
+`OrderListAck`) are not wrapped: this client sends none, and skips an
+`OrderListAck` as a template it does not read.
 
 ## Many sessions per process
 

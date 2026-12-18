@@ -13,6 +13,9 @@ pub enum CommandType {
     CANCEL_ALL_AFTER = 0xa_u8,
     CREATE_OCO = 0xb_u8,
     CANCEL_OCO = 0xc_u8,
+    CREATE_ORDER_LIST = 0xd_u8,
+    CANCEL_ORDER_LIST = 0xe_u8,
+    CREATE_ORDER_LIST_OCO = 0xf_u8,
     #[default]
     NullVal = 0xff_u8,
 }
@@ -32,6 +35,9 @@ impl From<u8> for CommandType {
             0xa_u8 => Self::CANCEL_ALL_AFTER,
             0xb_u8 => Self::CREATE_OCO,
             0xc_u8 => Self::CANCEL_OCO,
+            0xd_u8 => Self::CREATE_ORDER_LIST,
+            0xe_u8 => Self::CANCEL_ORDER_LIST,
+            0xf_u8 => Self::CREATE_ORDER_LIST_OCO,
             _ => Self::NullVal,
         }
     }
@@ -52,6 +58,9 @@ impl From<CommandType> for u8 {
             CommandType::CANCEL_ALL_AFTER => 0xa_u8,
             CommandType::CREATE_OCO => 0xb_u8,
             CommandType::CANCEL_OCO => 0xc_u8,
+            CommandType::CREATE_ORDER_LIST => 0xd_u8,
+            CommandType::CANCEL_ORDER_LIST => 0xe_u8,
+            CommandType::CREATE_ORDER_LIST_OCO => 0xf_u8,
             CommandType::NullVal => 0xff_u8,
         }
     }
@@ -74,6 +83,9 @@ impl core::str::FromStr for CommandType {
             "CANCEL_ALL_AFTER" => Ok(Self::CANCEL_ALL_AFTER),
             "CREATE_OCO" => Ok(Self::CREATE_OCO),
             "CANCEL_OCO" => Ok(Self::CANCEL_OCO),
+            "CREATE_ORDER_LIST" => Ok(Self::CREATE_ORDER_LIST),
+            "CANCEL_ORDER_LIST" => Ok(Self::CANCEL_ORDER_LIST),
+            "CREATE_ORDER_LIST_OCO" => Ok(Self::CREATE_ORDER_LIST_OCO),
             _ => Ok(Self::NullVal),
         }
     }
@@ -94,6 +106,9 @@ impl core::fmt::Display for CommandType {
             Self::CANCEL_ALL_AFTER => write!(f, "CANCEL_ALL_AFTER"),
             Self::CREATE_OCO => write!(f, "CREATE_OCO"),
             Self::CANCEL_OCO => write!(f, "CANCEL_OCO"),
+            Self::CREATE_ORDER_LIST => write!(f, "CREATE_ORDER_LIST"),
+            Self::CANCEL_ORDER_LIST => write!(f, "CANCEL_ORDER_LIST"),
+            Self::CREATE_ORDER_LIST_OCO => write!(f, "CREATE_ORDER_LIST_OCO"),
             Self::NullVal => write!(f, "NullVal"),
         }
     }
