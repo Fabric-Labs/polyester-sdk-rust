@@ -7486,8 +7486,8 @@ pub struct TriggerIntent {
     /// older trigger that used the same ID. After a create fails
     /// with INTERNAL_ERROR, the ID may already be used: a retry then returns
     /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID and needs a new client trigger ID.
-    /// 1 to 36 bytes in UTF-8 (up to 36 ASCII characters); empty or longer IDs
-    /// are rejected with INVALID_ARGUMENT and
+    /// Use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+    /// and IDs containing NUL are rejected with INVALID_ARGUMENT and
     /// ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
     ///
     /// Field 5: `client_trigger_id`
@@ -9626,7 +9626,9 @@ pub const __CREATE_OCO_RESPONSE_JSON_ANY: ::buffa::type_registry::JsonAnyEntry =
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
 pub struct CancelOcoRequest {
-    /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+    /// OCO ID from CreateOco, or the order_list_id of an order list whose OCO
+    /// was placed, which cancels that OCO and leaves the list's phase to
+    /// follow. Once an OCO ID that CreateOco returned for the
     /// same account has ended, a cancel of it answers
     /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
     /// at any time after it ends, including a repeat of a cancel that succeeded
@@ -10379,7 +10381,7 @@ pub struct ListTriggersRequest {
     )]
     pub parent_order_id: ::core::option::Option<u64>,
     /// Optional filter by OCO: the take-profit and the stop-loss of the OCO with
-    /// this order_list_id.
+    /// this order_list_id, including the OCO an order list placed.
     ///
     /// Field 6: `order_list_id`
     #[serde(
@@ -10395,7 +10397,9 @@ pub struct ListTriggersRequest {
     /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
     /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
     /// usually still be listed by its client_list_id; an empty result does not
-    /// prove the OCO was never created: retry the lookup.
+    /// prove the OCO was never created: retry the lookup. An order list's
+    /// client_list_id finds no trigger: look its OCO up by the list's
+    /// order_list_id.
     ///
     /// Field 7: `client_list_id`
     #[serde(
@@ -10420,8 +10424,9 @@ pub struct ListTriggersRequest {
     /// retry the identical create with the same client trigger ID within its
     /// window, which returns the trigger it created, if any, instead of creating
     /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
-    /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
-    /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
+    /// find them by client_list_id. As for TriggerIntent.client_trigger_id,
+    /// use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+    /// and IDs containing NUL are rejected with
     /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
     ///
     /// Field 8: `client_trigger_id`
@@ -17726,8 +17731,9 @@ pub struct Trigger {
     )]
     pub parent_order_id: ::core::option::Option<u64>,
     /// The OCO this take-profit or stop-loss belongs to: both triggers of an OCO
-    /// created with CreateOco carry its order_list_id, and neither has a parent
-    /// order. Empty for any other trigger.
+    /// created with CreateOco carry its order_list_id, as do both triggers of
+    /// the OCO an order list placed, which carry that list's order_list_id.
+    /// Neither has a parent order. Empty for any other trigger.
     ///
     /// Field 9: `order_list_id`
     #[serde(
@@ -17800,7 +17806,8 @@ pub struct Trigger {
     pub client_trigger_id: ::buffa::alloc::string::String,
     /// The client_list_id of the OCO this take-profit or stop-loss belongs to,
     /// as given to CreateOco; both triggers of the OCO carry it. Empty for any
-    /// other trigger.
+    /// other trigger, including an order list's OCO: read that list with
+    /// GetOrderList by its order_list_id.
     ///
     /// Field 66: `client_list_id`
     #[serde(
@@ -25148,8 +25155,8 @@ pub mod __buffa {
             /// older trigger that used the same ID. After a create fails
             /// with INTERNAL_ERROR, the ID may already be used: a retry then returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID and needs a new client trigger ID.
-            /// 1 to 36 bytes in UTF-8 (up to 36 ASCII characters); empty or longer IDs
-            /// are rejected with INVALID_ARGUMENT and
+            /// Use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+            /// and IDs containing NUL are rejected with INVALID_ARGUMENT and
             /// ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
             /// Field 5: `client_trigger_id`
@@ -25949,8 +25956,8 @@ pub mod __buffa {
             /// older trigger that used the same ID. After a create fails
             /// with INTERNAL_ERROR, the ID may already be used: a retry then returns
             /// CONFLICT_DUPLICATE_CLIENT_TRIGGER_ID and needs a new client trigger ID.
-            /// 1 to 36 bytes in UTF-8 (up to 36 ASCII characters); empty or longer IDs
-            /// are rejected with INVALID_ARGUMENT and
+            /// Use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+            /// and IDs containing NUL are rejected with INVALID_ARGUMENT and
             /// ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
             /// Field 5: `client_trigger_id`
@@ -28639,7 +28646,9 @@ pub mod __buffa {
         /// CancelOcoRequest cancels both legs of an OCO.
         #[derive(Clone, Debug, Default)]
         pub struct CancelOcoRequestView<'a> {
-            /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+            /// OCO ID from CreateOco, or the order_list_id of an order list whose OCO
+            /// was placed, which cancels that OCO and leaves the list's phase to
+            /// follow. Once an OCO ID that CreateOco returned for the
             /// same account has ended, a cancel of it answers
             /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
             /// at any time after it ends, including a repeat of a cancel that succeeded
@@ -28905,7 +28914,9 @@ pub mod __buffa {
             pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
                 self.0.into_bytes()
             }
-            /// OCO ID from CreateOco. Once an OCO ID that CreateOco returned for the
+            /// OCO ID from CreateOco, or the order_list_id of an order list whose OCO
+            /// was placed, which cancels that OCO and leaves the list's phase to
+            /// follow. Once an OCO ID that CreateOco returned for the
             /// same account has ended, a cancel of it answers
             /// ERROR_CODE_TRIGGER_STATUS_INVALID or ERROR_CODE_TRIGGER_NOT_FOUND, either
             /// at any time after it ends, including a repeat of a cancel that succeeded
@@ -30024,7 +30035,7 @@ pub mod __buffa {
             /// Field 5: `parent_order_id`
             pub parent_order_id: ::core::option::Option<u64>,
             /// Optional filter by OCO: the take-profit and the stop-loss of the OCO with
-            /// this order_list_id.
+            /// this order_list_id, including the OCO an order list placed.
             ///
             /// Field 6: `order_list_id`
             pub order_list_id: ::core::option::Option<u64>,
@@ -30034,7 +30045,9 @@ pub mod __buffa {
             /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
             /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
             /// usually still be listed by its client_list_id; an empty result does not
-            /// prove the OCO was never created: retry the lookup.
+            /// prove the OCO was never created: retry the lookup. An order list's
+            /// client_list_id finds no trigger: look its OCO up by the list's
+            /// order_list_id.
             ///
             /// Field 7: `client_list_id`
             pub client_list_id: ::core::option::Option<&'a str>,
@@ -30054,8 +30067,9 @@ pub mod __buffa {
             /// retry the identical create with the same client trigger ID within its
             /// window, which returns the trigger it created, if any, instead of creating
             /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
-            /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
-            /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
+            /// find them by client_list_id. As for TriggerIntent.client_trigger_id,
+            /// use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+            /// and IDs containing NUL are rejected with
             /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
             /// Field 8: `client_trigger_id`
@@ -30580,7 +30594,7 @@ pub mod __buffa {
                 self.0.reborrow().parent_order_id
             }
             /// Optional filter by OCO: the take-profit and the stop-loss of the OCO with
-            /// this order_list_id.
+            /// this order_list_id, including the OCO an order list placed.
             ///
             /// Field 6: `order_list_id`
             #[must_use]
@@ -30593,7 +30607,9 @@ pub mod __buffa {
             /// ERROR_CODE_CLIENT_LIST_ID_INVALID. Use it to find an OCO whose create
             /// failed with TRIGGER_CREATE_OUTCOME_UNKNOWN. An ended OCO's legs can
             /// usually still be listed by its client_list_id; an empty result does not
-            /// prove the OCO was never created: retry the lookup.
+            /// prove the OCO was never created: retry the lookup. An order list's
+            /// client_list_id finds no trigger: look its OCO up by the list's
+            /// order_list_id.
             ///
             /// Field 7: `client_list_id`
             #[must_use]
@@ -30616,8 +30632,9 @@ pub mod __buffa {
             /// retry the identical create with the same client trigger ID within its
             /// window, which returns the trigger it created, if any, instead of creating
             /// a second. An OCO's take-profit and stop-loss have no client trigger ID:
-            /// find them by client_list_id. 1 to 36 bytes in UTF-8, as
-            /// TriggerIntent.client_trigger_id: empty or longer IDs are rejected with
+            /// find them by client_list_id. As for TriggerIntent.client_trigger_id,
+            /// use 1 to 36 bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs
+            /// and IDs containing NUL are rejected with
             /// INVALID_ARGUMENT and ERROR_CODE_CLIENT_TRIGGER_ID_INVALID.
             ///
             /// Field 8: `client_trigger_id`
@@ -41224,8 +41241,9 @@ pub mod __buffa {
             /// Field 6: `parent_order_id`
             pub parent_order_id: ::core::option::Option<u64>,
             /// The OCO this take-profit or stop-loss belongs to: both triggers of an OCO
-            /// created with CreateOco carry its order_list_id, and neither has a parent
-            /// order. Empty for any other trigger.
+            /// created with CreateOco carry its order_list_id, as do both triggers of
+            /// the OCO an order list placed, which carry that list's order_list_id.
+            /// Neither has a parent order. Empty for any other trigger.
             ///
             /// Field 9: `order_list_id`
             pub order_list_id: ::core::option::Option<u64>,
@@ -41270,7 +41288,8 @@ pub mod __buffa {
             pub client_trigger_id: &'a str,
             /// The client_list_id of the OCO this take-profit or stop-loss belongs to,
             /// as given to CreateOco; both triggers of the OCO carry it. Empty for any
-            /// other trigger.
+            /// other trigger, including an order list's OCO: read that list with
+            /// GetOrderList by its order_list_id.
             ///
             /// Field 66: `client_list_id`
             pub client_list_id: &'a str,
@@ -42845,8 +42864,9 @@ pub mod __buffa {
                 self.0.reborrow().parent_order_id
             }
             /// The OCO this take-profit or stop-loss belongs to: both triggers of an OCO
-            /// created with CreateOco carry its order_list_id, and neither has a parent
-            /// order. Empty for any other trigger.
+            /// created with CreateOco carry its order_list_id, as do both triggers of
+            /// the OCO an order list placed, which carry that list's order_list_id.
+            /// Neither has a parent order. Empty for any other trigger.
             ///
             /// Field 9: `order_list_id`
             #[must_use]
@@ -42908,7 +42928,8 @@ pub mod __buffa {
             }
             /// The client_list_id of the OCO this take-profit or stop-loss belongs to,
             /// as given to CreateOco; both triggers of the OCO carry it. Empty for any
-            /// other trigger.
+            /// other trigger, including an order list's OCO: read that list with
+            /// GetOrderList by its order_list_id.
             ///
             /// Field 66: `client_list_id`
             #[must_use]

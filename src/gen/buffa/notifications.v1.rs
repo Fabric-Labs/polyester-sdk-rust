@@ -10577,8 +10577,8 @@ pub struct AutoWithdrawNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub rule_id: u64,
-    /// The rule version: the version the run executed, or the version that
-    /// paused.
+    /// The rule version that ran or paused. For a skip without a run, this is
+    /// the version checked at the scheduled time.
     ///
     /// Field 5: `rule_version`
     #[serde(
@@ -10588,7 +10588,8 @@ pub struct AutoWithdrawNotice {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u32"
     )]
     pub rule_version: u32,
-    /// Public ID of the run; 0 for a pause no payout caused.
+    /// Public ID of the run. Zero for a rule pause or for a fixed payout
+    /// skipped at its scheduled check before a run started.
     ///
     /// Field 6: `run_id`
     #[serde(
@@ -25853,12 +25854,13 @@ pub mod __buffa {
             ///
             /// Field 4: `rule_id`
             pub rule_id: u64,
-            /// The rule version: the version the run executed, or the version that
-            /// paused.
+            /// The rule version that ran or paused. For a skip without a run, this is
+            /// the version checked at the scheduled time.
             ///
             /// Field 5: `rule_version`
             pub rule_version: u32,
-            /// Public ID of the run; 0 for a pause no payout caused.
+            /// Public ID of the run. Zero for a rule pause or for a fixed payout
+            /// skipped at its scheduled check before a run started.
             ///
             /// Field 6: `run_id`
             pub run_id: u64,
@@ -26577,15 +26579,16 @@ pub mod __buffa {
             pub fn rule_id(&self) -> u64 {
                 self.0.reborrow().rule_id
             }
-            /// The rule version: the version the run executed, or the version that
-            /// paused.
+            /// The rule version that ran or paused. For a skip without a run, this is
+            /// the version checked at the scheduled time.
             ///
             /// Field 5: `rule_version`
             #[must_use]
             pub fn rule_version(&self) -> u32 {
                 self.0.reborrow().rule_version
             }
-            /// Public ID of the run; 0 for a pause no payout caused.
+            /// Public ID of the run. Zero for a rule pause or for a fixed payout
+            /// skipped at its scheduled check before a run started.
             ///
             /// Field 6: `run_id`
             #[must_use]

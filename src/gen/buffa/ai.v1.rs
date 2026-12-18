@@ -14963,8 +14963,8 @@ pub const __LADDER_LEVEL_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buff
     from_json: ::buffa::type_registry::any_from_json::<LadderLevel>,
     is_wkt: false,
 };
-/// LadderPreview is a ladder: good-till-canceled limit orders spread evenly
-/// across a price range, all placed at once.
+/// LadderPreview shows the good-till-canceled limit orders the exchange
+/// places together when it creates the ladder.
 #[derive(Clone, PartialEq, Default)]
 #[derive(::serde::Serialize, ::serde::Deserialize)]
 #[serde(default)]
@@ -14989,8 +14989,9 @@ pub struct LadderPreview {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
     )]
     pub high_price: ::buffa::alloc::string::String,
-    /// Every level, lowest price first: 2 to 100. The quantity is split
-    /// equally, rounded down to the step size; the highest level gets the rest.
+    /// The price and quantity of each limit order, lowest price first (2 to 100
+    /// levels). For an even split, the exchange distributes leftover quantity
+    /// steps one per level, starting at the highest price and working down.
     ///
     /// Field 3: `levels`
     #[serde(
@@ -18329,7 +18330,8 @@ pub struct SwapTwapPreview {
         skip_serializing_if = "::buffa::json_helpers::skip_if::is_zero_u64"
     )]
     pub slice_interval_ms: u64,
-    /// Number of slices: duration_ms over slice_interval_ms, rounded up.
+    /// Number of slices is duration_ms / slice_interval_ms, rounded down.
+    /// The last slice also covers any remaining time.
     ///
     /// Field 3: `slice_count`
     #[serde(
@@ -53247,8 +53249,8 @@ pub mod __buffa {
                 ::serde::Serialize::serialize(&self.0, __s)
             }
         }
-        /// LadderPreview is a ladder: good-till-canceled limit orders spread evenly
-        /// across a price range, all placed at once.
+        /// LadderPreview shows the good-till-canceled limit orders the exchange
+        /// places together when it creates the ladder.
         #[derive(Clone, Debug, Default)]
         pub struct LadderPreviewView<'a> {
             /// The lowest level's price, an exact decimal string in the quote asset.
@@ -53259,8 +53261,9 @@ pub mod __buffa {
             ///
             /// Field 2: `high_price`
             pub high_price: &'a str,
-            /// Every level, lowest price first: 2 to 100. The quantity is split
-            /// equally, rounded down to the step size; the highest level gets the rest.
+            /// The price and quantity of each limit order, lowest price first (2 to 100
+            /// levels). For an even split, the exchange distributes leftover quantity
+            /// steps one per level, starting at the highest price and working down.
             ///
             /// Field 3: `levels`
             pub levels: ::buffa::RepeatedView<
@@ -53638,8 +53641,9 @@ pub mod __buffa {
             pub fn high_price(&self) -> &'_ str {
                 self.0.reborrow().high_price
             }
-            /// Every level, lowest price first: 2 to 100. The quantity is split
-            /// equally, rounded down to the step size; the highest level gets the rest.
+            /// The price and quantity of each limit order, lowest price first (2 to 100
+            /// levels). For an even split, the exchange distributes leftover quantity
+            /// steps one per level, starting at the highest price and working down.
             ///
             /// Field 3: `levels`
             #[must_use]
@@ -58167,7 +58171,8 @@ pub mod __buffa {
             ///
             /// Field 2: `slice_interval_ms`
             pub slice_interval_ms: u64,
-            /// Number of slices: duration_ms over slice_interval_ms, rounded up.
+            /// Number of slices is duration_ms / slice_interval_ms, rounded down.
+            /// The last slice also covers any remaining time.
             ///
             /// Field 3: `slice_count`
             pub slice_count: u32,
@@ -58489,7 +58494,8 @@ pub mod __buffa {
             pub fn slice_interval_ms(&self) -> u64 {
                 self.0.reborrow().slice_interval_ms
             }
-            /// Number of slices: duration_ms over slice_interval_ms, rounded up.
+            /// Number of slices is duration_ms / slice_interval_ms, rounded down.
+            /// The last slice also covers any remaining time.
             ///
             /// Field 3: `slice_count`
             #[must_use]

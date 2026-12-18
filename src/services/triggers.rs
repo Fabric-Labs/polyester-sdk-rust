@@ -4255,14 +4255,14 @@ mod tests {
         }
     }
 
-    /// A client trigger ID is 1 to 36 bytes of UTF-8, with no character set:
-    /// the contract's rule, which the generated field docs state. It is sent
+    /// A client trigger ID is 1 to 36 bytes of UTF-8 without NUL: the
+    /// contract's rule, which the generated field docs state. It is sent
     /// exactly as given, never trimmed.
     #[test]
     fn client_trigger_id_follows_the_contract_rule_and_is_sent_as_given() {
         let docs = include_str!("../gen/buffa/triggers.v1.rs");
         let rule = format!(
-            "/// 1 to {CLIENT_TRIGGER_ID_MAX_BYTES} bytes in UTF-8 (up to 36 ASCII characters); empty or longer IDs\n"
+            "/// Use 1 to {CLIENT_TRIGGER_ID_MAX_BYTES} bytes of UTF-8 without NUL (U+0000). Empty IDs, longer IDs\n"
         );
         assert!(
             docs.contains(&rule),

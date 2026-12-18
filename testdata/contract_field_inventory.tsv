@@ -463,6 +463,7 @@ orders.v1.CancelOrderListResponse.symbol_id	omitted	order lists are not wrapped 
 orders.v1.CancelOrderListResponse.updated_at_ts_ns	omitted	order lists are not wrapped yet
 orders.v1.CancelOrderListResponse.working_order_id	omitted	order lists are not wrapped yet
 orders.v1.CreateOrderListRequest.client_list_id	omitted	order lists are not wrapped yet
+orders.v1.CreateOrderListRequest.pending_oco	omitted	order lists are not wrapped yet
 orders.v1.CreateOrderListRequest.pending_order	omitted	order lists are not wrapped yet
 orders.v1.CreateOrderListRequest.stp_mode	omitted	order lists are not wrapped yet
 orders.v1.CreateOrderListRequest.subaccount_id	omitted	order lists are not wrapped yet
@@ -546,12 +547,15 @@ orders.v1.OrderList.failure	omitted	order lists are not wrapped yet
 orders.v1.OrderList.failure_stage	omitted	order lists are not wrapped yet
 orders.v1.OrderList.funding_policy	omitted	order lists are not wrapped yet
 orders.v1.OrderList.order_list_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.pending_oco	omitted	order lists are not wrapped yet
 orders.v1.OrderList.pending_order	omitted	order lists are not wrapped yet
 orders.v1.OrderList.pending_order_id	omitted	order lists are not wrapped yet
 orders.v1.OrderList.phase	omitted	order lists are not wrapped yet
 orders.v1.OrderList.revision	omitted	order lists are not wrapped yet
+orders.v1.OrderList.stop_loss_trigger_id	omitted	order lists are not wrapped yet
 orders.v1.OrderList.stp_mode	omitted	order lists are not wrapped yet
 orders.v1.OrderList.symbol_id	omitted	order lists are not wrapped yet
+orders.v1.OrderList.take_profit_trigger_id	omitted	order lists are not wrapped yet
 orders.v1.OrderList.updated_at_ts_ns	omitted	order lists are not wrapped yet
 orders.v1.OrderList.working	omitted	order lists are not wrapped yet
 orders.v1.OrderList.working_order_id	omitted	order lists are not wrapped yet
@@ -562,6 +566,10 @@ orders.v1.OrderListLimit.price_ticks	omitted	order lists are not wrapped yet
 orders.v1.OrderListLimit.side	omitted	order lists are not wrapped yet
 orders.v1.OrderListMembership.order_list_id	omitted	order lists are not wrapped yet
 orders.v1.OrderListMembership.role	omitted	order lists are not wrapped yet
+orders.v1.OrderListOco.base_qty_scaled	omitted	order lists are not wrapped yet
+orders.v1.OrderListOco.side	omitted	order lists are not wrapped yet
+orders.v1.OrderListOco.stop_loss	omitted	order lists are not wrapped yet
+orders.v1.OrderListOco.take_profit	omitted	order lists are not wrapped yet
 orders.v1.OrderOrigin.child_seq	covered	OrderOrigin.child_seq
 orders.v1.OrderOrigin.parent_order_id	covered	OrderOrigin.parent_order_id
 orders.v1.OrderOrigin.scope	covered	OrderOrigin.scope
