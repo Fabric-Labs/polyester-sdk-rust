@@ -297,6 +297,59 @@ async fn refused(client: &Client) -> String {
     format!("{err}")
 }
 
+/// The refusal as devnet answers it over ConnectRPC: `failed_precondition`
+/// with a `RequestErrorDetail` whose code is `SDK_VERSION_UNSUPPORTED`. It
+/// reads as that code, as over REST, with the server's text whole.
+#[tokio::test]
+async fn an_unsupported_sdk_version_over_connect_reads_as_its_code() {
+    const MESSAGE: &str = "this SDK version is no longer supported in this environment, \
+                           upgrade to 0.34.0-devnet.20261216071307 or later";
+    let body = serde_json::json!({
+        "code": "failed_precondition",
+        "message": MESSAGE,
+        "details": [{
+            "type": "polyester.api.v1.RequestErrorDetail",
+            "value": "CAI",
+            "debug": {"code": "SDK_VERSION_UNSUPPORTED"},
+        }],
+    })
+    .to_string()
+    .into_bytes();
+    let script = Arc::new(Mutex::new(Some(HttpScript::Raw {
+        status: 400,
+        headers: vec![
+            ("Content-Type".into(), "application/json".into()),
+            ("Content-Length".into(), body.len().to_string()),
+        ],
+        body,
+    })));
+    let http = MockHttpServer::spawn(move |_| {
+        script
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or(HttpScript::NotFound)
+    })
+    .await;
+    let err = client(http.base_url(), false)
+        .market_data
+        .get_spot_config()
+        .await
+        .expect_err("refused");
+    match &err {
+        Error::Api { code, message, .. } => {
+            assert_eq!(code, "SDK_VERSION_UNSUPPORTED", "{err:?}");
+            assert_eq!(
+                message,
+                &format!("failed_precondition: {MESSAGE}"),
+                "{err:?}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!err.is_retryable(), "{err:?}");
+}
+
 #[tokio::test]
 async fn an_unsupported_sdk_version_reaches_the_caller_as_the_server_wrote_it() {
     const MESSAGE: &str = "polyester-sdk rust/0.1.0 is no longer supported on this \

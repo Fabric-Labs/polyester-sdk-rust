@@ -4779,8 +4779,8 @@ WebSocket session follows the environment variable only.
 
 An environment can also refuse a version below its minimum. The refusal is an
 ordinary API error, `Error::Api` with code `SDK_VERSION_UNSUPPORTED` (a REST
-problem at HTTP 400, or ConnectRPC `failed_precondition`), whose message is
-the server's upgrade instructions.
+problem at HTTP 400, or ConnectRPC `failed_precondition` with its request
+error detail), whose message is the server's upgrade instructions.
 
 ## Environments
 
