@@ -1906,8 +1906,12 @@ Each `StatusEvent` has a public `id` (`sev_`), a `kind` (`"maintenance"` or
 progress notes in `updates`, oldest first. `end_time` is `None` for an incident
 with no expected end, `cancelled_at` is set only once cancelled, and
 `details_url` is `None` when the event has no announcement. To keep a banner
-current, poll at most every 10 seconds and compare `updated_at` per `id`; a
-state change caused only by time passing does not move `updated_at`.
+current, poll at most every 10 seconds and compare both `updated_at` and
+`state` per `id`. `updated_at` moves with every change to the event, a new
+progress note included, but not when `state` moves only with the clock: from
+`"scheduled"` to `"in_progress"` at `start_time`, and to `"completed"` at
+`end_time`. A banner that compares `updated_at` alone misses those
+transitions.
 
 ## Triggers
 
