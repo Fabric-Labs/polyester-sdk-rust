@@ -394,7 +394,9 @@ orders.v1.OrderLineage.id	required
 orders.v1.OrderList.client_list_id	not_required	client correlation ID; empty when none was supplied
 orders.v1.OrderList.order_list_id	required	
 orders.v1.OrderList.pending_order_id	not_required	reference to another order, trigger or batch; 0 when none
+orders.v1.OrderList.stop_loss_trigger_id	not_required	reference to another order, trigger or batch; unset until the pending OCO is submitted
 orders.v1.OrderList.symbol_id	not_required	reference to a market
+orders.v1.OrderList.take_profit_trigger_id	not_required	reference to another order, trigger or batch; unset until the pending OCO is submitted
 orders.v1.OrderList.working_order_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderListMembership.order_list_id	not_required	reference to another order, trigger or batch; 0 when none
 orders.v1.OrderOrigin.parent_order_id	not_required	reference to another order, trigger or batch; 0 when none

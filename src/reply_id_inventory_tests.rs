@@ -363,7 +363,7 @@ fn inventory_lists_every_reply_id_field() {
 /// sub-account list and activity replies, and the version reply with its SDK
 /// entries, whose every field the SDK sets
 /// from a parameter or exposes on a model, unless the inventory says why not.
-const FIELD_INVENTORY_MESSAGES: [&str; 122] = [
+const FIELD_INVENTORY_MESSAGES: [&str; 123] = [
     "ledger.read.v1.CreateStatementExportRequest",
     "ledger.read.v1.GetStatementExportRequest",
     "ledger.read.v1.ListStatementExportsRequest",
@@ -472,6 +472,7 @@ const FIELD_INVENTORY_MESSAGES: [&str; 122] = [
     "orders.v1.OrderList",
     "orders.v1.OrderListLimit",
     "orders.v1.OrderListMembership",
+    "orders.v1.OrderListOco",
     "orders.v1.CreateOrderListRequest",
     "orders.v1.CreateOrderListResponse",
     "orders.v1.CancelOrderListRequest",
